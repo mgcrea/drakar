@@ -412,6 +412,17 @@ answered `allow`). Three control requests, all answered at once, none of them st
   "…" completed (exit code 0)") and an empty `background_tasks_changed` arrive, then a turn
   nobody prompted (`system/init`, a reply, a `result` with `origin.kind:
   task-notification`), as for a fork.
+- **A Bash the model starts with `run_in_background: true`** (seen 2026-11-28 on 2.1.325, in
+  the session host's logs: 7 such calls across sessions). Its `task_started` comes with the
+  call, already `is_backgrounded: true` (`task_type: local_bash`, `description` the call's).
+  The result is at once, "Command running in background with ID: `<task_id>`. Output is
+  being written to: `<path>`…", with `backgroundTaskId` in the structured result. Its end is
+  the same as for a moved call: `task_notification` with `output_file`, an empty
+  `background_tasks_changed`, then the unprompted turn opening with `system/init`. The
+  transcript file keeps none of the `task_*` lines: only that tool result
+  (`toolUseResult.backgroundTaskId`) and, later, a user line holding `<task-notification>`
+  with `<tool-use-id>` and `<status>`. History alone says a task ran in the background only
+  by pairing those two.
 - **Task output.** The tail of the task's `.output` file, at most its last 8192 bytes
   (`truncated` past that), which the CLI ends with `[exited with code N]` once the command
   exits. A command that prints nothing reads empty while it runs. The file's path is in the
