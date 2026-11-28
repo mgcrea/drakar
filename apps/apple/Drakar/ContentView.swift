@@ -200,9 +200,11 @@ struct ContentView: View {
 
   @ToolbarContentBuilder private func projectToolbar(_ project: Project) -> some ToolbarContent {
     ToolbarItem(placement: .navigation) {
-      Button("Projects", systemImage: "square.grid.2x2") { closeProject() }
-        .help("Close this project and go back to the projects (⇧⌘H)")
-        .accessibilityIdentifier("window.closeProject")
+      Button("Tab Overview", systemImage: "square.grid.2x2") {
+        project.workspace.window?.toggleTabOverview(nil)
+      }
+      .help("Show or hide the tab overview")
+      .accessibilityIdentifier("window.tabOverview")
     }
     ToolbarItem(placement: .primaryAction) {
       YesNoToolbarItem(project: project)
