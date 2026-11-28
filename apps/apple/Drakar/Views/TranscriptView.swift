@@ -1,6 +1,22 @@
 import DrakarKit
 import SwiftUI
 
+/// The column the transcript, the composer and the cards between them share.
+enum ConversationColumn {
+  static let width: CGFloat = 960
+  /// The transcript pads 16pt on each side, so a floating card meets the text.
+  static let card = width - 32
+}
+
+/// How far the timeline rail pushes the column in from each side. The composer reads it,
+/// so the transcript is not slid off the prompt. Zero while the rail is hidden.
+struct TimelineInset: SwiftUI.PreferenceKey {
+  static let defaultValue: CGFloat = 0
+  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+    value = nextValue()
+  }
+}
+
 /// The conversation, pinned to the bottom while it grows.
 ///
 /// A `LazyVStack` of `Equatable` rows, so a delta re-renders the row it lands in and not
@@ -107,7 +123,7 @@ struct TranscriptView: View {
       .environment(\.transcriptReveal, revealed)
       .environment(\.agentName, agent.shortName)
       .padding(16)
-      .frame(maxWidth: 820, alignment: .leading)
+      .frame(maxWidth: ConversationColumn.width, alignment: .leading)
       .frame(maxWidth: .infinity)
     }
     .scrollPosition($position)
@@ -339,7 +355,7 @@ private struct LastPromptBar: View {
       .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
       .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
       .contentShape(RoundedRectangle(cornerRadius: 10))
-      .frame(maxWidth: 820 - 32)
+      .frame(maxWidth: ConversationColumn.card)
       .padding(.horizontal, 16)
       .padding(.top, 8)
     }

@@ -169,7 +169,7 @@ struct ComposerView: View {
         .strokeBorder(isFocused ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator))
     }
     .animation(.easeOut(duration: 0.12), value: isFocused)
-    .frame(maxWidth: 820 - 32)
+    .frame(maxWidth: ConversationColumn.card)
     .padding(.horizontal, 16)
     .padding(.bottom, 8)
     .frame(maxWidth: .infinity)

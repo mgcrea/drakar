@@ -9,6 +9,9 @@ struct SessionView: View {
   @AppStorage(PreferenceKey.accountForFolder) private var picks = ""
   /// A drag of files or images is over the pane.
   @State private var isDropTargeted = false
+  /// Room the timeline rail takes on each side of the column, so the composer stays centred
+  /// on the transcript. Zero while the rail is hidden.
+  @State private var timelineInset: CGFloat = 0
   @AppStorage(PreferenceKey.newSessionAccount) private var settingsAccount = ""
 
   /// How far above the bottom bar the transcript starts fading out.
@@ -38,6 +41,7 @@ struct SessionView: View {
           item.focusRequest += 1
         } : nil
     )
+    .onPreferenceChange(TimelineInset.self) { timelineInset = $0 }
     .environment(\.askedQuestion, askedQuestion)
     .environment(\.taskControls, session.tasks)
     .environment(\.rewindOffer, rewindOffer)
@@ -156,10 +160,11 @@ struct SessionView: View {
             // In the composer's column, floating as it does.
             TodoStrip(todos: todos)
               .glassEffect(.regular, in: .rect(cornerRadius: 10))
-              .frame(maxWidth: 820 - 32)
+              .frame(maxWidth: ConversationColumn.card)
               .padding(.horizontal, 16)
               .padding(.bottom, 6)
               .frame(maxWidth: .infinity)
+              .padding(.horizontal, timelineInset)
           }
           if let gone = session.goneOnRunnerText {
             // Nothing resumes it from here: a prompt would start another conversation in its
@@ -174,7 +179,9 @@ struct SessionView: View {
             // A read-only session never gets here, its banner stands in instead.
             Docked {
               LockedComposerCard(
-                isRunning: session.status.isRunning, stop: { session.interrupt() })
+                isRunning: session.status.isRunning, stop: { session.interrupt() }
+              )
+              .padding(.horizontal, timelineInset)
             }
           } else {
             let toMarked = project.sendsToMarked
@@ -255,6 +262,7 @@ struct SessionView: View {
               },
               suggestion: toMarked ? nil : session.suggestedPrompt
             )
+            .padding(.horizontal, timelineInset)
             // The menu's list comes from a short probe, read once the first `/` is typed.
             .onChange(of: item.draft.hasPrefix("/")) { _, typed in
               if typed { project.loadSlashCommands(for: session) }

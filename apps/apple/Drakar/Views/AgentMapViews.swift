@@ -48,7 +48,8 @@ extension AgentMap.State {
 
 /// The extension's agents pill, left of the model: once the session started a subagent, how
 /// many are working, with a dot for the most urgent of them, and the agent map on a click.
-/// It stays at "0 agents" once they are done, as the extension's does.
+/// It stays at 0 once they are done, as the extension's does. The count is shown alone;
+/// VoiceOver still says "0 agents".
 struct AgentsPill: View {
   let session: AgentSession
   /// Scrolls the transcript to a call and opens its card.
@@ -67,7 +68,7 @@ struct AgentsPill: View {
       HStack(spacing: 4) {
         Image(systemName: "person.2")
         Circle().fill(map.state.tint).frame(width: 6, height: 6)
-        Text(Self.label(map.working)).monospacedDigit()
+        Text(map.working, format: .number).monospacedDigit()
       }
       .font(.callout)
       .foregroundStyle(.secondary)

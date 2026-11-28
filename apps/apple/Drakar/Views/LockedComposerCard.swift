@@ -81,7 +81,7 @@ struct LockedComposerCard: View {
       }
       .controlSize(.small)
     }
-    .frame(maxWidth: 820 - 32, alignment: .leading)
+    .frame(maxWidth: ConversationColumn.card, alignment: .leading)
     .padding(.horizontal, 16)
     .padding(.vertical, 12)
     .frame(maxWidth: .infinity)
