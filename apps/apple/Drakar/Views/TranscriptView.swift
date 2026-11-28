@@ -1,3 +1,4 @@
+import AppKit
 import DrakarKit
 import SwiftUI
 
@@ -77,6 +78,10 @@ struct TranscriptView: View {
   var body: some View {
     let groups = transcript.grouped()
     let timeline = showsTimeline ? makeTimeline(groups.top) : nil
+    // Read on a click only, so assigning it here costs nothing and redraws nothing.
+    let _ = thinkingDisclosure.setOrder { [transcript, earlier] in
+      Self.thinkingOrder(earlier: earlier, transcript: transcript)
+    }
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 14) {
         ForEach(earlier.indices, id: \.self) { index in
@@ -469,7 +474,8 @@ struct EntryView: View, Equatable {
             identifier: "copy.response")
       case .thinking(let text):
         ThinkingView(
-          text: text, isThinking: entry.thinkingSince != nil, duration: entry.thinkingDuration)
+          id: entry.id, text: text, isThinking: entry.thinkingSince != nil,
+          duration: entry.thinkingDuration)
       case .tool(let call) where call.kind == .question:
         QuestionCallView(call: call)
       case .tool(let call) where call.kind == .planApproval:
@@ -505,13 +511,36 @@ struct EntryView: View, Equatable {
   }
 }
 
-/// Whether the transcript's thinking is shown: opening or closing one block does it to all of
-/// them, as in the extension. A class, so the rows that never think don't redraw on a toggle.
+extension TranscriptView {
+  /// The thinking blocks top to bottom: the earlier providers' first, then this session's.
+  static func thinkingOrder(earlier: [EarlierPart], transcript: Transcript) -> [String] {
+    (earlier.compactMap(\.transcript) + [transcript]).flatMap { part in
+      part.entries.compactMap { entry in
+        if case .thinking = entry.kind { entry.id } else { nil }
+      }
+    }
+  }
+}
+
+/// Which of the transcript's thinking blocks are shown (`ThinkingDisclosureState`): a toggle
+/// reaches the block and those below it, Expand All every block. A class, so the rows that
+/// never think don't redraw on a toggle.
 @Observable final class ThinkingDisclosure {
-  var isExpanded = false
+  private var state = ThinkingDisclosureState()
+  /// The transcript's thinking blocks top to bottom, set by the transcript as it draws.
+  @ObservationIgnored private var order: () -> [String] = { [] }
+
+  func setOrder(_ order: @escaping () -> [String]) { self.order = order }
+
+  func isExpanded(_ id: String) -> Bool { state.isExpanded(id) }
+
+  func toggle(_ id: String) { state.toggle(id, order: order()) }
+
+  func setAll(expanded: Bool) { state.setAll(expanded: expanded) }
 }
 
 private struct ThinkingView: View {
+  let id: String
   let text: String
   let isThinking: Bool
   /// Known only for thinking streamed live.
@@ -525,14 +554,28 @@ private struct ThinkingView: View {
     return text.isEmpty ? "Thought" : "Thinking"
   }
 
+  /// A click toggles from this block down; ⌥-click, as on a Finder disclosure triangle, every
+  /// block.
+  private func toggle() {
+    withAnimation(.snappy) {
+      if NSEvent.modifierFlags.contains(.option) {
+        disclosure.setAll(expanded: !disclosure.isExpanded(id))
+      } else {
+        disclosure.toggle(id)
+      }
+    }
+  }
+
   var body: some View {
-    @Bindable var disclosure = disclosure
     if text.isEmpty {
       Label(title, systemImage: "brain")
         .font(.callout)
         .foregroundStyle(.tertiary)
     } else {
-      DisclosureGroup(isExpanded: $disclosure.isExpanded) {
+      let isExpanded = Binding(
+        get: { disclosure.isExpanded(id) },
+        set: { if $0 != disclosure.isExpanded(id) { toggle() } })
+      DisclosureGroup(isExpanded: isExpanded) {
         Text(text)
           .font(.callout)
           .foregroundStyle(.secondary)
@@ -548,7 +591,16 @@ private struct ThinkingView: View {
           // The whole row toggles, not only the chevron.
           .frame(maxWidth: .infinity, alignment: .leading)
           .contentShape(Rectangle())
-          .onTapGesture { withAnimation(.snappy) { disclosure.isExpanded.toggle() } }
+          .onTapGesture(perform: toggle)
+          // On the header only: the text keeps its own menu, with Copy.
+          .contextMenu {
+            Button("Expand All Thinking") {
+              withAnimation(.snappy) { disclosure.setAll(expanded: true) }
+            }
+            Button("Collapse All Thinking") {
+              withAnimation(.snappy) { disclosure.setAll(expanded: false) }
+            }
+          }
       }
     }
   }
