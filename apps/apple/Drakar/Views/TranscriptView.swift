@@ -135,12 +135,22 @@ struct TranscriptView: View {
     // A transcript shown again opens at its end rather than its top, which would blink the
     // toolbar's scroll-edge blur off and on as it jumped down.
     .defaultScrollAnchor(.bottom, for: .initialOffset)
+    // Taken in once the layout pass that measured them is over, and only when they changed.
+    // Written during it, they laid the scroll view out again in the same pass, its visibility
+    // changed again ("ScrollTargetVisibilityChange tried to update multiple times per frame"),
+    // and the window went on asking for Update Constraints passes until AppKit stopped the app
+    // (2026-11-27 and 2026-11-28).
     .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { visible in
-      onScreenIDs = Set(visible)
+      let ids = Set(visible)
+      Task { @MainActor in
+        if onScreenIDs != ids { onScreenIDs = ids }
+      }
     }
     .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.6) { visible in
-      visibleIDs = visible
-      if !isFollowing { anchor = visible.first }
+      Task { @MainActor in
+        if visibleIDs != visible { visibleIDs = visible }
+        if !isFollowing, anchor != visible.first { anchor = visible.first }
+      }
     }
     .onChange(of: isFollowing) { _, following in
       anchor = following ? nil : visibleIDs.first
