@@ -28,14 +28,24 @@ struct ReviewTests {
     return script
   }
 
-  /// A finished Claude Code session on disk, `answer` its one reply.
-  private func transcript(_ id: String, prompt: String, answer: String, title: String? = nil)
-    throws -> ResumeTarget
-  {
+  /// A finished Claude Code session on disk, `answer` its one reply, after an Edit of each
+  /// of `edits` (paths below the folder).
+  private func transcript(
+    _ id: String, prompt: String, answer: String, title: String? = nil, edits: [String] = []
+  ) throws -> ResumeTarget {
     let file = folder.appending(path: "\(id).jsonl")
     var lines = [
-      #"{"type":"user","cwd":"/tmp","message":{"role":"user","content":"\#(prompt)"}}"#,
-      #"{"type":"assistant","message":{"id":"m-\#(id)","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"\#(answer)"}],"stop_reason":"end_turn"}}"#,
+      #"{"type":"user","cwd":"/tmp","message":{"role":"user","content":"\#(prompt)"}}"#
+    ]
+    for (index, edit) in edits.enumerated() {
+      let path = folder.appending(path: edit).path(percentEncoded: false)
+      lines += [
+        #"{"type":"assistant","message":{"id":"e-\#(id)-\#(index)","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"t-\#(id)-\#(index)","name":"Edit","input":{"file_path":"\#(path)","old_string":"a","new_string":"b"}}],"stop_reason":"tool_use"}}"#,
+        #"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t-\#(id)-\#(index)","content":"ok"}]}}"#,
+      ]
+    }
+    lines += [
+      #"{"type":"assistant","message":{"id":"m-\#(id)","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"\#(answer)"}],"stop_reason":"end_turn"}}"#
     ]
     if let title {
       lines.append(#"{"type":"custom-title","customTitle":"\#(title)","sessionId":"\#(id)"}"#)
@@ -60,7 +70,7 @@ struct ReviewTests {
       await item.session.loadHistory()
 
       let reviewer = try #require(
-        await project.review(item, with: .codex, hasChanges: { _ in false }))
+        await project.review(item, with: .codex, changedFiles: { _ in [] }))
       #expect(project.tabs.map(\.id) == [item.id, reviewer.id, other.id])
       #expect(project.selected?.id == item.id)
       #expect(reviewer.session.agent == .codex)
@@ -95,7 +105,8 @@ struct ReviewTests {
       let item = project.attach(try transcript("s2", prompt: "Add logout", answer: "Done."))
       await item.session.loadHistory()
       let reviewer = try #require(
-        await project.review(item, with: .claude, hasChanges: { _ in true }))
+        await project.review(
+          item, with: .claude, changedFiles: { _ in ["/elsewhere/Unclaimed.swift"] }))
       #expect(item.review?.subject == .work)
       #expect(reviewer.session.modePick == .ask)
       guard case .prompt(let text)? = reviewer.session.transcript.lastPrompt?.kind else {
@@ -103,6 +114,42 @@ struct ReviewTests {
         return
       }
       #expect(text.contains("git diff"))
+    }
+  }
+
+  @Test func aReviewOfTheWorkIsScopedToTheConversationsFiles() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      project.executableOverride = try standIn("claude", "cat > /dev/null")
+      let item = project.attach(
+        try transcript(
+          "w1", prompt: "Add logout", answer: "Done.", edits: ["Logout.swift", "Done.swift"]))
+      let other = project.attach(
+        try transcript("w2", prompt: "Fix tabs", answer: "Done.", edits: ["Tabs.swift"]),
+        showing: false)
+      await item.session.loadHistory()
+      await other.session.loadHistory()
+      let root = ProjectPath.normalize(folder)
+      let reviewer = try #require(
+        await project.review(
+          item, with: .codex,
+          changedFiles: { _ in [root + "/Logout.swift", root + "/Tabs.swift"] }))
+      #expect(item.review?.subject == .work)
+      guard case .prompt(let text)? = reviewer.session.transcript.lastPrompt?.kind else {
+        Issue.record("No brief sent")
+        return
+      }
+      #expect(text.contains("Files this conversation changed:\n- `Logout.swift`\n\n"))
+      #expect(!text.contains("Done.swift"))
+      #expect(text.contains("not part of this review:\n- `Tabs.swift`"))
+
+      // Only another session's changes in the tree: the last answer, not the work.
+      project.dismissReview(item)
+      _ = try #require(
+        await project.review(item, with: .codex, changedFiles: { _ in [root + "/Tabs.swift"] }))
+      #expect(item.review?.subject == .answer)
     }
   }
 
@@ -196,7 +243,7 @@ struct ReviewTests {
       await item.session.loadHistory()
       item.session.setMode(.bypass)
       let reviewer = try #require(
-        await project.review(item, with: .claude, hasChanges: { _ in false }))
+        await project.review(item, with: .claude, changedFiles: { _ in [] }))
       #expect(reviewer.session.reviewerBypass)
       // Its own pill still cannot take it out of its read-only footing.
       #expect(reviewer.session.startingMode == .ask)

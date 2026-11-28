@@ -20,9 +20,21 @@ read-only, and brings its answer back to the session that asked.
 ## The subject
 
 `ReviewSubject.guess`: a plan waiting for approval (`ExitPlanMode`) first, reviewed from the
-plan panel's own Review Plan button; else the folder's uncommitted changes (`GitStatus`,
-untracked files included), which the reviewer reads itself with `git diff`; else the last
-answer.
+plan panel's own Review Plan button; else the conversation's uncommitted changes, which the
+reviewer reads itself with `git diff`; else the last answer.
+
+The work is scoped to the conversation (added 2026-11-28), since sessions sharing a folder
+share its working tree. `SessionFootprint` reads the files it edited from its transcripts
+(earlier parts and subagents included, failed or refused calls left out); `WorkScope.resolve`
+keeps those still uncommitted (`GitStatus`, untracked included) and names the files the
+window's other sessions edited, which the brief lists as not part of the review. The brief
+lists the conversation's files, asks for `git diff -- <file>`, and attaches its edits as
+diffs under "Changes made in this conversation" (half the conversation's cap), so that hunks
+another session made in the same file can be told apart. A conversation with no edit seen
+(shell-only changes) gets the whole tree, with a caveat; the guess picks the work then only
+when some uncommitted file is not another session's. Review Work shows the file count.
+Edits made by shell commands are not seen, and other sessions' histories count only once
+read.
 
 ## The reviewer
 

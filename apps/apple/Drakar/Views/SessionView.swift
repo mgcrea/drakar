@@ -235,7 +235,8 @@ struct SessionView: View {
                   refusal: { project.reviewRefusal(for: item, subject: $0) },
                   start: { agent, subject in
                     Task { await project.review(item, with: agent, subject: subject) }
-                  })
+                  },
+                  workFiles: { project.footprint(of: item).paths.count })
                 : nil,
               fork: project.offersFork(item) && !toMarked
                 ? ForkControl(

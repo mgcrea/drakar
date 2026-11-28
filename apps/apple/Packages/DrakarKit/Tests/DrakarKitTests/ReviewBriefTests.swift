@@ -14,19 +14,68 @@ struct ReviewBriefTests {
   }
 
   @Test func guessPrefersAWaitingPlanThenChanges() {
-    #expect(ReviewSubject.guess(pendingPlan: "1. Do it", hasChanges: true) == .plan("1. Do it"))
-    #expect(ReviewSubject.guess(pendingPlan: "  ", hasChanges: true) == .work)
-    #expect(ReviewSubject.guess(pendingPlan: nil, hasChanges: false) == .answer)
+    #expect(
+      ReviewSubject.guess(pendingPlan: "1. Do it", work: .wholeTree) == .plan("1. Do it"))
+    #expect(ReviewSubject.guess(pendingPlan: "  ", work: .wholeTree) == .work(.wholeTree))
+    #expect(ReviewSubject.guess(pendingPlan: nil, work: nil) == .answer)
   }
 
   @Test func noConversationNoBrief() {
-    #expect(ReviewBrief(subject: .work, transcript: Transcript(), from: "Claude Code") == nil)
+    #expect(
+      ReviewBrief(subject: .work(.wholeTree), transcript: Transcript(), from: "Claude Code")
+        == nil)
+  }
+
+  @Test func scopedWorkBriefListsItsFilesAndCarriesItsEdits() throws {
+    let scope = WorkScope(
+      files: [
+        .init(
+          path: "Logout.swift",
+          edits: [.init(path: "/repo/Logout.swift", change: .replace(old: "a\n", new: "b\n```\n"))]),
+        .init(
+          path: "New.swift", edits: [.init(path: "/repo/New.swift", change: .write(content: "x"))]),
+      ], others: ["Other.swift"])
+    let brief = try #require(
+      ReviewBrief(subject: .work(scope), transcript: conversation(), from: "Claude Code"))
+    #expect(brief.prompt.contains("review only the files listed below"))
+    #expect(
+      brief.prompt.contains("Files this conversation changed:\n- `Logout.swift`\n- `New.swift`"))
+    #expect(brief.prompt.contains("not part of this review:\n- `Other.swift`"))
+    #expect(brief.document.contains("## Changes made in this conversation\n\n### `Logout.swift`"))
+    #expect(brief.document.contains("````diff\n-a\n+b\n+```\n````"))
+    #expect(brief.document.contains("Written whole"))
+    // The edits come before the conversation, and a whole-tree brief carries none.
+    let edits = try #require(brief.document.range(of: "## Changes made"))
+    let talk = try #require(brief.document.range(of: "## Conversation"))
+    #expect(edits.lowerBound < talk.lowerBound)
+    let whole = try #require(
+      ReviewBrief(
+        subject: .work(WorkScope(files: [], others: ["Other.swift"])), transcript: conversation(),
+        from: "Claude Code"))
+    #expect(!whole.document.contains("## Changes made"))
+    #expect(whole.prompt.contains("No edit by this conversation's own tools was seen"))
+    #expect(whole.prompt.contains("- `Other.swift`"))
+  }
+
+  @Test func scopedWorkBriefNamesWhatItLeavesOutForLength() {
+    let big = String(repeating: "line\n", count: 600)
+    let files = (1...3).map { index in
+      WorkScope.File(
+        path: "F\(index).swift",
+        edits: [.init(path: "F\(index).swift", change: .replace(old: "", new: big))])
+    }
+    let text = ReviewBrief.changes(files, maxCharacters: 5_000)
+    #expect(text.contains("### `F1.swift`"))
+    #expect(!text.contains("### `F2.swift`"))
+    #expect(
+      text.contains("Left out for length, read them with `git diff`: `F2.swift`, `F3.swift`."))
   }
 
   @Test func workBriefAsksForTheDiffAndAShape() throws {
     let brief = try #require(
       ReviewBrief(
-        subject: .work, transcript: conversation(), title: "Logout", from: "Claude Code"))
+        subject: .work(.wholeTree), transcript: conversation(), title: "Logout",
+        from: "Claude Code"))
     #expect(brief.prompt.contains("git diff"))
     #expect(brief.prompt.contains(ReviewBrief.documentName))
     #expect(brief.prompt.contains("Do not edit any file."))

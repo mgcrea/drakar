@@ -10,6 +10,8 @@ struct ReviewControl {
   let refusal: (ReviewSubject.Kind?) -> String?
   /// Starts a review at the agent, on the subject (nil, the guess).
   let start: (AgentKind, ReviewSubject.Kind?) -> Void
+  /// How many files the conversation edited, which a review of the work is scoped to.
+  var workFiles: () -> Int = { 0 }
 }
 
 /// Review, on the composer's toolbar, a menu as the provider pill is: each agent reviews the
@@ -30,7 +32,7 @@ struct ReviewButton: View {
         agents(subject: nil, refused: refusal != nil)
       }
       Section {
-        Menu("Review Work") { agents(subject: .work, refused: control.refusal(.work) != nil) }
+        Menu(workTitle) { agents(subject: .work, refused: control.refusal(.work) != nil) }
         Menu("Review Last Answer") {
           agents(subject: .answer, refused: control.refusal(.answer) != nil)
         }
@@ -52,11 +54,20 @@ struct ReviewButton: View {
       refusal
         ?? String(
           localized:
-            "Ask another agent to review: a waiting plan, else the uncommitted changes, else the last answer."
+            "Ask another agent to review: a waiting plan, else this conversation's uncommitted changes, else the last answer."
         )
     )
     .accessibilityLabel("Review")
     .accessibilityIdentifier("composer.review")
+  }
+
+  /// "Review Work", with the files it is scoped to when the conversation edited some.
+  private var workTitle: String {
+    switch control.workFiles() {
+    case 0: String(localized: "Review Work")
+    case 1: String(localized: "Review Work (1 file)")
+    case let count: String(localized: "Review Work (\(count) files)")
+    }
   }
 
   private func agents(subject: ReviewSubject.Kind?, refused: Bool) -> some View {

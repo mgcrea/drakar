@@ -121,11 +121,12 @@ extension Project {
 
   /// Opens a reviewer of `item` at `agent`, right of it and not shown, read-only, and sends
   /// it the brief: the conversation, and what to look at. `subject` nil guesses: a plan
-  /// waiting, else the folder's uncommitted changes, else the last answer. Nil when the
-  /// review could not start, said in `item`'s conversation.
+  /// waiting, else the conversation's uncommitted changes, else the last answer. Nil when
+  /// the review could not start, said in `item`'s conversation. `changedFiles` stands in
+  /// for `Self.changedFiles` in tests.
   @discardableResult func review(
     _ item: ProjectSession, with agent: AgentKind, subject kind: ReviewSubject.Kind? = nil,
-    hasChanges: ((URL) async -> Bool)? = nil
+    changedFiles: ((URL) async -> Set<String>?)? = nil
   ) async -> ProjectSession? {
     guard sessions.contains(where: { $0.id == item.id }) else { return nil }
     if let refusal = reviewRefusal(for: item, subject: kind) {
@@ -144,18 +145,24 @@ extension Project {
     await loadEarlier(item)
     guard !isStopped, sessions.contains(where: { $0.id == item.id }) else { return nil }
     let subject: ReviewSubject
+    let plan = kind == nil || kind == .plan ? pendingPlan(of: item) : nil
     switch kind {
     case .plan:
-      guard let plan = pendingPlan(of: item) else { return nil }
+      guard let plan else { return nil }
       subject = .plan(plan)
-    case .work: subject = .work
     case .answer: subject = .answer
-    case nil:
-      let plan = pendingPlan(of: item)
-      let changed =
-        plan == nil ? await (hasChanges ?? Self.hasChanges)(session.folder) : false
-      guard !isStopped, sessions.contains(where: { $0.id == item.id }) else { return nil }
-      subject = .guess(pendingPlan: plan, hasChanges: changed)
+    case .work, nil:
+      var work: WorkScope?
+      if plan == nil {
+        let changed = await (changedFiles ?? Self.changedFiles)(session.folder)
+        guard !isStopped, sessions.contains(where: { $0.id == item.id }) else { return nil }
+        work = WorkScope.resolve(
+          footprint: footprint(of: item), others: othersFootprint(besides: item),
+          changed: changed, folder: ProjectPath.normalize(session.folder),
+          required: kind == .work)
+      }
+      subject =
+        kind == .work ? .work(work ?? .wholeTree) : .guess(pendingPlan: plan, work: work)
     }
     let title = item.knownTitle.flatMap(SessionTitle.clean)
     guard
@@ -322,12 +329,41 @@ extension Project {
     if let reviewer = reviewer(of: item) { select(reviewer) }
   }
 
-  /// Whether `folder`'s repository has uncommitted changes, untracked files included.
-  static func hasChanges(in folder: URL) async -> Bool {
-    if case .repository(let status) = await GitStatus.read(in: folder) {
-      return !status.changes.isEmpty
+  /// The files `item`'s conversation edited, its earlier parts' (before a provider move)
+  /// included.
+  func footprint(of item: ProjectSession) -> SessionFootprint {
+    SessionFootprint(
+      transcripts: item.earlier.compactMap(\.transcript) + [item.session.transcript],
+      folder: item.session.folder.path(percentEncoded: false))
+  }
+
+  /// The files the window's other sessions edited, reviewers aside: what a review of
+  /// `item`'s work leaves alone. Only histories already read count; a tab restored and
+  /// never shown is not read for this.
+  func othersFootprint(besides item: ProjectSession) -> [String] {
+    sessions.filter { $0.id != item.id && !$0.session.readsOnly }
+      .flatMap { footprint(of: $0).paths }
+  }
+
+  /// The uncommitted files of `folder`'s repository, untracked ones included, as absolute
+  /// paths spelled from `folder` where they are below it (so that they meet the paths its
+  /// agents wrote); nil when it is no repository or Git could not be read.
+  static func changedFiles(in folder: URL) async -> Set<String>? {
+    guard case .repository(let status) = await GitStatus.read(in: folder) else { return nil }
+    let spelled = ProjectPath.normalize(folder)
+    let real = ProjectPath.resolved(spelled)
+    let root = ProjectPath.normalize(status.root)
+    var files = Set<String>()
+    for change in status.changes {
+      for path in [change.path, change.originalPath].compactMap({ $0 }) {
+        var absolute = ProjectPath.normalize(root + "/" + path)
+        if real != spelled, ProjectPath.contains(real, absolute) {
+          absolute = spelled + absolute.dropFirst(real.count)
+        }
+        files.insert(absolute)
+      }
     }
-    return false
+    return files
   }
 
   /// The reviews to keep between launches, by session id.
