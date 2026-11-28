@@ -42,6 +42,7 @@ struct DrakarApp: App {
         InspectorCommand()
         TerminalCommand()
         EditorSideCommand()
+        TimelineCommand()
       }
       // ⌘P, as in VS Code and Zed: Drakar prints nothing.
       CommandGroup(replacing: .printItem) { QuickOpenCommand() }
@@ -147,6 +148,15 @@ private struct EditorSideCommand: View {
       editorLeads.toggle()
     }
     .keyboardShortcut("e", modifiers: [.command, .option])
+  }
+}
+
+/// View › Show Timeline: the rail beside every transcript, as Settings › Transcript sets it.
+private struct TimelineCommand: View {
+  @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
+
+  var body: some View {
+    Button(showsTimeline ? "Hide Timeline" : "Show Timeline") { showsTimeline.toggle() }
   }
 }
 

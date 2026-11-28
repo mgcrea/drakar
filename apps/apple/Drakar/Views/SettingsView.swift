@@ -129,6 +129,8 @@ enum PreferenceKey {
   static let recognisesAsks = "drakar.recognisesAsks"
   /// Whether the last prompt stays pinned over the transcript even while it is in view.
   static let pinsLastPrompt = "drakar.pinsLastPrompt"
+  /// Whether the transcript shows its timeline rail; on unless turned off.
+  static let showsTimeline = "drakar.showsTimeline"
   static let terminalFontSize = "drakar.terminalFontSize"
   static let terminalScrollback = "drakar.terminalScrollback"
   static let terminalBell = "drakar.terminalBell"
@@ -576,6 +578,7 @@ struct GeneralPane: View {
 
 struct TranscriptPane: View {
   @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
+  @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
 
   var body: some View {
     Form {
@@ -585,6 +588,14 @@ struct TranscriptPane: View {
       } footer: {
         Text(
           "Pinned at the top of the transcript; click it to scroll back to the message. When off, it shows only once the message has scrolled out of view."
+        )
+      }
+      Section {
+        Toggle("Show the timeline", isOn: $showsTimeline)
+          .accessibilityIdentifier("settings.showsTimeline")
+      } footer: {
+        Text(
+          "A rail along the transcript's right edge, from two messages on: your messages and the agent's turns, with file changes, failures and questions marked. Hover to see a turn, click or drag to scroll to it."
         )
       }
     }

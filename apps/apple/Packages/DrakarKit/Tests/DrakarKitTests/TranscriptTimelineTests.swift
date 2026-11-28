@@ -1,0 +1,211 @@
+import Foundation
+import Testing
+
+@testable import DrakarKit
+
+/// The rail beside the transcript: turns sized by their rows, marks where files changed or a
+/// failure landed, the newest turn's state, and the bracket over what is on screen.
+@Suite("Transcript timeline")
+struct TranscriptTimelineTests {
+
+  private func call(_ id: String, _ kind: ToolKind) -> AgentEvent {
+    .itemStarted(
+      .init(
+        id: id, parent: nil, kind: .tool(.init(id: id, name: "T", input: .object([:]), kind: kind)))
+    )
+  }
+
+  private func text(_ id: String, _ text: String) -> AgentEvent {
+    .itemStarted(.init(id: id, parent: nil, kind: .text(text)))
+  }
+
+  private func timeline(_ transcript: Transcript) -> TranscriptTimeline {
+    var timeline = TranscriptTimeline()
+    timeline.append(transcript.grouped().top)
+    timeline.settle(transcript)
+    return timeline
+  }
+
+  @Test func eachPromptStartsATurn() {
+    var transcript = Transcript()
+    transcript.addPrompt("Fix the build\nIt fails on CI")
+    transcript.apply(call("a", .shell(command: "make")))
+    transcript.apply(call("b", .fileChange(path: "x.swift", edits: [])))
+    transcript.apply(text("c", "Done."))
+    transcript.apply(.turnEnded(TurnSummary(outcome: .completed)))
+    transcript.addPrompt("Now the tests")
+    transcript.apply(call("d", .read(path: "y.swift")))
+
+    let timeline = timeline(transcript)
+    #expect(timeline.turns.map(\.id) == ["prompt#1", "prompt#2"])
+    #expect(timeline.turns.map(\.headline) == ["Fix the build", "Now the tests"])
+    #expect(timeline.turns.map(\.tools) == [2, 1])
+    #expect(timeline.turns.map(\.edits) == [1, 0])
+    #expect(timeline.turns[0].marks.map(\.kind) == [.edit])
+    #expect(timeline.turns.map(\.state) == [.done, .running])
+    #expect(timeline.promptCount == 2)
+  }
+
+  /// A mark sits where its row does: after the prompt and the rows before it.
+  @Test func aMarkSitsAtItsRow() {
+    var transcript = Transcript()
+    transcript.addPrompt("Go")
+    transcript.apply(call("a", .shell(command: "ls")))
+    transcript.apply(call("b", .fileChange(path: "x", edits: [])))
+    let turn = timeline(transcript).turns[0]
+    #expect(turn.marks.first?.at == turn.promptWeight + 14 + 34)
+    #expect(turn.weight == turn.promptWeight + 2 * (14 + 34))
+  }
+
+  @Test func theNewestTurnSaysWhatItIsHeldBy() {
+    var transcript = Transcript()
+    transcript.addPrompt("Go")
+    transcript.apply(.turnEnded(TurnSummary(outcome: .failed, failureText: "Overloaded")))
+    let failed = timeline(transcript).turns[0]
+    #expect(failed.state == .failed)
+    #expect(failed.marks.map(\.kind) == [.failure])
+  }
+
+  /// Rows before any prompt (a resumed session's notes) are a turn of their own, without a
+  /// headline; an earlier part's turns keep their prefixed ids and never run into the
+  /// session's own.
+  @Test func earlierPartsAndLeadingRowsAreTurnsOfTheirOwn() {
+    var earlier = Transcript()
+    earlier.addPrompt("Start", running: false)
+    earlier.apply(text("e1", "Hi"))
+    var transcript = Transcript()
+    transcript.addNotice("Resumed")
+    transcript.addPrompt("Carry on")
+
+    var timeline = TranscriptTimeline()
+    timeline.append(earlier.grouped().top, idPrefix: "earlier:X:", earlierAgent: "Codex")
+    timeline.append(transcript.grouped().top)
+    #expect(timeline.turns.count == 3)
+    #expect(timeline.turns[0].id == "earlier:X:prompt#1")
+    #expect(timeline.turns[0].isEarlier)
+    #expect(timeline.turns[1].headline == nil)
+    #expect(!timeline.turns[1].isEarlier)
+    #expect(timeline.turns[2].headline == "Carry on")
+    #expect(timeline.promptCount == 2)
+    #expect(timeline.turns(onScreen: ["earlier:X:e1", timeline.turns[1].id]) == 0...1)
+    #expect(timeline.turns(onScreen: ["unknown"]) == nil)
+  }
+
+  @Test func layoutGivesEachTurnItsMinimumAndSharesTheRestByWeight() {
+    var transcript = Transcript()
+    transcript.addPrompt("Short", running: false)
+    transcript.addPrompt("Long", running: false)
+    for index in 0..<10 { transcript.apply(call("c\(index)", .shell(command: "x"))) }
+    let timeline = timeline(transcript)
+    let spans = timeline.layout(height: 200, minimum: 10)
+    #expect(spans.count == 2)
+    #expect(spans[0].lowerBound == 0)
+    #expect(abs(spans[1].upperBound - 200) < 0.001)
+    #expect(spans[0].upperBound == spans[1].lowerBound)
+    let short = spans[0].upperBound - spans[0].lowerBound
+    #expect(short > 10 && short < 100)
+    #expect(TranscriptTimeline.turn(at: 5, in: spans) == 0)
+    #expect(TranscriptTimeline.turn(at: 199, in: spans) == 1)
+    #expect(TranscriptTimeline.turn(at: 500, in: spans) == 1)
+    #expect(TranscriptTimeline.turn(at: -5, in: spans) == 0)
+  }
+
+  @Test func tooManyTurnsShareTheColumnEqually() {
+    var transcript = Transcript()
+    for index in 0..<50 { transcript.addPrompt("P\(index)", running: false) }
+    let spans = timeline(transcript).layout(height: 100, minimum: 4)
+    #expect(spans.allSatisfy { abs(($0.upperBound - $0.lowerBound) - 2) < 0.001 })
+  }
+
+  @Test func aPermissionWaitingMakesTheNewestTurnWait() {
+    var transcript = Transcript()
+    transcript.addPrompt("Go")
+    transcript.apply(call("a", .shell(command: "rm x")))
+    let request = PermissionRequest(
+      toolName: "Bash", input: .object([:]), toolUseID: "a", kind: .other)
+    transcript.apply(.permissionRequested(.init(requestID: "r", request: request)))
+    #expect(timeline(transcript).turns[0].state == .waiting)
+  }
+
+  /// Settling names the session's own newest turn; a timeline ending on an earlier part's
+  /// turn leaves it as it was.
+  @Test func settlingLeavesAnEarlierPartAlone() {
+    var earlier = Transcript()
+    earlier.addPrompt("Start")
+    var running = Transcript()
+    running.addPrompt("Now")
+    var timeline = TranscriptTimeline()
+    timeline.append(earlier.grouped().top, idPrefix: "earlier:X:", earlierAgent: "Codex")
+    timeline.settle(running)
+    #expect(timeline.turns[0].state == .done)
+  }
+
+  @Test func questionsAndPlansAreMarked() {
+    var transcript = Transcript()
+    transcript.addPrompt("Go")
+    transcript.apply(call("q", .question))
+    transcript.apply(call("p", .planApproval))
+    let turn = timeline(transcript).turns[0]
+    #expect(turn.marks.map(\.kind) == [.question, .question])
+    #expect(turn.tools == 2)
+  }
+
+  /// A prompt sent with attachments only has no headline, and is still a prompt.
+  @Test func anAttachmentOnlyPromptIsAPrompt() {
+    var transcript = Transcript()
+    transcript.addPrompt("", running: false)
+    transcript.addPrompt("Second", running: false)
+    let timeline = timeline(transcript)
+    #expect(timeline.turns.map(\.hasPrompt) == [true, true])
+    #expect(timeline.turns[0].headline == nil)
+    #expect(timeline.promptCount == 2)
+  }
+
+  /// VoiceOver steps on from the turn it reports. A scroll the person makes after the jump
+  /// has landed drops the old step, even when that turn is still somewhere on screen.
+  @Test func voiceOverStepsOnFromTheTurnOnScreenAfterAScroll() {
+    var cursor = TimelineCursor()
+    #expect(cursor.adjust(.increment, onScreen: 0...0, count: 8) == 1)
+    cursor.scrolled(to: 1...1)
+    #expect(cursor.spoken == 1)
+    cursor.scrolled(to: 4...6)
+    #expect(cursor.spoken == nil)
+    #expect(cursor.adjust(.increment, onScreen: 4...6, count: 8) == 5)
+  }
+
+  /// Steps that arrive before the scroll does keep walking. A turn passed through on the way
+  /// is not a scroll the person made.
+  @Test func stepsBeforeTheJumpLandsKeepWalking() {
+    var cursor = TimelineCursor()
+    #expect(cursor.adjust(.increment, onScreen: 0...0, count: 8) == 1)
+    #expect(cursor.adjust(.increment, onScreen: 0...0, count: 8) == 2)
+    cursor.scrolled(to: 1...1)
+    #expect(cursor.spoken == 2)
+    cursor.scrolled(to: 2...2)
+    #expect(cursor.spoken == 2)
+    #expect(cursor.adjust(.increment, onScreen: 2...2, count: 8) == 3)
+  }
+
+  @Test func aStepStopsAtEitherEnd() {
+    var down = TimelineCursor()
+    #expect(down.adjust(.decrement, onScreen: 0...0, count: 4) == 0)
+    var up = TimelineCursor()
+    #expect(up.adjust(.increment, onScreen: 3...3, count: 4) == 3)
+    var empty = TimelineCursor()
+    #expect(empty.adjust(.increment, onScreen: nil, count: 0) == nil)
+  }
+
+  /// A rewind can take the stepped turn away. The next step stays inside what is left.
+  @Test func aStepStaysInsideAShorterRail() {
+    var cursor = TimelineCursor()
+    #expect(cursor.adjust(.increment, onScreen: 5...5, count: 8) == 6)
+    #expect(cursor.adjust(.increment, onScreen: 5...5, count: 3) == 2)
+  }
+
+  @Test func anEmptyTimelineLaysOutNothing() {
+    let timeline = TranscriptTimeline()
+    #expect(timeline.layout(height: 100, minimum: 4).isEmpty)
+    #expect(TranscriptTimeline.turn(at: 10, in: []) == nil)
+    #expect(timeline.turns(onScreen: ["a"]) == nil)
+  }
+}

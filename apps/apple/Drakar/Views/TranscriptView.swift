@@ -40,6 +40,7 @@ struct TranscriptView: View {
   @State private var onScreenIDs: Set<String> = []
   /// The bar stays up even while the prompt is in view, instead of only once it scrolled away.
   @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
+  @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
   /// `revision` when following stopped, so the follow button can tell output that arrived
   /// since from a transcript that is merely scrolled up.
   @State private var revisionWhenLeft: Int?
@@ -58,13 +59,14 @@ struct TranscriptView: View {
   }
 
   var body: some View {
+    let groups = transcript.grouped()
+    let timeline = showsTimeline ? makeTimeline(groups.top) : nil
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 14) {
         ForEach(earlier.indices, id: \.self) { index in
           let next = index + 1 < earlier.count ? earlier[index + 1].agent : agent
           earlierRows(earlier[index], movedTo: next)
         }
-        let groups = transcript.grouped()
         let asked = Set(transcript.pendingPermissions.compactMap(\.request.toolUseID))
         ForEach(groups.top) { entry in
           let children = groups.children[entry.id] ?? []
@@ -168,13 +170,32 @@ struct TranscriptView: View {
     // its first lines and a jump to the prompt stop short of it; up only while the prompt is
     // away, it covers what is under it, so coming and going does not shift the transcript.
     .contentMargins(.top, pinsLastPrompt ? LastPromptBar.room : 0, for: .scrollContent)
+    // The same room on both sides. A trailing inset alone would slide this column off the
+    // composer, which stays centred on the pane. The rail sits in the trailing half.
+    .contentMargins(.horizontal, timeline != nil ? TimelineRail.room : 0, for: .scrollContent)
+    .preference(key: TimelineInset.self, value: timeline != nil ? TimelineRail.room : 0)
+    // Under the bar and the follow button, between which it runs.
+    .overlay(alignment: .trailing) {
+      if let timeline {
+        TimelineRail(timeline: timeline, onScreen: timeline.turns(onScreen: onScreenIDs)) { id in
+          isFollowing = false
+          position.scrollTo(id: id, anchor: .top)
+        }
+        .equatable()
+        .padding(.top, LastPromptBar.room + 4)
+        .padding(.bottom, 52)
+        .padding(.trailing, TimelineRail.room - 14)
+      }
+    }
     // Visibility comes from scroll layout. Animate only the overlays so their changes
     // don't also animate the scroll view's layout and feed back into visibility.
     .overlay(alignment: .top) {
       let prompt = pinsLastPrompt ? transcript.lastPrompt : offScreenPrompt
       ZStack {
         if let prompt {
-          bar(for: prompt).transition(.opacity)
+          bar(for: prompt)
+            .padding(.horizontal, timeline != nil ? TimelineRail.room : 0)
+            .transition(.opacity)
         }
       }
       .animation(.easeOut(duration: 0.15), value: prompt?.id)
@@ -234,6 +255,21 @@ struct TranscriptView: View {
     }
     MovedDivider(from: part.agent, to: next)
       .id("\(key):moved")
+  }
+
+  /// The rail's turns: the earlier parts', under the ids their rows have, then this session's.
+  /// Nil below two prompts, where there is nothing to find one's way in.
+  private func makeTimeline(_ top: [Transcript.Entry]) -> TranscriptTimeline? {
+    var timeline = TranscriptTimeline()
+    for part in earlier {
+      guard let earlier = part.transcript else { continue }
+      timeline.append(
+        earlier.grouped().top.filter { $0.id != Transcript.coldCacheNoteID },
+        idPrefix: "earlier:\(part.id):", earlierAgent: part.agent.name)
+    }
+    timeline.append(top)
+    timeline.settle(transcript)
+    return timeline.promptCount >= 2 ? timeline : nil
   }
 
   /// Not following and not at the bottom either: paused at the bottom, there is nothing to
