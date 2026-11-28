@@ -95,7 +95,17 @@ struct SessionPills {
     }
   }
 
-  var mode: some View { modeMenu(Self.models(for: session, account: account)) }
+  @ViewBuilder var mode: some View {
+    if session.readsOnly {
+      // A reviewer's mode is not the person's to change: it starts read-only.
+      Label("Read only", systemImage: "lock")
+        .pill(filled: false)
+        .help("A reviewer reads and writes nothing.")
+        .accessibilityIdentifier("composer.mode")
+    } else {
+      modeMenu(Self.models(for: session, account: account))
+    }
+  }
 
   private func providerMenu(_ move: @escaping (AgentKind) -> Void) -> some View {
     let isStarted = session.isStarted

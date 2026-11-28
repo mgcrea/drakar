@@ -50,6 +50,10 @@ struct AgentStart: Codable, Equatable {
   /// replays it reads anything of its own for them. Optional so that a meta written before
   /// runners still decodes.
   var runner: String? = nil
+  /// A reviewer's (docs/superpowers/specs/2026-11-28-review-design.md): it may read and run
+  /// what each agent counts as read-only, and write nothing. Optional so that a meta written
+  /// before reviews still decodes.
+  var readsOnly: Bool? = nil
 }
 
 struct AgentLaunch {

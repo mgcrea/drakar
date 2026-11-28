@@ -31,6 +31,20 @@ struct CodexPolicyTests {
         ])
   }
 
+  @Test func aReviewerReadsOnlyWhateverItsMode() {
+    for mode in PermissionMode.allCases {
+      #expect(
+        CodexPolicy.threadSettings(mode, readsOnly: true)
+          == ["approvalPolicy": .string("never"), "sandbox": .string("read-only")])
+      #expect(
+        CodexPolicy.turnSettings(mode, readsOnly: true)
+          == [
+            "approvalPolicy": .string("never"),
+            "sandboxPolicy": .object(["type": .string("readOnly"), "networkAccess": .bool(false)]),
+          ])
+    }
+  }
+
   @Test func offersThreeModesAtMost() {
     #expect(CodexPolicy.offeredModes(allowsBypass: true) == [.ask, .acceptEdits, .bypass])
     #expect(CodexPolicy.offeredModes(allowsBypass: false) == [.ask, .acceptEdits])

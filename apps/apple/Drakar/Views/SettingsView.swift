@@ -105,6 +105,9 @@ enum PreferenceKey {
   static let favoriteComposerShortcut = "drakar.favoriteComposerShortcut"
   /// The agent New Session starts (`AgentKind`'s raw value); empty for Claude Code.
   static let defaultAgent = "drakar.defaultAgent"
+  /// The agent the composer's Review button asks (`AgentKind`'s raw value); unset for another
+  /// than the session's (`ReviewerChoice`).
+  static let reviewerAgent = "drakar.reviewerAgent"
   /// Which folders Drakar offers itself as the editor for, to `claude` run in a terminal.
   static let editorScope = "drakar.editorScope"
   /// The `claude` sessions run, by path; empty for the one the login shell would run.

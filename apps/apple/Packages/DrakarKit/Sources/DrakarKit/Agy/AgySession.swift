@@ -113,13 +113,16 @@ public struct AgySession: Sendable {
   private var elicitations: [String: AgyRPC.ID] = [:]
   private var mode: PermissionMode
   private var explicitMode: Bool
+  /// A reviewer's: kept in plan mode, and its writes refused unasked.
+  private let readsOnly: Bool
   private var model: String?
   private var effort: String?
 
   public init(
     cwd: String, resuming: String?, mode: PermissionMode?, model: String?, effort: String?,
-    version: String, isGrok: Bool = false
+    version: String, isGrok: Bool = false, readsOnly: Bool = false
   ) {
+    self.readsOnly = readsOnly
     self.isGrok = isGrok
     self.cwd = cwd
     self.sessionID = resuming
@@ -128,6 +131,17 @@ public struct AgySession: Sendable {
     self.model = model
     self.effort = effort
     self.version = version
+  }
+
+  /// Why a reviewer's write was refused, as the agent reads it.
+  static let reviewerRefusal = "You are reviewing: do not change any file."
+
+  /// Whether a `session/request_permission` asks to change files (ACP tool kinds).
+  static func writes(_ params: JSONValue) -> Bool {
+    switch params["toolCall"]?["kind"]?.stringValue {
+    case "edit", "delete", "move": true
+    default: false
+    }
   }
 
   public mutating func start() -> Step {
@@ -295,7 +309,13 @@ public struct AgySession: Sendable {
     case .request(let id, let method, let params):
       if method == "session/request_permission" {
         let options = (params["options"]?.arrayValue ?? []).compactMap(AgyPolicy.Option.init)
-        if AgyPolicy.letsThrough(in: mode) {
+        if readsOnly, Self.writes(params) {
+          step.writes.append(
+            AgyRPC.answer(
+              id,
+              result: AgyPolicy.result(
+                .deny(message: Self.reviewerRefusal, interrupt: false), options: options)))
+        } else if AgyPolicy.letsThrough(in: mode) {
           step.writes.append(AgyRPC.answer(id, result: AgyPolicy.allowOnce(options: options)))
         } else {
           approvals[id.text] = Approval(id: id, options: options)
@@ -524,6 +544,18 @@ public struct AgySession: Sendable {
         let parsed = permissionMode(from: raw),
         mode != .bypass
       {
+        if readsOnly, parsed != .plan {
+          // A reviewer that leaves plan mode is put back: nothing else keeps it read-only.
+          if let sid = sessionID {
+            step.writes.append(
+              calls.make(
+                "session/set_mode",
+                .object(["sessionId": .string(sid), "modeId": .string(modeID(.plan))]),
+                for: .setMode(.plan)
+              ).1)
+          }
+          return
+        }
         mode = parsed
         step.signals.append(.modeAdopted(parsed.rawValue))
       }

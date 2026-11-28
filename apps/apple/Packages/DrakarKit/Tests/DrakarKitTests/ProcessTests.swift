@@ -12,6 +12,13 @@ struct ClaudeCommandTests {
     #expect(command.arguments.contains("--allow-dangerously-skip-permissions"))
   }
 
+  @Test func deniesAReviewersWriteToolsInOneArgument() {
+    #expect(!ClaudeCommand().arguments.contains { $0.hasPrefix("--disallowedTools") })
+    var command = ClaudeCommand()
+    command.disallowedTools = ClaudeCommand.writeTools
+    #expect(command.arguments.contains("--disallowedTools=Edit,Write,MultiEdit,NotebookEdit"))
+  }
+
   @Test func passesEffortWhenAsked() {
     #expect(!ClaudeCommand().arguments.contains("--effort"))
     var command = ClaudeCommand()

@@ -12,6 +12,8 @@ from this file, which is the curated summary. `### Internal` sections are left o
 
 ### Added
 
+- **Ask another agent for a review.** The composer's new Review button opens a read-only session at another agent (Codex for a Claude Code session, Claude Code otherwise, or the one you last picked) with the conversation attached, and asks it to review the uncommitted changes, else the last answer. A plan waiting for approval gets a Review Plan button of its own. When the reviewer is done, a card above the composer shows its verdict: Use puts the review in the composer to trim and send, or in the plan's feedback field.
+
 - **Configure MCP clients from Settings.** Settings › MCP Server lists Claude Code (a row per account), Codex, Cursor, VS Code and Antigravity CLI, and Configure writes Drakar's address and token into each one's own config, with Remove to take it back out. Configured clients follow a regenerated token or a new port on their own; copying a configuration by hand stays for any other client.
 
 ### Internal

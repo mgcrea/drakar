@@ -75,6 +75,13 @@ struct SessionView: View {
         if let problem {
           Docked { ProblemBanner(message: problem, diagnostics: session.diagnostics) }
         }
+        if !session.isReadOnly, let link = item.review, let state = project.reviewState(of: item) {
+          Docked {
+            ReviewCard(
+              agent: link.agent, state: state, use: { project.useReview(item) },
+              open: { project.openReview(item) }, dismiss: { project.dismissReview(item) })
+          }
+        }
         if session.isReadOnly {
           Docked {
             ReadOnlyBanner(
@@ -104,7 +111,21 @@ struct SessionView: View {
                 session.answer(plan, PlanApproval.keepPlanning(feedback: feedback))
               },
               openPlan: session.hasLiveRules && !session.isOnRunner
-                ? { Task { await project.openPlan(item) } } : nil
+                ? { Task { await project.openPlan(item) } } : nil,
+              review: project.offersReview(for: item)
+                ? {
+                  Task {
+                    await project.review(
+                      item, with: ReviewerChoice.agent(for: session.agent), subject: .plan)
+                  }
+                } : nil,
+              reviewHelp: project.reviewRefusal(for: item, subject: .plan)
+                ?? String(
+                  localized:
+                    "Ask \(ReviewerChoice.agent(for: session.agent).name) to review this plan first"
+                ),
+              canReview: project.reviewRefusal(for: item, subject: .plan) == nil,
+              fill: item.planFeedback.flatMap { $0.planID == plan.id ? $0 : nil }
             )
             .id(plan.id)
           }
@@ -202,7 +223,16 @@ struct SessionView: View {
                   loadCommands: { project.loadSlashCommands(for: session) },
                   showDetails: { project.inspectorRequest = .session }),
                 revealCall: { call in item.reveal(call: call) }),
-              cycleMode: { SessionPills.cycle(session, account: account) },
+              review: project.offersReview(for: item) && !toMarked
+                ? ReviewControl(
+                  sessionAgent: session.agent,
+                  refusal: { project.reviewRefusal(for: item, subject: $0) },
+                  start: { agent, subject in
+                    Task { await project.review(item, with: agent, subject: subject) }
+                  })
+                : nil,
+              cycleMode: session.readsOnly
+                ? nil : { SessionPills.cycle(session, account: account) },
               commands: project.slashCommands(for: session),
               pickCommand: { command in
                 let text = "/\(command.name) "

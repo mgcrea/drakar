@@ -11,17 +11,27 @@ public enum CodexPolicy {
   }
 
   /// `thread/start` and `thread/resume`'s `approvalPolicy` and `sandbox` (a mode string).
-  public static func threadSettings(_ mode: PermissionMode) -> [String: JSONValue] {
-    let (approval, sandbox) = pair(mode)
+  /// `readsOnly`, a reviewer's, overrides the mode (`pair(readsOnly:)`).
+  public static func threadSettings(_ mode: PermissionMode, readsOnly: Bool = false)
+    -> [String: JSONValue]
+  {
+    let (approval, sandbox) = readsOnly ? readOnlyPair : pair(mode)
     return ["approvalPolicy": .string(approval), "sandbox": .string(sandbox)]
   }
 
   /// `turn/start`'s `approvalPolicy` and `sandboxPolicy` (the object form, verified
   /// 2026-10-07).
-  public static func turnSettings(_ mode: PermissionMode) -> [String: JSONValue] {
-    let (approval, sandbox) = pair(mode)
+  public static func turnSettings(_ mode: PermissionMode, readsOnly: Bool = false)
+    -> [String: JSONValue]
+  {
+    let (approval, sandbox) = readsOnly ? readOnlyPair : pair(mode)
     return ["approvalPolicy": .string(approval), "sandboxPolicy": sandboxPolicy(sandbox)]
   }
+
+  /// A reviewer's: it reads and runs what the read-only sandbox lets it, never asking
+  /// (`never` × `read-only` ran `cat` without a word, docs/codex-app-server.md), and writes
+  /// nothing.
+  private static let readOnlyPair = (approval: "never", sandbox: "read-only")
 
   /// Ask before edits asks for edits and any command not known safe; Edit automatically runs
   /// edits and sandboxed commands unasked (both verified 2026-10-06). A mode Codex has no
@@ -49,6 +59,8 @@ public enum CodexPolicy {
     switch sandbox {
     case "danger-full-access":
       .object(["type": .string("dangerFullAccess")])
+    case "read-only":
+      .object(["type": .string("readOnly"), "networkAccess": .bool(false)])
     default:
       .object([
         "type": .string("workspaceWrite"), "writableRoots": .array([]),

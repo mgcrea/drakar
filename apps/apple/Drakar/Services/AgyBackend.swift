@@ -25,8 +25,11 @@ final class AgyBackend: AgentBackend {
       start.executableOverride
       ?? AgyLaunch.locate(path: start.environment["PATH"], binary: agent.rawValue)
     folder = start.folder
+    // A reviewer runs in plan mode, both agents' own read-only one.
     let startMode: PermissionMode? =
-      if agent == .grok {
+      if start.readsOnly == true {
+        .plan
+      } else if agent == .grok {
         start.mode.flatMap {
           GrokPolicy.offeredModes(allowsBypass: start.allowsBypass).contains($0) ? $0 : nil
         }
@@ -39,7 +42,8 @@ final class AgyBackend: AgentBackend {
       mode: startMode,
       model: start.model == "default" ? nil : start.model,
       effort: start.effort,
-      version: AgyLaunch.appVersion, isGrok: agent == .grok)
+      version: AgyLaunch.appVersion, isGrok: agent == .grok,
+      readsOnly: start.readsOnly == true)
     return AgentLaunch(
       configuration: executable.map {
         AgyLaunch.configuration(

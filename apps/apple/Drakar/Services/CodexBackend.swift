@@ -28,7 +28,8 @@ final class CodexBackend: AgentBackend {
     session = CodexSession(
       cwd: start.folder.path(percentEncoded: false), resuming: start.resuming?.sessionID,
       mode: start.mode ?? .ask, model: start.model == "default" ? nil : start.model,
-      effort: start.effort, version: CodexLaunch.appVersion, name: start.name)
+      effort: start.effort, version: CodexLaunch.appVersion, name: start.name,
+      readsOnly: start.readsOnly == true)
     let configuration = executable.map {
       CodexLaunch.configuration(
         executable: $0, environment: start.environment, folder: start.folder)

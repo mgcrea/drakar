@@ -136,6 +136,8 @@ public struct CodexSession: Sendable {
   /// `item/tool/requestUserInput` requests waiting, by the id the transcript knows them by.
   private var userInputs: [String: UserInputRequest] = [:]
   private var mode: PermissionMode
+  /// A reviewer's thread: read-only whatever the mode (`CodexPolicy.readOnlyPair`).
+  private let readsOnly: Bool
   private var model: String?
   private var effort: String?
   /// A name given before the thread ran, sent once it does.
@@ -145,11 +147,12 @@ public struct CodexSession: Sendable {
   /// Codex's own (`config.toml`). `name` names the thread once it runs.
   public init(
     cwd: String, resuming: String?, mode: PermissionMode, model: String?, effort: String?,
-    version: String, name: String? = nil
+    version: String, name: String? = nil, readsOnly: Bool = false
   ) {
     self.cwd = cwd
     threadID = resuming
     self.mode = mode
+    self.readsOnly = readsOnly
     self.model = model
     self.effort = effort
     self.version = version
@@ -201,7 +204,8 @@ public struct CodexSession: Sendable {
     case .setMode(let mode):
       self.mode = mode
       for key in approvals.keys.sorted() {
-        guard let approval = approvals[key], CodexPolicy.letsThrough(approval.method, in: mode)
+        guard let approval = approvals[key],
+          !readsOnly && CodexPolicy.letsThrough(approval.method, in: mode)
         else { continue }
         approvals[key] = nil
         step.writes.append(Self.accept(approval.id))
@@ -240,7 +244,7 @@ public struct CodexSession: Sendable {
       if method == "item/commandExecution/requestApproval"
         || method == "item/fileChange/requestApproval"
       {
-        if CodexPolicy.letsThrough(method, in: mode) {
+        if !readsOnly, CodexPolicy.letsThrough(method, in: mode) {
           step.writes.append(Self.accept(id))
         } else {
           approvals[id.text] = Approval(id: id, method: method)
@@ -552,7 +556,7 @@ public struct CodexSession: Sendable {
 
   private mutating func openThread() -> JSONValue {
     isOpeningThread = true
-    var params = CodexPolicy.threadSettings(mode)
+    var params = CodexPolicy.threadSettings(mode, readsOnly: readsOnly)
     params["cwd"] = .string(cwd)
     if let model { params["model"] = .string(model) }
     guard let threadID else { return calls.make("thread/start", .object(params), for: .thread) }
@@ -563,7 +567,7 @@ public struct CodexSession: Sendable {
 
   private mutating func startTurn(_ prompt: Waiting) -> JSONValue {
     turn = .starting
-    var params = CodexPolicy.turnSettings(mode)
+    var params = CodexPolicy.turnSettings(mode, readsOnly: readsOnly)
     params["threadId"] = .string(threadID ?? "")
     params["input"] = prompt.input
     params["clientUserMessageId"] = .string(prompt.uuid)

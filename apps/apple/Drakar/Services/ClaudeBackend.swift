@@ -28,7 +28,12 @@ final class ClaudeBackend: AgentBackend {
   func launch(_ start: AgentStart) -> AgentLaunch {
     var command = command
     if let model = start.model, model != "default" { command.model = model }
-    if let mode = start.mode, mode != .ask { command.permissionMode = mode.rawValue }
+    if start.readsOnly == true {
+      // Said outright: left out, a `defaultMode` in settings.json would apply.
+      command.permissionMode = PermissionMode.ask.rawValue
+    } else if let mode = start.mode, mode != .ask {
+      command.permissionMode = mode.rawValue
+    }
     command.effort = start.effort
     command.allowsBypass = start.allowsBypass
     if let resuming = start.resuming {
@@ -37,6 +42,7 @@ final class ClaudeBackend: AgentBackend {
       command.resumeSessionAt = resuming.resumeAt
     }
     command.name = start.name
+    command.disallowedTools = start.readsOnly == true ? ClaudeCommand.writeTools : []
     let launch =
       start.runner != nil
       ? ClaudeLaunch(

@@ -117,6 +117,14 @@ final class ProjectSession: Identifiable {
   var questionFocusRequest = 0
   /// A call the agent map asked the transcript to scroll to and open.
   var revealRequest: RevealRequest?
+  /// The review this session asked for (`Project.review`), until it is used or dismissed.
+  var review: ReviewLink?
+  /// The session this one reviews, when it is a reviewer.
+  var reviewOf: ProjectSession.ID?
+  /// A review is being prepared: its history read, its folder's changes looked at.
+  var isStartingReview = false
+  /// What a review put in the waiting plan's feedback field.
+  var planFeedback: PlanFeedbackFill?
 
   func reveal(call: String) {
     revealRequest = RevealRequest(
@@ -379,6 +387,9 @@ struct StoredProject: Codable, Equatable {
   /// background previews or history finish loading. Optional so that a window stored before
   /// it existed still decodes.
   var titles: [String: String]? = nil
+  /// The reviews open between restored tabs (`StoredReview`). Optional so that a window
+  /// stored before reviews still decodes.
+  var reviews: [StoredReview]? = nil
 
   /// Nothing worth bringing back: no session, no tab, no batch, and no sort or switch chosen.
   var isEmpty: Bool {
@@ -522,7 +533,7 @@ final class Project {
   /// The batches still sending or running, one banner each.
   private(set) var fanOuts: [FanOutBatch] = []
   /// The window closed or went home: nothing it takes back or restores starts after that.
-  @ObservationIgnored private var isStopped = false
+  @ObservationIgnored private(set) var isStopped = false
   /// The batches the window was stored with, until `takeBackHeld` has the rows they need.
   @ObservationIgnored private var storedFanOuts: [StoredFanOut] = []
   /// The Run in Each Subfolder sheet, while shown.
@@ -594,6 +605,7 @@ final class Project {
       sessions.first { $0.sessionID == stored?.selected }?.id ?? sessions.first?.id
     if let selected { load(selected) }
     for item in sessions { readPreview(item) }
+    restoreReviews(stored?.reviews ?? [])
     let sidebarHasKeys = stored?.sidebarHasKeys == true
     workspace.restore(
       stored?.documents ?? [], active: stored?.activeDocument, focus: stored?.focusedPane,
@@ -819,6 +831,11 @@ final class Project {
     return item
   }
 
+  /// `item`, made by `make`, as a tab at `index`, not shown.
+  func insertSession(_ item: ProjectSession, at index: Int) {
+    sessions.insert(item, at: min(max(index, 0), sessions.count))
+  }
+
   /// Switches the selected session's agent in place when it has not started yet (no history,
   /// no process), carrying over any unsent draft so switching agents in the toolbar takes
   /// effect immediately on a fresh tab. Sessions that have already run keep their own agent.
@@ -841,6 +858,7 @@ final class Project {
   /// runner's session or one open in another process.
   func offersProviderMove(for item: ProjectSession) -> Bool {
     runner == nil && !item.session.isOnRunner && !item.session.isReadOnly
+      && !item.session.readsOnly
   }
 
   /// Why `item` cannot move to another provider right now, or nil when it can.
@@ -850,6 +868,9 @@ final class Project {
     }
     if item.session.isReadOnly {
       return String(localized: "Move or close it in the other app first.")
+    }
+    if item.session.readsOnly {
+      return String(localized: "A reviewer stays with its agent.")
     }
     if item.session.isMoving {
       return String(localized: "Moving session…")
@@ -944,6 +965,7 @@ final class Project {
       newSession.setMode(mode)
     }
     let replacement = make(newSession)
+    carryReview(from: item, to: replacement)
     replacement.earlier = earlier
     replacement.draft = item.draft
     replacement.prefill = item.prefill
@@ -1751,7 +1773,7 @@ final class Project {
   }
 
   /// Something typed or attached in `item` and not sent.
-  private func hasUnsent(_ item: ProjectSession) -> Bool {
+  func hasUnsent(_ item: ProjectSession) -> Bool {
     !item.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       || !item.attachments.isEmpty
   }
@@ -2538,6 +2560,7 @@ final class Project {
       item.dismissedAsk = row.dismissedAsk
       item.preview = row.preview
       item.restoredTitle = row.restoredTitle
+      carryReview(from: row, to: item)
       sessions[replaced] = item
       marked.remove(row.id)
       if selectedID == row.id { selectedID = item.id }
@@ -2706,6 +2729,7 @@ final class Project {
       else { return nil }
       return StoredFork(target: target, name: session.name, draft: item.draft)
     }
+    let reviews = storedReviews
     let titles = held.compactMap { item -> (String, String)? in
       guard let id = item.session.savedTarget?.sessionID, let title = item.knownTitle else {
         return nil
@@ -2725,7 +2749,8 @@ final class Project {
       movesOnAfterReply: movesOnAfterReply ? true : nil,
       fanOuts: batches.isEmpty ? nil : batches,
       pendingForks: forks.isEmpty ? nil : forks,
-      titles: titles.isEmpty ? nil : Dictionary(titles, uniquingKeysWith: { first, _ in first }))
+      titles: titles.isEmpty ? nil : Dictionary(titles, uniquingKeysWith: { first, _ in first }),
+      reviews: reviews.isEmpty ? nil : reviews)
   }
 
   /// Closes `item`'s tab once the turn a shortcut with Auto-close sent finishes cleanly,
@@ -2767,7 +2792,7 @@ final class Project {
     Attention.shared.turnEnded(item, in: self)
   }
 
-  private func make(_ session: AgentSession) -> ProjectSession {
+  func make(_ session: AgentSession) -> ProjectSession {
     if let executableOverride { session.executableOverride = executableOverride }
     session.windowFolder = folder
     session.runner = runner

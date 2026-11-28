@@ -162,6 +162,9 @@ final class AgentSession {
   /// Its files are moving to another account (`SessionMoves`): nothing is sent and no
   /// process starts, since one would resume the session where it no longer is.
   var isMoving = false
+  /// A reviewer (`ReviewLink`): it starts able to read and nothing more, whatever its mode
+  /// pill says (`AgentStart.readsOnly`).
+  var readsOnly = false
   /// The mode the process last reported: `system/init`, a `status` line, a confirmed
   /// change. Nil without a process.
   private(set) var permissionMode: String?
@@ -485,6 +488,7 @@ final class AgentSession {
     account = launch.account
     executable = launch.executable
     launchedWithBypass = meta.start.allowsBypass
+    if meta.start.readsOnly == true { readsOnly = true }
     process = ReplayTransport()
     if !historyFailed { phase = .ready }
     await replay(records)
@@ -805,6 +809,11 @@ final class AgentSession {
   }
 
   /// Moving to another provider failed because this session's process did not quit in time.
+  /// A review asked for here did not start, and why.
+  func noteNotReviewed(_ reason: String) {
+    transcript.addNotice(String(localized: "Couldn't start the review: \(reason)"))
+  }
+
   func noteNotMoved(to providerName: String) {
     transcript.addNotice(
       String(localized: "Couldn't move to \(providerName): \(agent.name) did not quit in time."))
@@ -843,6 +852,8 @@ final class AgentSession {
   /// The mode the next start passes: this session's pick, else Settings' default for its
   /// agent; Bypass only while Settings allows it.
   var startingMode: PermissionMode? {
+    // A reviewer's, whatever was picked or adopted: each agent's own read-only footing.
+    if readsOnly { return agent == .grok || agent == .agy ? .plan : .ask }
     let fallback: PermissionMode? =
       switch agent {
       case .claude: ClaudeChoice.defaultMode
@@ -880,7 +891,7 @@ final class AgentSession {
 
   /// Bypass can be picked: Settings allows it, and a running process started able to.
   var offersBypass: Bool {
-    ClaudeChoice.allowsBypass && (!isProcessRunning || launchedWithBypass)
+    !readsOnly && ClaudeChoice.allowsBypass && (!isProcessRunning || launchedWithBypass)
   }
 
   /// At once on a running process, mid-turn included; else at the next start. The
@@ -954,7 +965,8 @@ final class AgentSession {
   /// carries on in it.
   private func adopt(mode: String) {
     permissionMode = mode
-    if let known = PermissionMode(rawValue: mode) { modePick = known }
+    // A reviewer's next start keeps its read-only mode, whatever this one switched to.
+    if !readsOnly, let known = PermissionMode(rawValue: mode) { modePick = known }
   }
 
   /// The history from the transcript file, once: `--resume` continues a session but does
@@ -1331,7 +1343,7 @@ final class AgentSession {
     modelPick = pickedModel
     modePick = startingMode
     let effort = effortPick ?? (features.usesSettingsDefaults ? ClaudeChoice.defaultEffort : nil)
-    let allowsBypass = ClaudeChoice.allowsBypass
+    let allowsBypass = !readsOnly && ClaudeChoice.allowsBypass
     let start: AgentStart
     // A runner's session is started from the runner's facts, which only its connection brings,
     // and on that connection, or not at all: never on this Mac (remote sessions spec §4).
@@ -1351,7 +1363,8 @@ final class AgentSession {
       start = AgentStart(
         folder: folder, resuming: nil, environment: launch.environment,
         executableOverride: launch.executable, model: modelPick, mode: modePick, effort: effort,
-        allowsBypass: allowsBypass, name: unsentName, account: launch.account, runner: runner)
+        allowsBypass: allowsBypass, name: unsentName, account: launch.account, runner: runner,
+        readsOnly: readsOnly ? true : nil)
     } else {
       let environment = await Self.environment.value
       guard stillWanted(since: stops) else { return }
@@ -1362,7 +1375,7 @@ final class AgentSession {
         folder: folder, resuming: resuming, environment: environment,
         executableOverride: executableOverride, model: modelPick, mode: modePick, effort: effort,
         allowsBypass: allowsBypass, name: unsentName,
-        account: resuming == nil ? accountPick : nil)
+        account: resuming == nil ? accountPick : nil, readsOnly: readsOnly ? true : nil)
     }
     let launch = backend.launch(start)
     account = launch.account

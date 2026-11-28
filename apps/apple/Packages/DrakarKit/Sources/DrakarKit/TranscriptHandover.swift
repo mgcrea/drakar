@@ -27,7 +27,31 @@ public struct TranscriptHandover: Sendable, Equatable {
     to targetProvider: String,
     maxCharacters: Int = defaultMaxCharacters
   ) {
-    let parts = earlier + [(provider: sourceProvider, transcript: transcript)]
+    guard
+      let (body, heldWith) = Self.conversation(
+        of: transcript, earlier: earlier, from: sourceProvider, maxCharacters: maxCharacters)
+    else { return nil }
+    let title = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let header = [
+      "# \(title.flatMap { $0.isEmpty ? nil : $0 } ?? "Session handover")", "",
+      "Transcript of a conversation held with \(heldWith), moved to \(targetProvider).",
+    ]
+    document = header.joined(separator: "\n") + "\n\n" + body + "\n"
+    prompt = """
+      This conversation moved here from \(sourceProvider). The attached \(Self.documentName) \
+      holds its transcript so far. Read it and continue from where it ends: reply briefly that \
+      you have the context, or answer the question it ends on if that is still open.
+      """
+  }
+
+  /// `transcript` and the conversations it continues as Markdown, fitted to `maxCharacters`,
+  /// with the providers that held it ("Claude Code, then Codex"); nil when none of it is
+  /// conversation. What a handover and a review brief (`ReviewBrief`) both carry.
+  public static func conversation(
+    of transcript: Transcript, earlier: [(provider: String, transcript: Transcript)] = [],
+    from provider: String, maxCharacters: Int = defaultMaxCharacters
+  ) -> (body: String, heldWith: String)? {
+    let parts = earlier + [(provider: provider, transcript: transcript)]
     var blocks: [Block] = []
     var providers: [String] = []
     for part in parts {
@@ -41,20 +65,10 @@ public struct TranscriptHandover: Sendable, Equatable {
       blocks += partBlocks
     }
     guard !blocks.isEmpty else { return nil }
-
-    let body = Self.fittedBody(blocks, maxCharacters: max(maxCharacters, 200))
-    let title = title?.trimmingCharacters(in: .whitespacesAndNewlines)
-    let heldWith = providers.joined(separator: ", then ")
-    let header = [
-      "# \(title.flatMap { $0.isEmpty ? nil : $0 } ?? "Session handover")", "",
-      "Transcript of a conversation held with \(heldWith), moved to \(targetProvider).",
-    ]
-    document = header.joined(separator: "\n") + "\n\n" + body + "\n"
-    prompt = """
-      This conversation moved here from \(sourceProvider). The attached \(Self.documentName) \
-      holds its transcript so far. Read it and continue from where it ends: reply briefly that \
-      you have the context, or answer the question it ends on if that is still open.
-      """
+    return (
+      Self.fittedBody(blocks, maxCharacters: max(maxCharacters, 200)),
+      providers.joined(separator: ", then ")
+    )
   }
 
   private struct Block {
@@ -81,6 +95,9 @@ public struct TranscriptHandover: Sendable, Equatable {
         continue
       case .prompt where entry.attachments.contains { $0.name == documentName }:
         // A handover's own prompt: what it handed over is already here.
+        continue
+      case .prompt where entry.attachments.contains { $0.name == ReviewBrief.documentName }:
+        // A reviewer's brief: the conversation it reviewed, which is not its own.
         continue
       case .prompt(let text):
         var lines = ["## User"]

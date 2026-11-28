@@ -502,6 +502,37 @@ struct AgySessionTests {
     #expect(planUpdate.signals == [.modeAdopted("plan")])
   }
 
+  @Test func aReviewerRefusesWritesAndStaysInPlanMode() throws {
+    var session = AgySession(
+      cwd: "/p", resuming: nil, mode: .plan, model: nil, effort: nil, version: "1.4.0",
+      readsOnly: true)
+    let start = session.start()
+    _ = session.send(.prompt(input: input("Review"), uuid: "u-1"))
+    let afterInit = try answer(&session, start.writes[0], initResult)
+    _ = try answer(&session, afterInit.writes[0], sessionNewResult)
+
+    func request(_ id: String, kind: String) throws -> JSONValue {
+      try json(
+        #"{"jsonrpc":"2.0","id":"\#(id)","method":"session/request_permission","params":{"sessionId":"agy-sess-1","toolCall":{"toolCallId":"c\#(id)","kind":"\#(kind)"},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"no","name":"Reject","kind":"reject_once"}]}}"#
+      )
+    }
+    let edit = session.receive(try request("31", kind: "edit"), at: .now)
+    #expect(edit.events.isEmpty)
+    #expect(edit.writes == [AgyRPC.answer(.string("31"), result: AgyPolicy.selected("no"))])
+    // A read or a command still asks the person.
+    let run = session.receive(try request("32", kind: "execute"), at: .now)
+    #expect(run.writes.isEmpty)
+    #expect(run.events.count == 1)
+
+    let left = session.receive(
+      try json(
+        #"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"agy-sess-1","update":{"sessionUpdate":"current_mode_update","currentModeId":"default"}}}"#
+      ), at: .now)
+    #expect(left.signals.isEmpty)
+    #expect(left.writes.map { $0["method"] } == [.string("session/set_mode")])
+    #expect(left.writes.first?["params"]?["modeId"] == .string("plan"))
+  }
+
   // MARK: Compaction
 
   /// A session past `session/new`, idle, Grok's or Antigravity's.

@@ -29,6 +29,8 @@ public struct ClaudeCommand: Sendable, Equatable {
   /// The session's name (`custom-title`), for a new session or a fork: the CLI records it
   /// as `/rename` would.
   public var name: String?
+  /// `--disallowedTools`: tools the model may not call at all (a reviewer's write tools).
+  public var disallowedTools: [String] = []
   /// Appended as given, after everything else.
   public var extraArguments: [String] = []
 
@@ -43,6 +45,9 @@ public struct ClaudeCommand: Sendable, Equatable {
     self.extraArguments = extraArguments
   }
 
+  /// What a reviewer may not call: every tool that writes a file.
+  public static let writeTools = ["Edit", "Write", "MultiEdit", "NotebookEdit"]
+
   public var arguments: [String] {
     // `--verbose` is required with stream-json output; `--permission-prompt-tool stdio`
     // turns permission prompts into `can_use_tool` requests Drakar answers.
@@ -56,6 +61,10 @@ public struct ClaudeCommand: Sendable, Equatable {
     if let permissionMode { arguments += ["--permission-mode", permissionMode] }
     if let effort { arguments += ["--effort", effort] }
     if allowsBypass { arguments.append("--allow-dangerously-skip-permissions") }
+    // One argument, comma-separated: a lone `--disallowedTools` takes every word after it.
+    if !disallowedTools.isEmpty {
+      arguments.append("--disallowedTools=\(disallowedTools.joined(separator: ","))")
+    }
     // One argument, `--resume=<id>`, as the extension passes it, so an id can never be
     // read as a flag.
     if let resumeSessionID {
