@@ -61,6 +61,43 @@ struct ThemeTests {
     #expect(Theme.defaultAccent.hex == "007AFFFF")
   }
 
+  @Test func eachAgentHasItsOwnColourByDefault() {
+    withSuite { _ in
+      #expect(Theme.agentColor(.claude, dark: false) == .hex(0xD97757))
+      for dark in [false, true] {
+        let hexes = AgentKind.allCases.map { Theme.agentColor($0, dark: dark).hex }
+        #expect(Set(hexes).count == hexes.count)
+      }
+    }
+  }
+
+  @Test func readsAPickedAgentColourFromItsKey() {
+    withSuite { defaults in
+      defaults.set("AF52DE40", forKey: PreferenceKey.agentColor(.codex))
+      #expect(Theme.agentColor(.codex, dark: false) == .hex(0xAF52DE))
+      #expect(Theme.agentColor(.claude, dark: false) == .hex(0xD97757))
+    }
+  }
+
+  /// Off, the composer keeps the accent.
+  @Test func agentColoursCanBeTurnedOff() {
+    withSuite { defaults in
+      #expect(Theme.agentTint(.claude, dark: false) != nil)
+      defaults.set(false, forKey: PreferenceKey.tintsComposerByAgent)
+      #expect(Theme.agentTint(.claude, dark: false) == nil)
+    }
+  }
+
+  /// White on the brand colours; on Grok's white in a dark window, a dark glyph.
+  @Test func theSendGlyphReadsOnTheAgentColour() {
+    withSuite { _ in
+      #expect(Theme.agentTint(.claude, dark: true)?.glyph == .white)
+      #expect(Theme.agentTint(.codex, dark: true)?.glyph == .white)
+      #expect(Theme.agentTint(.grok, dark: false)?.glyph == .white)
+      #expect(Theme.agentTint(.grok, dark: true)?.glyph == .black)
+    }
+  }
+
   /// SwiftUI saves each window's sidebar width under the name of its content's type. A
   /// private type in it is named by an address every build moves ("unknown context at
   /// $1006…"), and each update then forgot the width.

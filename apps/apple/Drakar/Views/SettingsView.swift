@@ -165,6 +165,11 @@ enum PreferenceKey {
   static let defaultEffort = "drakar.defaultEffort"
   /// The accent colour, as `RRGGBBAA` hex; absent for the catalog's.
   static let accentColor = "drakar.accentColor"
+  /// Whether the composer takes its session's agent colour (`Theme.agentTint`); on unless
+  /// turned off.
+  static let tintsComposerByAgent = "drakar.tintsComposerByAgent"
+  /// An agent's composer colour, as `RRGGBBAA` hex; absent for `Theme.defaultAgentColor`.
+  static func agentColor(_ agent: AgentKind) -> String { "drakar.agentColor.\(agent.rawValue)" }
   /// Whether the editor sits left of the session; off, as the default, it opens to its right.
   static let editorLeads = "drakar.editorLeads"
   /// A launch has linked the `drakar` command once: a link removed since stays removed.
@@ -603,10 +608,11 @@ struct TranscriptPane: View {
   }
 }
 
-/// How Drakar is coloured: the accent, for now. Picking the default again forgets the key,
+/// How Drakar is coloured: the accent, and each agent's composer colour. Picking the default again forgets the key,
 /// so a later change to the default reaches everyone who never chose.
 struct ThemePane: View {
   @AppStorage(PreferenceKey.accentColor) private var accent = ""
+  @AppStorage(PreferenceKey.tintsComposerByAgent) private var tintsByAgent = true
 
   var body: some View {
     Form {
@@ -623,8 +629,44 @@ struct ThemePane: View {
           "Folders, the selected row, prominent buttons, the pane handles and the controls that take a tint."
         )
       }
+      Section {
+        Toggle("Colour the composer by agent", isOn: $tintsByAgent)
+          .accessibilityIdentifier("settings.tintsComposerByAgent")
+        ForEach(AgentKind.allCases, id: \.self) { agent in
+          AgentColorRow(agent: agent).disabled(!tintsByAgent)
+        }
+      } header: {
+        Text("Agent colours")
+      } footer: {
+        Text(
+          "The composer's outline and its Send and Stop buttons, in the colour of the agent the session runs. Off, they take the accent."
+        )
+      }
     }
     .formStyle(.grouped)
+  }
+}
+
+/// One agent's composer colour. Its own view so each row binds its own key.
+private struct AgentColorRow: View {
+  let agent: AgentKind
+  @AppStorage private var stored: String
+  @Environment(\.colorScheme) private var scheme
+
+  init(agent: AgentKind) {
+    self.agent = agent
+    _stored = AppStorage(wrappedValue: "", PreferenceKey.agentColor(agent))
+  }
+
+  var body: some View {
+    let fallback = Theme.defaultAgentColor(agent, dark: scheme == .dark)
+    SwatchColorPicker(
+      agent.name, value: SwatchColor(hex: stored) ?? fallback, default: fallback,
+      palette: Theme.accentPalette
+    ) { picked in
+      stored = picked?.hex ?? ""
+    }
+    .accessibilityIdentifier("settings.agentColor.\(agent.rawValue)")
   }
 }
 

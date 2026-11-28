@@ -20,6 +20,9 @@ struct ComposerView: View {
   let canSend: Bool
   let isRunning: Bool
   var agentName = "Claude"
+  /// Colours the focus ring and Send and Stop in the agent's own colour (`Theme.agentTint`);
+  /// nil keeps the accent.
+  var agent: AgentKind? = nil
   let context: EditorSelection?
   let pinned: [EditorSelection]
   let unpin: (EditorSelection) -> Void
@@ -72,6 +75,7 @@ struct ComposerView: View {
   @State private var pasteMonitor = PasteMonitor()
   @State private var shortcutMonitor = ComposerShortcutMonitor()
   @FocusState private var isFocused: Bool
+  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -82,7 +86,7 @@ struct ComposerView: View {
               .font(.caption)
               .padding(.horizontal, 7)
               .padding(.vertical, 3)
-              .background(Theme.accent.opacity(0.18), in: Capsule())
+              .background(.tint.opacity(0.18), in: Capsule())
           }
           .buttonStyle(.plain)
           .help("Sent to every marked session. Click to unmark them.")
@@ -169,6 +173,9 @@ struct ComposerView: View {
         .strokeBorder(isFocused ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator))
     }
     .animation(.easeOut(duration: 0.12), value: isFocused)
+    // Everything above that draws with `.tint` takes the agent's colour.
+    .tint(agentTint?.fill)
+    .environment(\.sendGlyph, agentTint?.glyph ?? .white)
     .frame(maxWidth: ConversationColumn.card)
     .padding(.horizontal, 16)
     .padding(.bottom, 8)
@@ -227,6 +234,10 @@ struct ComposerView: View {
 
   private var hasText: Bool {
     !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
+
+  private var agentTint: AgentTint? {
+    agent.flatMap { Theme.agentTint($0, dark: colorScheme == .dark) }
   }
 
   /// Something to send: text, or attachments alone.
@@ -584,12 +595,13 @@ private struct SendButtonStyle: ButtonStyle {
   private struct SendButton: View {
     let configuration: ButtonStyleConfiguration
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.sendGlyph) private var glyph
     @State private var isHovered = false
 
     var body: some View {
       configuration.label
         .font(.system(size: 12, weight: .bold))
-        .foregroundStyle(isEnabled ? AnyShapeStyle(.white) : AnyShapeStyle(.tertiary))
+        .foregroundStyle(isEnabled ? AnyShapeStyle(glyph) : AnyShapeStyle(.tertiary))
         .frame(width: 26, height: 26)
         .background(
           isEnabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary),
@@ -602,6 +614,11 @@ private struct SendButtonStyle: ButtonStyle {
         .animation(.easeOut(duration: 0.12), value: isHovered)
     }
   }
+}
+
+extension EnvironmentValues {
+  /// The glyph on Send and Stop: white on the accent, dark on a light agent colour.
+  @Entry fileprivate var sendGlyph: Color = .white
 }
 
 /// The `/` menu over the field: each command's name, what it takes, and what it does.
