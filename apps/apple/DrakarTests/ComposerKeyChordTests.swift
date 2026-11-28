@@ -41,7 +41,9 @@ struct ComposerKeyChordTests {
     #expect(recorded == ComposerKeyChord(key: "k", command: true, shift: true))
     #expect(recorded.display == "⇧⌘K")
     #expect(recorded.keyEquivalent == SwiftUI.KeyEquivalent("k"))
-    #expect(recorded.matches(try key([.command, .shift, .capsLock], code: UInt16(kVK_ANSI_K), characters: "K")))
+    #expect(
+      recorded.matches(
+        try key([.command, .shift, .capsLock], code: UInt16(kVK_ANSI_K), characters: "K")))
     #expect(!recorded.matches(try key(.command, code: UInt16(kVK_ANSI_K), characters: "k")))
   }
 

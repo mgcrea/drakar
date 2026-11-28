@@ -141,22 +141,22 @@ enum CodexTitle {
     var threadID: String?
     var answer: String?
     let cwd = configuration.currentDirectory.path(percentEncoded: false)
-    let results = try await CodexOneShot(configuration: configuration).run(
-      experimentalAPI: true,
-      completion: { method, params in
-        guard let threadID, params["threadId"]?.stringValue == threadID else { return nil }
-        if method == "item/completed", let item = params["item"],
-          item["type"]?.stringValue == "agentMessage",
-          item["phase"]?.stringValue != "commentary"
-        {
-          answer = item["text"]?.stringValue
-        }
-        guard method == "turn/completed" else { return nil }
-        guard params["turn"]?["status"]?.stringValue == "completed", let answer else {
-          return .null
-        }
-        return .string(answer)
+    let completion: (String, JSONValue) -> JSONValue? = { method, params in
+      guard let threadID, params["threadId"]?.stringValue == threadID else { return nil }
+      if method == "item/completed", let item = params["item"],
+        item["type"]?.stringValue == "agentMessage",
+        item["phase"]?.stringValue != "commentary"
+      {
+        answer = item["text"]?.stringValue
       }
+      guard method == "turn/completed" else { return nil }
+      guard params["turn"]?["status"]?.stringValue == "completed", let answer else {
+        return .null
+      }
+      return .string(answer)
+    }
+    let results = try await CodexOneShot(configuration: configuration).run(
+      experimentalAPI: true, completion: completion
     ) { previous in
       switch stage {
       case .models:

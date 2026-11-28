@@ -1179,7 +1179,8 @@ struct ProjectTests {
     let claudeTarget = target(claudeID)
     let codexTarget = ResumeTarget(
       sessionID: codexID, cwd: folder.path(percentEncoded: false), file: "",
-      accountDirectory: codexHome.path(percentEncoded: false), accountIsDefault: true, agent: .codex)
+      accountDirectory: codexHome.path(percentEncoded: false), accountIsDefault: true, agent: .codex
+    )
     let grokTarget = ResumeTarget(
       sessionID: grokID, cwd: folder.path(percentEncoded: false), file: "",
       accountDirectory: grokHome.path(percentEncoded: false), accountIsDefault: true, agent: .grok)

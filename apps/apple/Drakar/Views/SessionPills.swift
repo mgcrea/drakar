@@ -386,7 +386,8 @@ struct CachedInputLabel: View {
   let count: Int
 
   var body: some View {
-    let description = String(localized: "Cached input tokens on the last turn: \(count.formatted())")
+    let description = String(
+      localized: "Cached input tokens on the last turn: \(count.formatted())")
     Label(SessionDetailsFormat.tokens(count), systemImage: "tray")
       .monospacedDigit()
       .help(description)

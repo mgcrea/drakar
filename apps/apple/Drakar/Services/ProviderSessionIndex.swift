@@ -10,7 +10,9 @@ nonisolated enum ProviderSessionIndex {
   }
 
   /// Reads metadata for one restored session without spawning its CLI.
-  static func summary(sessionID: String, provider: String, home: URL, file: String) -> SessionSummary? {
+  static func summary(sessionID: String, provider: String, home: URL, file: String)
+    -> SessionSummary?
+  {
     switch provider {
     case "codex":
       return codexSummary(sessionID: sessionID, home: home, fallbackFile: URL(filePath: file))
@@ -64,13 +66,16 @@ nonisolated enum ProviderSessionIndex {
     }
   }
 
-  private static func codexSummary(sessionID: String, home: URL, fallbackFile: URL) -> SessionSummary? {
+  private static func codexSummary(sessionID: String, home: URL, fallbackFile: URL)
+    -> SessionSummary?
+  {
     guard let database = codexDatabase(in: home) else { return nil }
+    let bind: (OpaquePointer) -> Void = { bindText($0, 1, sessionID) }
     return read(
       database,
       "SELECT id, cwd, rollout_path, coalesce(nullif(trim(name), ''), title), updated_at FROM threads WHERE id = ?",
       fallbackSQL: "SELECT id, cwd, rollout_path, title, updated_at FROM threads WHERE id = ?",
-      bind: { bindText($0, 1, sessionID) }
+      bind: bind
     ) { row in
       let id = column(row, 0)
       let cwd = column(row, 1)
@@ -149,7 +154,8 @@ nonisolated enum ProviderSessionIndex {
       ?? metadata["session_summary"] as? String
     if requireValidCwd {
       return summary(
-        id: id, cwd: cwd, title: title, home: home, file: file, modified: modified, provider: "grok")
+        id: id, cwd: cwd, title: title, home: home, file: file, modified: modified, provider: "grok"
+      )
     }
     return restoredSummary(
       id: id, cwd: cwd, title: title, home: home, file: file, modified: modified, provider: "grok")
@@ -179,14 +185,15 @@ nonisolated enum ProviderSessionIndex {
   }
 
   private static func antigravitySummary(sessionID: String, home: URL) -> SessionSummary? {
-    read(
+    let bind: (OpaquePointer) -> Void = { bindText($0, 1, sessionID.lowercased()) }
+    return read(
       home.appending(path: "conversation_summaries.db"),
       """
       SELECT conversation_id, workspace_uris, title, preview, last_modified_time
       FROM conversation_summaries
       WHERE lower(conversation_id) = ?
       """,
-      bind: { bindText($0, 1, sessionID.lowercased()) }
+      bind: bind
     ) { row in
       let id = column(row, 0).lowercased()
       return antigravitySummary(from: row, id: id, home: home, folders: [:], requireFile: false)
