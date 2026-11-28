@@ -88,10 +88,25 @@ extension PromptCache.State {
     switch self {
     case .unknown: nil
     case .warm(let minutes): String(localized: "Prompt cache warm, about \(minutes) min left.")
-    case .expired(let idle, _):
-      String(localized: "Prompt cache likely expired (idle \(PromptCache.idle(idle))).")
+    case .expired(let idle, let tokens):
+      tokens.map {
+        String(
+          localized:
+            "Prompt cache likely expired (idle \(PromptCache.idle(idle))). Your next message will re-cache about \(PromptCache.tokens($0)) tokens."
+        )
+      } ?? String(localized: "Prompt cache likely expired (idle \(PromptCache.idle(idle))).")
     case .compacted: String(localized: "Prompt cache does not cover the compacted conversation.")
     }
+  }
+
+  /// Below this, sending a conversation again costs too little to point at.
+  public static let costlyRecacheTokens = 50_000
+
+  /// Whether the cache went cold over enough of a conversation that the next message costs
+  /// noticeably more. Not after a compaction: what is sent again then is the short summary.
+  public var isCostlyCold: Bool {
+    guard case .expired(_, let tokens?) = self else { return false }
+    return tokens >= Self.costlyRecacheTokens
   }
 
   /// What a session resumed cold says before its next message: that it will be paid for again.

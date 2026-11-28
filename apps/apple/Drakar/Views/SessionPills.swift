@@ -356,9 +356,11 @@ struct PillButtonStyle: ButtonStyle {
   }
 }
 
-/// The prompt cache, as the extension shows it: the minutes left while warm, a dimmed timer
-/// once cold, and the sentence saying which on hover. Redrawn on each minute counted from the
-/// anchor, which is when either figure changes.
+/// The prompt cache: the minutes left while warm, and once cold a timer in orange when the
+/// next message re-caches a large conversation, dimmed when it costs little (a small one, or
+/// a compacted one). The extension paints every cold timer red; red here is the context ring's
+/// critical level, and a cold cache is a cost, not a fault. The sentence saying which shows on
+/// hover. Redrawn on each minute counted from the anchor, which is when either figure changes.
 struct PromptCacheLabel: View {
   let cache: PromptCache
 
@@ -376,7 +378,8 @@ struct PromptCacheLabel: View {
         if case .warm(let minutes) = state {
           Label("\(minutes)m", systemImage: "timer").monospacedDigit()
         } else {
-          Image(systemName: "timer").foregroundStyle(.tertiary)
+          Image(systemName: "timer")
+            .foregroundStyle(state.isCostlyCold ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary))
         }
       }
       .help(state.help ?? "")

@@ -181,6 +181,25 @@ struct PromptCacheTests {
     #expect(PromptCache.State.unknown.help == nil)
   }
 
+  /// Hovering a cold timer says what the next message will send again, when known.
+  @Test func helpSaysWhatAColdCacheCosts() {
+    #expect(
+      PromptCache.State.expired(idle: 72 * 60, recacheTokens: 120_400).help
+        == "Prompt cache likely expired (idle 1h 12m). Your next message will re-cache about 120k tokens."
+    )
+  }
+
+  /// Only a cold cache over a large conversation is worth pointing at.
+  @Test func pointsAtAColdCacheOnlyWhenItCosts() {
+    #expect(PromptCache.State.expired(idle: 7200, recacheTokens: 120_000).isCostlyCold)
+    #expect(PromptCache.State.expired(idle: 7200, recacheTokens: 50_000).isCostlyCold)
+    #expect(!PromptCache.State.expired(idle: 7200, recacheTokens: 8_000).isCostlyCold)
+    #expect(!PromptCache.State.expired(idle: 7200, recacheTokens: nil).isCostlyCold)
+    #expect(!PromptCache.State.compacted.isCostlyCold)
+    #expect(!PromptCache.State.warm(minutesLeft: 3).isCostlyCold)
+    #expect(!PromptCache.State.unknown.isCostlyCold)
+  }
+
   @Test func formatsIdleTimeAsTheExtensionDoes() {
     #expect(PromptCache.idle(59) == "0m")
     #expect(PromptCache.idle(12 * 60 + 59) == "12m")

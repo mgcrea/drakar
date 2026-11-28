@@ -121,7 +121,10 @@ struct PromptCacheRow: View {
       let state = cache.state(at: context.date)
       LabeledContent("Prompt cache") {
         Text(Self.value(state, ttl: cache.ttl))
-          .foregroundStyle(state == .unknown ? .tertiary : .secondary)
+          .foregroundStyle(
+            state.isCostlyCold
+              ? AnyShapeStyle(.orange)
+              : state == .unknown ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
       }
       .help(state.help ?? "")
     }
