@@ -176,7 +176,7 @@ struct ContextPill: View {
   }
 
   private var labels: some View {
-    HStack(spacing: 6) {
+    HStack(spacing: 8) {
       if let cache = SessionPills.promptCache(of: session) {
         PromptCacheLabel(cache: cache)
       }
