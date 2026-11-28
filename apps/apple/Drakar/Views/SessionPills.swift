@@ -54,8 +54,8 @@ struct SessionPills {
       if Self.promptCache(of: session) != nil || gauge != nil {
         ContextPill(session: session, gauge: gauge, actions: contextActions)
       }
-      // Between the context and the model, as the extension has it.
       agents
+      provider
       modelMenu(models)
       let levels = Self.effortLevels(session, models: models)
       if !levels.isEmpty { effortMenu(levels) }
@@ -87,7 +87,7 @@ struct SessionPills {
     return cache
   }
 
-  @ViewBuilder var provider: some View {
+  @ViewBuilder private var provider: some View {
     if let moveProvider {
       providerMenu(moveProvider)
     }

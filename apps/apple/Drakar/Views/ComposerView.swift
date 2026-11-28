@@ -299,7 +299,6 @@ struct ComposerView: View {
         .help("Attach images or files (or paste, or drop them on the session)")
         .accessibilityIdentifier("composer.attach")
       if let pills {
-        pills.provider
         pills.model
       }
       shortcutControls
