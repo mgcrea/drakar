@@ -4,27 +4,92 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.5.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.6.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 
-## [Unreleased]
+## [1.6.0] - 2026-11-28
+
+**Reviews, worktrees and a terminal.** Have another agent review a session and send its verdict back, see a project's worktrees and branches beside its sessions, open a terminal in its folder, and follow subagents and context use from the composer.
 
 ### Added
 
+- **Ask another agent for a review.** The composer's new Review menu lists the agents: pick one and it opens a read-only session there with the conversation attached, asked to review a waiting plan, else the uncommitted changes this session made (other sessions' changes in the same folder are named as out of scope), else the last answer (or pick Work or Last Answer from its submenus). When the reviewer is done, its review goes straight back to your session, which acts on it: a waiting plan is sent back for revision, anything else is sent as a message with the review attached. Turn off Send Review Back Automatically in the menu to get a card with Use instead. A reviewer asks no more than your session does: from a session in Bypass, a Claude Code reviewer runs without prompts inside Claude Code's sandbox, which lets it write nothing in the project; Codex reviewers never ask; Grok Build and Antigravity reviewers read without asking but still ask before running a command.
+
 - **Branches pane in the project sidebar.** A collapsible Branches pane lists every worktree of the project's repository, the main checkout first and then each linked worktree wherever it lives. Each row shows the worktree's branch, how many commits it is ahead of and behind `main` (or how many are unpushed, for `main` itself), its changed files, its last commit and a dot for each session working in it. Below come the local branches with unmerged commits that no worktree has checked out. Click a worktree to see its files in Changes. Its menu starts a session there or removes the worktree, and its merged branch with it. Removal is refused while the worktree has sessions, changes, a lock, an open window or another worktree inside it. The Git pane is now called Changes, and it follows the shown session's folder, so a session in a worktree shows that worktree's changes.
 
-- **Ask another agent for a review.** The composer's new Review menu lists the agents: pick one and it opens a read-only session there with the conversation attached, asked to review a waiting plan, else the uncommitted changes, else the last answer (or pick Work or Last Answer from its submenus). When the reviewer is done, its review goes straight back to your session, which acts on it: a waiting plan is sent back for revision, anything else is sent as a message with the review attached. Turn off Send Review Back Automatically in the menu to get a card with Use instead. A reviewer asks no more than your session does: from a session in Bypass, a Claude Code reviewer runs without prompts inside Claude Code's sandbox, which lets it write nothing in the project; Codex reviewers never ask; Grok Build and Antigravity reviewers read without asking but still ask before running a command.
+- **A terminal in the project window.** ⌃`, the toolbar or View › Show Terminal opens a terminal in the project's folder, and ⌃` hides it again. Settings › Terminal sets its scrollback and bell.
+
+- **Move a conversation to another agent.** The composer's agent pill and the tab's Move to Provider menu start the conversation again at another agent, with what was said so far handed over as an attachment, and the earlier conversation shown above the new one.
+
+- **Composer shortcuts.** Settings › Composer Shortcuts keeps prompts and skills you send often as buttons beside the effort level, each with an icon, an optional keyboard shortcut, Send Immediately, and Close After the Turn. Up to four can also sit in the toolbar.
+
+- **Subagents in an agent map.** Once a session starts a subagent, the composer counts the agents at work, with a dot for the most urgent, and opens a map of the session, its agents nested by the call that started each, and its other background tasks.
+
+- **A session waiting on background work says so.** A turn that ends with a command or subagent still running no longer reads as idle: the transcript lists what it waits on, with how long each has run and a Stop, and the row and tab show a hollow ring. Until the last task ends, the session counts as working for Home, Keep Awake and closing.
+
+- **Context use in the composer.** A ring beside the prompt cache timer shows how full the context is, amber from 75 % and red from 90 %, and opens a popover with the figures, Compact, and a per-conversation choice to compact before the cache expires. Compact now works for Codex, Antigravity and Grok Build too.
+
+- **A timeline along the transcript.** A rail on the transcript's right edge marks each prompt and each agent turn, with marks for file edits, failures and questions. Click or drag to jump to a turn. View › Hide Timeline turns it off.
+
+- **Claude Code's guess at your next prompt.** With Claude Code 2.1.332 or later, the empty composer shows the prompt it expects you to send next, and Tab writes it in.
+
+- **Agent CLI versions in Settings › Models.** Each agent's row shows the installed version beside the newest its vendor publishes, and Update runs the CLI's own `update`. Reading the newest version is a new connection Drakar opens: only while Settings › Models is open, at most every 15 minutes, to the three addresses [SECURITY.md](https://github.com/mgcrea/drakar/blob/main/SECURITY.md) names, with no identifier. Grok's row asks the `grok` you installed.
+
+- **Images on tool cards.** A picture an MCP tool returns, a screenshot read from disk, or a PDF's pages show as thumbnails on the tool's card, and open in Quick Look.
+
+- **Tool cards say more while closed.** A shell call shows its first lines of output, a search its count, a refused call the reason. Cards show paths relative to the project, +/− counts for file changes, and the line range of a read.
 
 - **Configure MCP clients from Settings.** Settings › MCP Server lists Claude Code (a row per account), Codex, Grok Build, Cursor, VS Code and Antigravity CLI, and Configure writes Drakar's address and token into each one's own config, with Remove to take it back out. Configured clients follow a regenerated token or a new port on their own; copying a configuration by hand stays for any other client.
+
+- **Each conversation's cost.** Sidebar rows, the footer and the inspector show the conversation's running cost.
+
+- **Archive many sessions at once.** ⌘-click and ⇧-click mark rows of Ended or Archived, and ⌘⌫ archives the marked rows, or the previewed one before moving on to the next.
+
+- **More from the keyboard and the toolbar.** ⌥⌘← and ⌥⌘→ show the previous and next session, a project's tab counts its sessions and marks those that need you, a toolbar button opens the Skills window, and the Projects button becomes Tab Overview.
+
+- **Copy a turn.** A copy button appears beside a prompt or a reply under the pointer.
+
+- **Markdown tables** in the transcript.
+
+- **Grok Build and Antigravity catch up.** Grok Build sessions get slash commands, skills and permission modes. Antigravity and Codex questions open the question panel. Antigravity sessions show their cached input tokens. Codex sessions can be titled by a model of your choice (Settings › Models).
 
 ### Changed
 
 - **⇧⌘T reopens the last closed tab.** File › Reopen Closed Tab brings back the session tab you closed last in the window, and pressing it again goes further back, as in VS Code and the browsers. A session closed while still working is taken back from the background with its turn. File › New Project Tab moves to ⌥⌘T.
 
+- **Fork moves to the composer**, after Review, with the reason it is unavailable in its tooltip.
+
+- **A cold prompt cache shows in orange** when it expired over 50k tokens or more, since the next message costs more. Smaller or compacted conversations keep the dimmed timer.
+
+- **Clicking a thinking block toggles it and the blocks below**, leaving those above where they were. ⌥-click or the context menu expands or collapses them all.
+
+- **Usage resets show as a clock and a countdown**, with the exact date on hover.
+
+- **Changes lists files in VS Code's sections**, with icons and coloured status letters.
+
+- **A wider conversation column**, from 820 to 960 points.
+
+- **A go-ahead asked in prose counts as a question.** "I'll wait for your go-ahead" marks the session as asking, and a background task's turn no longer clears it.
+
+- **The agents' own icons** in the toolbar, pills and tabs.
+
+- **No more Claude Code version warning.** The footer and Settings no longer flag a `claude` outside a tested range.
+
+### Fixed
+
+- **A crash in the transcript.** Scrolling could make the window lay itself out again and again until macOS stopped Drakar (1.5.0).
+- **The sidebar keeps its width across updates**, and starts wider.
+- **Selecting text across paragraphs** of a reply works.
+- **Codex directives** such as `::browser-complete` show as a status line, not as text.
+- **Session history** no longer lists Antigravity's placeholder sessions, and a session without a summary is named by its first prompt.
+- **Reopened tabs keep their titles** for every agent.
+- **The usage toolbar item** is no longer cropped.
+
 ### Internal
 
 - **swift-mcp-kit 1.11.0.** The client rows are the kit's `MCPClientRow` and `MCPClientWiring`, up from 1.6.1. 1.11.0 creates a client config's staged file 0600 and makes an existing one 0600 before the swap, so the token is never readable by another user during a write.
+- **The build number comes from Git history**, so every build of a commit gets the same one.
 
 ## [1.5.0] - 2026-11-27
 

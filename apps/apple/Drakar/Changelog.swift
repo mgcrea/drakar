@@ -212,7 +212,251 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_5_0, v1_4_0, v1_3_0, v1_2_0, v1_1_0]
+  static let releases: [Release] = [v1_6_0, v1_5_0, v1_4_0, v1_3_0, v1_2_0]
+
+  // swift-format-ignore
+  private static let v1_6_0: Release = Release(
+    version: "1.6.0",
+    date: "2026-11-28",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Ask another agent for a review.",
+            body: [
+              "The composer's new Review menu lists the agents: pick one and it opens a read-only session there with the conversation attached, asked to review a waiting plan, else the uncommitted changes this session made (other sessions' changes in the same folder are named as out of scope), else the last answer (or pick Work or Last Answer from its submenus). When the reviewer is done, its review goes straight back to your session, which acts on it: a waiting plan is sent back for revision, anything else is sent as a message with the review attached. Turn off Send Review Back Automatically in the menu to get a card with Use instead. A reviewer asks no more than your session does: from a session in Bypass, a Claude Code reviewer runs without prompts inside Claude Code's sandbox, which lets it write nothing in the project; Codex reviewers never ask; Grok Build and Antigravity reviewers read without asking but still ask before running a command.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "Branches pane in the project sidebar.",
+            body: [
+              "A collapsible Branches pane lists every worktree of the project's repository, the main checkout first and then each linked worktree wherever it lives. Each row shows the worktree's branch, how many commits it is ahead of and behind `main` (or how many are unpushed, for `main` itself), its changed files, its last commit and a dot for each session working in it. Below come the local branches with unmerged commits that no worktree has checked out. Click a worktree to see its files in Changes. Its menu starts a session there or removes the worktree, and its merged branch with it. Removal is refused while the worktree has sessions, changes, a lock, an open window or another worktree inside it. The Git pane is now called Changes, and it follows the shown session's folder, so a session in a worktree shows that worktree's changes.",
+            ]),
+          Entry(
+            ordinal: 2,
+            headline: "A terminal in the project window.",
+            body: [
+              "⌃`, the toolbar or View › Show Terminal opens a terminal in the project's folder, and ⌃` hides it again. Settings › Terminal sets its scrollback and bell.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: "Move a conversation to another agent.",
+            body: [
+              "The composer's agent pill and the tab's Move to Provider menu start the conversation again at another agent, with what was said so far handed over as an attachment, and the earlier conversation shown above the new one.",
+            ]),
+          Entry(
+            ordinal: 4,
+            headline: "Composer shortcuts.",
+            body: [
+              "Settings › Composer Shortcuts keeps prompts and skills you send often as buttons beside the effort level, each with an icon, an optional keyboard shortcut, Send Immediately, and Close After the Turn. Up to four can also sit in the toolbar.",
+            ]),
+          Entry(
+            ordinal: 5,
+            headline: "Subagents in an agent map.",
+            body: [
+              "Once a session starts a subagent, the composer counts the agents at work, with a dot for the most urgent, and opens a map of the session, its agents nested by the call that started each, and its other background tasks.",
+            ]),
+          Entry(
+            ordinal: 6,
+            headline: "A session waiting on background work says so.",
+            body: [
+              "A turn that ends with a command or subagent still running no longer reads as idle: the transcript lists what it waits on, with how long each has run and a Stop, and the row and tab show a hollow ring. Until the last task ends, the session counts as working for Home, Keep Awake and closing.",
+            ]),
+          Entry(
+            ordinal: 7,
+            headline: "Context use in the composer.",
+            body: [
+              "A ring beside the prompt cache timer shows how full the context is, amber from 75 % and red from 90 %, and opens a popover with the figures, Compact, and a per-conversation choice to compact before the cache expires. Compact now works for Codex, Antigravity and Grok Build too.",
+            ]),
+          Entry(
+            ordinal: 8,
+            headline: "A timeline along the transcript.",
+            body: [
+              "A rail on the transcript's right edge marks each prompt and each agent turn, with marks for file edits, failures and questions. Click or drag to jump to a turn. View › Hide Timeline turns it off.",
+            ]),
+          Entry(
+            ordinal: 9,
+            headline: "Claude Code's guess at your next prompt.",
+            body: [
+              "With Claude Code 2.1.332 or later, the empty composer shows the prompt it expects you to send next, and Tab writes it in.",
+            ]),
+          Entry(
+            ordinal: 10,
+            headline: "Agent CLI versions in Settings › Models.",
+            body: [
+              "Each agent's row shows the installed version beside the newest its vendor publishes, and Update runs the CLI's own `update`. Reading the newest version is a new connection Drakar opens: only while Settings › Models is open, at most every 15 minutes, to the three addresses [SECURITY.md](https://github.com/mgcrea/drakar/blob/main/SECURITY.md) names, with no identifier. Grok's row asks the `grok` you installed.",
+            ]),
+          Entry(
+            ordinal: 11,
+            headline: "Images on tool cards.",
+            body: [
+              "A picture an MCP tool returns, a screenshot read from disk, or a PDF's pages show as thumbnails on the tool's card, and open in Quick Look.",
+            ]),
+          Entry(
+            ordinal: 12,
+            headline: "Tool cards say more while closed.",
+            body: [
+              "A shell call shows its first lines of output, a search its count, a refused call the reason. Cards show paths relative to the project, +/− counts for file changes, and the line range of a read.",
+            ]),
+          Entry(
+            ordinal: 13,
+            headline: "Configure MCP clients from Settings.",
+            body: [
+              "Settings › MCP Server lists Claude Code (a row per account), Codex, Grok Build, Cursor, VS Code and Antigravity CLI, and Configure writes Drakar's address and token into each one's own config, with Remove to take it back out. Configured clients follow a regenerated token or a new port on their own; copying a configuration by hand stays for any other client.",
+            ]),
+          Entry(
+            ordinal: 14,
+            headline: "Each conversation's cost.",
+            body: [
+              "Sidebar rows, the footer and the inspector show the conversation's running cost.",
+            ]),
+          Entry(
+            ordinal: 15,
+            headline: "Archive many sessions at once.",
+            body: [
+              "⌘-click and ⇧-click mark rows of Ended or Archived, and ⌘⌫ archives the marked rows, or the previewed one before moving on to the next.",
+            ]),
+          Entry(
+            ordinal: 16,
+            headline: "More from the keyboard and the toolbar.",
+            body: [
+              "⌥⌘← and ⌥⌘→ show the previous and next session, a project's tab counts its sessions and marks those that need you, a toolbar button opens the Skills window, and the Projects button becomes Tab Overview.",
+            ]),
+          Entry(
+            ordinal: 17,
+            headline: "Copy a turn.",
+            body: [
+              "A copy button appears beside a prompt or a reply under the pointer.",
+            ]),
+          Entry(
+            ordinal: 18,
+            headline: "Markdown tables",
+            body: [
+              "in the transcript.",
+            ]),
+          Entry(
+            ordinal: 19,
+            headline: "Grok Build and Antigravity catch up.",
+            body: [
+              "Grok Build sessions get slash commands, skills and permission modes. Antigravity and Codex questions open the question panel. Antigravity sessions show their cached input tokens. Codex sessions can be titled by a model of your choice (Settings › Models).",
+            ]),
+        ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 20,
+            headline: "⇧⌘T reopens the last closed tab.",
+            body: [
+              "File › Reopen Closed Tab brings back the session tab you closed last in the window, and pressing it again goes further back, as in VS Code and the browsers. A session closed while still working is taken back from the background with its turn. File › New Project Tab moves to ⌥⌘T.",
+            ]),
+          Entry(
+            ordinal: 21,
+            headline: "Fork moves to the composer",
+            body: [
+              ", after Review, with the reason it is unavailable in its tooltip.",
+            ]),
+          Entry(
+            ordinal: 22,
+            headline: "A cold prompt cache shows in orange",
+            body: [
+              "when it expired over 50k tokens or more, since the next message costs more. Smaller or compacted conversations keep the dimmed timer.",
+            ]),
+          Entry(
+            ordinal: 23,
+            headline: "Clicking a thinking block toggles it and the blocks below",
+            body: [
+              ", leaving those above where they were. ⌥-click or the context menu expands or collapses them all.",
+            ]),
+          Entry(
+            ordinal: 24,
+            headline: "Usage resets show as a clock and a countdown",
+            body: [
+              ", with the exact date on hover.",
+            ]),
+          Entry(
+            ordinal: 25,
+            headline: "Changes lists files in VS Code's sections",
+            body: [
+              ", with icons and coloured status letters.",
+            ]),
+          Entry(
+            ordinal: 26,
+            headline: "A wider conversation column",
+            body: [
+              ", from 820 to 960 points.",
+            ]),
+          Entry(
+            ordinal: 27,
+            headline: "A go-ahead asked in prose counts as a question.",
+            body: [
+              "\"I'll wait for your go-ahead\" marks the session as asking, and a background task's turn no longer clears it.",
+            ]),
+          Entry(
+            ordinal: 28,
+            headline: "The agents' own icons",
+            body: [
+              "in the toolbar, pills and tabs.",
+            ]),
+          Entry(
+            ordinal: 29,
+            headline: "No more Claude Code version warning.",
+            body: [
+              "The footer and Settings no longer flag a `claude` outside a tested range.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 30,
+            headline: "A crash in the transcript.",
+            body: [
+              "Scrolling could make the window lay itself out again and again until macOS stopped Drakar (1.5.0).",
+            ]),
+          Entry(
+            ordinal: 31,
+            headline: "The sidebar keeps its width across updates",
+            body: [
+              ", and starts wider.",
+            ]),
+          Entry(
+            ordinal: 32,
+            headline: "Selecting text across paragraphs",
+            body: [
+              "of a reply works.",
+            ]),
+          Entry(
+            ordinal: 33,
+            headline: "Codex directives",
+            body: [
+              "such as `::browser-complete` show as a status line, not as text.",
+            ]),
+          Entry(
+            ordinal: 34,
+            headline: "Session history",
+            body: [
+              "no longer lists Antigravity's placeholder sessions, and a session without a summary is named by its first prompt.",
+            ]),
+          Entry(
+            ordinal: 35,
+            headline: "Reopened tabs keep their titles",
+            body: [
+              "for every agent.",
+            ]),
+          Entry(
+            ordinal: 36,
+            headline: "The usage toolbar item",
+            body: [
+              "is no longer cropped.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_5_0: Release = Release(
@@ -467,112 +711,11 @@ nonisolated enum Changelog {
         ]),
     ])
 
-  // swift-format-ignore
-  private static let v1_1_0: Release = Release(
-    version: "1.1.0",
-    date: "2026-10-30",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "A licence, sold once.",
-            body: [
-              "Settings › Licence takes a key, starts a 30-minute trial, and links to the store. Without a key or a trial Drakar sends nothing to an agent, and everything else stays: your projects, sessions, transcripts and diffs, and a turn already running keeps going. The key is checked on your Mac, never by a server. The terms are at drakar.mgcrea.io/terms.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Rewind and fork from a prompt.",
-            body: [
-              "Hover a prompt, or right-click beside it: fork the conversation from there, rewind the files Claude changed since, or both. The rewind shows which files it would restore, and how much, before anything changes.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "Mark All Sessions.",
-            body: [
-              "Session › Mark All Sessions (⌥⌘A) marks every session in the window, from anywhere, for one prompt to all of them.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 3,
-            headline: nil,
-            body: [
-              "A fork you have not sent yet comes back after a relaunch, with its draft.",
-            ]),
-          Entry(
-            ordinal: 4,
-            headline: nil,
-            body: [
-              "A question's card takes the keyboard when its session is opened from the sidebar.",
-            ]),
-          Entry(
-            ordinal: 5,
-            headline: nil,
-            body: [
-              "A subagent sent to the background says so on its card.",
-            ]),
-          Entry(
-            ordinal: 6,
-            headline: nil,
-            body: [
-              "A rewind overtaken by a turn that starts under it says so, rather than reporting a failure.",
-            ]),
-        ]),
-    ])
-
   /// Work that is written down but not shipped.
   ///
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  // swift-format-ignore
-  private static let unreleasedRelease: Release = Release(
-    version: "Unreleased",
-    date: "",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Branches pane in the project sidebar.",
-            body: [
-              "A collapsible Branches pane lists every worktree of the project's repository, the main checkout first and then each linked worktree wherever it lives. Each row shows the worktree's branch, how many commits it is ahead of and behind `main` (or how many are unpushed, for `main` itself), its changed files, its last commit and a dot for each session working in it. Below come the local branches with unmerged commits that no worktree has checked out. Click a worktree to see its files in Changes. Its menu starts a session there or removes the worktree, and its merged branch with it. Removal is refused while the worktree has sessions, changes, a lock, an open window or another worktree inside it. The Git pane is now called Changes, and it follows the shown session's folder, so a session in a worktree shows that worktree's changes.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Ask another agent for a review.",
-            body: [
-              "The composer's new Review menu lists the agents: pick one and it opens a read-only session there with the conversation attached, asked to review a waiting plan, else the uncommitted changes, else the last answer (or pick Work or Last Answer from its submenus). When the reviewer is done, its review goes straight back to your session, which acts on it: a waiting plan is sent back for revision, anything else is sent as a message with the review attached. Turn off Send Review Back Automatically in the menu to get a card with Use instead. A reviewer asks no more than your session does: from a session in Bypass, a Claude Code reviewer runs without prompts inside Claude Code's sandbox, which lets it write nothing in the project; Codex reviewers never ask; Grok Build and Antigravity reviewers read without asking but still ask before running a command.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "Configure MCP clients from Settings.",
-            body: [
-              "Settings › MCP Server lists Claude Code (a row per account), Codex, Grok Build, Cursor, VS Code and Antigravity CLI, and Configure writes Drakar's address and token into each one's own config, with Remove to take it back out. Configured clients follow a regenerated token or a new port on their own; copying a configuration by hand stays for any other client.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 3,
-            headline: "⇧⌘T reopens the last closed tab.",
-            body: [
-              "File › Reopen Closed Tab brings back the session tab you closed last in the window, and pressing it again goes further back, as in VS Code and the browsers. A session closed while still working is taken back from the background with its turn. File › New Project Tab moves to ⌥⌘T.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  static let unreleased: Release? = unreleasedRelease
+  static let unreleased: Release? = nil
   // </generated:changelog>
 }
