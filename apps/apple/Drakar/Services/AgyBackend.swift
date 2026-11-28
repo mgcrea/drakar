@@ -43,7 +43,8 @@ final class AgyBackend: AgentBackend {
       model: start.model == "default" ? nil : start.model,
       effort: start.effort,
       version: AgyLaunch.appVersion, isGrok: agent == .grok,
-      readsOnly: start.readsOnly == true)
+      readsOnly: start.readsOnly == true,
+      readsUnasked: start.readsOnly == true && start.reviewerBypass == true)
     return AgentLaunch(
       configuration: executable.map {
         AgyLaunch.configuration(

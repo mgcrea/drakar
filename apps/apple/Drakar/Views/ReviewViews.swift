@@ -12,38 +12,33 @@ struct ReviewControl {
   let start: (AgentKind, ReviewSubject.Kind?) -> Void
 }
 
-/// Review, on the composer's toolbar: a click asks the last reviewer picked about the guessed
-/// subject; its menu picks the reviewer, or a subject to review at once.
+/// Review, on the composer's toolbar, a menu as the provider pill is: each agent reviews the
+/// guessed subject; the submenus review one subject; the last agent picked is ticked.
 struct ReviewButton: View {
   let control: ReviewControl
   @AppStorage(PreferenceKey.reviewerAgent) private var picked = ""
+  @AppStorage(PreferenceKey.reviewSendsBack) private var sendsBack = true
 
   private var reviewer: AgentKind {
     AgentKind(rawValue: picked) ?? (control.sessionAgent == .claude ? .codex : .claude)
   }
 
   var body: some View {
+    let refusal = control.refusal(nil)
     Menu {
-      Section("Reviewer") {
-        ForEach(AgentKind.allCases, id: \.self) { agent in
-          Button {
-            ReviewerChoice.remember(agent)
-          } label: {
-            if agent == reviewer {
-              Label(agent.name, systemImage: "checkmark")
-            } else {
-              Text(agent.name)
-            }
-          }
+      Section("Review with") {
+        agents(subject: nil, refused: refusal != nil)
+      }
+      Section {
+        Menu("Review Work") { agents(subject: .work, refused: control.refusal(.work) != nil) }
+        Menu("Review Last Answer") {
+          agents(subject: .answer, refused: control.refusal(.answer) != nil)
         }
       }
       Section {
-        Button("Review Work with \(reviewer.name)") { control.start(reviewer, .work) }
-          .disabled(control.refusal(.work) != nil)
-        Button("Review Last Answer with \(reviewer.name)") { control.start(reviewer, .answer) }
-          .disabled(control.refusal(.answer) != nil)
+        Toggle("Send Review Back Automatically", isOn: $sendsBack)
       }
-      if let refusal = control.refusal(nil) {
+      if let refusal {
         Divider()
         Text(refusal)
       }
@@ -51,19 +46,32 @@ struct ReviewButton: View {
       Label("Review", systemImage: "checkmark.seal")
         .labelStyle(.iconOnly)
         .pill(filled: false, horizontalPadding: 4)
-    } primaryAction: {
-      control.start(reviewer, nil)
     }
     .pillMenu()
     .help(
-      control.refusal(nil)
+      refusal
         ?? String(
           localized:
-            "Ask \(reviewer.name) to review: the uncommitted changes, else the last answer. Hold for more."
+            "Ask another agent to review: a waiting plan, else the uncommitted changes, else the last answer."
         )
     )
     .accessibilityLabel("Review")
     .accessibilityIdentifier("composer.review")
+  }
+
+  private func agents(subject: ReviewSubject.Kind?, refused: Bool) -> some View {
+    ForEach(AgentKind.allCases, id: \.self) { agent in
+      Button {
+        control.start(agent, subject)
+      } label: {
+        if agent == reviewer {
+          Label(agent.name, systemImage: "checkmark")
+        } else {
+          Text(agent.name)
+        }
+      }
+      .disabled(refused)
+    }
   }
 }
 

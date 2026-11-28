@@ -165,6 +165,9 @@ final class AgentSession {
   /// A reviewer (`ReviewLink`): it starts able to read and nothing more, whatever its mode
   /// pill says (`AgentStart.readsOnly`).
   var readsOnly = false
+  /// A reviewer started from a session in Bypass: it asks no more than its read-only footing
+  /// needs, while Settings allows Bypass (`AgentStart.reviewerBypass`).
+  var reviewerBypass = false
   /// The mode the process last reported: `system/init`, a `status` line, a confirmed
   /// change. Nil without a process.
   private(set) var permissionMode: String?
@@ -489,6 +492,7 @@ final class AgentSession {
     executable = launch.executable
     launchedWithBypass = meta.start.allowsBypass
     if meta.start.readsOnly == true { readsOnly = true }
+    if meta.start.reviewerBypass == true { reviewerBypass = true }
     process = ReplayTransport()
     if !historyFailed { phase = .ready }
     await replay(records)
@@ -1343,7 +1347,8 @@ final class AgentSession {
     modelPick = pickedModel
     modePick = startingMode
     let effort = effortPick ?? (features.usesSettingsDefaults ? ClaudeChoice.defaultEffort : nil)
-    let allowsBypass = !readsOnly && ClaudeChoice.allowsBypass
+    let allowsBypass = (!readsOnly || reviewerBypass) && ClaudeChoice.allowsBypass
+    let reviewerBypass: Bool? = readsOnly && self.reviewerBypass && allowsBypass ? true : nil
     let start: AgentStart
     // A runner's session is started from the runner's facts, which only its connection brings,
     // and on that connection, or not at all: never on this Mac (remote sessions spec §4).
@@ -1364,7 +1369,7 @@ final class AgentSession {
         folder: folder, resuming: nil, environment: launch.environment,
         executableOverride: launch.executable, model: modelPick, mode: modePick, effort: effort,
         allowsBypass: allowsBypass, name: unsentName, account: launch.account, runner: runner,
-        readsOnly: readsOnly ? true : nil)
+        readsOnly: readsOnly ? true : nil, reviewerBypass: reviewerBypass)
     } else {
       let environment = await Self.environment.value
       guard stillWanted(since: stops) else { return }
@@ -1375,7 +1380,8 @@ final class AgentSession {
         folder: folder, resuming: resuming, environment: environment,
         executableOverride: executableOverride, model: modelPick, mode: modePick, effort: effort,
         allowsBypass: allowsBypass, name: unsentName,
-        account: resuming == nil ? accountPick : nil, readsOnly: readsOnly ? true : nil)
+        account: resuming == nil ? accountPick : nil, readsOnly: readsOnly ? true : nil,
+        reviewerBypass: reviewerBypass)
     }
     let launch = backend.launch(start)
     account = launch.account

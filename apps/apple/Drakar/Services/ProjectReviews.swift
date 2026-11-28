@@ -27,6 +27,9 @@ struct StoredReview: Codable, Equatable {
   /// Nil once the link went (the origin closed or moved on): the reviewer stays read-only.
   var origin: String?
   var subject: String?
+  /// It took Bypass from its origin (`AgentSession.reviewerBypass`). Optional so that a
+  /// review stored before it still decodes.
+  var bypass: Bool?
 }
 
 /// A plan's feedback field, filled by a review: `serial` so that the same text twice fills
@@ -54,6 +57,12 @@ enum ReviewerChoice {
 
   static func remember(_ agent: AgentKind, in defaults: UserDefaults = ClaudeChoice.defaults) {
     defaults.set(agent.rawValue, forKey: PreferenceKey.reviewerAgent)
+  }
+
+  /// Whether a finished review goes back to the session that asked by itself, app-wide; on
+  /// unless turned off in the Review menu.
+  static func sendsBack(in defaults: UserDefaults = ClaudeChoice.defaults) -> Bool {
+    defaults.object(forKey: PreferenceKey.reviewSendsBack) as? Bool ?? true
   }
 }
 
@@ -164,8 +173,11 @@ extension Project {
     if let previous = reviewer(of: item), closeAsk(for: previous) == nil { closeTab(previous) }
     let reviewerSession = AgentSession(folder: session.folder, agent: agent)
     reviewerSession.readsOnly = true
-    // Both agents' read-only mode for Grok and Antigravity; Claude Code's denied tools and
-    // Codex's sandbox do the rest under Ask (`AgentStart.readsOnly`).
+    // It asks no more than the session it reviews: from one in Bypass, Claude Code runs in
+    // Bypass inside its sandbox, and Grok Build's and Antigravity's reads go unasked.
+    reviewerSession.reviewerBypass = PermissionMode(rawValue: session.shownMode) == .bypass
+    // Both agents' read-only mode for Grok and Antigravity; Claude Code's sandbox and denied
+    // tools and Codex's sandbox do the rest (`AgentStart.readsOnly`).
     reviewerSession.setMode(agent == .grok || agent == .agy ? .plan : .ask)
     reviewerSession.rename(
       to: String(localized: "Review · \(title ?? String(localized: "New session"))"))
@@ -218,9 +230,41 @@ extension Project {
     }
   }
 
+  /// A reviewer's turn ended: when its review is ready and reviews go back by themselves
+  /// (`ReviewerChoice.sendsBack`), its origin acts on it at once. A plan still waiting gets
+  /// it as Keep Planning's feedback; else it is sent, the review attached, queued behind a
+  /// turn that runs. An origin waiting on the person for something else, or that cannot be
+  /// sent to, keeps the card, for Use. True when the reviewer's tab closed.
+  @discardableResult func reviewerTurnEnded(
+    _ reviewer: ProjectSession, sendsBack: Bool = ReviewerChoice.sendsBack()
+  ) -> Bool {
+    guard sendsBack, let origin = origin(of: reviewer), let link = origin.review,
+      case .ready(let result)? = reviewState(of: origin)
+    else { return false }
+    let session = origin.session
+    let name = link.agent.name
+    if link.subject == .plan, let plan = pendingPlanRequest(of: origin) {
+      session.answer(plan, PlanApproval.keepPlanning(feedback: result.planFeedback(by: name)))
+    } else {
+      guard !session.status.isWaitingOnPerson, session.canSend || session.canQueue else {
+        return false
+      }
+      let prompt = ReviewResult.prompt(by: name, of: link.subject)
+      if let document = try? Attachment.text(
+        result.document(by: name), name: ReviewResult.documentName)
+      {
+        session.send(prompt, attachments: [document])
+      } else {
+        session.send(prompt + "\n\n" + result.text)
+      }
+    }
+    dismissReview(origin)
+    return !sessions.contains { $0.id == reviewer.id }
+  }
+
   /// Hands a finished review to `item`: into the plan's feedback field when the plan it
   /// reviewed still waits, else into the composer, the review attached, for the person to
-  /// trim and send. Never sent unasked. The reviewer's tab then goes, as Dismiss.
+  /// trim and send. The reviewer's tab then goes, as Dismiss.
   func useReview(_ item: ProjectSession) {
     guard let link = item.review, case .ready(let result)? = reviewState(of: item) else { return }
     let name = link.agent.name
@@ -264,6 +308,7 @@ extension Project {
     if let originID = row.reviewOf {
       item.reviewOf = originID
       if row.session.readsOnly { item.session.readsOnly = true }
+      if row.session.reviewerBypass { item.session.reviewerBypass = true }
       if let origin = sessions.first(where: { $0.id == originID }),
         origin.review?.reviewerID == row.id
       {
@@ -293,7 +338,8 @@ extension Project {
       let origin = origin(of: reviewer)
       return StoredReview(
         reviewer: reviewerID, origin: origin?.session.savedTarget?.sessionID,
-        subject: origin?.review?.subject.rawValue)
+        subject: origin?.review?.subject.rawValue,
+        bypass: reviewer.session.reviewerBypass ? true : nil)
     }
   }
 
@@ -305,6 +351,7 @@ extension Project {
         continue
       }
       reviewer.session.readsOnly = true
+      if stored.bypass == true { reviewer.session.reviewerBypass = true }
       guard let originID = stored.origin,
         let origin = sessions.first(where: { $0.sessionID == originID }),
         let subject = stored.subject.flatMap(ReviewSubject.Kind.init(rawValue:))

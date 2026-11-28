@@ -97,10 +97,16 @@ struct SessionPills {
 
   @ViewBuilder var mode: some View {
     if session.readsOnly {
-      // A reviewer's mode is not the person's to change: it starts read-only.
-      Label("Read only", systemImage: "lock")
+      // A reviewer's mode is not the person's to change: it starts read-only, asking no more
+      // than that needs when the session it reviews was in Bypass.
+      let bypass = session.reviewerBypass && ClaudeChoice.allowsBypass
+      Label(bypass ? "Read only · Bypass" : "Read only", systemImage: "lock")
         .pill(filled: false)
-        .help("A reviewer reads and writes nothing.")
+        .help(
+          bypass
+            ? "A reviewer reads and writes nothing. It took Bypass from the session it reviews."
+            : "A reviewer reads and writes nothing."
+        )
         .accessibilityIdentifier("composer.mode")
     } else {
       modeMenu(Self.models(for: session, account: account))

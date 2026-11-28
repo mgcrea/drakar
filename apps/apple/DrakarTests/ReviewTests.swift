@@ -153,6 +153,57 @@ struct ReviewTests {
     #expect(!project.tabs.contains { $0.id == reviewer.id })
   }
 
+  @Test func aFinishedReviewGoesBackToTheSessionByItself() async throws {
+    defer { cleanUp() }
+    let project = Project(folder: folder)
+    defer { project.stopAll() }
+    project.executableOverride = try standIn("claude", "cat > /dev/null")
+    let item = project.attach(try transcript("o4", prompt: "Add logout", answer: "Done."))
+    let reviewer = project.attach(
+      try transcript(
+        "r4", prompt: "Review it", answer: "Verdict: needs rework.\\n\\n1. [high] Crash."),
+      showing: false)
+    await item.session.loadHistory()
+    await reviewer.session.loadHistory()
+    reviewer.reviewOf = item.id
+    item.review = ReviewLink(reviewerID: reviewer.id, agent: .codex, subject: .work)
+
+    // Turned off, the card waits for Use.
+    #expect(!project.reviewerTurnEnded(reviewer, sendsBack: false))
+    #expect(item.review != nil)
+
+    #expect(project.reviewerTurnEnded(reviewer, sendsBack: true))
+    let sent = try #require(item.session.transcript.lastPrompt)
+    guard case .prompt(let text) = sent.kind else {
+      Issue.record("No review sent back")
+      return
+    }
+    #expect(text.hasPrefix("Codex reviewed the work."))
+    #expect(sent.attachments.map(\.name) == [ReviewResult.documentName])
+    #expect(item.draft.isEmpty)
+    #expect(item.review == nil)
+    #expect(!project.tabs.contains { $0.id == reviewer.id })
+  }
+
+  @Test func aReviewerTakesBypassFromItsOrigin() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      ClaudeChoice.defaults.set(true, forKey: PreferenceKey.allowsBypass)
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      project.executableOverride = try standIn("claude", "cat > /dev/null")
+      let item = project.attach(try transcript("s5", prompt: "Add logout", answer: "Done."))
+      await item.session.loadHistory()
+      item.session.setMode(.bypass)
+      let reviewer = try #require(
+        await project.review(item, with: .claude, hasChanges: { _ in false }))
+      #expect(reviewer.session.reviewerBypass)
+      // Its own pill still cannot take it out of its read-only footing.
+      #expect(reviewer.session.startingMode == .ask)
+      #expect(!reviewer.session.offersBypass)
+    }
+  }
+
   @Test func aReviewOutlivesARelaunch() async throws {
     defer { cleanUp() }
     let project = Project(folder: folder)
@@ -164,13 +215,18 @@ struct ReviewTests {
     reviewer.reviewOf = item.id
     item.review = ReviewLink(reviewerID: reviewer.id, agent: .claude, subject: .answer)
 
+    reviewer.session.reviewerBypass = true
     let stored = project.stored
-    #expect(stored.reviews == [StoredReview(reviewer: "r2", origin: "o2", subject: "answer")])
+    #expect(
+      stored.reviews == [
+        StoredReview(reviewer: "r2", origin: "o2", subject: "answer", bypass: true)
+      ])
     let restored = Project(folder: folder, restoring: stored)
     defer { restored.stopAll() }
     let origin = try #require(restored.tabs.first { $0.sessionID == "o2" })
     let again = try #require(restored.tabs.first { $0.sessionID == "r2" })
     #expect(again.session.readsOnly)
+    #expect(again.session.reviewerBypass)
     #expect(again.reviewOf == origin.id)
     #expect(origin.review == ReviewLink(reviewerID: again.id, agent: .claude, subject: .answer))
   }
@@ -220,6 +276,9 @@ struct ReviewTests {
       allowsBypass: false, readsOnly: true)
     let arguments = try #require(ClaudeBackend().launch(start).configuration?.arguments)
     #expect(arguments.contains("--disallowedTools=Edit,Write,MultiEdit,NotebookEdit"))
+    // Its Bash commands run in Claude Code's sandbox, which writes nothing in the folder.
+    let settings = try #require(arguments.firstIndex(of: "--settings").map { arguments[$0 + 1] })
+    #expect(settings.contains(#""denyWrite":["\#(folder.path(percentEncoded: false))"]"#))
     // Its mode said outright, so that no `defaultMode` in settings.json applies, and never a
     // picked one.
     var picked = start
@@ -227,10 +286,21 @@ struct ReviewTests {
     let forced = try #require(ClaudeBackend().launch(picked).configuration?.arguments)
     #expect(forced.joined(separator: " ").contains("--permission-mode default"))
     #expect(!forced.contains("bypassPermissions"))
+    // From an origin in Bypass, Bypass, Settings still allowing it; the sandbox holds.
+    var inherited = start
+    inherited.reviewerBypass = true
+    inherited.allowsBypass = true
+    let bypass = try #require(ClaudeBackend().launch(inherited).configuration?.arguments)
+    #expect(bypass.joined(separator: " ").contains("--permission-mode bypassPermissions"))
+    #expect(bypass.contains("--settings"))
+    inherited.allowsBypass = false
+    let refused = try #require(ClaudeBackend().launch(inherited).configuration?.arguments)
+    #expect(refused.joined(separator: " ").contains("--permission-mode default"))
     var plain = start
     plain.readsOnly = nil
     let others = try #require(ClaudeBackend().launch(plain).configuration?.arguments)
     #expect(!others.contains { $0.hasPrefix("--disallowedTools") })
+    #expect(!others.contains("--settings"))
     cleanUp()
   }
 }

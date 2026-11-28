@@ -115,14 +115,18 @@ public struct AgySession: Sendable {
   private var explicitMode: Bool
   /// A reviewer's: kept in plan mode, and its writes refused unasked.
   private let readsOnly: Bool
+  /// A reviewer whose origin was in Bypass: what only reads (ACP's read, search, fetch and
+  /// think kinds) runs unasked; a command still asks, since nothing keeps it from writing.
+  private let readsUnasked: Bool
   private var model: String?
   private var effort: String?
 
   public init(
     cwd: String, resuming: String?, mode: PermissionMode?, model: String?, effort: String?,
-    version: String, isGrok: Bool = false, readsOnly: Bool = false
+    version: String, isGrok: Bool = false, readsOnly: Bool = false, readsUnasked: Bool = false
   ) {
     self.readsOnly = readsOnly
+    self.readsUnasked = readsOnly && readsUnasked
     self.isGrok = isGrok
     self.cwd = cwd
     self.sessionID = resuming
@@ -135,6 +139,14 @@ public struct AgySession: Sendable {
 
   /// Why a reviewer's write was refused, as the agent reads it.
   static let reviewerRefusal = "You are reviewing: do not change any file."
+
+  /// Whether a `session/request_permission` only reads (ACP tool kinds).
+  static func onlyReads(_ params: JSONValue) -> Bool {
+    switch params["toolCall"]?["kind"]?.stringValue {
+    case "read", "search", "fetch", "think": true
+    default: false
+    }
+  }
 
   /// Whether a `session/request_permission` asks to change files (ACP tool kinds).
   static func writes(_ params: JSONValue) -> Bool {
@@ -315,7 +327,7 @@ public struct AgySession: Sendable {
               id,
               result: AgyPolicy.result(
                 .deny(message: Self.reviewerRefusal, interrupt: false), options: options)))
-        } else if AgyPolicy.letsThrough(in: mode) {
+        } else if AgyPolicy.letsThrough(in: mode) || (readsUnasked && Self.onlyReads(params)) {
           step.writes.append(AgyRPC.answer(id, result: AgyPolicy.allowOnce(options: options)))
         } else {
           approvals[id.text] = Approval(id: id, options: options)

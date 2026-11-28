@@ -2880,6 +2880,8 @@ final class Project {
   private func turnEnded(_ item: ProjectSession) {
     // A moved session has its id by the end of its first turn.
     linkEarlier(item)
+    // A reviewer whose review went back by itself is closed: nothing more to say of it.
+    if item.reviewOf != nil, reviewerTurnEnded(item) { return Attention.shared.refresh() }
     if !item.session.status.backgroundWork.isEmpty {
       item.turnEndAwaitsTasks = true
       guard item.urgency != nil else { return Attention.shared.refresh() }

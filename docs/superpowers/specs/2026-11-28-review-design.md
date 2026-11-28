@@ -7,8 +7,10 @@ read-only, and brings its answer back to the session that asked.
 ## The button
 
 - A pill on the composer's toolbar after the model cluster (`composer.review`,
-  `checkmark.seal`). A click reviews with the reviewer last picked; its menu picks the
-  reviewer (each agent, its default model) or reviews Work or Last Answer at once.
+  `checkmark.seal`), a menu as the provider pill is (changed 2026-11-28): "Review with" lists
+  every agent, the last picked ticked, each reviewing the guessed subject at its default
+  model; submenus Review Work and Review Last Answer list them again; a toggle, Send Review
+  Back Automatically (`drakar.reviewSendsBack`, on by default).
 - The default reviewer is another agent than the session's: Codex for Claude Code, Claude
   Code for the others. The last pick is kept app-wide (`drakar.reviewerAgent`).
 - Offered where Move to Provider is: this Mac's sessions, not a runner's, not one open in
@@ -34,8 +36,17 @@ answer.
   `--disallowedTools=Edit,Write,MultiEdit,NotebookEdit`; Grok Build and Antigravity in their
   plan mode, put back in it if it leaves, its edit, delete and move requests refused unasked.
   Its starting mode is forced whatever was picked or adopted (`startingMode`), and Claude
-  Code is passed `--permission-mode default` outright so no `defaultMode` in settings.json
-  applies. No Bypass, no mode pill (a fixed "Read only" one), no ⇧Tab, no provider move.
+  Code is passed `--permission-mode` outright so no `defaultMode` in settings.json applies.
+  No mode pill (a fixed "Read only" one), no ⇧Tab, no provider move.
+- It asks no more than its origin (added 2026-11-28): a Claude Code reviewer always runs with
+  Claude Code's sandbox (`ClaudeCommand.reviewerSettings`: `sandbox.enabled`,
+  `autoAllowBashIfSandboxed`, `allowUnsandboxedCommands: false`, `filesystem.denyWrite` on
+  the folder), so its Bash runs unasked and writes nothing there in any mode. From an origin
+  in Bypass (`AgentSession.reviewerBypass`, `AgentStart.reviewerBypass`, stored with the
+  review) it starts in Bypass, Settings still allowing it, and the pill reads "Read only ·
+  Bypass". Grok Build and Antigravity from Bypass let read, search, fetch and think requests
+  through; a command (`execute`) still asks, since nothing sandboxes it. Codex is unchanged:
+  `never` × `read-only` asks nothing.
 - Read-only is kept per reviewer session id (`StoredReview`, its origin optional), so a
   reviewer whose origin closed or moved on stays read-only across a relaunch; the link moves
   with a tab replaced by a provider move or taken back from the host (`carryReview`).
@@ -44,6 +55,11 @@ answer.
 
 - `ReviewState` is read from the reviewer each time: running, needs you, ready
   (`ReviewResult`, the last turn's last text), failed.
+- Sent back by itself (added 2026-11-28, `reviewerTurnEnded`): when the reviewer's turn ends
+  with a review, a plan it reviewed that still waits gets Keep Planning with the review as
+  feedback; otherwise the origin is sent `ReviewResult.prompt` with `review.md` attached,
+  queued behind a running turn. The reviewer's tab then closes, as Dismiss. An origin waiting
+  on the person for something else, or one that cannot be sent to, keeps the card.
 - A card above the session's composer shows it. Ready: the verdict and the finding count,
   with Use, Open, Dismiss. Use fills the composer with a short prompt and the review attached
   as `review.md`, never sending it; for a plan still waiting, it fills the plan's feedback
@@ -61,6 +77,8 @@ session.
 ## Live checks pending
 
 Grok Build's and Antigravity's plan modes answering with plain text rather than a plan to
-approve; Codex's read-only sandbox running `git diff`; Claude Code refusing the denied tools.
-Codex's MCP tool calls are outside its sandbox: under `never` a writing MCP server configured
-in Codex could still write (unverified).
+approve; Codex's read-only sandbox running `git diff`; Claude Code refusing the denied tools;
+Claude Code's sandbox refusing a Bash write in the folder unasked, and `git status` and
+`git diff` working with the folder read-only; the review sent back starting the origin's turn.
+MCP tool calls are outside both sandboxes: a writing MCP server could still write from a
+Codex reviewer under `never`, or a Claude Code reviewer in Bypass (unverified).

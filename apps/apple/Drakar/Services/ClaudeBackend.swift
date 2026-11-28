@@ -29,8 +29,13 @@ final class ClaudeBackend: AgentBackend {
     var command = command
     if let model = start.model, model != "default" { command.model = model }
     if start.readsOnly == true {
-      // Said outright: left out, a `defaultMode` in settings.json would apply.
-      command.permissionMode = PermissionMode.ask.rawValue
+      // Said outright: left out, a `defaultMode` in settings.json would apply. The sandbox
+      // keeps it read-only in either.
+      command.permissionMode =
+        (start.reviewerBypass == true && start.allowsBypass ? PermissionMode.bypass : .ask)
+        .rawValue
+      command.settings = ClaudeCommand.reviewerSettings(
+        folder: start.folder.path(percentEncoded: false))
     } else if let mode = start.mode, mode != .ask {
       command.permissionMode = mode.rawValue
     }

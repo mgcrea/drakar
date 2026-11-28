@@ -31,6 +31,9 @@ public struct ClaudeCommand: Sendable, Equatable {
   public var name: String?
   /// `--disallowedTools`: tools the model may not call at all (a reviewer's write tools).
   public var disallowedTools: [String] = []
+  /// `--settings`: a JSON object laid over the user's settings for this process alone (a
+  /// reviewer's sandbox, `reviewerSettings(folder:)`).
+  public var settings: String?
   /// Appended as given, after everything else.
   public var extraArguments: [String] = []
 
@@ -43,6 +46,25 @@ public struct ClaudeCommand: Sendable, Equatable {
     self.permissionMode = permissionMode
     self.includesPartialMessages = includesPartialMessages
     self.extraArguments = extraArguments
+  }
+
+  /// A reviewer's sandbox: its Bash commands run unasked inside Claude Code's sandbox, which
+  /// lets them write nowhere in `folder` (the sandbox's only writable place besides the
+  /// temporary directory) and never runs one outside it. Read-only whatever its permission
+  /// mode, so the reviewer can take its origin's (keys read from 2.1.332's settings schema:
+  /// `sandbox.filesystem.denyWrite`, `allowUnsandboxedCommands`, `autoAllowBashIfSandboxed`).
+  public static func reviewerSettings(folder: String) -> String {
+    let settings: [String: Any] = [
+      "sandbox": [
+        "enabled": true,
+        "autoAllowBashIfSandboxed": true,
+        "allowUnsandboxedCommands": false,
+        "filesystem": ["denyWrite": [folder]],
+      ]
+    ]
+    let data = try? JSONSerialization.data(
+      withJSONObject: settings, options: [.sortedKeys, .withoutEscapingSlashes])
+    return data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
   }
 
   /// What a reviewer may not call: every tool that writes a file.
@@ -65,6 +87,8 @@ public struct ClaudeCommand: Sendable, Equatable {
     if !disallowedTools.isEmpty {
       arguments.append("--disallowedTools=\(disallowedTools.joined(separator: ","))")
     }
+    // Two arguments: an object always starts with a brace, never read as a flag.
+    if let settings { arguments += ["--settings", settings] }
     // One argument, `--resume=<id>`, as the extension passes it, so an id can never be
     // read as a flag.
     if let resumeSessionID {

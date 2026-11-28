@@ -54,6 +54,10 @@ struct AgentStart: Codable, Equatable {
   /// what each agent counts as read-only, and write nothing. Optional so that a meta written
   /// before reviews still decodes.
   var readsOnly: Bool? = nil
+  /// A reviewer whose origin was in Bypass, Settings still allowing it: it asks no more than
+  /// its read-only footing needs (Claude Code in Bypass inside its sandbox, Grok Build's and
+  /// Antigravity's reads unasked). Codex's never asks anyway.
+  var reviewerBypass: Bool? = nil
 }
 
 struct AgentLaunch {

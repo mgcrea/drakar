@@ -19,6 +19,22 @@ struct ClaudeCommandTests {
     #expect(command.arguments.contains("--disallowedTools=Edit,Write,MultiEdit,NotebookEdit"))
   }
 
+  @Test func givesAReviewerASandboxThatWritesNothingInItsFolder() throws {
+    #expect(!ClaudeCommand().arguments.contains("--settings"))
+    var command = ClaudeCommand()
+    command.settings = ClaudeCommand.reviewerSettings(folder: "/p/app")
+    let arguments = command.arguments
+    let index = try #require(arguments.firstIndex(of: "--settings"))
+    let settings = try #require(
+      try JSONSerialization.jsonObject(with: Data(arguments[index + 1].utf8)) as? [String: Any])
+    let sandbox = try #require(settings["sandbox"] as? [String: Any])
+    #expect(sandbox["enabled"] as? Bool == true)
+    #expect(sandbox["autoAllowBashIfSandboxed"] as? Bool == true)
+    #expect(sandbox["allowUnsandboxedCommands"] as? Bool == false)
+    let filesystem = try #require(sandbox["filesystem"] as? [String: Any])
+    #expect(filesystem["denyWrite"] as? [String] == ["/p/app"])
+  }
+
   @Test func passesEffortWhenAsked() {
     #expect(!ClaudeCommand().arguments.contains("--effort"))
     var command = ClaudeCommand()
