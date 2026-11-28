@@ -55,6 +55,31 @@ struct GitStatusTests {
     #expect(Set(status.changes.map(\.id)).count == status.changes.count)
   }
 
+  @Test func groupsChangesIntoVSCodeSections() {
+    let records = [
+      "1 MM N... 100644 100644 100644 a b docs/both.md",
+      "1 A. N... 000000 100644 100644 a b added.swift",
+      "1 .D N... 100644 100644 000000 a b gone/old.txt",
+      "? new folder/",
+      "u UU N... 100644 100644 100644 100644 a b c conflict.swift",
+    ]
+    let status = GitStatus(
+      root: URL(filePath: "/repo"), output: Data(records.joined(separator: "\0").utf8) + Data([0]))
+    let sections = status.sections
+
+    #expect(sections.map(\.group) == [.merge, .staged, .changes])
+    #expect(sections[0].entries.map(\.letter) == ["!"])
+    #expect(sections[1].entries.map(\.change.path) == ["docs/both.md", "added.swift"])
+    #expect(sections[1].entries.map(\.letter) == ["M", "A"])
+    #expect(
+      sections[2].entries.map(\.change.path) == ["docs/both.md", "gone/old.txt", "new folder/"])
+    #expect(sections[2].entries.map(\.letter) == ["M", "D", "U"])
+    #expect(sections[2].entries.map(\.name) == ["both.md", "old.txt", "new folder"])
+    #expect(sections[2].entries.map(\.directory) == ["docs", "gone", nil])
+    let ids = sections.flatMap(\.entries).map(\.id)
+    #expect(Set(ids).count == ids.count)
+  }
+
   @Test func marksSubmodulesAndUntrackedDirectoriesAsNotOpenable() {
     let records = [
       "1 .M S.M. 160000 160000 160000 a b vendor/sub",

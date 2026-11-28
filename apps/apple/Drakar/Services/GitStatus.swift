@@ -19,10 +19,14 @@ struct GitStatus {
     var existsOnDisk: Bool { code == "DU" || code == "UD" || !code.contains("D") }
     var canOpen: Bool { !isSubmodule && !path.hasSuffix("/") && existsOnDisk }
 
+    var isConflict: Bool { ["DD", "AU", "UD", "UA", "DU", "AA", "UU"].contains(code) }
+
+    static func isChange(_ code: Character) -> Bool { "ACDMRT".contains(code) }
+
     var description: String {
+      if isConflict { return String(localized: "Merge conflict") }
       switch code {
       case "??": return String(localized: "Untracked")
-      case "DD", "AU", "UD", "UA", "DU", "AA", "UU": return String(localized: "Merge conflict")
       default:
         let staged = Self.label(code.first).map { String(localized: "Staged: \($0)") }
         let unstaged = Self.label(code.last).map { String(localized: "Unstaged: \($0)") }
@@ -40,6 +44,65 @@ struct GitStatus {
       case "T": String(localized: "Type changed")
       default: nil
       }
+    }
+  }
+
+  /// A section of the pane, in VS Code's Source Control order: conflicts, then what is
+  /// staged, then the rest. A file staged and changed again since sits in both.
+  enum Group: String, CaseIterable {
+    case merge, staged, changes
+
+    var title: String {
+      switch self {
+      case .merge: String(localized: "Merge Changes")
+      case .staged: String(localized: "Staged Changes")
+      case .changes: String(localized: "Changes")
+      }
+    }
+  }
+
+  /// One row: a change as one section shows it.
+  struct Entry: Identifiable {
+    let change: Change
+    let group: Group
+    /// VS Code's decoration letter for this side of the change: M, A, D, R, C or T; U for
+    /// untracked, ! for a conflict.
+    let letter: Character
+
+    var id: String { group.rawValue + "\u{0}" + change.id }
+    /// The file's name, without the slash Git puts after an untracked folder.
+    var name: String {
+      let trimmed = change.path.hasSuffix("/") ? String(change.path.dropLast()) : change.path
+      return trimmed.split(separator: "/").last.map(String.init) ?? trimmed
+    }
+    /// The folder it sits in, from the repository's root; nil at the root.
+    var directory: String? {
+      let trimmed = change.path.hasSuffix("/") ? String(change.path.dropLast()) : change.path
+      guard let slash = trimmed.lastIndex(of: "/") else { return nil }
+      return String(trimmed[..<slash])
+    }
+  }
+
+  /// The non-empty sections, each with its rows.
+  var sections: [(group: Group, entries: [Entry])] {
+    var byGroup: [Group: [Entry]] = [:]
+    for change in changes {
+      if change.isConflict {
+        byGroup[.merge, default: []].append(Entry(change: change, group: .merge, letter: "!"))
+      } else if change.code == "??" {
+        byGroup[.changes, default: []].append(Entry(change: change, group: .changes, letter: "U"))
+      } else {
+        if let index = change.code.first, Change.isChange(index) {
+          byGroup[.staged, default: []].append(Entry(change: change, group: .staged, letter: index))
+        }
+        if let worktree = change.code.last, change.code.count == 2, Change.isChange(worktree) {
+          byGroup[.changes, default: []].append(
+            Entry(change: change, group: .changes, letter: worktree))
+        }
+      }
+    }
+    return Group.allCases.compactMap { group in
+      byGroup[group].map { (group, $0) }
     }
   }
 

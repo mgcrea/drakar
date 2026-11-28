@@ -1,9 +1,11 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct GitPane: View {
   let workspace: Workspace
   @Binding var isCollapsed: Bool
+  @State private var collapsedGroups: Set<GitStatus.Group> = []
 
   private struct RefreshID: Equatable {
     let folder: URL
@@ -23,12 +25,7 @@ struct GitPane: View {
           !repository.changes.isEmpty
         {
           let count = Set(repository.changes.map(\.path)).count
-          Text(count, format: .number)
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 5)
-            .background(Capsule().fill(.quaternary))
-            .fixedSize()
+          CountBadge(count: count)
             .help("Changed files")
             .accessibilityLabel("Changed files")
             .accessibilityValue(count.formatted())
@@ -65,48 +62,75 @@ struct GitPane: View {
       if repository.changes.isEmpty {
         message("No changes")
       } else {
-        List(repository.changes) { change in
-          let fileURL = repository.root.appending(path: change.path)
-          let isOpen = workspace.workspacePath(for: fileURL) == workspace.active?.path
-          Button {
-            workspace.open(fileURL)
-          } label: {
-            HStack {
-              Text(change.path)
-                .lineLimit(1)
-                .truncationMode(.middle)
-              Spacer(minLength: 4)
-              Text(change.code.replacingOccurrences(of: ".", with: "–"))
-                .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
-            }
-            .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-          .disabled(!change.canOpen)
-          .listRowBackground(
-            isOpen
-              ? RoundedRectangle(cornerRadius: 5).fill(.selection).padding(.horizontal, 8)
-              : nil
-          )
-          .contextMenu {
-            if change.existsOnDisk {
-              Button("Show in Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+        List {
+          ForEach(repository.sections, id: \.group) { section in
+            Section(isExpanded: expansion(of: section.group)) {
+              ForEach(section.entries) { entry in
+                row(entry, in: repository)
               }
+            } header: {
+              HStack {
+                Text(section.group.title)
+                Spacer(minLength: 4)
+                CountBadge(count: section.entries.count)
+                  .help("\(section.entries.count) files")
+              }
+              .accessibilityIdentifier("git.section.\(section.group.rawValue)")
             }
           }
-          .help(helpText(for: change))
-          .accessibilityLabel(change.path)
-          .accessibilityValue(change.description)
         }
         .listStyle(.sidebar)
       }
     }
   }
 
-  private func helpText(for change: GitStatus.Change) -> String {
-    let title = change.originalPath.map { "\($0) → \(change.path)" } ?? change.path
+  private func expansion(of group: GitStatus.Group) -> Binding<Bool> {
+    Binding(
+      get: { !collapsedGroups.contains(group) },
+      set: { expanded in
+        if expanded { collapsedGroups.remove(group) } else { collapsedGroups.insert(group) }
+      })
+  }
+
+  private func row(_ entry: GitStatus.Entry, in repository: GitStatus) -> some View {
+    let change = entry.change
+    let fileURL = repository.root.appending(path: change.path)
+    let isOpen = workspace.workspacePath(for: fileURL) == workspace.active?.path
+    return Button {
+      workspace.open(fileURL)
+    } label: {
+      GitChangeRow(entry: entry)
+    }
+    .buttonStyle(.plain)
+    .disabled(!change.canOpen)
+    .listRowBackground(
+      isOpen
+        ? RoundedRectangle(cornerRadius: 5).fill(.selection).padding(.horizontal, 8)
+        : nil
+    )
+    .contextMenu {
+      if change.existsOnDisk {
+        Button("Show in Finder") {
+          NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+        }
+      }
+      Button("Copy Path") { copy(fileURL.path(percentEncoded: false)) }
+      Button("Copy Relative Path") { copy(change.path) }
+    }
+    .help(helpText(for: change, at: fileURL))
+    .accessibilityLabel(change.path)
+    .accessibilityValue(change.description)
+  }
+
+  private func copy(_ string: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(string, forType: .string)
+  }
+
+  /// As VS Code's: the full path, abbreviated from home, then what changed.
+  private func helpText(for change: GitStatus.Change, at fileURL: URL) -> String {
+    let path = ContentView.abbreviated(fileURL)
+    let title = change.originalPath.map { "\($0) → \(path)" } ?? path
     return change.description.isEmpty ? title : "\(title)\n\(change.description)"
   }
 
@@ -115,5 +139,98 @@ struct GitPane: View {
       .font(.callout)
       .foregroundStyle(.secondary)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+}
+
+/// A number in a capsule, as VS Code counts a section's files.
+private struct CountBadge: View {
+  let count: Int
+
+  var body: some View {
+    Text(count, format: .number)
+      .font(.caption.monospacedDigit())
+      .foregroundStyle(.secondary)
+      .padding(.horizontal, 5)
+      .background(Capsule().fill(.quaternary))
+      .fixedSize()
+  }
+}
+
+/// A changed file as VS Code's Source Control lists it: the file's icon, its name in the
+/// colour of its change, the folder it sits in quieter beside it, and the change's letter
+/// at the end.
+private struct GitChangeRow: View {
+  let entry: GitStatus.Entry
+
+  var body: some View {
+    let tint = GitDecoration.color(for: entry.letter)
+    HStack(spacing: 6) {
+      Image(nsImage: FileTypeIcon.image(for: entry.change))
+        .resizable()
+        .frame(width: 16, height: 16)
+      Text(entry.name)
+        .foregroundStyle(tint)
+        .strikethrough(entry.letter == "D", color: tint)
+        .lineLimit(1)
+        .truncationMode(.middle)
+        .layoutPriority(1)
+      if let directory = entry.directory {
+        Text(directory)
+          .font(.subheadline)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+          .truncationMode(.head)
+      }
+      Spacer(minLength: 4)
+      Text(String(entry.letter))
+        .font(.callout.monospaced().weight(.semibold))
+        .foregroundStyle(tint)
+        .frame(minWidth: 12)
+    }
+    .contentShape(Rectangle())
+  }
+}
+
+/// VS Code's Git decoration colours, its Dark Modern values in dark mode and its Light
+/// Modern ones in light.
+enum GitDecoration {
+  static func color(for letter: Character) -> Color {
+    switch letter {
+    case "M", "T": adaptive(light: 0x895503, dark: 0xE2C08D)
+    case "A", "R", "C": adaptive(light: 0x587C0C, dark: 0x81B88B)
+    case "U": adaptive(light: 0x007100, dark: 0x73C991)
+    case "D": adaptive(light: 0xAD0707, dark: 0xC74E39)
+    case "!": adaptive(light: 0xAD0707, dark: 0xE4676B)
+    default: .secondary
+    }
+  }
+
+  private static func adaptive(light: Int, dark: Int) -> Color {
+    Color(
+      nsColor: NSColor(name: nil) { appearance in
+        let hex = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        return NSColor(
+          srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+          blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+      })
+  }
+}
+
+/// The Finder's icon for a file's type, one per extension, so a list of changes looks up
+/// each type once.
+@MainActor
+enum FileTypeIcon {
+  private static var cache: [String: NSImage] = [:]
+
+  static func image(for change: GitStatus.Change) -> NSImage {
+    if change.isSubmodule || change.path.hasSuffix("/") {
+      return NSWorkspace.shared.icon(for: .folder)
+    }
+    let ext = (change.path as NSString).pathExtension.lowercased()
+    if let cached = cache[ext] { return cached }
+    let type = ext.isEmpty ? nil : UTType(filenameExtension: ext)
+    let icon = NSWorkspace.shared.icon(for: type ?? .data)
+    cache[ext] = icon
+    return icon
   }
 }
