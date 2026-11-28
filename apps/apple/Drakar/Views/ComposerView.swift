@@ -362,13 +362,13 @@ struct ComposerView: View {
           }
         }
       } label: {
-        Label("Composer Shortcuts", systemImage: "bolt")
+        Label("Shortcuts", systemImage: "bolt")
           .labelStyle(.iconOnly)
           .pill(filled: false, horizontalPadding: Self.toolbarIconPadding)
       }
       .pillMenu()
-      .help("Composer Shortcuts")
-      .accessibilityLabel("Composer Shortcuts")
+      .help("Shortcuts")
+      .accessibilityLabel("Shortcuts")
       .disabled(!canInsertShortcut)
     }
     ForEach(pinned) { shortcut in

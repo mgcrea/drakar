@@ -175,7 +175,7 @@ enum ComposerToolbarPins {
   }
 }
 
-struct ComposerShortcutsPane: View {
+struct ShortcutsPane: View {
   @AppStorage(PreferenceKey.composerShortcuts) private var data = Data()
   @AppStorage(PreferenceKey.favoriteComposerShortcut) private var toolbarPins = ""
   private let skills = SkillsManager.shared
@@ -349,7 +349,7 @@ private struct ShortcutIconPicker: View {
 
   private var symbolTitle: String {
     guard let symbol else { return String(localized: "None") }
-    return ComposerShortcutsPane.presetIcons.first { $0.symbol == symbol }?.name ?? symbol
+    return ShortcutsPane.presetIcons.first { $0.symbol == symbol }?.name ?? symbol
   }
 
   var body: some View {
@@ -389,7 +389,7 @@ private struct ShortcutIconGrid: View {
 
   private var cells: [(symbol: String?, title: String)] {
     [(nil, String(localized: "None"))]
-      + ComposerShortcutsPane.presetIcons.map { (symbol: $0.symbol, title: $0.name) }
+      + ShortcutsPane.presetIcons.map { (symbol: $0.symbol, title: $0.name) }
   }
 
   var body: some View {

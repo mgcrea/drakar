@@ -6,7 +6,7 @@ import SwiftUI
 
 /// The panes, in three sections, as Cupertino and Armada draw them.
 ///
-/// The first is how sessions behave: General, Agents, Composer Shortcuts, Transcript, Terminal, Theme, Attention, then
+/// The first is how sessions behave: General, Agents, Shortcuts, Transcript, Terminal, Theme, Attention, then
 /// Runner, which says where they may run, and MCP Server, which says what an agent on this Mac
 /// may do with them.
 ///
@@ -24,7 +24,9 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
   /// Shipped as Models: the raw value is the stored pane and the accessibility identifier, so it
   /// stays.
   case agents = "models"
-  case composerShortcuts
+  /// Shipped as Composer Shortcuts: the raw value is the stored pane and the accessibility
+  /// identifier, so it stays.
+  case shortcuts = "composerShortcuts"
   case transcript
   case terminal
   case theme
@@ -40,7 +42,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
     switch self {
     case .general: "General"
     case .agents: "Agents"
-    case .composerShortcuts: "Composer Shortcuts"
+    case .shortcuts: "Shortcuts"
     case .transcript: "Transcript"
     case .terminal: "Terminal"
     case .theme: "Theme"
@@ -58,7 +60,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
     switch self {
     case .general: "gearshape"
     case .agents: "person.2"
-    case .composerShortcuts: "bolt"
+    case .shortcuts: "bolt"
     case .transcript: "text.bubble"
     case .terminal: "terminal"
     case .theme: "paintpalette"
@@ -74,7 +76,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
 
   var group: SettingsPaneGroup {
     switch self {
-    case .general, .agents, .composerShortcuts, .transcript, .terminal, .theme, .attention, .runner,
+    case .general, .agents, .shortcuts, .transcript, .terminal, .theme, .attention, .runner,
       .mcp:
       .configuration
     case .whatsNew, .updates, .about: .information
@@ -491,7 +493,7 @@ struct SettingsView: View {
       switch pane {
       case .general: GeneralPane()
       case .agents: AgentsSettingsPane()
-      case .composerShortcuts: ComposerShortcutsPane()
+      case .shortcuts: ShortcutsPane()
       case .transcript: TranscriptPane()
       case .terminal: TerminalSettingsPane()
       case .theme: ThemePane()
