@@ -45,7 +45,10 @@ extension View {
   func themed() -> some View { modifier(ThemedRoot()) }
 }
 
-private struct ThemedRoot: ViewModifier {
+/// Not `private`: SwiftUI keys the windows' saved sidebar widths by the content's type
+/// name, and a private type's name carries its address ("unknown context at $1006…"),
+/// which every build moves, so each update forgot the width.
+struct ThemedRoot: ViewModifier {
   func body(content: Content) -> some View {
     content.tint(Theme.tint)
   }

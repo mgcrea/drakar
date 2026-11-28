@@ -1,5 +1,6 @@
 import Foundation
 import SupportKitSettings
+import SwiftUI
 import Testing
 
 @testable import Drakar
@@ -58,5 +59,13 @@ struct ThemeTests {
   /// untouched one look the same.
   @Test func defaultsToTheCatalogsAccent() {
     #expect(Theme.defaultAccent.hex == "007AFFFF")
+  }
+
+  /// SwiftUI saves each window's sidebar width under the name of its content's type. A
+  /// private type in it is named by an address every build moves ("unknown context at
+  /// $1006…"), and each update then forgot the width.
+  @Test func theWindowContentHasAStableTypeName() {
+    let name = String(reflecting: ModifiedContent<ContentView, ThemedRoot>.self)
+    #expect(!name.contains("unknown context"))
   }
 }

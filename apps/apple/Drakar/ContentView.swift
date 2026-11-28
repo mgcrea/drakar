@@ -62,7 +62,7 @@ struct ContentView: View {
     let workspace = project.workspace
     return NavigationSplitView {
       ProjectSidebar(project: project)
-        .navigationSplitViewColumnWidth(min: 200, ideal: 240)
+        .navigationSplitViewColumnWidth(min: 200, ideal: 280)
         // The split view's own edge is half a point to aim at.
         .background(ColumnSash(edge: .trailing))
     } detail: {
