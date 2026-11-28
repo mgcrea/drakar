@@ -10,6 +10,10 @@
  * claim about someone else's product, so re-check them with each brief and drop
  * a column rather than leave it stale.
  *
+ * Drakar's column names all four agents it runs (config.ts AGENTS); the
+ * account line stays Claude Code's, the one agent whose several accounts Drakar
+ * reads.
+ *
  * Not a "versus" table with ticks and crosses. The two other apps are good at
  * what they are for; the point is only what each one runs.
  */
@@ -45,9 +49,9 @@ const COLUMNS = [
   },
   {
     name: "Drakar",
-    runs: "The claude and codex you installed",
+    runs: "The claude, codex, grok and agy you installed",
     lines: [
-      "Over their own protocols, stream-json and app-server, the way the VS Code extension drives claude",
+      "Over their own protocols, stream-json, app-server and ACP, the way the VS Code extension drives claude",
       "Reads ~/.claude and every ~/.claude-* account as they are; nothing is imported or synced",
       "Sessions from your terminal and VS Code show in the sidebar, and can move into the window",
     ],
@@ -64,11 +68,11 @@ const COLUMNS = [
       heading="Nothing to import. Nothing to sync. Nothing bundled."
       class="mb-0!"
     >
-      Drakar ships no agent. It runs the <code class="font-mono text-[0.9em] text-fg">claude</code> you
-      installed (Settings › Agents picks which, when you have several) and talks to it the way
-      Anthropic's own VS Code extension does. Your settings, skills, hooks, MCP servers and transcripts stay exactly
-      where Claude Code keeps them, and a session you start in Drakar is one you can resume from a
-      terminal.
+      Drakar ships no agent. It runs the Claude Code, Codex, Grok Build and Antigravity CLIs you
+      installed (Settings › Agents picks which, when you have several), and talks to
+      <code class="font-mono text-[0.9em] text-fg">claude</code> the way Anthropic's own VS Code
+      extension does. Each agent's settings, skills, hooks, MCP servers and transcripts stay exactly
+      where it keeps them, and a session you start in Drakar is one you can resume from a terminal.
     </SectionHeader>
 
     <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">

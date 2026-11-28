@@ -1,4 +1,5 @@
 ---
+import Agents from "../components/Agents.astro";
 import Conversation from "../components/Conversation.astro";
 import Cta from "../components/Cta.astro";
 import Editor from "../components/Editor.astro";
@@ -79,15 +80,16 @@ const schema = {
 ---
 
 {/*
-  The order is the argument: what it looks like, what it runs, what the
-  conversation does, the editor, many sessions, what it connects to, and only
-  then the price.
+  The order is the argument: what it looks like, what its agents do together,
+  what it runs, what the conversation does, the editor, many sessions, what it
+  connects to, and only then the price.
 */}
 <Layout schema={[organizationSchema, websiteSchema, schema]}>
   <Nav />
   <main id="main" tabindex="-1">
     <Hero />
     <Marquee />
+    <Agents />
     <Yours />
     <Conversation />
     <Editor />
