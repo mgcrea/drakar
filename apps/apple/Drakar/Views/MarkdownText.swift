@@ -218,7 +218,7 @@ struct MarkdownText: NSViewRepresentable {
           ])
         result.append(rule)
 
-      case .code, .table:
+      case .code, .table, .directive:
         break
       }
     }

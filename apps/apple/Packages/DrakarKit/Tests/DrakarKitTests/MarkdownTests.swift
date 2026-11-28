@@ -105,4 +105,23 @@ struct MarkdownTests {
     #expect(MarkdownBlock.parse("- - -") == [.rule])
     #expect(MarkdownBlock.parse("-x") == [.paragraph("-x")])
   }
+
+  /// Codex closes a computer-use task with a commentary message holding only this marker.
+  @Test func readsCodexDirectives() {
+    #expect(
+      MarkdownBlock.parse(
+        "::browser-complete{title=\"Encountered missing UI permissions\"}\n\nWhich one?") == [
+          .directive(
+            name: "browser-complete", attributes: ["title": "Encountered missing UI permissions"]),
+          .paragraph("Which one?"),
+        ])
+    #expect(
+      MarkdownBlock.parse(#"::git-stage{cwd="/tmp/a b" all quoted='it\'s'}"#) == [
+        .directive(name: "git-stage", attributes: ["cwd": "/tmp/a b", "all": "", "quoted": "it's"])
+      ])
+    // Not a directive: no braces, text after them, an unclosed quote, a C++ scope.
+    for text in ["::browser-complete", "::a{b} c", #"::a{title="x}"#, "::std::move(x)"] {
+      #expect(MarkdownBlock.parse(text) == [.paragraph(text)])
+    }
+  }
 }

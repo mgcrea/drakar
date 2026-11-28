@@ -18,6 +18,10 @@ public enum MarkdownBlock: Sendable, Equatable {
   case quote(String)
   case table(header: [String], alignments: [TableAlignment], rows: [[String]])
   case rule
+  /// A leaf directive alone on its line, `::name{key="value"}`: the Codex app's markers
+  /// for its own UI (`::browser-complete{title="…"}` ends a computer-use task), which other
+  /// clients would otherwise print as written.
+  case directive(name: String, attributes: [String: String])
 
   public enum TableAlignment: Sendable, Equatable {
     case leading, center, trailing
@@ -59,6 +63,9 @@ private struct Parser {
       fence = (info.isEmpty ? nil : info, [])
     } else if trimmed.isEmpty {
       flush()
+    } else if let directive = Self.directive(trimmed) {
+      flush()
+      blocks.append(directive)
     } else if let heading = Self.heading(trimmed) {
       flush()
       blocks.append(heading)
@@ -178,6 +185,54 @@ private struct Parser {
     let rest = line.dropFirst(hashes)
     guard rest.first == " " else { return nil }
     return .heading(level: hashes, text: rest.trimmingCharacters(in: .whitespaces))
+  }
+
+  /// `::name{attributes}`, the attributes `key="value"`, `key='value'`, `key=value` or a
+  /// bare `key`. Braces are required, so prose such as `::std` stays a paragraph.
+  static func directive(_ line: Substring) -> MarkdownBlock? {
+    var rest = line.trimmingCharacters(in: .whitespaces)[...]
+    guard rest.hasPrefix("::") else { return nil }
+    rest = rest.dropFirst(2)
+    let name = rest.prefix { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+    guard let first = name.first, first.isLetter, rest.dropFirst(name.count).first == "{",
+      rest.last == "}"
+    else { return nil }
+    var body = rest.dropFirst(name.count + 1).dropLast()
+    var attributes: [String: String] = [:]
+    while true {
+      body = body.drop { $0 == " " || $0 == "\t" }
+      guard !body.isEmpty else { break }
+      let key = body.prefix { !$0.isWhitespace && $0 != "=" }
+      guard !key.isEmpty else { return nil }
+      body = body.dropFirst(key.count)
+      guard body.first == "=" else {
+        attributes[String(key)] = ""
+        continue
+      }
+      body = body.dropFirst()
+      if let quote = body.first, quote == "\"" || quote == "'" {
+        body = body.dropFirst()
+        var value = ""
+        var closed = false
+        while let character = body.popFirst() {
+          if character == "\\", let next = body.popFirst() {
+            value.append(next)
+          } else if character == quote {
+            closed = true
+            break
+          } else {
+            value.append(character)
+          }
+        }
+        guard closed else { return nil }
+        attributes[String(key)] = value
+      } else {
+        let value = body.prefix { !$0.isWhitespace }
+        body = body.dropFirst(value.count)
+        attributes[String(key)] = String(value)
+      }
+    }
+    return .directive(name: String(name), attributes: attributes)
   }
 
   static func isRule(_ line: Substring) -> Bool {

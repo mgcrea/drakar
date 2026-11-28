@@ -17,6 +17,8 @@ struct MarkdownView: View {
           CodeBlock(text: code)
         case .table(let header, let alignments, let rows):
           TableBlockView(header: header, alignments: alignments, rows: rows)
+        case .directive(let name, let attributes):
+          DirectiveView(name: name, attributes: attributes)
         }
       }
     }
@@ -28,6 +30,7 @@ enum MarkdownSection: Equatable {
   case prose([MarkdownBlock])
   case code(String)
   case table(header: [String], alignments: [MarkdownBlock.TableAlignment], rows: [[String]])
+  case directive(name: String, attributes: [String: String])
 
   /// Merges consecutive prose blocks (headings, paragraphs, lists, quotes, rules) into one
   /// selectable surface while keeping code blocks and tables separate.
@@ -49,12 +52,37 @@ enum MarkdownSection: Equatable {
       case .table(let header, let alignments, let rows):
         flushProse()
         sections.append(.table(header: header, alignments: alignments, rows: rows))
+      case .directive(let name, let attributes):
+        flushProse()
+        sections.append(.directive(name: name, attributes: attributes))
       case .heading, .paragraph, .listItem, .quote, .rule:
         prose.append(block)
       }
     }
     flushProse()
     return sections
+  }
+}
+
+/// A Codex app directive (`::browser-complete{title="…"}`) as the quiet line that app
+/// shows for it, its title or, without one, its name in words.
+private struct DirectiveView: View {
+  let name: String
+  let attributes: [String: String]
+
+  var body: some View {
+    Label {
+      Text(attributes["title"].flatMap { $0.isEmpty ? nil : $0 } ?? humanizedName)
+    } icon: {
+      Image(systemName: name == "browser-complete" ? "cursorarrow.click.2" : "sparkle")
+    }
+    .font(.callout)
+    .foregroundStyle(.secondary)
+  }
+
+  private var humanizedName: String {
+    let words = name.split { $0 == "-" || $0 == "_" }.joined(separator: " ")
+    return words.prefix(1).uppercased() + words.dropFirst()
   }
 }
 
