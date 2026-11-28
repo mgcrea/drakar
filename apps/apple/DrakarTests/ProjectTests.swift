@@ -120,9 +120,11 @@ struct ProjectTests {
   /// Nothing to copy before the first finished turn, and nothing whole during one.
   @Test func onlyASessionWithATranscriptAndNoTurnRunningForks() throws {
     let project = Project(folder: folder)
-    let fresh = project.newSession()
+    let fresh = project.newSession(agent: .claude)
     #expect(!project.canFork(fresh))
     #expect(!project.canForkSelected)
+    #expect(project.offersFork(fresh))
+    #expect(project.forkRefusal(for: fresh) == "Nothing to fork until the first turn ends")
     project.forkSelected()
     #expect(project.sessions.count == 1)
 
@@ -133,9 +135,11 @@ struct ProjectTests {
     let attached = project.attach(target("a"))
     defer { project.stopAll() }
     #expect(project.canForkSelected)
+    #expect(project.forkRefusal(for: attached) == nil)
     attached.session.send("hello")
     #expect(attached.session.transcript.isRunning)
     #expect(!project.canForkSelected)
+    #expect(project.forkRefusal(for: attached) == "Fork once this turn ends (⇧⌘D)")
   }
 
   @Test func forkingTheSelectedSessionShowsTheCopy() {

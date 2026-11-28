@@ -88,8 +88,7 @@ struct SessionView: View {
               text: readOnlyText, host: host,
               takeOver: project.canTakeOver(item)
                 ? { Handoff.takeOver.run(item, in: project) } : nil,
-              fork: session.features.forks && !session.isOnRunner
-                ? { project.fork(item) } : nil,
+              fork: project.offersFork(item) ? { project.fork(item) } : nil,
               // Another Drakar's process is never taken from it.
               moveHere: elsewhereSummary.flatMap { summary in
                 summary.live == nil || session.heldElsewhere != nil
@@ -230,6 +229,10 @@ struct SessionView: View {
                   start: { agent, subject in
                     Task { await project.review(item, with: agent, subject: subject) }
                   })
+                : nil,
+              fork: project.offersFork(item) && !toMarked
+                ? ForkControl(
+                  refusal: project.forkRefusal(for: item), fork: { project.fork(item) })
                 : nil,
               cycleMode: session.readsOnly
                 ? nil : { SessionPills.cycle(session, account: account) },

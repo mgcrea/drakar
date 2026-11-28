@@ -24,9 +24,7 @@ struct SessionMenu: View {
     Button("Rename…") { RenameSessionPrompt.run(for: item) }
       .disabled(!project.canRename(item))
     // Hidden for an agent that cannot fork (Codex), disabled while a turn runs.
-    if item.session.features.forks, !item.session.isOnRunner,
-      (item.session.resuming ?? item.session.savedTarget) != nil
-    {
+    if project.offersFork(item), (item.session.resuming ?? item.session.savedTarget) != nil {
       Button("Fork a Copy") { project.fork(item) }
         .disabled(!project.canFork(item))
     }

@@ -1853,11 +1853,27 @@ final class Project {
     hasForkableTranscript(item) && !item.session.status.isRunning
   }
 
-  /// Never a runner session's: its transcript is on the runner, and nothing forks there in v1
-  /// (remote sessions spec §4).
-  private func hasForkableTranscript(_ item: ProjectSession) -> Bool {
+  /// Whether `item`'s agent forks at all, so that a Fork control shows for it, disabled until
+  /// `canFork`. Never a runner session's: its transcript is on the runner, and nothing forks
+  /// there in v1 (remote sessions spec §4).
+  func offersFork(_ item: ProjectSession) -> Bool {
     item.session.features.forks && !item.session.isOnRunner
-      && (item.session.resuming ?? item.session.savedTarget) != nil
+  }
+
+  /// Why `item`, offered a fork, can't be forked now, for the Fork control's tooltip; nil
+  /// when it can.
+  func forkRefusal(for item: ProjectSession) -> String? {
+    if !hasForkableTranscript(item) {
+      return String(localized: "Nothing to fork until the first turn ends")
+    }
+    if item.session.status.isRunning {
+      return String(localized: "Fork once this turn ends (⇧⌘D)")
+    }
+    return nil
+  }
+
+  private func hasForkableTranscript(_ item: ProjectSession) -> Bool {
+    offersFork(item) && (item.session.resuming ?? item.session.savedTarget) != nil
   }
 
   var canForkSelected: Bool { selected.map(canFork) ?? false }
