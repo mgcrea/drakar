@@ -118,7 +118,7 @@ struct GitStatus {
 
   static func read(in folder: URL) async -> Result {
     do {
-      let location = try await run(["rev-parse", "--show-toplevel"], in: folder)
+      let location = try await Git.run(["rev-parse", "--show-toplevel"], in: folder)
       if location.status != 0 {
         let error = String(decoding: location.errors, as: UTF8.self)
         return error.hasPrefix("fatal: not a git repository") ? .noRepository : .unavailable
@@ -130,24 +130,13 @@ struct GitStatus {
         filePath: String(decoding: rawRoot, as: UTF8.self),
         directoryHint: .isDirectory)
       try Task.checkCancellation()
-      let status = try await run(
+      let status = try await Git.run(
         ["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"], in: root)
       guard status.status == 0 else { return .unavailable }
       return .repository(GitStatus(root: root, output: status.output))
     } catch {
       return .unavailable
     }
-  }
-
-  private static func run(_ arguments: [String], in folder: URL) async throws
-    -> ProcessRunner.Output
-  {
-    var environment = ProcessInfo.processInfo.environment
-    environment["LC_ALL"] = "C"
-    return try await ProcessRunner.run(
-      URL(filePath: "/usr/bin/git"),
-      ["--no-optional-locks", "-c", "core.fsmonitor=false"] + arguments,
-      environment: environment, currentDirectory: folder, timeout: .seconds(8))
   }
 
   init(root: URL, output: Data) {
@@ -192,5 +181,20 @@ struct GitStatus {
     }
     branch = head == "(detached)" ? commit.map { String($0.prefix(7)) } : head
     self.changes = changes
+  }
+}
+
+/// `git` as the sidebar's panes run it: no index lock taken, no fsmonitor started, C locale
+/// for messages read back.
+enum Git {
+  static func run(
+    _ arguments: [String], in folder: URL, timeout: Duration = .seconds(8)
+  ) async throws -> ProcessRunner.Output {
+    var environment = ProcessInfo.processInfo.environment
+    environment["LC_ALL"] = "C"
+    return try await ProcessRunner.run(
+      URL(filePath: "/usr/bin/git"),
+      ["--no-optional-locks", "-c", "core.fsmonitor=false"] + arguments,
+      environment: environment, currentDirectory: folder, timeout: timeout)
   }
 }

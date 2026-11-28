@@ -542,12 +542,18 @@ nonisolated enum Changelog {
         entries: [
           Entry(
             ordinal: 0,
-            headline: "Ask another agent for a review.",
+            headline: "Branches pane in the project sidebar.",
             body: [
-              "The composer's new Review button opens a read-only session at another agent (Codex for a Claude Code session, Claude Code otherwise, or the one you last picked) with the conversation attached, and asks it to review the uncommitted changes, else the last answer. A plan waiting for approval gets a Review Plan button of its own. When the reviewer is done, a card above the composer shows its verdict: Use puts the review in the composer to trim and send, or in the plan's feedback field.",
+              "A collapsible Branches pane lists every worktree of the project's repository, the main checkout first and then each linked worktree wherever it lives. Each row shows the worktree's branch, how many commits it is ahead of and behind `main` (or how many are unpushed, for `main` itself), its changed files, its last commit and a dot for each session working in it. Below come the local branches with unmerged commits that no worktree has checked out. Click a worktree to see its files in Changes. Its menu starts a session there or removes the worktree, and its merged branch with it. Removal is refused while the worktree has sessions, changes, a lock, an open window or another worktree inside it. The Git pane is now called Changes, and it follows the shown session's folder, so a session in a worktree shows that worktree's changes.",
             ]),
           Entry(
             ordinal: 1,
+            headline: "Ask another agent for a review.",
+            body: [
+              "The composer's new Review menu lists the agents: pick one and it opens a read-only session there with the conversation attached, asked to review a waiting plan, else the uncommitted changes, else the last answer (or pick Work or Last Answer from its submenus). When the reviewer is done, its review goes straight back to your session, which acts on it: a waiting plan is sent back for revision, anything else is sent as a message with the review attached. Turn off Send Review Back Automatically in the menu to get a card with Use instead. A reviewer asks no more than your session does: from a session in Bypass, a Claude Code reviewer runs without prompts inside Claude Code's sandbox, which lets it write nothing in the project; Codex reviewers never ask; Grok Build and Antigravity reviewers read without asking but still ask before running a command.",
+            ]),
+          Entry(
+            ordinal: 2,
             headline: "Configure MCP clients from Settings.",
             body: [
               "Settings › MCP Server lists Claude Code (a row per account), Codex, Cursor, VS Code and Antigravity CLI, and Configure writes Drakar's address and token into each one's own config, with Remove to take it back out. Configured clients follow a regenerated token or a new port on their own; copying a configuration by hand stays for any other client.",
@@ -558,7 +564,7 @@ nonisolated enum Changelog {
         lead: [],
         entries: [
           Entry(
-            ordinal: 2,
+            ordinal: 3,
             headline: "⇧⌘T reopens the last closed tab.",
             body: [
               "File › Reopen Closed Tab brings back the session tab you closed last in the window, and pressing it again goes further back, as in VS Code and the browsers. A session closed while still working is taken back from the background with its turn. File › New Project Tab moves to ⌥⌘T.",

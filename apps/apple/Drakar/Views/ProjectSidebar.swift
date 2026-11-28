@@ -2,14 +2,20 @@ import AppKit
 import DrakarKit
 import SwiftUI
 
-/// The project's sessions over Git and Files, with split sizes and collapse state per window.
+/// The project's sessions over Branches, Changes and Files, with split sizes and collapse state
+/// per window.
 struct ProjectSidebar: View {
   let project: Project
   @SceneStorage("drakar.sessionsFraction") private var fraction = 0.38
   @SceneStorage("drakar.sessionsCollapsed") private var sessionsCollapsed = false
-  @SceneStorage("drakar.gitFraction") private var gitFraction = 0.45
-  @SceneStorage("drakar.gitCollapsed") private var gitCollapsed = true
+  @SceneStorage("drakar.branchesFraction") private var branchesFraction = 0.35
+  @SceneStorage("drakar.branchesCollapsed") private var branchesCollapsed = true
+  // The Changes pane's keys keep the names it had as the Git pane, so a window keeps its state.
+  @SceneStorage("drakar.gitFraction") private var changesFraction = 0.45
+  @SceneStorage("drakar.gitCollapsed") private var changesCollapsed = true
   @SceneStorage("drakar.filesCollapsed") private var filesCollapsed = true
+
+  private var lowerCollapsed: Bool { branchesCollapsed && changesCollapsed && filesCollapsed }
 
   var body: some View {
     if project.runner != nil {
@@ -17,28 +23,51 @@ struct ProjectSidebar: View {
       SessionListView(project: project, isCollapsed: $sessionsCollapsed)
     } else {
       VerticalSplit(
-        fraction: $fraction, collapsesTop: sessionsCollapsed,
-        collapsesBottom: gitCollapsed && filesCollapsed
+        fraction: $fraction, collapsesTop: sessionsCollapsed, collapsesBottom: lowerCollapsed
       ) {
         SessionListView(project: project, isCollapsed: $sessionsCollapsed)
       } bottom: {
-        if gitCollapsed && filesCollapsed {
+        if lowerCollapsed {
           VStack(spacing: 0) {
-            GitPane(workspace: project.workspace, isCollapsed: $gitCollapsed)
+            branches
             Divider()
-            FileTreeView(workspace: project.workspace, isCollapsed: $filesCollapsed)
+            changesAndFiles
           }
         } else {
           VerticalSplit(
-            fraction: $gitFraction, collapsesTop: gitCollapsed, collapsesBottom: filesCollapsed
+            fraction: $branchesFraction, collapsesTop: branchesCollapsed,
+            collapsesBottom: changesCollapsed && filesCollapsed
           ) {
-            GitPane(workspace: project.workspace, isCollapsed: $gitCollapsed)
+            branches
           } bottom: {
-            FileTreeView(workspace: project.workspace, isCollapsed: $filesCollapsed)
+            changesAndFiles
           }
         }
       }
       .focusedSceneValue(\.filesCollapsed, $filesCollapsed)
+    }
+  }
+
+  private var branches: some View {
+    BranchesPane(
+      project: project, isCollapsed: $branchesCollapsed, changesCollapsed: $changesCollapsed)
+  }
+
+  @ViewBuilder private var changesAndFiles: some View {
+    if changesCollapsed && filesCollapsed {
+      VStack(spacing: 0) {
+        ChangesPane(project: project, isCollapsed: $changesCollapsed)
+        Divider()
+        FileTreeView(workspace: project.workspace, isCollapsed: $filesCollapsed)
+      }
+    } else {
+      VerticalSplit(
+        fraction: $changesFraction, collapsesTop: changesCollapsed, collapsesBottom: filesCollapsed
+      ) {
+        ChangesPane(project: project, isCollapsed: $changesCollapsed)
+      } bottom: {
+        FileTreeView(workspace: project.workspace, isCollapsed: $filesCollapsed)
+      }
     }
   }
 }

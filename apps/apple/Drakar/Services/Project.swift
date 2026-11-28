@@ -452,7 +452,10 @@ final class Project {
   let runner: String?
   let workspace: Workspace
   private(set) var sessions: [ProjectSession] = []
-  var selectedID: ProjectSession.ID?
+  var selectedID: ProjectSession.ID? {
+    // Another session shown is what the person looks at now: Changes follows it.
+    didSet { if selectedID != oldValue { workspace.changesPin = nil } }
+  }
   /// How the sidebar lists Elsewhere. The tabs keep their own order, which only a drag changes.
   var sessionOrder: SessionOrder = .opened
   /// Next After Replying: a reply to the shown session shows the next one wanting the person.
@@ -648,6 +651,10 @@ final class Project {
   }
 
   var selected: ProjectSession? { sessions.first { $0.id == selectedID } }
+
+  /// The folder the Changes pane reads: the worktree picked in Branches, else the shown
+  /// session's (a worktree's, for one running in it), else the window's.
+  var changesFolder: URL { workspace.changesPin ?? selected?.session.folder ?? folder }
 
   func session(withID sessionID: String) -> ProjectSession? {
     sessions.first { $0.sessionID == sessionID }

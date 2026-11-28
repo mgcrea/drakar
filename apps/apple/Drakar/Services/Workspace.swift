@@ -24,9 +24,19 @@ final class Workspace {
   private(set) var selection: EditorSelection?
   /// Why the last file could not be opened or saved.
   var problem: String?
-  /// The repository status shown in the sidebar's Git pane, kept across collapses.
+  /// The repository status shown in the sidebar's Changes pane, kept across collapses.
   private(set) var gitStatus: GitStatus.Result?
+  /// The folder `gitStatus` was read in.
+  @ObservationIgnored private var gitStatusFolder: URL?
   @ObservationIgnored private var consecutiveGitUnavailable = 0
+  /// The worktrees and branches shown in the sidebar's Branches pane.
+  private(set) var branches: GitBranches.Result?
+  @ObservationIgnored private var consecutiveBranchesUnavailable = 0
+  /// Reads of `branches` begun, so that one overtaken by a later read is dropped.
+  @ObservationIgnored private var branchesReads = 0
+  /// A worktree picked in the Branches pane, which the Changes pane shows until another
+  /// session is.
+  var changesPin: URL?
   var isQuickOpenShown = false
   /// The pane that last took the keys, kept with the window. A pane taking them is the
   /// sidebar's list no longer having them.
@@ -267,22 +277,67 @@ final class Workspace {
     return path
   }
 
-  func refreshGitStatus(using reader: (URL) async -> GitStatus.Result = GitStatus.read) async {
+  /// Reads the status of the repository `folder` (the window's when nil) is in. The old
+  /// status stays on screen while another folder is read, so that moving between sessions of
+  /// one repository doesn't blink, and goes whatever that read brings.
+  func refreshGitStatus(
+    in folder: URL? = nil, using reader: (URL) async -> GitStatus.Result = GitStatus.read
+  ) async {
     guard runner == nil else {
       gitStatus = .noRepository
       return
     }
+    let folder = folder ?? self.folder
+    let moved = folder != gitStatusFolder
+    gitStatusFolder = folder
     let result = await reader(folder)
-    guard !Task.isCancelled else { return }
+    guard !Task.isCancelled, folder == gitStatusFolder else { return }
     switch result {
     case .unavailable:
-      consecutiveGitUnavailable += 1
-      // Keep the last known repository status across a single transient failure.
-      if case .repository = gitStatus, consecutiveGitUnavailable < 2 { return }
+      consecutiveGitUnavailable = moved ? 1 : consecutiveGitUnavailable + 1
+      // Keep the last known repository status across a single transient failure, but never
+      // another folder's.
+      if !moved, case .repository = gitStatus, consecutiveGitUnavailable < 2 { return }
       gitStatus = .unavailable
     case .repository, .noRepository:
       consecutiveGitUnavailable = 0
       gitStatus = result
+    }
+  }
+
+  func refreshBranches(
+    withChanges: Bool,
+    using reader: (URL, Bool) async -> GitBranches.Result = GitBranches.read
+  ) async {
+    guard runner == nil else {
+      branches = .noRepository
+      return
+    }
+    branchesReads += 1
+    let read = branchesReads
+    let result = await reader(folder, withChanges)
+    guard !Task.isCancelled, read == branchesReads else { return }
+    switch result {
+    case .unavailable:
+      consecutiveBranchesUnavailable += 1
+      if case .repository = branches, consecutiveBranchesUnavailable < 2 { return }
+      branches = .unavailable
+    case .repository(var found):
+      consecutiveBranchesUnavailable = 0
+      // Folded, the pane reads no changes: keep the counts it had.
+      if !withChanges, case .repository(let kept) = branches {
+        found = found.keepingChanges(of: kept)
+      }
+      // A worktree that went some other way (the CLI, another window) takes the pin along.
+      if let pin = changesPin,
+        !found.worktrees.contains(where: { $0.id == ProjectPath.normalize(pin) })
+      {
+        changesPin = nil
+      }
+      branches = .repository(found)
+    case .noRepository:
+      consecutiveBranchesUnavailable = 0
+      branches = result
     }
   }
 

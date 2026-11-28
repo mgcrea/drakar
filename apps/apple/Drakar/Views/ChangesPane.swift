@@ -2,10 +2,13 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct GitPane: View {
-  let workspace: Workspace
+/// The files changed in the folder `Project.changesFolder` names: the worktree picked in
+/// Branches, or the shown session's.
+struct ChangesPane: View {
+  let project: Project
   @Binding var isCollapsed: Bool
   @State private var collapsedGroups: Set<GitStatus.Group> = []
+  private var workspace: Workspace { project.workspace }
 
   private struct RefreshID: Equatable {
     let folder: URL
@@ -15,11 +18,11 @@ struct GitPane: View {
   var body: some View {
     VStack(spacing: 0) {
       PaneHeader(
-        title: String(localized: "Git"), caption: branch,
-        systemImage: "arrow.triangle.branch",
+        title: String(localized: "Changes"), caption: branch,
+        systemImage: "plus.forwardslash.minus",
         isCollapsed: $isCollapsed,
-        help: isCollapsed ? String(localized: "Show Git") : String(localized: "Hide Git"),
-        identifier: "git.header"
+        help: isCollapsed ? String(localized: "Show Changes") : String(localized: "Hide Changes"),
+        identifier: "changes.header"
       ) {
         if isCollapsed, case .repository(let repository) = workspace.gitStatus,
           !repository.changes.isEmpty
@@ -29,18 +32,19 @@ struct GitPane: View {
             .help("Changed files")
             .accessibilityLabel("Changed files")
             .accessibilityValue(count.formatted())
-            .accessibilityIdentifier("git.changedFiles")
+            .accessibilityIdentifier("changes.changedFiles")
         }
       }
       if !isCollapsed {
         contents
-          .accessibilityIdentifier("git")
+          .accessibilityIdentifier("changes")
       }
     }
-    .task(id: RefreshID(folder: workspace.folder, isCollapsed: isCollapsed)) {
+    .task(id: RefreshID(folder: project.changesFolder, isCollapsed: isCollapsed)) {
       let interval: Duration = isCollapsed ? .seconds(10) : .seconds(3)
+      let folder = project.changesFolder
       while !Task.isCancelled {
-        await workspace.refreshGitStatus()
+        await workspace.refreshGitStatus(in: folder)
         try? await Task.sleep(for: interval)
       }
     }
@@ -75,7 +79,7 @@ struct GitPane: View {
                 CountBadge(count: section.entries.count)
                   .help("\(section.entries.count) files")
               }
-              .accessibilityIdentifier("git.section.\(section.group.rawValue)")
+              .accessibilityIdentifier("changes.section.\(section.group.rawValue)")
             }
           }
         }
