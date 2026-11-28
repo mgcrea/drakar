@@ -56,8 +56,22 @@ struct SettingsSyncEngineTests {
     }
   }
 
-  /// Long enough for the half-second debounce after a defaults change, and the first pass.
+  /// Long enough for the half-second debounce after a defaults change, and the first pass, on
+  /// an idle Mac: for checking that nothing more happens.
   private func settle() async throws { try await Task.sleep(for: .milliseconds(800)) }
+
+  /// Until `condition` holds, or ten seconds: the hosted suite runs its suites side by side, and
+  /// a debounce that takes half a second alone can take several under that load.
+  private func eventually(_ condition: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(10)
+    while !condition(), ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(50))
+    }
+  }
+
+  private func upToDate(_ mac: Mac) -> Bool {
+    if case .upToDate = mac.sync.status { true } else { false }
+  }
 
   @Test func theSecondMacTakesTheFirstsAndKeepsItsOwnLocal() async throws {
     let store = Store()
@@ -73,12 +87,12 @@ struct SettingsSyncEngineTests {
     second.defaults.set("/opt/claude", forKey: PreferenceKey.claudePath)
 
     first.sync.setOn(true)
-    try await settle()
+    try await eventually { store.values[PreferenceKey.accentColor] != nil }
     #expect(store.values[PreferenceKey.accentColor] as? String == "FF0000FF")
     #expect(store.values[PreferenceKey.allowsBypass] == nil)
 
     second.sync.setOn(true)
-    try await settle()
+    try await eventually { upToDate(second) }
     #expect(second.defaults.string(forKey: PreferenceKey.accentColor) == "FF0000FF")
     #expect(second.defaults.string(forKey: PreferenceKey.claudePath) == "/opt/claude")
     #expect(store.values[PreferenceKey.claudePath] == nil)
@@ -95,11 +109,14 @@ struct SettingsSyncEngineTests {
     }
     first.sync.setOn(true)
     second.sync.setOn(true)
-    try await settle()
+    try await eventually { upToDate(first) && upToDate(second) }
 
     first.defaults.set(true, forKey: PreferenceKey.pinsLastPrompt)
     first.defaults.set(15.0, forKey: PreferenceKey.terminalFontSize)
-    try await settle()
+    try await eventually {
+      second.defaults.object(forKey: PreferenceKey.terminalFontSize) != nil
+        && second.defaults.object(forKey: PreferenceKey.pinsLastPrompt) != nil
+    }
     #expect(second.defaults.object(forKey: PreferenceKey.pinsLastPrompt) as? Bool == true)
     #expect(second.defaults.double(forKey: PreferenceKey.terminalFontSize) == 15)
     // This store tells the other Mac once per write; iCloud's batches them, so the count is
@@ -111,7 +128,7 @@ struct SettingsSyncEngineTests {
     }
 
     first.defaults.removeObject(forKey: PreferenceKey.pinsLastPrompt)
-    try await settle()
+    try await eventually { second.defaults.object(forKey: PreferenceKey.pinsLastPrompt) == nil }
     #expect(second.defaults.object(forKey: PreferenceKey.pinsLastPrompt) == nil)
     #expect(store.values[PreferenceKey.pinsLastPrompt] == nil)
   }
@@ -124,6 +141,7 @@ struct SettingsSyncEngineTests {
     defer { mac.discard() }
     mac.defaults.set("codex", forKey: PreferenceKey.defaultAgent)
     mac.sync.setOn(true)
+    try await eventually { upToDate(mac) }
     try await settle()
     var changes = 0
     let observer = NotificationCenter.default.addObserver(
@@ -144,9 +162,10 @@ struct SettingsSyncEngineTests {
       second.discard()
     }
     first.sync.setOn(true)
-    try await settle()
+    try await eventually { upToDate(first) }
     second.defaults.set("codex", forKey: PreferenceKey.defaultAgent)
     first.defaults.set("agy", forKey: PreferenceKey.defaultAgent)
+    try await eventually { store.values[PreferenceKey.defaultAgent] != nil }
     try await settle()
     #expect(store.values[PreferenceKey.defaultAgent] as? String == "agy")
     #expect(second.defaults.string(forKey: PreferenceKey.defaultAgent) == "codex")
