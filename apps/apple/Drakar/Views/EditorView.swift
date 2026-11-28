@@ -2,17 +2,20 @@ import AppKit
 import DrakarKit
 import SwiftUI
 
-/// The open files as tabs over a plain-text editor.
+/// The open files as tabs over a plain-text editor, and subagents' conversations beside them.
 struct EditorView: View {
   let workspace: Workspace
 
   var body: some View {
     VStack(spacing: 0) {
-      TabStrip(workspace: workspace) { document in
-        workspace.requestClose(document)
+      TabStrip(workspace: workspace) { tab in
+        workspace.requestClose(tab)
       }
       Divider()
-      if let document = workspace.active {
+      if let tab = workspace.activeTab?.subagent {
+        SubagentTabView(tab: tab, workspace: workspace)
+          .id(tab.id)
+      } else if let document = workspace.active {
         DiskBanner(document: document)
         CodeTextView(
           document: document, pin: { workspace.pinSelection() },
@@ -59,16 +62,24 @@ struct EditorView: View {
 
 private struct TabStrip: View {
   let workspace: Workspace
-  let close: (EditorDocument) -> Void
+  let close: (WorkspaceTab) -> Void
   @AppStorage(PreferenceKey.editorLeads) private var editorLeads = false
 
   var body: some View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 0) {
-        ForEach(workspace.documents) { document in
-          Tab(
-            document: document, isActive: document.id == workspace.activeID,
-            select: { workspace.activate(document) }, close: { close(document) })
+        ForEach(workspace.tabs) { tab in
+          let isActive = tab.id == workspace.activeID
+          switch tab {
+          case .file(let document):
+            Tab(
+              document: document, isActive: isActive,
+              select: { workspace.choose(tab) }, close: { close(tab) })
+          case .subagent(let subagent):
+            SubagentTabLabel(
+              tab: subagent, isActive: isActive,
+              select: { workspace.choose(tab) }, close: { close(tab) })
+          }
           Divider()
         }
       }
@@ -121,6 +132,49 @@ private struct Tab: View {
     .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
     .accessibilityAction { select() }
     .accessibilityIdentifier("editor.tab.\(document.name)")
+  }
+}
+
+/// A subagent's tab: its description beside the agents' symbol, closed by its cross.
+private struct SubagentTabLabel: View {
+  let tab: SubagentTab
+  let isActive: Bool
+  let select: () -> Void
+  let close: () -> Void
+
+  var body: some View {
+    HStack(spacing: 6) {
+      Image(systemName: "person.2")
+        .font(.caption)
+        .foregroundStyle(.secondary)
+      Text(tab.source.title)
+        .lineLimit(1)
+        .truncationMode(.tail)
+        .frame(maxWidth: 220, alignment: .leading)
+        .foregroundStyle(isActive ? .primary : .secondary)
+      Button(action: close) {
+        Image(systemName: "xmark")
+          .font(.system(size: 9, weight: .bold))
+          .frame(width: 14, height: 14)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .foregroundStyle(.secondary)
+      .help("Close")
+      .accessibilityLabel("Close \(tab.source.title)")
+      .accessibilityIdentifier("editor.close.subagent")
+    }
+    .font(.callout)
+    .padding(.horizontal, 10)
+    .frame(maxHeight: .infinity)
+    .background(isActive ? AnyShapeStyle(.background) : AnyShapeStyle(.clear))
+    .contentShape(Rectangle())
+    .onTapGesture(perform: select)
+    .help("Subagent: \(tab.source.title)")
+    .accessibilityElement(children: .contain)
+    .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
+    .accessibilityAction { select() }
+    .accessibilityIdentifier("editor.tab.subagent")
   }
 }
 

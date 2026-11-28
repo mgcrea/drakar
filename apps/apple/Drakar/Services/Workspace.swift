@@ -17,8 +17,9 @@ final class Workspace {
   /// The runner the folder is on (`Project.runner`); nil for this Mac's.
   let runner: String?
   private(set) var tree: FileTree
-  private(set) var documents: [EditorDocument] = []
-  private(set) var activeID: EditorDocument.ID?
+  /// The editor's tabs, in order: open files and subagents' transcripts.
+  private(set) var tabs: [WorkspaceTab] = []
+  private(set) var activeID: WorkspaceTab.ID?
   /// The active tab's selection as `claude` counts it, settled a moment after the last
   /// change: what the composer attaches and the bridge sends.
   private(set) var selection: EditorSelection?
@@ -91,7 +92,13 @@ final class Workspace {
     watcher?.stop()
   }
 
-  var active: EditorDocument? { documents.first { $0.id == activeID } }
+  /// The open files, in tab order.
+  var documents: [EditorDocument] { tabs.compactMap(\.document) }
+
+  var activeTab: WorkspaceTab? { tabs.first { $0.id == activeID } }
+
+  /// The active tab's file; nil when no tab is active or the active one is a subagent's.
+  var active: EditorDocument? { activeTab?.document }
 
   var unsavedDocuments: [EditorDocument] { documents.filter(\.isDirty) }
 
@@ -123,8 +130,7 @@ final class Workspace {
       switch TextFile.read(URL(filePath: path)) {
       case .success(let text):
         document = EditorDocument(url: URL(filePath: path), text: text)
-        let index = documents.firstIndex { $0.id == activeID }.map { $0 + 1 } ?? documents.count
-        documents.insert(document, at: index)
+        insertTab(.file(document))
       case .failure(let failure):
         problem = Self.describe(failure, name: url.lastPathComponent)
         return nil
@@ -144,7 +150,7 @@ final class Workspace {
   ) {
     for path in paths where runner == nil && !documents.contains(where: { $0.path == path }) {
       guard case .success(let text) = TextFile.read(URL(filePath: path)) else { continue }
-      documents.append(EditorDocument(url: URL(filePath: path), text: text))
+      tabs.append(.file(EditorDocument(url: URL(filePath: path), text: text)))
     }
     if let document = documents.first(where: { $0.path == active }) ?? documents.first {
       tree.reveal(document.path)
@@ -156,9 +162,39 @@ final class Workspace {
   }
 
   func activate(_ document: EditorDocument) {
+    activate(.file(document))
+  }
+
+  func activate(_ tab: WorkspaceTab) {
     holdsEditorFocus = false
-    activeID = document.id
+    activeID = tab.id
     selectionMoved()
+  }
+
+  /// Opens a subagent's conversation in a tab, or brings its tab forward: the whole of it,
+  /// lazily drawn, which its card in the transcript only shows the end of.
+  func openSubagent(_ source: SubagentTab.Source) {
+    guard runner == nil else { return }
+    if let existing = tabs.first(where: { $0.subagent?.source.isSame(as: source) == true }) {
+      activate(existing)
+      return
+    }
+    let tab = WorkspaceTab.subagent(SubagentTab(source))
+    insertTab(tab)
+    activate(tab)
+  }
+
+  /// A subagent's tab chosen: it has no text view to take the keys, so ⌘W closes it as it
+  /// would a file's.
+  func choose(_ tab: WorkspaceTab) {
+    activate(tab)
+    if tab.subagent != nil { focusedPane = .editor }
+  }
+
+  /// After the active tab, as editors open a new one.
+  private func insertTab(_ tab: WorkspaceTab) {
+    let index = tabs.firstIndex { $0.id == activeID }.map { $0 + 1 } ?? tabs.count
+    tabs.insert(tab, at: index)
   }
 
   /// The tab waiting on "Save changes?".
@@ -169,11 +205,23 @@ final class Workspace {
     if document.isDirty { closing = document } else { close(document) }
   }
 
+  /// Closes a file's tab at once, and asks about an unsaved one; a subagent's closes.
+  func requestClose(_ tab: WorkspaceTab) {
+    switch tab {
+    case .file(let document): requestClose(document)
+    case .subagent: close(tab)
+    }
+  }
+
   func close(_ document: EditorDocument) {
-    guard let index = documents.firstIndex(where: { $0.id == document.id }) else { return }
-    documents.remove(at: index)
-    if activeID == document.id {
-      activeID = documents.isEmpty ? nil : documents[min(index, documents.count - 1)].id
+    close(.file(document))
+  }
+
+  func close(_ tab: WorkspaceTab) {
+    guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+    tabs.remove(at: index)
+    if activeID == tab.id {
+      activeID = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id
       selectionMoved()
     }
   }
@@ -424,6 +472,27 @@ final class Workspace {
   static func document(at path: String) -> EditorDocument? {
     let path = FileTree.normalized(URL(filePath: path).standardized.path(percentEncoded: false))
     return all.lazy.flatMap(\.documents).first { $0.path == path }
+  }
+}
+
+/// One of the editor's tabs: a file, or a subagent's conversation read from its own file.
+enum WorkspaceTab: Identifiable {
+  case file(EditorDocument)
+  case subagent(SubagentTab)
+
+  var id: UUID {
+    switch self {
+    case .file(let document): document.id
+    case .subagent(let tab): tab.id
+    }
+  }
+
+  var document: EditorDocument? {
+    if case .file(let document) = self { document } else { nil }
+  }
+
+  var subagent: SubagentTab? {
+    if case .subagent(let tab) = self { tab } else { nil }
   }
 }
 

@@ -27,7 +27,14 @@ private struct CardFrame: ViewModifier {
 /// Open, the card reads the subagent's own file when there is one, which holds its whole
 /// conversation (text and thinking a foreground subagent never streams, and all of it after a
 /// reload), in place of the lines streamed under its call.
+///
+/// It draws only the last `tail` steps: inside the card, every step is part of one row of
+/// the session's lazy stack, built and measured at once, and a subagent of a hundred steps
+/// froze the window on opening. The whole of it opens in an editor tab of its own.
 struct AgentCallView: View {
+  /// The steps an open card draws, from the end.
+  static let tail = 8
+
   let call: Transcript.ToolCall
   let task: AgentTask?
   let children: [Transcript.Entry]
@@ -41,6 +48,8 @@ struct AgentCallView: View {
   @State private var isWindowVisible = false
   @Environment(\.taskControls) private var controls
   @Environment(\.transcriptReveal) private var reveal
+  @Environment(\.openInEditor) private var openInEditor
+  @Environment(\.sessionFolder) private var sessionFolder
 
   /// What the file is named by: the task's id while it is reported, its report's after a
   /// reload. Neither, while it runs in a session read from its file: the feed finds it by the
@@ -102,7 +111,9 @@ struct AgentCallView: View {
             .accessibilityIdentifier("agent.onRunner")
         }
         if let own = feed?.transcript, let drawn = feed?.drawn {
-          ForEach(drawn.top) { entry in
+          let shown = drawn.top.suffix(Self.tail)
+          earlierSteps(drawn.top.count - shown.count)
+          ForEach(shown) { entry in
             EntryView(
               entry: entry, children: drawn.children[entry.id] ?? [],
               task: own.agentTasks[entry.id] ?? childTasks[entry.id]
@@ -110,7 +121,9 @@ struct AgentCallView: View {
             .equatable()
           }
         } else {
-          ForEach(children) { child in
+          let shown = children.suffix(Self.tail)
+          earlierSteps(children.count - shown.count)
+          ForEach(shown) { child in
             EntryView(entry: child, task: childTasks[child.id]).equatable()
           }
         }
@@ -137,8 +150,17 @@ struct AgentCallView: View {
                 .lineLimit(1)
             }
           }
+          if canOpenTranscript || offer.stop { Spacer(minLength: 8) }
+          if canOpenTranscript {
+            Button(action: openTranscript) {
+              Image(systemName: "arrow.up.forward.square")
+            }
+            .buttonStyle(.borderless)
+            .help("Open Transcript in a Tab")
+            .accessibilityLabel("Open Transcript")
+            .accessibilityIdentifier("agent.openTranscript")
+          }
           if offer.stop, let taskID = task?.taskID {
-            Spacer(minLength: 8)
             StopTaskButton(taskID: taskID)
           }
         }
@@ -175,6 +197,39 @@ struct AgentCallView: View {
         isRunning: state == .running, isWindowVisible: isWindowVisible)
     ) {
       await follow()
+    }
+  }
+
+  /// Its file is on this Mac and there is an editor to open it in. A Codex session has no
+  /// subagent files, and its controls no transcript.
+  private var canOpenTranscript: Bool {
+    guard let controls, openInEditor != nil, controls.runner() == nil else { return false }
+    return controls.transcriptFile != nil || feed != nil
+  }
+
+  private func openTranscript() {
+    guard let openInEditor, let transcriptFile = controls?.resolvedTranscriptFile() else { return }
+    openInEditor.workspace.openSubagent(
+      SubagentTab.Source(
+        toolUseID: call.id, agentID: agentID ?? feed?.agentID, title: call.summary,
+        transcriptFile: transcriptFile, folder: sessionFolder))
+  }
+
+  /// Above the last steps, what came before them, and where to read it.
+  @ViewBuilder private func earlierSteps(_ count: Int) -> some View {
+    if count > 0 {
+      HStack(spacing: 8) {
+        Text(count == 1 ? "1 earlier step" : "\(count) earlier steps")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        if canOpenTranscript {
+          Button("Open Transcript", action: openTranscript)
+            .buttonStyle(.link)
+            .font(.caption)
+            .accessibilityIdentifier("agent.openTranscript.earlier")
+        }
+      }
+      .accessibilityIdentifier("agent.earlierSteps")
     }
   }
 

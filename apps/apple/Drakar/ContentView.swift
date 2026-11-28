@@ -74,7 +74,7 @@ struct ContentView: View {
         let height = min(max(terminalHeight, minimum), maximum)
         VStack(spacing: 0) {
           SplitPanes(
-            fraction: $editorFraction, showsSide: !workspace.documents.isEmpty,
+            fraction: $editorFraction, showsSide: !workspace.tabs.isEmpty,
             edge: editorLeads ? .leading : .trailing
           ) {
             EditorView(workspace: workspace)

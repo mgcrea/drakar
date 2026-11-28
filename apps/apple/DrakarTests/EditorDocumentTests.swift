@@ -156,6 +156,40 @@ struct EditorDocumentTests {
     workspace.pinSelection()
     #expect(workspace.pinned.map(\.label) == ["a.txt:1", "a.txt:2"])
   }
+
+  /// A subagent's transcript is a tab among the files, after the active one, opened once per
+  /// call, and never a file: nothing saves, pins or restores it.
+  @Test func opensASubagentBesideTheFiles() throws {
+    let workspace = Workspace(folder: folder)
+    let a = try #require(workspace.open(try file("a.txt", "one\n")))
+    let b = try #require(workspace.open(try file("b.txt", "two\n")))
+    workspace.activate(a)
+    let source = SubagentTab.Source(
+      toolUseID: "toolu_1", agentID: "a1", title: "Review the diff",
+      transcriptFile: folder.appending(path: "session.jsonl"))
+    workspace.openSubagent(source)
+    workspace.openSubagent(source)
+
+    #expect(workspace.tabs.count == 3)
+    #expect(workspace.tabs[1].subagent?.source == source)
+    #expect(workspace.activeTab?.subagent != nil)
+    #expect(workspace.active == nil)
+    #expect(workspace.documents.map(\.path) == [a.path, b.path])
+
+    workspace.activate(b)
+    workspace.openSubagent(source)
+    #expect(workspace.tabs.count == 3)
+    #expect(workspace.activeID == workspace.tabs[1].id)
+
+    // Chosen, it takes the keys for ⌘W, having no text view to take them.
+    workspace.choose(workspace.tabs[1])
+    #expect(workspace.focusedPane == .editor)
+    #expect(workspace.activeTab?.subagent != nil)
+
+    workspace.requestClose(workspace.tabs[1])
+    #expect(workspace.tabs.count == 2)
+    #expect(workspace.active === b)
+  }
 }
 
 /// The guard in front of SwiftUI's window delegate: it must ask only when a tab is unsaved,

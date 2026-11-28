@@ -510,7 +510,7 @@ private struct CloseCommands: View {
 
   private var target: CloseTarget {
     CloseTarget.resolve(
-      focusedPane: workspace?.focusedPane, hasActiveDocument: workspace?.active != nil,
+      focusedPane: workspace?.focusedPane, hasActiveDocument: workspace?.activeTab != nil,
       hasSelectedTab: project?.selected != nil)
   }
 
@@ -518,7 +518,7 @@ private struct CloseCommands: View {
     Button(target == .window ? "Close" : "Close Tab") {
       switch target {
       case .document:
-        if let workspace, let document = workspace.active { workspace.requestClose(document) }
+        if let workspace, let tab = workspace.activeTab { workspace.requestClose(tab) }
       case .tab:
         if let project, let selected = project.selected {
           TabClosing.request(selected, in: project)
