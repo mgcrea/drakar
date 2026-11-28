@@ -4,6 +4,9 @@
  * CHANGELOG 1.1.0) large with its drawing, the rest of 1.0.0's conversation
  * entries around it. Each card's words are its CHANGELOG entry, shortened.
  *
+ * Codex has no card of its own here since 1.6.0: the agents have their own
+ * section (Agents.astro), and the Codex card's place went to the context ring.
+ *
  * The drawings are small and decorative (`aria-hidden`): every card says in
  * words what its picture shows.
  */
@@ -19,9 +22,10 @@ const chip = "rounded-[6px] px-2 py-[4px] text-[11px]";
       heading="Every turn, every tool call, every question, where you can see it."
       class="mb-0!"
     >
-      Drakar shows what Claude Code is doing as it does it: the text and the thinking, each tool call as
-      a card with its result, the diffs as diffs, and the questions where they are asked. Markdown is
-      rendered, code is coloured, and nothing scrolls past in a terminal you were not watching.
+      Whichever agent a session runs, Drakar shows what it is doing as it does it: the text and the
+      thinking, each tool call as a card with its result, the diffs as diffs, and the questions where
+      they are asked. Markdown is rendered, code is coloured, and nothing scrolls past in a terminal
+      you were not watching.
     </SectionHeader>
 
     <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-6">
@@ -129,18 +133,22 @@ const chip = "rounded-[6px] px-2 py-[4px] text-[11px]";
         </p>
       </article>
 
-      {/* Codex */}
+      {/* Context */}
       <article class="reveal flex flex-col gap-4 rounded-[18px] border border-rule bg-bg-2 p-6 lg:col-span-2">
-        <div class="flex items-center gap-2 rounded-[10px] border border-white/8 bg-white/[.03] p-3" aria-hidden="true">
-          <span class="rounded-[6px] bg-white/8 px-2 py-1 font-mono text-[11px] text-fg">claude</span>
-          <span class="text-[11px] text-fg-muted">or</span>
-          <span class="rounded-[6px] bg-accent/16 px-2 py-1 font-mono text-[11px] text-accent-hi">codex</span>
-          <span class="ml-auto font-mono text-[10px] text-fg-muted">per session</span>
+        <div class="flex items-center gap-3 rounded-[10px] border border-white/8 bg-white/[.03] p-3" aria-hidden="true">
+          <span class="relative block size-[22px] flex-none rounded-full bg-[conic-gradient(var(--color-warn)_0_78%,rgb(255_255_255/.1)_78%_100%)]">
+            <span class="absolute inset-[3px] rounded-full bg-bg-2"></span>
+          </span>
+          <span class="flex flex-col font-mono text-[10.5px] leading-[1.5]">
+            <span class="text-warn-ink">Context 78 %</span>
+            <span class="text-fg-muted">156k of 200k tokens</span>
+          </span>
+          <span class="ml-auto rounded-[6px] border border-white/12 px-2 py-[3px] text-[11px] text-fg/85">Compact</span>
         </div>
-        <h3 class="m-0 text-[16px] font-semibold tracking-[-0.015em]">Codex, as a second agent.</h3>
+        <h3 class="m-0 text-[16px] font-semibold tracking-[-0.015em]">Context, in sight.</h3>
         <p class="m-0 text-[13.5px] leading-[1.6] text-pretty text-fg-dim">
-          A session can run Codex instead, through its own <code class="font-mono text-[0.92em] text-fg">app-server</code>,
-          in the same window, on the same folders, each agent with its own config.
+          A ring in the composer shows how full the context is, amber from 75 % and red from 90 %, and
+          opens Compact, which now works for every agent.
         </p>
       </article>
 

@@ -1,0 +1,187 @@
+---
+/**
+ * What four agents in one window are for: one reviews another's work, and a
+ * conversation moves from one to another. Straight under the hero, because these
+ * are what Drakar does that a window per agent cannot.
+ *
+ * Each card's words are its CHANGELOG 1.6.0 entry, shortened ("Ask another agent
+ * for a review", "Move a conversation to another agent"), and its button and
+ * menu labels are the app's own: PlanPanel.swift ("Review Plan", "No, keep
+ * planning"), ReviewViews.swift ("Reviewing with Codex…", "Send Review Back
+ * Automatically", "Use"), SessionPills.swift ("Move to Codex"), SessionMenu.swift
+ * ("Move to Provider"), TranscriptView.swift's "Moved to" divider, and
+ * Project.moveProvider's `handover.md`. The menus say "Grok", as AgentKind.name
+ * does; the prose says Grok Build, as xAI does.
+ *
+ * The drawings are decorative (`aria-hidden`): each card says in words what its
+ * picture shows. The review and the reply in them are examples.
+ */
+import { AGENTS } from "../config";
+import SectionHeader from "./SectionHeader.astro";
+
+const chip = "rounded-[5px] px-1.5 py-[1px] font-mono text-[10px]";
+const step = "flex size-[18px] flex-none items-center justify-center rounded-full border border-white/12 font-mono text-[9.5px] text-fg-muted";
+---
+
+<section id="agents" class="relative scroll-mt-20 py-[104px]">
+  <div class="wrap flex flex-col gap-12">
+    <SectionHeader
+      eyebrow="Four agents, one window"
+      heading="A second opinion,<br />one click away."
+      class="mb-0!"
+    >
+      Each session runs the agent you pick, on the same folders, with that agent's own settings and
+      sign-in. Because they share a window, one agent can check another's plan before a file
+      changes, and a conversation can carry on at another agent without starting over.
+    </SectionHeader>
+
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {/* Review */}
+      <article class="reveal relative flex flex-col gap-6 overflow-hidden rounded-[18px] border border-accent/40 bg-linear-to-b from-accent/[.08] to-bg-2 p-6 lg:p-8">
+        <div class="rim-plate absolute inset-x-0 top-0 h-px" aria-hidden="true"></div>
+        <div class="flex flex-col gap-3">
+          <span class="self-start rounded-full bg-accent/14 px-2.5 py-[3px] font-mono text-[10.5px] text-accent-hi">
+            New in 1.6.0
+          </span>
+          <h3 class="m-0 font-display text-[24px] leading-[1.15] font-semibold tracking-[-0.03em]">
+            Ask another agent to review.
+          </h3>
+          <p class="m-0 text-[14px] leading-[1.6] text-pretty text-fg-dim">
+            Press Review Plan on a waiting plan, or pick an agent from the composer's Review menu. It
+            opens a read-only session there with the conversation attached, and reviews the waiting
+            plan, else the uncommitted changes this session made, else the last answer. When it is
+            done, the review goes straight back: a plan returns to planning with the review as its
+            feedback, and anything else arrives as a message. Turn off Send Review Back Automatically
+            to read it first and press Use.
+          </p>
+        </div>
+
+        <ol class="m-0 flex list-none flex-col gap-2.5 p-0" aria-hidden="true">
+          <li class="flex items-start gap-3">
+            <span class={step}>1</span>
+            <div class="flex min-w-0 flex-1 items-center gap-2 rounded-[10px] border border-white/10 bg-white/[.03] px-3 py-2">
+              <span class="text-[12px] font-semibold text-fg">Claude's plan</span>
+              <span class="hidden truncate text-[11.5px] text-fg-muted sm:inline">Coalesce the list's writes</span>
+              <span class="ml-auto flex-none rounded-[6px] border border-accent/40 bg-accent/12 px-2 py-[3px] text-[10.5px] text-accent-hi">
+                ✓ Review Plan
+              </span>
+            </div>
+          </li>
+          <li class="flex items-start gap-3">
+            <span class={step}>2</span>
+            <div class="flex min-w-0 flex-1 items-center gap-2 rounded-[10px] border border-white/10 bg-white/[.03] px-3 py-2 text-[11.5px]">
+              <code class:list={[chip, "bg-accent/16 text-accent-hi"]}>codex</code>
+              <span class="block size-[11px] flex-none animate-spin rounded-full border-[1.5px] border-white/20 border-t-fg/80"></span>
+              <span class="truncate text-fg/90">Reviewing with Codex…</span>
+              <span class="ml-auto flex-none rounded-[5px] border border-white/12 px-1.5 py-[2px] text-[10px] text-fg/80">Open</span>
+            </div>
+          </li>
+          <li class="flex items-start gap-3">
+            <span class={step}>3</span>
+            <div class="flex min-w-0 flex-1 flex-col gap-1.5 rounded-[10px] border border-white/10 bg-white/[.03] px-3 py-2.5">
+              <div class="flex items-center gap-2 font-mono text-[10px] text-fg-muted">
+                No, keep planning
+                <span class="text-fg-muted/70">·</span>
+                <span class="text-accent-hi">review attached</span>
+              </div>
+              <p class="m-0 text-[12px] leading-[1.55] text-fg/85">
+                “Nothing tests a turn that ends while a flush is pending. Add that case before
+                changing the store.”
+              </p>
+            </div>
+          </li>
+          <li class="flex items-start gap-3">
+            <span class={step}>4</span>
+            <div class="flex min-w-0 flex-1 flex-col gap-1 rounded-[10px] border border-white/10 bg-white/[.03] px-3 py-2.5">
+              <div class="flex items-center gap-2">
+                <span class="text-[12px] font-semibold text-fg">Claude's plan</span>
+                <span class="font-mono text-[10px] text-ok-ink">revised</span>
+              </div>
+              <span class="text-[11.5px] leading-[1.55] text-fg/80">
+                4. Add a test for a turn that ends mid-flush, and run it first.
+              </span>
+            </div>
+          </li>
+        </ol>
+      </article>
+
+      {/* Move */}
+      <article class="reveal flex flex-col gap-6 rounded-[18px] border border-rule bg-bg-2 p-6 lg:p-8">
+        <div class="flex flex-col gap-3">
+          <span class="self-start rounded-full bg-white/8 px-2.5 py-[3px] font-mono text-[10.5px] text-fg-dim">
+            New in 1.6.0
+          </span>
+          <h3 class="m-0 font-display text-[24px] leading-[1.15] font-semibold tracking-[-0.03em]">
+            Pick up where you left off, at another agent.
+          </h3>
+          <p class="m-0 text-[14px] leading-[1.6] text-pretty text-fg-dim">
+            When another agent suits the work better, or one is out of usage for the week, choose Move
+            to Codex from the composer's agent pill, or Move to Provider on the tab. Drakar starts the
+            conversation again there, hands over everything said so far as an attachment, and keeps
+            the earlier conversation above the new one.
+          </p>
+        </div>
+
+        <div class="flex flex-col gap-3" aria-hidden="true">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-start">
+            <div class="w-[196px] flex-none rounded-[10px] border border-white/10 bg-chrome p-1.5 text-[11.5px] shadow-[0_24px_50px_-24px_rgba(0,0,0,.9)]">
+              <div class="rounded-[6px] px-2.5 py-1.5 text-fg/90">✓ Claude Code</div>
+              <div class="rounded-[6px] bg-accent px-2.5 py-1.5 font-medium text-accent-ink">Move to Codex</div>
+              <div class="rounded-[6px] px-2.5 py-1.5 text-fg/90">Move to Antigravity</div>
+              <div class="rounded-[6px] px-2.5 py-1.5 text-fg/90">Move to Grok</div>
+            </div>
+            <div class="flex min-w-0 flex-1 flex-col gap-2 pt-1 opacity-55">
+              <div class="self-end rounded-[12px] rounded-br-[4px] bg-accent/16 px-3 py-2 text-[12px] text-fg">
+                Split the settings pane in two.
+              </div>
+              <p class="m-0 text-[11.5px] leading-[1.5] text-fg/85">
+                Done: Agents and Appearance are their own panes now.
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2.5 py-1">
+            <span class="h-px flex-1 bg-white/10"></span>
+            <span class="flex items-center gap-1.5 text-[11px] text-fg-muted">
+              <code class:list={[chip, "bg-accent/16 text-accent-hi"]}>codex</code>
+              Moved to Codex
+            </span>
+            <span class="h-px flex-1 bg-white/10"></span>
+          </div>
+
+          <div class="flex flex-col items-end gap-1.5">
+            <span class="rounded-[5px] border border-accent/30 bg-accent/8 px-1.5 py-[2px] font-mono text-[10px] text-accent-hi">
+              handover.md
+            </span>
+            <div class="rounded-[12px] rounded-br-[4px] bg-accent/16 px-3 py-2 text-[12px] text-fg">
+              Carry on: the shortcuts pane is next.
+            </div>
+          </div>
+          <p class="m-0 text-[11.5px] leading-[1.5] text-fg/85">
+            Read the handover. Starting on the Shortcuts pane from where it stopped.
+          </p>
+        </div>
+      </article>
+    </div>
+
+    {/* The four agents, and how Drakar talks to each */}
+    <div class="reveal flex flex-col gap-3">
+    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {
+        AGENTS.map((a) => (
+          <div class="flex flex-col gap-1.5 rounded-[14px] border border-rule bg-bg-2 px-4 py-3.5">
+            <span class="text-[14px] font-semibold tracking-[-0.01em] text-fg">{a.name}</span>
+            <span class="font-mono text-[11px] text-fg-muted">
+              <code class="text-fg-dim">{a.command}</code> · over {a.protocol}
+            </span>
+          </div>
+        ))
+      }
+    </div>
+    <p class="m-0 text-[12.5px] leading-[1.6] text-fg-muted">
+      Each runs from the CLI you installed and signed in to. Drakar bundles none of them, and is not
+      affiliated with their vendors.
+    </p>
+    </div>
+  </div>
+</section>

@@ -2,13 +2,27 @@
 
 > A native macOS app to drive Claude Code: the conversation, the tool calls, the permission
 > prompts and the diffs, in a window as light as Zed. It runs the `claude` you installed over its
-> stream-json protocol, the way the VS Code extension does, and a session can run Codex instead,
-> through its `app-server`. Nothing is bundled, imported or synced.
+> stream-json protocol, the way the VS Code extension does, and a session can run Codex (through
+> its `app-server`), Grok Build (`grok agent stdio`) or Antigravity (`agy acp`) instead. One agent
+> can review another's work, and a conversation can move to another agent. Nothing is bundled,
+> imported or synced.
 
 Released: a Developer ID signed, notarized zip published on GitHub releases, downloadable at
 https://drakar.mgcrea.io/download, with a licence at https://drakar.mgcrea.io/buy. macOS 26 or
 later, and macOS only. Open source under the MIT licence at https://github.com/mgcrea/drakar.
 Not affiliated with Anthropic or OpenAI.
+
+## Agents together
+
+- Four agents, one window: Claude Code, Codex, Grok Build and Antigravity, each from the CLI you
+  installed and signed in to.
+- Review: Review Plan on a waiting plan, or the composer's Review menu, opens a read-only session
+  at another agent with the conversation attached. It reviews the waiting plan, else this
+  session's uncommitted changes, else the last answer, and its review goes back to the session
+  automatically (a plan returns to planning with the review as feedback), or as a card with Use.
+- Move: the composer's agent pill (Move to Codex…) or the tab's Move to Provider starts the
+  conversation again at another agent, with what was said so far handed over as `handover.md`
+  and the earlier conversation shown above the new one.
 
 ## The conversation
 

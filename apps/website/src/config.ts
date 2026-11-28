@@ -21,6 +21,19 @@ export const APP_VERSION = "1.6.0";
 export const TAGLINE =
   "A native macOS app to drive Claude Code: the conversation, the tool calls, the permission prompts and the diffs, in a window as light as Zed.";
 
+/**
+ * The agents a session can run, in AgentKind's order (apps/apple/Drakar/Services/
+ * AgentFeatures.swift), by the names their vendors sell them under; the app's own
+ * menus shorten Grok Build to "Grok". `protocol` is how Drakar talks to each, from
+ * the root README: Grok Build's `grok agent stdio` is the same ACP driver as `agy acp`.
+ */
+export const AGENTS = [
+  { name: "Claude Code", command: "claude", protocol: "stream-json" },
+  { name: "Codex", command: "codex", protocol: "app-server" },
+  { name: "Grok Build", command: "grok", protocol: "ACP" },
+  { name: "Antigravity", command: "agy", protocol: "ACP" },
+] as const;
+
 /** The deployment target in apps/apple. */
 export const MIN_MACOS = "macOS 26";
 
