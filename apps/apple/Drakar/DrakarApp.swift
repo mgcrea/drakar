@@ -371,6 +371,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       UpdateController.shared.startIfConsented()
       // A test's sessions take no assertion, and mark nothing with a test's host.
       KeepAwake.shared.start()
+      // Settings from iCloud, when sync was left on; never from a test run, whose host runs
+      // under the app's bundle id and would sync the owner's own settings.
+      SettingsSync.shared.start()
       // A runner keeps its host up and writes its environment (spec §2); never from a test
       // run, which the owner's own yes would otherwise reach.
       RunnerRole.shared.apply()

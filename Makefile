@@ -142,6 +142,12 @@ SPARKLE_ACCOUNT := drakar
 INSTALLED   := /Applications/Drakar.app
 INFO_PLIST  := apps/apple/Drakar-Info.plist
 LICENSE_SWIFT := apps/apple/Drakar/Licence/License.swift
+# The Release app's entitlements and the Developer ID profile that validates them
+# (docs/icloud-sync.md). The three keys are listed again in SIGNED_ENTITLEMENTS, sorted, for
+# the assertions after signing and in scripts/audit-network.sh.
+ENTITLEMENTS    := apps/apple/Drakar.entitlements
+SIGNING_PROFILE := apps/apple/Drakar.provisionprofile
+SIGNED_ENTITLEMENTS := com.apple.application-identifier com.apple.developer.team-identifier com.apple.developer.ubiquity-kvstore-identifier
 
 # Both public keys shipped as this literal until the real ones replaced it on 2026-10-29,
 # and `sign` still refuses a bundle that carries it, should it ever come back.
@@ -170,11 +176,18 @@ bundle: ## Build an unsigned Release Drakar.app, then sign it
 # nested designated requirements; Apple documents it as unsuitable for signing.
 # `codesign --verify --deep` below is a different verb.
 #
-# DIVERGES from armada: no entitlements, on anything. Armada names one (the microphone, for
-# voice); Drakar has no voice and no speech framework, and needs none. Bastion's precedent:
-# an empty permission set that is true by construction is checkable, one arrived at by
-# deletion is not. So `sign` refuses while any .entitlements file exists in apps/apple, and
-# asserts after that the signed app and host carry none.
+# DIVERGES from armada: exactly three entitlements, on the app alone, and none on the
+# session host. Drakar carried none until settings sync, and traded that, as Bastion did, for
+# its identity, its team and its iCloud key-value store (docs/icloud-sync.md). A set that is
+# exact by construction is still checkable: `sign` refuses while any .entitlements file but
+# $(ENTITLEMENTS) exists, or while that one holds other keys, and asserts after that the app
+# carries exactly those and the host none.
+#
+# All three are restricted: without the embedded Developer ID profile to validate them, the
+# system kills the app at launch, on a user's Mac, long after notarization passed. So a
+# Developer ID signature refuses to go ahead unless scripts/profile-check.sh says the profile
+# covers this certificate and these entitlements, and the Apple Development fallback, which
+# cannot use the profile, signs with no entitlements at all (that build cannot reach iCloud).
 #
 # DIVERGES from armada: DrakarHost is signed with an explicit `--identifier`. It is a bare
 # executable, so codesign infers its identifier: from the Info.plist section Xcode embeds
@@ -194,9 +207,12 @@ sign: ## Sign the Release bundle inside out (Developer ID if present, else Apple
 	@test -d "$(RELEASE_APP)" || { echo "  no $(RELEASE_APP) — run 'make bundle'" >&2; exit 1; }
 	@test -d "$(RELEASE_SPARKLE)" || { echo "  no Sparkle.framework in $(RELEASE_APP) — the updater is missing" >&2; exit 1; }
 	@test -f "$(RELEASE_HOST)" || { echo "  no Contents/Helpers/DrakarHost in $(RELEASE_APP) — the session host is missing" >&2; exit 1; }
-	@found=$$(find apps/apple \( -name .build -o -name Vendor \) -prune -o -name '*.entitlements' -print); \
-	[ -z "$$found" ] || { echo "  refusing to sign: Drakar ships no entitlements, but these exist:" >&2; \
+	@found=$$(find apps/apple \( -name .build -o -name Vendor \) -prune -o -name '*.entitlements' -print | grep -vx '$(ENTITLEMENTS)'); \
+	[ -z "$$found" ] || { echo "  refusing to sign: Drakar ships $(ENTITLEMENTS) alone, but these exist:" >&2; \
 		printf '    %s\n' $$found >&2; exit 1; }
+	@keys=$$(plutil -convert json -o - "$(ENTITLEMENTS)" | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))'); \
+	[ "$$keys" = "$(SIGNED_ENTITLEMENTS)" ] \
+		|| { echo "  $(ENTITLEMENTS) holds '$$keys', not exactly '$(SIGNED_ENTITLEMENTS)'" >&2; exit 1; }
 	@key=$$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$(RELEASE_APP)/Contents/Info.plist" 2>/dev/null); \
 	if [ "$$key" = "$(PLACEHOLDER_KEY)" ]; then \
 		if [ "$(ALLOW_PLACEHOLDER_KEYS)" = 1 ]; then \
@@ -228,10 +244,18 @@ sign: ## Sign the Release bundle inside out (Developer ID if present, else Apple
 		id=$$(security find-identity -v -p codesigning | awk '/Developer ID Application/ {print $$2; exit}'); \
 		why="no Developer ID Application certificate"; \
 	fi; \
-	if [ -z "$$id" ]; then \
+	ent=""; \
+	if [ -n "$$id" ]; then \
+		test -f "$(SIGNING_PROFILE)" || { echo "  $(SIGNING_PROFILE) is missing — a build with these entitlements and no profile is killed at launch" >&2; exit 1; }; \
+		scripts/profile-check.sh "$(SIGNING_PROFILE)" "$$id" "$(ENTITLEMENTS)" || exit 1; \
+		cp "$(SIGNING_PROFILE)" "$(RELEASE_APP)/Contents/embedded.provisionprofile"; \
+		ent="--entitlements $(ENTITLEMENTS)"; \
+	else \
 		id=$$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $$2; exit}'); \
 		echo "  !! $$why — signing with Apple Development."; \
-		echo "     This build will NOT notarize and will not run on another Mac."; \
+		echo "     This build will NOT notarize and will not run on another Mac,"; \
+		echo "     and carries no entitlements, so it cannot reach iCloud."; \
+		rm -f "$(RELEASE_APP)/Contents/embedded.provisionprofile"; \
 	fi; \
 	test -n "$$id" || { echo "  no codesigning identity at all" >&2; exit 1; }; \
 	codesign --force --options runtime --timestamp --sign "$$id" \
@@ -242,13 +266,20 @@ sign: ## Sign the Release bundle inside out (Developer ID if present, else Apple
 		"$(RELEASE_SPARKLE)" && \
 	codesign --force --options runtime --timestamp --sign "$$id" \
 		--identifier $(BUNDLE_ID).DrakarHost "$(RELEASE_HOST)" && \
-	codesign --force --options runtime --timestamp --sign "$$id" "$(RELEASE_APP)"
+	codesign --force --options runtime --timestamp --sign "$$id" $$ent "$(RELEASE_APP)"
 	@codesign --verify --deep --strict --verbose=1 "$(RELEASE_APP)"
-	@for code in "$(RELEASE_APP)" "$(RELEASE_HOST)"; do \
-		codesign -d --entitlements - --xml "$$code" 2>/dev/null | grep -q '<key>' \
-			&& { echo "  $$code carries entitlements — Drakar ships none" >&2; exit 1; }; \
-	done; \
-	echo "  no entitlements on the app or the host"
+	@codesign -d --entitlements - --xml "$(RELEASE_HOST)" 2>/dev/null | grep -q '<key>' \
+		&& { echo "  $(RELEASE_HOST) carries entitlements — the session host ships none" >&2; exit 1; }; \
+	echo "  no entitlements on the host"
+	@if [ -f "$(RELEASE_APP)/Contents/embedded.provisionprofile" ]; then \
+		want="$(SIGNED_ENTITLEMENTS)"; \
+	else want=""; fi; \
+	got=$$(codesign -d --entitlements - --xml "$(RELEASE_APP)" 2>/dev/null | plutil -convert json -o - - 2>/dev/null \
+		| python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))' 2>/dev/null || true); \
+	[ "$$got" = "$$want" ] \
+		|| { echo "  the app carries '$$got', not exactly '$$want'" >&2; exit 1; }; \
+	if [ -n "$$want" ]; then echo "  the app carries exactly the three entitlements sync needs, with the profile embedded"; \
+	else echo "  no entitlements on the app (no Developer ID profile in this build)"; fi
 	@codesign -dv "$(RELEASE_APP)" 2>&1 | grep -qx 'Identifier=$(BUNDLE_ID)' \
 		|| { echo "  the app is not signed as $(BUNDLE_ID)" >&2; exit 1; }
 	@codesign -dv "$(RELEASE_HOST)" 2>&1 | grep -qx 'Identifier=$(BUNDLE_ID).DrakarHost' \

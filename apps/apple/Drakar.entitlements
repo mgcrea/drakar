@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The Release app's entitlements, applied by `make sign` to the app alone (never to
+  DrakarHost) and validated at launch against apps/apple/Drakar.provisionprofile, which is
+  embedded beside them. Drakar carried none until Settings › General › Sync settings with
+  iCloud, and traded that for exactly these three (docs/icloud-sync.md). `make sign` and
+  `scripts/audit-network.sh` both assert the set is exactly this, so a fourth cannot arrive
+  unnoticed.
+
+  - application-identifier and team-identifier: who the app is, which the profile and the
+    one below are checked against.
+  - ubiquity-kvstore-identifier: the iCloud key-value store the settings sync through.
+
+  No sandbox, no keychain group, no iCloud Drive. All three are restricted: a build that
+  carries them without the profile is killed at launch, so `make sign` refuses to sign with
+  them unless the profile can validate them.
+
+  Literal values, not $(TeamIdentifierPrefix): codesign does not expand them.
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.application-identifier</key>
+  <string>75QE9PRT3V.io.mgcrea.Drakar</string>
+  <key>com.apple.developer.team-identifier</key>
+  <string>75QE9PRT3V</string>
+  <key>com.apple.developer.ubiquity-kvstore-identifier</key>
+  <string>75QE9PRT3V.io.mgcrea.Drakar</string>
+</dict>
+</plist>

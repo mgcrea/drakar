@@ -546,6 +546,7 @@ struct GeneralPane: View {
           "Run `claude --ide` in one of these folders, or type /ide in a running session, and its edits open here for you to accept or reject. If VS Code has the same folder open, pick the editor with /ide."
         )
       }
+      SettingsSyncSection()
     }
     .formStyle(.grouped)
     .onChange(of: editorScope) { IDEBridge.shared.refreshFolders() }
@@ -826,4 +827,49 @@ private struct CommandLineSection: View {
 
 #Preview {
   SettingsView()
+}
+
+/// Settings › General › iCloud: the switch for `SettingsSync`, and what it is doing.
+private struct SettingsSyncSection: View {
+  @State private var isOn = SettingsSync.shared.isOn
+  private var sync: SettingsSync { .shared }
+
+  var body: some View {
+    Section {
+      Toggle("Sync settings with iCloud", isOn: $isOn)
+        .disabled(!isOn && !sync.isAvailable)
+        .accessibilityIdentifier("settings.syncsSettings")
+      if let line = statusLine {
+        Text(line)
+          .font(.callout)
+          .foregroundStyle(.secondary)
+          .accessibilityIdentifier("settings.syncStatus")
+      }
+    } header: {
+      Text("iCloud")
+    } footer: {
+      Text(
+        "Each agent's default model, mode and effort, the reviewer, your shortcuts, the colours, the transcript, Attention, idle compaction and the terminal follow you to every Mac signed in to your iCloud account. Projects, accounts, the `claude` path, Bypass, the MCP server, keep-awake and the runner stay on each Mac. The first time, this Mac takes the settings already in iCloud."
+      )
+    }
+    .onChange(of: isOn) { _, on in sync.setOn(on) }
+  }
+
+  private var statusLine: String? {
+    switch sync.status {
+    case .off: return nil
+    case .unavailable: return String(localized: "This build of Drakar cannot reach iCloud.")
+    case .waiting: return String(localized: "Looking for settings another Mac put in iCloud…")
+    case .full:
+      return String(
+        localized: "iCloud has no room left for Drakar's settings: changes here stay on this Mac.")
+    case .upToDate(nil): return String(localized: "Up to date.")
+    case .upToDate(let broughtIn?):
+      let time = broughtIn.date.formatted(date: .omitted, time: .shortened)
+      return broughtIn.count == 1
+        ? String(localized: "Up to date. A setting from another Mac arrived at \(time).")
+        : String(
+          localized: "Up to date. \(broughtIn.count) settings from another Mac arrived at \(time).")
+    }
+  }
 }
