@@ -139,7 +139,7 @@ private struct FilesCommand: View {
 }
 
 /// View › Move Editor to the Left (⌥⌘E): the editor's side of the session, in every window,
-/// as Settings › General › Files open sets it.
+/// as Settings › Appearance › Files open sets it.
 private struct EditorSideCommand: View {
   @AppStorage(PreferenceKey.editorLeads) private var editorLeads = false
 
@@ -151,7 +151,7 @@ private struct EditorSideCommand: View {
   }
 }
 
-/// View › Show Timeline: the rail beside every transcript, as Settings › Transcript sets it.
+/// View › Show Timeline: the rail beside every transcript, as Settings › Appearance sets it.
 private struct TimelineCommand: View {
   @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
 

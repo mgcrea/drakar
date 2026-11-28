@@ -6,9 +6,9 @@ import SwiftUI
 
 /// The panes, in three sections, as Cupertino and Armada draw them.
 ///
-/// The first is how sessions behave: General, Agents, Shortcuts, Transcript, Terminal, Theme, Attention, then
-/// Runner, which says where they may run, and MCP Server, which says what an agent on this Mac
-/// may do with them.
+/// The first is how sessions behave: General, Agents, Shortcuts and Attention, then how Drakar
+/// looks (Appearance) and its terminal, then Runner, which says where sessions may run, and MCP
+/// Server, which says what an agent on this Mac may do with them.
 ///
 /// The second is the fleet's information section: What's New and Updates are the version pair
 /// (what this build changed, and is there a newer one), and About answers which build this is.
@@ -27,10 +27,11 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
   /// Shipped as Composer Shortcuts: the raw value is the stored pane and the accessibility
   /// identifier, so it stays.
   case shortcuts = "composerShortcuts"
-  case transcript
-  case terminal
-  case theme
   case attention
+  /// Shipped as Theme, before it took in Transcript's switches and the editor's side: the raw
+  /// value is the stored pane and the accessibility identifier, so it stays.
+  case appearance = "theme"
+  case terminal
   case runner
   case mcp
   case whatsNew
@@ -43,9 +44,8 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
     case .general: "General"
     case .agents: "Agents"
     case .shortcuts: "Shortcuts"
-    case .transcript: "Transcript"
     case .terminal: "Terminal"
-    case .theme: "Theme"
+    case .appearance: "Appearance"
     case .attention: "Attention"
     case .runner: "Runner"
     case .mcp: "MCP Server"
@@ -61,9 +61,8 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
     case .general: "gearshape"
     case .agents: "person.2"
     case .shortcuts: "bolt"
-    case .transcript: "text.bubble"
     case .terminal: "terminal"
-    case .theme: "paintpalette"
+    case .appearance: "paintpalette"
     case .attention: "bell.badge"
     case .runner: "desktopcomputer.and.macbook"
     case .mcp: "point.3.connected.trianglepath.dotted"
@@ -76,8 +75,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
 
   var group: SettingsPaneGroup {
     switch self {
-    case .general, .agents, .shortcuts, .transcript, .terminal, .theme, .attention, .runner,
-      .mcp:
+    case .general, .agents, .shortcuts, .attention, .appearance, .terminal, .runner, .mcp:
       .configuration
     case .whatsNew, .updates, .about: .information
     case .licence: .entitlement
@@ -499,10 +497,9 @@ struct SettingsView: View {
       case .general: GeneralPane()
       case .agents: AgentsSettingsPane()
       case .shortcuts: ShortcutsPane()
-      case .transcript: TranscriptPane()
-      case .terminal: TerminalSettingsPane()
-      case .theme: ThemePane()
       case .attention: AttentionPane()
+      case .appearance: AppearancePane()
+      case .terminal: TerminalSettingsPane()
       case .runner: RunnerSettingsPane()
       case .mcp: MCPSettingsPane()
       case .updates: UpdatesPane()
@@ -518,27 +515,18 @@ struct SettingsView: View {
   }
 }
 
+/// What runs in the background of a working session, and what a terminal reaches of Drakar.
 struct GeneralPane: View {
   @AppStorage(PreferenceKey.editorScope) private var editorScope = EditorScope.openFolders
-  @AppStorage(PreferenceKey.editorLeads) private var editorLeads = false
   @AppStorage(PreferenceKey.keepsAwake) private var keepsAwake = true
 
   var body: some View {
     Form {
       Section {
-        Picker("Files open", selection: $editorLeads) {
-          Text("To the right of the session").tag(false)
-          Text("To the left of the session").tag(true)
-        }
-        .accessibilityIdentifier("settings.editorLeads")
-      } footer: {
-        Text(
-          "Where the editor sits: files from a link, the file tree or Quick Open. View › Move Editor (⌥⌘E) switches it."
-        )
-      }
-      Section {
         Toggle("Keep the Mac awake while an agent is working", isOn: $keepsAwake)
           .accessibilityIdentifier("settings.keepsAwake")
+      } header: {
+        Text("While agents work")
       } footer: {
         Text(
           "From a prompt to the end of its turn, even after you close its window or quit Drakar, but not while it waits for you. The display still sleeps, and a laptop closed on battery sleeps anyway."
@@ -565,38 +553,15 @@ struct GeneralPane: View {
   }
 }
 
-struct TranscriptPane: View {
-  @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
-  @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
-
-  var body: some View {
-    Form {
-      Section {
-        Toggle("Always show your last message", isOn: $pinsLastPrompt)
-          .accessibilityIdentifier("settings.pinsLastPrompt")
-      } footer: {
-        Text(
-          "Pinned at the top of the transcript; click it to scroll back to the message. When off, it shows only once the message has scrolled out of view."
-        )
-      }
-      Section {
-        Toggle("Show the timeline", isOn: $showsTimeline)
-          .accessibilityIdentifier("settings.showsTimeline")
-      } footer: {
-        Text(
-          "A rail along the transcript's right edge, from two messages on: your messages and the agent's turns, with file changes, failures and questions marked. Hover to see a turn, click or drag to scroll to it."
-        )
-      }
-    }
-    .formStyle(.grouped)
-  }
-}
-
-/// How Drakar is coloured: the accent, and each agent's composer colour. Picking the default again forgets the key,
-/// so a later change to the default reaches everyone who never chose.
-struct ThemePane: View {
+/// How Drakar looks: the accent and each agent's composer colour, then the layout of a session,
+/// its editor's side and what the transcript shows. Picking a default colour again forgets the
+/// key, so a later change to the default reaches everyone who never chose.
+struct AppearancePane: View {
   @AppStorage(PreferenceKey.accentColor) private var accent = ""
   @AppStorage(PreferenceKey.tintsComposerByAgent) private var tintsByAgent = true
+  @AppStorage(PreferenceKey.editorLeads) private var editorLeads = false
+  @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
+  @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
 
   var body: some View {
     Form {
@@ -624,6 +589,35 @@ struct ThemePane: View {
       } footer: {
         Text(
           "The composer's outline and its Send and Stop buttons, in the colour of the agent the session runs. Off, they take the accent."
+        )
+      }
+      Section {
+        Picker("Files open", selection: $editorLeads) {
+          Text("To the right of the session").tag(false)
+          Text("To the left of the session").tag(true)
+        }
+        .accessibilityIdentifier("settings.editorLeads")
+      } header: {
+        Text("Session")
+      } footer: {
+        Text(
+          "Where the editor sits: files from a link, the file tree or Quick Open. View › Move Editor (⌥⌘E) switches it."
+        )
+      }
+      Section {
+        Toggle("Always show your last message", isOn: $pinsLastPrompt)
+          .accessibilityIdentifier("settings.pinsLastPrompt")
+      } footer: {
+        Text(
+          "Pinned at the top of the transcript; click it to scroll back to the message. When off, it shows only once the message has scrolled out of view."
+        )
+      }
+      Section {
+        Toggle("Show the timeline", isOn: $showsTimeline)
+          .accessibilityIdentifier("settings.showsTimeline")
+      } footer: {
+        Text(
+          "A rail along the transcript's right edge, from two messages on: your messages and the agent's turns, with file changes, failures and questions marked. Hover to see a turn, click or drag to scroll to it. View › Show Timeline switches it."
         )
       }
     }
@@ -738,9 +732,9 @@ private struct FeedbackToggle: View {
   }
 }
 
-/// The `drakar` command, linked with one click, as VS Code's "Install 'code' command".
 /// Compactions Drakar starts: before an idle session's prompt cache expires, as Claude Code
 /// does itself only where it takes the session to be attended, and the command sent first.
+/// Untitled, so it reads as part of the section above it.
 private struct CompactionSection: View {
   @AppStorage(PreferenceKey.compactsIdle) private var compactsIdle = true
   @AppStorage(PreferenceKey.compactionFirst) private var first = ""
@@ -749,24 +743,17 @@ private struct CompactionSection: View {
     Section {
       Toggle("Compact idle conversations by default", isOn: $compactsIdle)
         .accessibilityIdentifier("settings.compactsIdle")
-      Text(
-        "Six minutes before an idle session’s hour of cache runs out, once its context holds 200k tokens (CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS sets another floor). Claude Code does this itself in a terminal or VS Code, but not for the sessions Drakar runs. Each conversation can change it in the context popover, at the cache timer in the composer."
-      )
-      .font(.caption)
-      .foregroundStyle(.secondary)
-      TextField("Run first", text: $first, prompt: Text(verbatim: "/distill"))
+      TextField("Before compacting, run", text: $first, prompt: Text(verbatim: "/distill"))
         .accessibilityIdentifier("settings.compactionFirst")
+    } footer: {
       Text(
-        "Sent before Drakar compacts, idle or from the Session inspector. If that turn stops to ask you something, Drakar does not compact."
+        "Six minutes before an idle session’s hour of cache runs out, once its context holds 200k tokens (CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS sets another floor). A conversation can change it at the composer’s cache timer. The command runs before every compaction Drakar starts; if it stops to ask you something, Drakar does not compact."
       )
-      .font(.caption)
-      .foregroundStyle(.secondary)
-    } header: {
-      Text("Compaction")
     }
   }
 }
 
+/// The `drakar` command, linked with one click, as VS Code's "Install 'code' command".
 private struct CommandLineSection: View {
   /// Where the link goes, once the login shell's PATH is known.
   @State private var directory: URL?
@@ -791,6 +778,8 @@ private struct CommandLineSection: View {
         Label(failure, systemImage: "exclamationmark.triangle.fill")
           .foregroundStyle(.orange)
       }
+    } header: {
+      Text("From a terminal")
     } footer: {
       Text(
         "Type `drakar` in a terminal to open the folder you are in, or `drakar <folder>` for another, as `code .` does for VS Code."

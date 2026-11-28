@@ -140,7 +140,7 @@ Protocol changes are the other half and have their own procedure (end of
 Not a request, so no row: the CLI's **idle compaction** (`idleCompaction`, 2.1.316), which it
 runs for the extension's sessions (`claude-vscode`) and never for Drakar's (`sdk-cli`), as
 docs/claude-stream-json.md explains. Drakar does it itself, with a command to run first:
-`AgentSession.compactIfIdle`, Settings › General › Compaction. Decision: adopt (2026-11-03).
+`AgentSession.compactIfIdle`, Settings › General (Compact idle conversations). Decision: adopt (2026-11-03).
 
 ## Memory
 

@@ -1,8 +1,8 @@
 import DrakarKit
 import SwiftUI
 
-/// Settings › Agents: which agent New Session starts and whether Bypass permissions is offered,
-/// then one section per agent CLI: its executable, version and update, account, and the model,
+/// Settings › Agents: which agent New Session starts, where the composer's Review goes and
+/// whether Bypass permissions is offered, then one section per agent CLI: its executable, version and update, account, and the model,
 /// effort and permission mode new sessions start with.
 struct AgentsSettingsPane: View {
   @AppStorage(PreferenceKey.defaultAgent) private var defaultAgent = AgentKind.claude.rawValue
@@ -14,6 +14,9 @@ struct AgentsSettingsPane: View {
   @AppStorage(PreferenceKey.grokDefaultModel) private var grokDefaultModel = ""
   @AppStorage(PreferenceKey.grokDefaultMode) private var grokDefaultMode = ""
   @AppStorage(PreferenceKey.allowsBypass) private var allowsBypass = true
+  /// The Review menu's tick and switch, on the same keys (`ReviewerChoice`).
+  @AppStorage(PreferenceKey.reviewerAgent) private var reviewer = ""
+  @AppStorage(PreferenceKey.reviewSendsBack) private var reviewSendsBack = true
 
   @State private var codexPath: String?
   @State private var agyPath: String?
@@ -30,6 +33,24 @@ struct AgentsSettingsPane: View {
         .accessibilityIdentifier("settings.defaultAgent")
       } footer: {
         Text("Right-click New Session to pick any agent, or ⌥-click / ⌃⌘N for the alternate one.")
+      }
+      Section {
+        Picker("Reviews go to", selection: $reviewer) {
+          Text("Another agent than the session’s").tag("")
+          Divider()
+          ForEach(AgentKind.allCases, id: \.self) { agent in
+            Text(agent.name).tag(agent.rawValue)
+          }
+        }
+        .accessibilityIdentifier("settings.reviewerAgent")
+        Toggle("Send the review back to the session", isOn: $reviewSendsBack)
+          .accessibilityIdentifier("settings.reviewSendsBack")
+      } header: {
+        Text("Reviews")
+      } footer: {
+        Text(
+          "The composer’s Review button. Picking an agent in its menu changes this too. Another agent than the session’s means Codex for a Claude Code session, and Claude Code for any other."
+        )
       }
       Section {
         Toggle("Allow Bypass permissions", isOn: $allowsBypass)

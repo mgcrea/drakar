@@ -18,12 +18,13 @@ struct SettingsPaneTests {
     #expect(SettingsPane.allCases.contains { $0.rawValue == "about" })
   }
 
-  /// Add a pane here when it is added to the enum; never rename one that has shipped.
+  /// Add a pane here when it is added to the enum; never rename one that has shipped. A pane
+  /// taken out (Transcript) leaves a stored selection that falls back to General.
   @Test func keepsPaneIdentifiersStable() {
     #expect(
       SettingsPane.allCases.map(\.rawValue) == [
-        "general", "models", "composerShortcuts", "transcript", "terminal", "theme", "attention",
-        "runner", "mcp",
+        "general", "models", "composerShortcuts", "attention", "theme", "terminal", "runner",
+        "mcp",
         "whatsNew",
         "updates", "about", "licence",
       ])
@@ -34,8 +35,7 @@ struct SettingsPaneTests {
   @Test func drawsThreeSections() {
     let groups: [(Drakar.SettingsPane, SettingsPaneGroup)] = [
       (.general, .configuration), (.agents, .configuration), (.shortcuts, .configuration),
-      (.transcript, .configuration),
-      (.terminal, .configuration), (.theme, .configuration), (.attention, .configuration),
+      (.attention, .configuration), (.appearance, .configuration), (.terminal, .configuration),
       (.runner, .configuration),
       (.mcp, .configuration), (.whatsNew, .information), (.updates, .information),
       (.about, .information), (.licence, .entitlement),
@@ -256,8 +256,8 @@ struct RunnerPaneTests {
   @Test func theRunnerPaneIsListed() throws {
     let panes = SettingsPane.allCases
     let runner = try #require(panes.firstIndex(of: .runner))
-    let attention = try #require(panes.firstIndex(of: .attention))
-    #expect(runner == attention + 1)
+    let terminal = try #require(panes.firstIndex(of: .terminal))
+    #expect(runner == terminal + 1)
     #expect(SettingsPane.runner.title == "Runner")
     #expect(!SettingsPane.runner.systemImage.isEmpty)
   }
