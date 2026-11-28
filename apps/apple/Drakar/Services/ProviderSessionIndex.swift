@@ -203,7 +203,9 @@ nonisolated enum ProviderSessionIndex {
   private static func antigravitySummary(
     from row: OpaquePointer, id: String, home: URL, folders: [String: String], requireFile: Bool
   ) -> SessionSummary? {
-    let parsedDate = date(column(row, 4))
+    let timestamp = column(row, 4)
+    // Antigravity uses the year-one zero time for placeholder summaries.
+    let parsedDate = timestamp.hasPrefix("0001-01-01") ? nil : date(timestamp)
     if requireFile && parsedDate == nil { return nil }
     let data = Data(column(row, 1).utf8)
     let workspaces = (try? JSONSerialization.jsonObject(with: data)) as? [String] ?? []

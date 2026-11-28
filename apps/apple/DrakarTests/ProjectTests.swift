@@ -1212,6 +1212,34 @@ struct ProjectTests {
     #expect(immediate.sessions.map(\.displayTitle) == expected)
   }
 
+  @Test func antigravityHistoryOmitsPlaceholderSummaries() throws {
+    let home = FileManager.default.temporaryDirectory.appending(path: "agy-index-\(UUID())")
+    let conversations = home.appending(path: "conversations")
+    try FileManager.default.createDirectory(at: conversations, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let placeholder = UUID().uuidString.lowercased()
+    let session = UUID().uuidString.lowercased()
+    for id in [placeholder, session] {
+      try Data().write(to: conversations.appending(path: "\(id).db"))
+    }
+    try writeSQLite(
+      at: home.appending(path: "conversation_summaries.db"),
+      statements: [
+        """
+        CREATE TABLE conversation_summaries (
+          conversation_id TEXT, workspace_uris TEXT, title TEXT, preview TEXT, last_modified_time TEXT
+        )
+        """,
+        """
+        INSERT INTO conversation_summaries VALUES
+          ('\(placeholder)', '["file:///workspace"]', '', '', '0001-01-01 00:00:00+00:00'),
+          ('\(session)', '["file:///workspace"]', '', '', '2026-11-27 07:56:39.575551+00:00')
+        """,
+      ])
+    let summaries = ProviderSessionIndex.list(codex: home, grok: home, antigravity: home)
+    #expect(summaries.map(\.sessionID) == [session])
+  }
+
   private func writeSQLite(at url: URL, statements: [String]) throws {
     var db: OpaquePointer?
     try #require(sqlite3_open(url.path(percentEncoded: false), &db) == SQLITE_OK)
