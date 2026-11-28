@@ -18,7 +18,7 @@ struct RelayCommandTests {
   private let directory: URL
   /// The runner's home its facts are found in, never the person's.
   private let home: URL
-  private let suite = "drakar-tests-\(UUID().uuidString)"
+  private let suite = ScratchDefaults.name()
 
   init() throws {
     root = URL(fileURLWithPath: "/tmp/dr-\(UUID().uuidString.prefix(6))", isDirectory: true)
@@ -31,7 +31,7 @@ struct RelayCommandTests {
 
   private func finish(_ helpers: [pid_t] = []) {
     for pid in helpers where SessionHost.isRunning(pid) { kill(pid, SIGKILL) }
-    UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+    ScratchDefaults.discard(suite)
     try? FileManager.default.removeItem(at: root)
   }
 

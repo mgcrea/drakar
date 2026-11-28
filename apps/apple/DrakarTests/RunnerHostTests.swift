@@ -26,7 +26,7 @@ struct RunnerHostTests {
   /// The runner's home, as the relay states its facts from it: its default account, and no
   /// `claude` of the person's.
   private let home: URL
-  private let suite = "drakar-tests-\(UUID().uuidString)"
+  private let suite = ScratchDefaults.name()
   private let settings = RunnerSettings(name: "Studio", destination: "studio.local")
 
   init() throws {
@@ -62,7 +62,7 @@ struct RunnerHostTests {
   private func finish(_ helpers: [pid_t] = []) {
     for pid in helpers where SessionHost.isRunning(pid) { kill(pid, SIGKILL) }
     RunnerSettings.sshExecutable = URL(filePath: "/usr/bin/ssh")
-    UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+    ScratchDefaults.discard(suite)
     try? FileManager.default.removeItem(at: root)
   }
 

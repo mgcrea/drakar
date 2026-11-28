@@ -14,7 +14,7 @@ struct AccountChoiceTests {
   private let project: URL
   private let picked: URL
   private let settings: URL
-  private let suite = "drakar-tests-\(UUID().uuidString)"
+  private let suite = ScratchDefaults.name()
   private let defaults: UserDefaults
 
   init() throws {
@@ -30,7 +30,7 @@ struct AccountChoiceTests {
   }
 
   private func cleanUp() {
-    defaults.removePersistentDomain(forName: suite)
+    ScratchDefaults.discard(suite)
     try? FileManager.default.removeItem(at: root)
   }
 

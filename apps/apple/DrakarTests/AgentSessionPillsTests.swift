@@ -25,8 +25,8 @@ struct AgentSessionPillsTests {
 
   /// Settings in a scratch suite, Bypass as given.
   private func scoped(allowsBypass: Bool = true, _ body: () async throws -> Void) async rethrows {
-    let suite = "drakar-pills-\(UUID().uuidString)"
-    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
     UserDefaults(suiteName: suite)?.set(allowsBypass, forKey: PreferenceKey.allowsBypass)
     try await ClaudeChoice.$testSuite.withValue(suite, operation: body)
   }

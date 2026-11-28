@@ -14,7 +14,7 @@ import Testing
 @Suite("A runner's opt-in", .serialized, .timeLimit(.minutes(2)))
 struct RunnerRoleTests {
   private let root: URL
-  private let suite = "drakar-tests-\(UUID().uuidString)"
+  private let suite = ScratchDefaults.name()
   private let defaults: UserDefaults
 
   init() throws {
@@ -36,7 +36,7 @@ struct RunnerRoleTests {
     role.accepts = false
     role.apply()
     if let pid = host.started, SessionHost.isRunning(pid) { kill(pid, SIGKILL) }
-    defaults.removePersistentDomain(forName: suite)
+    ScratchDefaults.discard(suite)
     try? FileManager.default.removeItem(at: root)
   }
 

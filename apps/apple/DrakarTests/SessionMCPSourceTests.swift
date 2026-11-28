@@ -15,9 +15,9 @@ struct SessionMCPSourceTests {
   private let defaults: UserDefaults
 
   init() {
-    defaults = UserDefaults(suiteName: "drakar-mcp-source-\(UUID().uuidString)")!
+    defaults = UserDefaults(suiteName: ScratchDefaults.name())!
     // An empty scratch suite: asks are recognised, as they are by default.
-    AttentionChoice.defaults = UserDefaults(suiteName: "drakar-tests-\(UUID().uuidString)")!
+    AttentionChoice.defaults = UserDefaults(suiteName: ScratchDefaults.name())!
   }
 
   private static func initLine(_ id: String) -> String {

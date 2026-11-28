@@ -24,10 +24,10 @@ struct ClaudeLaunchTests {
     for directory in [picked, settings] {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
-    let suite = "drakar-tests-\(UUID().uuidString)"
+    let suite = ScratchDefaults.name()
     let defaults = try #require(UserDefaults(suiteName: suite))
     defaults.set(settings.path(percentEncoded: false), forKey: PreferenceKey.newSessionAccount)
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
 
     let launch = ClaudeChoice.$testSuite.withValue(suite) {
       ClaudeChoice.pick(ClaudeChoice.account(at: picked.path(percentEncoded: false)), for: folder)
@@ -48,9 +48,9 @@ struct ClaudeLaunchTests {
     for directory in [picked, probed] {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
-    let suite = "drakar-tests-\(UUID().uuidString)"
+    let suite = ScratchDefaults.name()
     let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
 
     let launch = ClaudeChoice.$testSuite.withValue(suite) {
       ClaudeChoice.pick(ClaudeChoice.account(at: picked.path(percentEncoded: false)), for: folder)
@@ -141,10 +141,10 @@ struct ClaudeLaunchTests {
     // An account picked here in Settings, which a session of this Mac's would start under.
     let mine = folder.appending(path: ".claude-mine", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: mine, withIntermediateDirectories: true)
-    let suite = "drakar-tests-\(UUID().uuidString)"
+    let suite = ScratchDefaults.name()
     let defaults = try #require(UserDefaults(suiteName: suite))
     defaults.set(mine.path(percentEncoded: false), forKey: PreferenceKey.newSessionAccount)
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
 
     let facts = runnerFacts(environment: ["PATH": "/runner/bin", "HOME": "/Users/r"])
     let launch = ClaudeChoice.$testSuite.withValue(suite) {

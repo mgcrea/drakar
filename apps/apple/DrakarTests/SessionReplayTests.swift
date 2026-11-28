@@ -612,8 +612,8 @@ struct SessionReplayTests {
   func liveClaudeReplayMatches() async throws {
     let scratch = try Self.liveScratch(git: false)
     defer { try? FileManager.default.removeItem(at: scratch) }
-    let suite = "drakar-live-\(UUID().uuidString)"
-    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
     try await ClaudeChoice.$testSuite.withValue(suite) {
       let live = AgentSession(folder: scratch)
       defer { live.stop() }
@@ -636,8 +636,8 @@ struct SessionReplayTests {
   func liveCodexReplayMatches() async throws {
     let scratch = try Self.liveScratch(git: true)
     defer { try? FileManager.default.removeItem(at: scratch) }
-    let suite = "drakar-live-\(UUID().uuidString)"
-    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
     try await ClaudeChoice.$testSuite.withValue(suite) {
       let live = AgentSession(folder: scratch, agent: .codex)
       defer { live.stop() }

@@ -12,7 +12,7 @@ import Testing
 struct IdleCompactionSessionTests {
   private let folder: URL
   private let script: URL
-  private let suite = "drakar-idle-compaction-\(UUID().uuidString)"
+  private let suite = ScratchDefaults.name()
   private var stdin: URL { script.appendingPathExtension("stdin") }
 
   private static let usage =

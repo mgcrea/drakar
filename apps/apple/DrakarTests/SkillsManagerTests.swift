@@ -110,10 +110,10 @@ struct SkillsManagerTests {
 
   /// The project window's account; with no project, Settings' for new sessions.
   @Test func theAccountIsTheProjectWindowsOrSettings() throws {
-    let suite = "drakar-tests-\(UUID().uuidString)"
+    let suite = ScratchDefaults.name()
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer {
-      defaults.removePersistentDomain(forName: suite)
+      ScratchDefaults.discard(suite)
       cleanUp()
     }
     let settings = root.appending(path: ".claude-settings", directoryHint: .isDirectory)

@@ -11,9 +11,9 @@ struct ProjectListTests {
   private let defaults: UserDefaults
 
   init() throws {
-    let suite = "drakar-project-list-\(UUID().uuidString)"
+    let suite = ScratchDefaults.name()
     defaults = try #require(UserDefaults(suiteName: suite))
-    defaults.removePersistentDomain(forName: suite)
+    ScratchDefaults.discard(suite)
   }
 
   @Test func aTrackedFolderSurvivesARelaunch() {

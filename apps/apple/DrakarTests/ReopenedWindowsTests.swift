@@ -11,7 +11,7 @@ import Testing
 struct ReopenedWindowsTests {
 
   private let defaults: UserDefaults
-  private let suite = "drakar-tests-\(UUID().uuidString)"
+  private let suite = ScratchDefaults.name()
   private let first: URL
   private let second: URL
 
@@ -36,7 +36,7 @@ struct ReopenedWindowsTests {
   /// No window restored: the launch's window becomes the first project saved, and each one
   /// arriving opens the next, a folder deleted since left out.
   @Test func theLaunchWindowBecomesTheFirstAndEachOpensTheNext() {
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
     let reopened = ReopenedWindows(defaults: defaults)
     let model = window()
     model.setFrame(NSRect(x: 40, y: 60, width: 500, height: 400), display: false)
@@ -61,7 +61,7 @@ struct ReopenedWindowsTests {
 
   /// macOS brought a window back: its restoration wins, and nothing is reopened.
   @Test func aRestoredWindowLeavesTheSavedOnesAlone() {
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
     let reopened = ReopenedWindows(defaults: defaults)
     reopened.save([.init(folder: path(first))])
     #expect(reopened.begin(launchRoute: .project(folder: path(second))) == nil)
@@ -69,7 +69,7 @@ struct ReopenedWindowsTests {
   }
 
   @Test func whatIsSavedReadsBack() {
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
     let windows: [ReopenedWindows.Saved] = [
       .init(folder: path(first), frame: "0 0 10 10 0 0 100 100 "),
       .init(folder: path(second), joinsPrevious: true),
@@ -83,7 +83,7 @@ struct ReopenedWindowsTests {
   /// A runner's folder is on the runner: missing here, its window is reopened all the same,
   /// and it is not the local folder at the same path.
   @Test func aRunnerWindowIsReopenedThoughItsFolderIsMissingHere() {
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
     let reopened = ReopenedWindows(defaults: defaults)
     let runner = UUID().uuidString
     let missing = "/nowhere/\(UUID().uuidString)"
@@ -109,7 +109,7 @@ struct ReopenedWindowsTests {
 
   /// Windows saved before runners existed name no runner, and read back as local.
   @Test func windowsSavedBeforeRunnersReadBack() throws {
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
     defaults.set(
       Data(#"[{"folder":"/a","joinsPrevious":false}]"#.utf8), forKey: ReopenedWindows.key)
     #expect(ReopenedWindows(defaults: defaults).saved == [.init(folder: "/a")])

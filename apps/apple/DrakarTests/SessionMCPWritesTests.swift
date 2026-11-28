@@ -16,8 +16,8 @@ struct SessionMCPWritesTests {
   private let defaults: UserDefaults
 
   init() {
-    defaults = UserDefaults(suiteName: "drakar-mcp-writes-\(UUID().uuidString)")!
-    AttentionChoice.defaults = UserDefaults(suiteName: "drakar-tests-\(UUID().uuidString)")!
+    defaults = UserDefaults(suiteName: ScratchDefaults.name())!
+    AttentionChoice.defaults = UserDefaults(suiteName: ScratchDefaults.name())!
   }
 
   private static func initLine(_ id: String) -> String {

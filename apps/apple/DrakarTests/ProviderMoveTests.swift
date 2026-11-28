@@ -215,7 +215,7 @@ struct ProviderMoveTests {
 
   @Test func aRelaunchedMovedSessionReadsWhatItContinues() async throws {
     defer { cleanUp() }
-    let defaults = try #require(UserDefaults(suiteName: "drakar-provider-move-\(UUID())"))
+    let defaults = try #require(UserDefaults(suiteName: ScratchDefaults.name()))
     let project = Project(folder: folder)
     defer { project.stopAll() }
     project.moveLinks = defaults
@@ -253,7 +253,7 @@ struct ProviderMoveTests {
   }
 
   @Test func linksKeepTheNewestAndDropAnEmptyChain() throws {
-    let defaults = try #require(UserDefaults(suiteName: "drakar-provider-move-\(UUID())"))
+    let defaults = try #require(UserDefaults(suiteName: ScratchDefaults.name()))
     let target = ResumeTarget(
       sessionID: "a", cwd: "/tmp", file: "/tmp/a.jsonl", accountDirectory: "/tmp",
       accountIsDefault: true)

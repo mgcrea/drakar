@@ -335,9 +335,9 @@ struct SkillRunTests {
   @Test func anAccountChangeCancelsTheOldProbe() throws {
     let other = folder.appending(path: ".claude-other", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
-    let suite = "drakar-tests-\(UUID().uuidString)"
+    let suite = ScratchDefaults.name()
     let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
     ClaudeChoice.$testSuite.withValue(suite) {
       let project = Project(folder: folder)
       let old = project.capabilities

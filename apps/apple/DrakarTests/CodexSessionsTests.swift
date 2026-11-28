@@ -60,7 +60,7 @@ struct CodexSessionsTests {
   }
 
   @Test func settingsDefaultsAreClaudesOnly() {
-    ClaudeChoice.$testSuite.withValue("codex-sessions-\(UUID())") {
+    ClaudeChoice.$testSuite.withValue(ScratchDefaults.name()) {
       ClaudeChoice.defaults.set("claude-opus-5-5", forKey: PreferenceKey.defaultModel)
       ClaudeChoice.defaults.set("high", forKey: PreferenceKey.defaultEffort)
       ClaudeChoice.defaults.set("acceptEdits", forKey: PreferenceKey.defaultMode)
@@ -74,7 +74,7 @@ struct CodexSessionsTests {
   }
 
   @Test func codexHasADefaultModelOfItsOwn() {
-    ClaudeChoice.$testSuite.withValue("codex-sessions-\(UUID())") {
+    ClaudeChoice.$testSuite.withValue(ScratchDefaults.name()) {
       ClaudeChoice.defaults.set("claude-opus-5-5", forKey: PreferenceKey.defaultModel)
       ClaudeChoice.defaults.set("gpt-6.2-astra", forKey: PreferenceKey.codexDefaultModel)
       let codex = AgentSession(folder: folder, agent: .codex)
@@ -90,7 +90,7 @@ struct CodexSessionsTests {
   }
 
   @Test func codexHasADefaultModeOfItsOwn() {
-    ClaudeChoice.$testSuite.withValue("codex-sessions-\(UUID())") {
+    ClaudeChoice.$testSuite.withValue(ScratchDefaults.name()) {
       ClaudeChoice.defaults.set("plan", forKey: PreferenceKey.defaultMode)
       ClaudeChoice.defaults.set("bypassPermissions", forKey: PreferenceKey.codexDefaultMode)
       #expect(AgentSession(folder: folder, agent: .codex).startingMode == .bypass)
@@ -242,7 +242,7 @@ struct CodexSessionsTests {
   }
 
   @Test func theOtherAgentIsTheOneNotDefault() {
-    ClaudeChoice.$testSuite.withValue("codex-default-\(UUID())") {
+    ClaudeChoice.$testSuite.withValue(ScratchDefaults.name()) {
       #expect(ClaudeChoice.defaultAgent == .claude)
       #expect(ClaudeChoice.defaultAgent.other == .codex)
       ClaudeChoice.defaults.set("codex", forKey: PreferenceKey.defaultAgent)

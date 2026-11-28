@@ -563,9 +563,9 @@ struct ProjectTests {
   /// A window opened after a relaunch, without its scene storage, gets its rows back; one
   /// left with none forgets the folder.
   @Test func theAppRemembersEachFoldersSessions() throws {
-    let suite = "drakar-tests-\(UUID().uuidString)"
+    let suite = ScratchDefaults.name()
     let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
     let stored = StoredProject(sessions: [target("a"), target("b")], selected: "b")
     ProjectMemory.remember(stored, for: folder, in: defaults)
     let other = folder.appending(path: "other", directoryHint: .isDirectory)
@@ -612,9 +612,9 @@ struct ProjectTests {
 
   /// A folder left with tabs open and no session is still worth remembering.
   @Test func theAppRemembersAFolderWithOnlyTabs() throws {
-    let suite = "drakar-tests-\(UUID().uuidString)"
+    let suite = ScratchDefaults.name()
     let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
     let stored = StoredProject(documents: [
       folder.appending(path: "a.txt").path(percentEncoded: false)
     ])
@@ -878,9 +878,9 @@ struct ProjectTests {
   /// What a window keeps of its project, kept apart from what the local one at the same path
   /// keeps.
   @Test func aRunnerProjectIsRememberedApart() throws {
-    let suite = "drakar-tests-\(UUID().uuidString)"
+    let suite = ScratchDefaults.name()
     let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
     let runner = UUID().uuidString
     ProjectMemory.remember(
       StoredProject(sessions: [target("a")], selected: "a"), for: folder, in: defaults)
@@ -961,9 +961,9 @@ struct ProjectTests {
   @Test func aRunnerWindowFollowsNoAccountOfThisMacs() throws {
     let other = folder.appending(path: ".claude-other", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
-    let suite = "drakar-tests-\(UUID().uuidString)"
+    let suite = ScratchDefaults.name()
     let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
     ClaudeChoice.$testSuite.withValue(suite) {
       let remote = Project(folder: folder, runner: UUID().uuidString)
       let before = remote.capabilities
@@ -991,9 +991,9 @@ struct ProjectTests {
   /// store's, never probed; and the blank row it opens with takes no account picked here.
   @Test func aRunnerProjectBuildsNoWorkspace() throws {
     try Data("local\n".utf8).write(to: folder.appending(path: "here.txt"))
-    let suite = "drakar-tests-\(UUID().uuidString)"
+    let suite = ScratchDefaults.name()
     let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
     ClaudeChoice.$testSuite.withValue(suite) {
       let picked = ClaudeChoice.account(
         at: folder.appending(path: ".claude-picked").path(percentEncoded: false))

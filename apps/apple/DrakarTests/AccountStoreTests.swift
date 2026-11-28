@@ -116,11 +116,11 @@ struct AccountStoreTests {
         .utf8
     ).write(to: fake)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
-    let suite = "drakar-tests-\(UUID().uuidString)"
+    let suite = ScratchDefaults.name()
     let defaults = try #require(UserDefaults(suiteName: suite))
     defaults.set(
       account.directory.path(percentEncoded: false), forKey: PreferenceKey.newSessionAccount)
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
 
     let store = await store()
     let session = AgentSession(folder: root)
@@ -138,11 +138,11 @@ struct AccountStoreTests {
   /// keeps following Settings.
   @Test func pickingTheWindowsOwnAccountStoresNothing() async throws {
     defer { try? FileManager.default.removeItem(at: root) }
-    let suite = "drakar-tests-\(UUID().uuidString)"
+    let suite = ScratchDefaults.name()
     let defaults = try #require(UserDefaults(suiteName: suite))
     defaults.set(
       account.directory.path(percentEncoded: false), forKey: PreferenceKey.newSessionAccount)
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
     let other = ClaudeAccount(
       directory: root.appending(path: ".claude-other", directoryHint: .isDirectory),
       isDefault: false)

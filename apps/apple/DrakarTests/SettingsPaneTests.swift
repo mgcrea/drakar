@@ -191,7 +191,7 @@ struct SettingsPaneTests {
 @MainActor
 @Suite("Settings › Runner", .serialized, .timeLimit(.minutes(1)))
 struct RunnerPaneTests {
-  private let suite = "drakar-tests-\(UUID().uuidString)"
+  private let suite = ScratchDefaults.name()
   private let defaults: UserDefaults
   private let root = URL(
     fileURLWithPath: "/tmp/dr-\(UUID().uuidString.prefix(6))", isDirectory: true)
@@ -206,7 +206,7 @@ struct RunnerPaneTests {
   }
 
   private func finish() {
-    defaults.removePersistentDomain(forName: suite)
+    ScratchDefaults.discard(suite)
     try? FileManager.default.removeItem(at: root)
   }
 

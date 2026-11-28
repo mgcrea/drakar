@@ -11,9 +11,9 @@ struct FolderIntakeTests {
   private let root: URL
 
   init() throws {
-    let suite = "drakar-folder-intake-\(UUID().uuidString)"
+    let suite = ScratchDefaults.name()
     let defaults = try #require(UserDefaults(suiteName: suite))
-    defaults.removePersistentDomain(forName: suite)
+    ScratchDefaults.discard(suite)
     list = ProjectList(defaults: defaults)
     root = FileManager.default.temporaryDirectory.appending(path: "intake-\(UUID())")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

@@ -86,11 +86,11 @@ struct AgentSessionTests {
     let account = folder.appending(path: ".claude-picked", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: account, withIntermediateDirectories: true)
 
-    let suite = "drakar-tests-\(UUID().uuidString)"
+    let suite = ScratchDefaults.name()
     let defaults = try #require(UserDefaults(suiteName: suite))
     defaults.set(picked.path(percentEncoded: false), forKey: PreferenceKey.claudePath)
     defaults.set(account.path(percentEncoded: false), forKey: PreferenceKey.newSessionAccount)
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
 
     let session = AgentSession(folder: folder)
     await ClaudeChoice.$testSuite.withValue(suite) { await session.spawn() }

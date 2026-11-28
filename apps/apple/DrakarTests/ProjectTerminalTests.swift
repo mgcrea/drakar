@@ -42,9 +42,9 @@ struct ProjectTerminalTests {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: folder) }
 
-    let suite = "ProjectTerminalTests.\(UUID())"
+    let suite = ScratchDefaults.name()
     let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer { ScratchDefaults.discard(suite) }
     defaults.set(17, forKey: PreferenceKey.terminalFontSize)
 
     let terminal = ProjectTerminal()

@@ -160,7 +160,7 @@ struct AgyBackendTests {
   }
 
   @Test func antigravityAndGrokHaveDefaultModelsOfTheirOwn() {
-    ClaudeChoice.$testSuite.withValue("agy-model-\(UUID())") {
+    ClaudeChoice.$testSuite.withValue(ScratchDefaults.name()) {
       ClaudeChoice.defaults.set("claude-opus-5-5", forKey: PreferenceKey.defaultModel)
       ClaudeChoice.defaults.set("gemini-4-hydrogen", forKey: PreferenceKey.agyDefaultModel)
       ClaudeChoice.defaults.set("grok-4.7-build-fast", forKey: PreferenceKey.grokDefaultModel)

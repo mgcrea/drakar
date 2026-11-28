@@ -10,9 +10,9 @@ import Testing
 struct ThemeTests {
   /// A scratch defaults suite as `ClaudeChoice` reads it, never the real one.
   private func withSuite<T>(_ body: (UserDefaults) throws -> T) rethrows -> T {
-    let name = "drakar.tests.theme.\(UUID().uuidString)"
+    let name = ScratchDefaults.name()
     let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
+    defer { ScratchDefaults.discard(name) }
     return try ClaudeChoice.$testSuite.withValue(name) { try body(defaults) }
   }
 

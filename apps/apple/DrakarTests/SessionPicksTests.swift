@@ -11,8 +11,8 @@ struct SessionPicksTests {
   private let folder = URL(filePath: "/tmp/drakar-picks-\(UUID().uuidString)/")
 
   private func scoped(_ body: () throws -> Void) rethrows {
-    let suite = "drakar-picks-\(UUID().uuidString)"
-    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
     try ClaudeChoice.$testSuite.withValue(suite, operation: body)
   }
 

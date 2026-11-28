@@ -19,15 +19,15 @@ struct SessionPillsTests {
   ]
 
   private func scoped(allowsBypass: Bool = true, _ body: () throws -> Void) rethrows {
-    let suite = "drakar-pill-\(UUID().uuidString)"
-    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
     UserDefaults(suiteName: suite)?.set(allowsBypass, forKey: PreferenceKey.allowsBypass)
     try ClaudeChoice.$testSuite.withValue(suite, operation: body)
   }
 
   private func scoped(_ body: () async throws -> Void) async rethrows {
-    let suite = "drakar-pill-\(UUID().uuidString)"
-    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
     try await ClaudeChoice.$testSuite.withValue(suite, operation: body)
   }
 

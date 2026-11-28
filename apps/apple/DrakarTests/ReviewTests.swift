@@ -8,7 +8,7 @@ import Testing
 @Suite("Asking another agent to review a session")
 struct ReviewTests {
   private let folder: URL
-  private let suite = "drakar-review-\(UUID().uuidString)"
+  private let suite = ScratchDefaults.name()
 
   init() throws {
     folder = FileManager.default.temporaryDirectory.appending(
@@ -18,7 +18,7 @@ struct ReviewTests {
 
   private func cleanUp() {
     try? FileManager.default.removeItem(at: folder)
-    UserDefaults.standard.removePersistentDomain(forName: suite)
+    ScratchDefaults.discard(suite)
   }
 
   private func standIn(_ name: String, _ body: String) throws -> URL {

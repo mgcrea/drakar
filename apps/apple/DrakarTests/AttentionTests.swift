@@ -92,7 +92,7 @@ struct AttentionBadgeTests {
 struct UrgencyTests {
   init() {
     // An empty scratch suite: every switch reads as its default, whatever the person set.
-    AttentionChoice.defaults = UserDefaults(suiteName: "drakar-tests-\(UUID().uuidString)")!
+    AttentionChoice.defaults = UserDefaults(suiteName: ScratchDefaults.name())!
   }
 
   private func folder() throws -> URL {
