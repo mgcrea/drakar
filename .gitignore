@@ -31,5 +31,6 @@ sparkle_key.pem
 # text, kept on this Mac for `make extension-diff`, never published.
 docs/extension-surface/
 
-# Claude Code's per-project folder (skills, worktrees): kept on this Mac, never published.
+# Claude Code and agent per-project folders (local skill symlinks, worktrees): kept on this Mac, never published.
 .claude/
+.agents/
