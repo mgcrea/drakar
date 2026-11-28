@@ -185,12 +185,12 @@ public struct ClaudeTranslator: Sendable {
       if case .toolResult = $0 { return true }
       return false
     }
-    for case .toolResult(let id, let content, let isError) in results {
+    for case .toolResult(let id, let content, let isError, let images) in results {
       events.append(
         .toolResult(
           callID: id,
           .init(
-            content: content, isError: isError,
+            content: content, isError: isError, images: images,
             answers: results.count == 1 ? user.questionAnswers : nil,
             agentReport: results.count == 1 ? user.agentReport : nil)))
     }

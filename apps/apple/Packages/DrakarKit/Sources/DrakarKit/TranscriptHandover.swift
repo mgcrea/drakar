@@ -168,6 +168,8 @@ public struct TranscriptHandover: Sendable, Equatable {
     let content = result.content.trimmingCharacters(in: .whitespacesAndNewlines)
     if result.isError {
       line += content.isEmpty ? " -> Error" : " -> Error: \(truncate(content, limit: 300))"
+    } else if content.isEmpty, !result.images.isEmpty {
+      line += result.images.count == 1 ? " -> 1 image" : " -> \(result.images.count) images"
     } else if content.isEmpty {
       line += " -> ok"
     } else if case .read = call.kind {

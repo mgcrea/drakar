@@ -98,6 +98,19 @@ enum TranscriptEncoding {
         .string(result.content), limit: resultLimit)
       fields["result"] = content
       if truncated { fields["resultTruncated"] = true }
+      // The images the result held, which its text leaves out: each one's size, and the
+      // file the CLI saved it to when there is one.
+      if !result.images.isEmpty {
+        fields["images"] = .array(
+          result.images.map { image in
+            var described: [String: MCPKit.JSONValue] = [
+              "width": .int(image.pixelWidth), "height": .int(image.pixelHeight),
+              "mediaType": .string(image.mediaType),
+            ]
+            if let file = image.file { described["file"] = .string(file.path) }
+            return .object(described)
+          })
+      }
     }
     return fields
   }

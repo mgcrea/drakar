@@ -240,7 +240,9 @@ public enum ContentBlock: Sendable, Equatable {
   /// Often empty: the CLI may send only the signature and a summary elsewhere.
   case thinking(String)
   case toolUse(id: String, name: String, input: JSONValue)
-  case toolResult(toolUseID: String, content: String, isError: Bool)
+  /// `content` is the text blocks' text; `images` are its image blocks.
+  case toolResult(
+    toolUseID: String, content: String, isError: Bool, images: [ToolResultImage] = [])
   case other(type: String)
 
   /// Message content is either a bare string or an array of blocks.
@@ -264,19 +266,17 @@ public enum ContentBlock: Sendable, Equatable {
       self = .toolUse(id: id, name: name, input: json["input"] ?? .object([:]))
     case "tool_result":
       guard let id = json["tool_use_id"]?.stringValue else { return nil }
-      self = .toolResult(
-        toolUseID: id, content: Self.flattenedText(json["content"]),
-        isError: json["is_error"]?.boolValue ?? false)
+      let isError = json["is_error"]?.boolValue ?? false
+      switch json["content"] {
+      case .string(let text):
+        self = .toolResult(toolUseID: id, content: text, isError: isError)
+      case .array(let blocks):
+        let (images, text) = ToolResultImage.split(blocks)
+        self = .toolResult(toolUseID: id, content: text, isError: isError, images: images)
+      default:
+        self = .toolResult(toolUseID: id, content: "", isError: isError)
+      }
     default: self = .other(type: type)
-    }
-  }
-
-  /// A tool result's content is a string, or an array of text (and image) blocks.
-  private static func flattenedText(_ json: JSONValue?) -> String {
-    switch json {
-    case .string(let text): text
-    case .array(let blocks): blocks.compactMap { $0["text"]?.stringValue }.joined(separator: "\n")
-    default: ""
     }
   }
 }

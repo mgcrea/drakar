@@ -685,6 +685,23 @@ does not take (a clipboard screenshot is TIFF) to PNG before sending; text files
 and PDFs over 30 MB are refused. The CLI has image compression of its own ("Unable to
 resize image…"), not relied on.
 
+## Images in tool results (read from transcripts 2026-11-28, 2.1.33x)
+
+A `tool_result`'s `content` array may hold `image` blocks, shaped as a prompt's are. Three
+shapes turn up in real transcripts:
+
+- **An image alone**: a `Read` of a screenshot. No file is named; the bytes are all there is.
+- **Image, `[Image: source: <path>]`, then the tool's text**: an MCP tool's picture. The
+  CLI saved a copy under `<projects>/<folder>/<session>/tool-results/mcp-<server>-blob-…jpg`
+  and names it in a text block of its own; the n-th such line names the n-th image.
+- **Text, then one image per page**: a `Read` of a PDF (`PDF pages extracted: 3 page(s)…`).
+
+`toolUseResult` repeats the blocks, base64 and all. Drakar shows each image as a thumbnail
+on the card (`ToolResultImage`), takes the `[Image: source:]` lines out of the text, opens
+the saved copy (or the bytes, written to a temporary file) in Quick Look, and gives
+`drakar_read_transcript` each image's size and file. ACP tool content may carry
+`{"type":"image","mimeType","data"}`, read the same way for Antigravity.
+
 ## Observed details worth knowing
 
 - **Read-only commands never ask.** `echo amiral` ran with no `can_use_tool`; `touch`

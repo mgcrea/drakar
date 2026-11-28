@@ -95,6 +95,32 @@ struct TranscriptToolTests {
     #expect(tool["resultTruncated"] == true)
   }
 
+  @Test("A tool's images are described beside its text, with the file the CLI saved")
+  func toolResultImages() async throws {
+    var transcript = Transcript()
+    transcript.apply(
+      .itemCompleted(
+        .init(
+          id: "t1", parent: nil,
+          kind: .tool(
+            .init(id: "t1", name: "mcp__parcelle__map", input: .object([:]), kind: .other)))))
+    let image = ToolResultImage(
+      thumbnail: Data(), pixelWidth: 600, pixelHeight: 636, mediaType: "image/jpeg",
+      file: URL(filePath: "/tmp/tool-results/map.jpg"), data: nil)
+    transcript.apply(
+      .toolResult(callID: "t1", .init(content: "{}", isError: false, images: [image])))
+    serve(transcript)
+
+    let result = await call(["session": .string(Self.id)])
+    let tool = try #require(result.structuredContent?["entries"]?[0])
+    #expect(tool["result"] == "{}")
+    let described = try #require(tool["images"]?[0])
+    #expect(described["width"] == 600)
+    #expect(described["height"] == 636)
+    #expect(described["mediaType"] == "image/jpeg")
+    #expect(described["file"] == "/tmp/tool-results/map.jpg")
+  }
+
   @Test("Thinking is never given, and does not count against last")
   func thinkingSkipped() async throws {
     let transcript = Self.history([

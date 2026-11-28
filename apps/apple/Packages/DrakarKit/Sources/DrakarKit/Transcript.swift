@@ -72,13 +72,16 @@ public struct Transcript: Sendable, Equatable {
     public var answers: [String: String]?
     /// An `Agent` call's report, from the structured result.
     public var agentReport: AgentReport?
+    /// The images it holds, which `content` leaves out.
+    public var images: [ToolResultImage]
 
     public init(
-      content: String, isError: Bool, answers: [String: String]? = nil,
-      agentReport: AgentReport? = nil
+      content: String, isError: Bool, images: [ToolResultImage] = [],
+      answers: [String: String]? = nil, agentReport: AgentReport? = nil
     ) {
       self.content = content
       self.isError = isError
+      self.images = images
       self.answers = answers
       self.agentReport = agentReport
     }

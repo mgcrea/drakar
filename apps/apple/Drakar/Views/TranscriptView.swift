@@ -612,13 +612,19 @@ struct ToolCallView: View {
             CodeBlock(text: call.input.prettyPrinted)
           }
           if let result = call.result {
+            if !result.images.isEmpty {
+              ToolResultImagesView(images: result.images, callID: call.id, isLarge: true)
+            }
             // Without the colour escapes a terminal would have read.
             let content = ToolOutput.cleaned(result.content)
-            CodeBlock(
-              text: content.isEmpty ? "(no output)" : content,
-              isCopyable: !content.isEmpty
-            )
-            .foregroundStyle(result.isError ? .red : .primary)
+            // Images alone are output enough.
+            if !content.isEmpty || result.images.isEmpty {
+              CodeBlock(
+                text: content.isEmpty ? "(no output)" : content,
+                isCopyable: !content.isEmpty
+              )
+              .foregroundStyle(result.isError ? .red : .primary)
+            }
           }
         }
         .padding(.top, 6)
@@ -675,6 +681,9 @@ struct ToolCallView: View {
         }
       }
       // Opened, the card shows the whole result instead.
+      if !isExpanded, let images = call.result?.images, !images.isEmpty {
+        ToolResultImagesView(images: images, callID: call.id)
+      }
       if !isExpanded, let preview = ToolResultPreview.of(call, task: task) {
         ToolResultPreviewView(preview: preview, callID: call.id) {
           withAnimation(.snappy) { isExpanded = true }

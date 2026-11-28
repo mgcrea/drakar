@@ -305,8 +305,9 @@ public struct AgyTranslator: Sendable {
         events.append(
           .toolResult(
             callID: callID,
-            .init(content: output ?? (isError ? String(localized: "Failed") : ""), isError: isError)
-          ))
+            .init(
+              content: output ?? (isError ? String(localized: "Failed") : ""), isError: isError,
+              images: Self.toolImages(from: update))))
       }
     } else if existing == nil {
       events.append(.itemStarted(.init(id: callID, parent: nil, kind: .tool(call))))
@@ -486,6 +487,17 @@ public struct AgyTranslator: Sendable {
       return raw.stringValue ?? raw.prettyPrinted
     }
     return nil
+  }
+
+  /// The image blocks among a tool call's content (ACP's `{"type":"image","mimeType","data"}`).
+  private static func toolImages(from update: JSONValue) -> [ToolResultImage] {
+    let blocks: [JSONValue] = (update["content"]?.arrayValue ?? []).compactMap { entry in
+      guard entry["type"]?.stringValue == "content", let inner = entry["content"],
+        inner["type"]?.stringValue == "image"
+      else { return nil }
+      return inner
+    }
+    return blocks.isEmpty ? [] : ToolResultImage.split(blocks).images
   }
 
   private static func chunkText(_ content: JSONValue?) -> String? {
