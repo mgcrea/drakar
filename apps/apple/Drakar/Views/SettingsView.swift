@@ -6,7 +6,7 @@ import SwiftUI
 
 /// The panes, in three sections, as Cupertino and Armada draw them.
 ///
-/// The first is how sessions behave: General, Models, Composer Shortcuts, Transcript, Terminal, Theme, Attention, then
+/// The first is how sessions behave: General, Agents, Composer Shortcuts, Transcript, Terminal, Theme, Attention, then
 /// Runner, which says where they may run, and MCP Server, which says what an agent on this Mac
 /// may do with them.
 ///
@@ -21,7 +21,9 @@ import SwiftUI
 /// tune something.
 enum SettingsPane: String, SupportKitSettings.SettingsPane {
   case general
-  case models
+  /// Shipped as Models: the raw value is the stored pane and the accessibility identifier, so it
+  /// stays.
+  case agents = "models"
   case composerShortcuts
   case transcript
   case terminal
@@ -37,7 +39,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
   var title: LocalizedStringKey {
     switch self {
     case .general: "General"
-    case .models: "Models"
+    case .agents: "Agents"
     case .composerShortcuts: "Composer Shortcuts"
     case .transcript: "Transcript"
     case .terminal: "Terminal"
@@ -55,7 +57,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
   var systemImage: String {
     switch self {
     case .general: "gearshape"
-    case .models: "cpu"
+    case .agents: "person.2"
     case .composerShortcuts: "bolt"
     case .transcript: "text.bubble"
     case .terminal: "terminal"
@@ -72,7 +74,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
 
   var group: SettingsPaneGroup {
     switch self {
-    case .general, .models, .composerShortcuts, .transcript, .terminal, .theme, .attention, .runner,
+    case .general, .agents, .composerShortcuts, .transcript, .terminal, .theme, .attention, .runner,
       .mcp:
       .configuration
     case .whatsNew, .updates, .about: .information
@@ -488,7 +490,7 @@ struct SettingsView: View {
     SettingsScaffold(selection: Support.settings) { pane in
       switch pane {
       case .general: GeneralPane()
-      case .models: ModelsSettingsPane()
+      case .agents: AgentsSettingsPane()
       case .composerShortcuts: ComposerShortcutsPane()
       case .transcript: TranscriptPane()
       case .terminal: TerminalSettingsPane()
@@ -511,31 +513,11 @@ struct SettingsView: View {
 
 struct GeneralPane: View {
   @AppStorage(PreferenceKey.editorScope) private var editorScope = EditorScope.openFolders
-  @AppStorage(PreferenceKey.defaultAgent) private var defaultAgent = AgentKind.claude.rawValue
-  @AppStorage(PreferenceKey.allowsBypass) private var allowsBypass = true
   @AppStorage(PreferenceKey.editorLeads) private var editorLeads = false
   @AppStorage(PreferenceKey.keepsAwake) private var keepsAwake = true
 
   var body: some View {
     Form {
-      Section {
-        Picker("New sessions run", selection: $defaultAgent) {
-          ForEach(AgentKind.allCases, id: \.self) { agent in
-            Text(agent.name).tag(agent.rawValue)
-          }
-        }
-        .accessibilityIdentifier("settings.defaultAgent")
-      } footer: {
-        Text("Right-click New Session to pick any agent, or ⌥-click / ⌃⌘N for the alternate one.")
-      }
-      Section {
-        Toggle("Allow Bypass permissions", isOn: $allowsBypass)
-          .accessibilityIdentifier("settings.allowsBypass")
-      } footer: {
-        Text(
-          "Lets sessions switch to Bypass permissions in the composer and offers Bypass as a default mode."
-        )
-      }
       Section {
         Picker("Files open", selection: $editorLeads) {
           Text("To the right of the session").tag(false)

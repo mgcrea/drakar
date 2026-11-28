@@ -33,7 +33,7 @@ struct SettingsPaneTests {
   /// alone. This fails the day a pane lands without a section of its own picked.
   @Test func drawsThreeSections() {
     let groups: [(Drakar.SettingsPane, SettingsPaneGroup)] = [
-      (.general, .configuration), (.models, .configuration), (.composerShortcuts, .configuration),
+      (.general, .configuration), (.agents, .configuration), (.composerShortcuts, .configuration),
       (.transcript, .configuration),
       (.terminal, .configuration), (.theme, .configuration), (.attention, .configuration),
       (.runner, .configuration),

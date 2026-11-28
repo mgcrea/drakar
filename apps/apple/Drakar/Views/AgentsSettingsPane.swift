@@ -1,9 +1,11 @@
 import DrakarKit
 import SwiftUI
 
-/// Settings › Models: per-provider executables and their versions and updates, accounts,
-/// default models, effort and permission modes for new sessions, grouped by provider.
-struct ModelsSettingsPane: View {
+/// Settings › Agents: which agent New Session starts and whether Bypass permissions is offered,
+/// then one section per agent CLI: its executable, version and update, account, and the model,
+/// effort and permission mode new sessions start with.
+struct AgentsSettingsPane: View {
+  @AppStorage(PreferenceKey.defaultAgent) private var defaultAgent = AgentKind.claude.rawValue
   @AppStorage(PreferenceKey.codexTitleModel) private var codexTitleModel = ""
   @AppStorage(PreferenceKey.codexDefaultModel) private var codexDefaultModel = ""
   @AppStorage(PreferenceKey.codexDefaultMode) private var codexDefaultMode = ""
@@ -19,6 +21,24 @@ struct ModelsSettingsPane: View {
 
   var body: some View {
     Form {
+      Section {
+        Picker("New sessions run", selection: $defaultAgent) {
+          ForEach(AgentKind.allCases, id: \.self) { agent in
+            Text(agent.name).tag(agent.rawValue)
+          }
+        }
+        .accessibilityIdentifier("settings.defaultAgent")
+      } footer: {
+        Text("Right-click New Session to pick any agent, or ⌥-click / ⌃⌘N for the alternate one.")
+      }
+      Section {
+        Toggle("Allow Bypass permissions", isOn: $allowsBypass)
+          .accessibilityIdentifier("settings.allowsBypass")
+      } footer: {
+        Text(
+          "Lets sessions switch to Bypass permissions in the composer and offers Bypass as a default mode."
+        )
+      }
       ClaudeSection()
       ProviderSection(
         agent: .codex,
@@ -469,5 +489,5 @@ private struct DefaultModePicker: View {
 }
 
 #Preview {
-  ModelsSettingsPane()
+  AgentsSettingsPane()
 }

@@ -53,7 +53,7 @@ Core promises, in priority order:
    127.0.0.1 for terminal sessions holding its token, and, only if you turn on its MCP
    server, a second one on 127.0.0.1 answers only a client holding the token in your
    Keychain. The only connections it opens of its own are Sparkle's, once you said yes to
-   update checks, and Settings › Models' check of the agent CLIs' newest versions, when you
+   update checks, and Settings › Agents' check of the agent CLIs' newest versions, when you
    open it (§5, the checkable claim).
 
 ## 2. How it drives Claude
@@ -237,7 +237,7 @@ answers only a client holding this launch's token, and, only if you turn on its 
 server, a second one on 127.0.0.1, which answers only a client holding the token in your
 Keychain. Its session host listens on one Unix socket, which only your own Drakar can
 reach. The only connections Drakar opens of its own are Sparkle's, to check for and fetch
-updates, and only once you said yes to update checks, and, when you open Settings › Models,
+updates, and only once you said yes to update checks, and, when you open Settings › Agents,
 one request each to where Claude Code, Codex and Antigravity publish their newest version
 number. Everything else that reaches the network is the `claude`, `codex`, `agy`, `grok`
 or, once you name a runner, `ssh` you installed._ `make audit` asserts the sources, `make audit-running` the live process since
@@ -246,7 +246,7 @@ cupertino's `audit-network.sh` model, by way of armada's: an `nm -u`/`otool -L` 
 every Mach-O in the bundle, failing on any binary it could not read, with two named
 allowances, each exact both ways: Sparkle's framework, the three URL-loading classes it
 was measured to use, and Drakar's own executable, its Network.framework link for the
-listener and the URL loading of Settings › Models' version check, and no outgoing
+listener and the URL loading of Settings › Agents' version check, and no outgoing
 Network.framework API. Then Sparkle's defaults read off the shipped Info.plist, no
 entitlements in any signature, and the hardened runtime on every binary. [SECURITY.md](SECURITY.md)
 says how to run it on the bundle you downloaded. Phase 3's WebSocket is a listening

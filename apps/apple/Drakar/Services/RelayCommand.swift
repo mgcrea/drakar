@@ -156,7 +156,7 @@ nonisolated enum RelayCommand {
   /// What the relay states first (spec §1). The environment is the GUI session's, from the
   /// file the runner's app writes there; without it, the login shell's (`shellEnvironment`,
   /// replaced in tests), less the ssh session's own variables. The `claude` candidates and
-  /// accounts are found as Settings › General finds them locally, with that environment, in
+  /// accounts are found as Settings › Agents finds them locally, with that environment, in
   /// `home` (a test's own, never the person's).
   static func facts(
     environmentFile: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser,

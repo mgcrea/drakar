@@ -20,7 +20,7 @@ this launch's token, and, only if you turn on its MCP server, a second one on 12
 which answers only a client holding the token in your Keychain. Its session host listens
 on one Unix socket, which only your own Drakar can reach. The only connections Drakar
 opens of its own are Sparkle's, to check for and fetch updates, and only once you said yes
-to update checks, and, when you open Settings › Models, one request each to where Claude
+to update checks, and, when you open Settings › Agents, one request each to where Claude
 Code, Codex and Antigravity publish their newest version number. Everything else that
 reaches the network is the `claude`, `codex`, `agy`, `grok` or, once you name a runner,
 `ssh` you installed.
@@ -46,7 +46,7 @@ In detail:
   Drakar's own EdDSA signature. It always asks before installing: the shipped Info.plist
   turns automatic installs off and takes away Sparkle's option to turn them on
   (`SUAllowsAutomaticUpdates` is false), and profile reporting is off.
-- **The CLI version checks are Settings › Models'.** When that pane shows a version row for
+- **The CLI version checks are Settings › Agents'.** When that pane shows a version row for
   Claude Code, Codex or Antigravity, Drakar asks for the newest version its vendor
   publishes, at most once every 15 minutes unless you press the row's refresh button. It
   reads one of three addresses, each a plain GET: Claude Code's
@@ -104,7 +104,7 @@ scripts/audit-network.sh --running                # and the Drakar running now
   one; the session host's folder and socket modes and its peer check; outgoing networking
   (`URLSession`, `NWConnection` to a host, `NWBrowser`, `getaddrinfo`) in one file only,
   the CLI version check's, as one GET reading only the three addresses `CLIRelease` names,
-  asked for only by Settings › Models; no entitlements file.
+  asked for only by Settings › Agents; no entitlements file.
 - **The bundle** (`make audit-release` on the release build): every Mach-O in it, found
   rather than listed, swept with `nm -u` and `otool -L` for URL loading, name lookup and
   TLS, and for Network.framework's outgoing API. A binary the tools could not read fails,

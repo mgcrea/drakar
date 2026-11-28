@@ -74,7 +74,7 @@ struct AgentSessionTests {
     #expect(ProjectCapabilities.skills(fromInitialize: received)?.map(\.name) == ["check"])
   }
 
-  /// What Settings › General picks reaches the process: the `claude` it runs and the
+  /// What Settings › Agents picks reaches the process: the `claude` it runs and the
   /// account it runs under. Nothing else fails if the spawn stops reading them.
   @Test func runsTheClaudeAndAccountPickedInSettings() async throws {
     let picked = folder.appending(path: "picked-claude")

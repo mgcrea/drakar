@@ -23,13 +23,13 @@ this launch's token, and, only if you turn on its MCP server, a second one on 12
 which answers only a client holding the token in your Keychain. Its session host listens
 on one Unix socket, which only your own Drakar can reach. The only connections Drakar
 opens of its own are Sparkle's, to check for and fetch updates, and only once you said yes
-to update checks, and, when you open Settings › Models, one request each to where Claude
+to update checks, and, when you open Settings › Agents, one request each to where Claude
 Code, Codex and Antigravity publish their newest version number. Everything else that
 reaches the network is the `claude`, `codex`, `agy`, `grok` or, once you name a runner,
 `ssh` you installed.
 [SECURITY.md](SECURITY.md) says how to check that yourself, and how to report a hole.
 
-Settings › General picks which `claude` runs when more than one is installed, and the
+Settings › Agents picks which `claude` runs when more than one is installed, and the
 account (`CLAUDE_CONFIG_DIR`) a new session starts under. The footer names the CLI's
 version. What Drakar does about each feature of the extension's UI, and how to review a new
 release of it (`make extension-diff`), is [docs/extension-parity.md](docs/extension-parity.md).
@@ -55,7 +55,7 @@ selection so the next one can be added beside it.
 `make audit` checks the network claim against the sources (one loopback listener, on
 127.0.0.1 and token-gated, for the IDE bridge; the MCP server's, swift-mcp-kit's, made in
 one place, off until you turn it on, its token in the Keychain; one Unix socket for the
-session host, that only your own Drakar can reach; nothing outgoing but Settings › Models'
+session host, that only your own Drakar can reach; nothing outgoing but Settings › Agents'
 version check, to three named addresses), `make audit-running` against the running app,
 and `make audit-release` against the built bundle (every Mach-O swept for URL loading, DNS
 and TLS, with two exact allowances, Sparkle's URL loading, and Drakar's Network.framework

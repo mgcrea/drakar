@@ -6,7 +6,7 @@
 #   127.0.0.1, which answers only a client holding the token in your Keychain. Its session
 #   host listens on one Unix socket, which only your own Drakar can reach. The only
 #   connections Drakar opens of its own are Sparkle's, to check for and fetch updates, and
-#   only once you said yes to update checks, and, when you open Settings › Models, one
+#   only once you said yes to update checks, and, when you open Settings › Agents, one
 #   request each to where Claude Code, Codex and Antigravity publish their newest version
 #   number. Everything else that reaches the network is the `claude`, `codex`, `agy`,
 #   `grok` or, once you name a runner, `ssh` you installed.
@@ -172,10 +172,10 @@ code 'LOCAL_PEERTOKEN' >/dev/null && code 'certificate leaf\[subject\.OU\]' >/de
   && pass "session host lets in only the user's own Drakar (uid, identifier, team)" \
   || fail "session host peer check missing"
 
-# Outgoing networking, in one place: Settings › Models' version check (Services/
+# Outgoing networking, in one place: Settings › Agents' version check (Services/
 # CLIUpdates.swift), which asks where each agent CLI's vendor publishes its newest
 # version. Everything below pins it to what the claim says: one GET, through one fetch,
-# only to the addresses CLIRelease names, asked for only by Settings › Models.
+# only to the addresses CLIRelease names, asked for only by Settings › Agents.
 OUTGOING='URLSession|NWConnection\((host|to):|NWBrowser|CFStreamCreatePairWithSocket|getaddrinfo'
 CLI_CHECK=apps/apple/Drakar/Services/CLIUpdates.swift
 CLI_RELEASE=apps/apple/Packages/DrakarKit/Sources/DrakarKit/CLIRelease.swift
@@ -205,12 +205,12 @@ requests=$(grep -vE '^[[:space:]]*//' "$CLI_CHECK" | grep -cE 'URLRequest\(')
   && pass "each fetch reads a CLIRelease address, through one URLRequest" \
   || fail "fetches: $fetches, of CLIRelease's: $named, URLRequests: $requests (expected 3, 3, 1)"
 
-# It runs only when Settings › Models asks: CLIUpdates' check is called from that pane
+# It runs only when Settings › Agents asks: CLIUpdates' check is called from that pane
 # alone, and the URL-loading code is not reachable by another name.
 callers=$(where 'updates\.check\(|CLIUpdates\.shared\.check\(')
-[ "$callers" = apps/apple/Drakar/Views/ModelsSettingsPane.swift ] \
-  && pass "the version check is asked for only by Settings › Models" \
-  || fail "CLIUpdates.check expected only from ModelsSettingsPane.swift, found in: $(echo ${callers:-nothing})"
+[ "$callers" = apps/apple/Drakar/Views/AgentsSettingsPane.swift ] \
+  && pass "the version check is asked for only by Settings › Agents" \
+  || fail "CLIUpdates.check expected only from AgentsSettingsPane.swift, found in: $(echo ${callers:-nothing})"
 
 # No entitlements, by construction rather than by an empty file (Bastion's precedent,
 # PLAN.md §5). A project that cannot be read has not been checked, so it fails.
@@ -302,7 +302,7 @@ SPARKLE_EXPECTED="${SPARKLE_EXPECTED:-1}"
 
 # The second row. DIVERGES from armada, which has no row for its own executable: Drakar's
 # links Network.framework, for the IDE bridge's NWListener, and loads URLs in one place,
-# Settings › Models' CLI version check (Services/CLIUpdates.swift: one URLRequest, one
+# Settings › Agents' CLI version check (Services/CLIUpdates.swift: one URLRequest, one
 # `URLSession.shared.data(for:)`), which "Sources" pins to CLIRelease's three addresses.
 # The link line, its version numbers dropped (they move with the OS), and those symbols:
 # an outgoing NWConnection, a name lookup, TLS by hand or a second way of loading a URL

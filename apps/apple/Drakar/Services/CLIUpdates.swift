@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 /// Each agent CLI's installed version against the newest its vendor publishes, and the CLI's
-/// own `update` run from Settings › Models. Held for the app's life, so reopening Settings
+/// own `update` run from Settings › Agents. Held for the app's life, so reopening Settings
 /// within `freshness` does not ask the network again.
 ///
 /// Keyed by executable: two Claude Code installs (native and npm) are two statuses. An update

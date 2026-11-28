@@ -70,7 +70,7 @@ const code = "[&_code]:font-mono [&_code]:text-[0.9em] [&_code]:break-words [&_c
 
 <Layout
   title={`Privacy · ${APP_NAME}`}
-  description="What leaves your Mac and what does not: one update check you turn on yourself, a CLI version check when you open Settings › Models, no telemetry, and a licence checked offline."
+  description="What leaves your Mac and what does not: one update check you turn on yourself, a CLI version check when you open Settings › Agents, no telemetry, and a licence checked offline."
 >
   <Nav />
   <main id="main" tabindex="-1" class:list={["wrap max-w-[820px] py-20", code]}>
@@ -88,7 +88,7 @@ const code = "[&_code]:font-mono [&_code]:text-[0.9em] [&_code]:break-words [&_c
         which answers only a client holding the token in your Keychain. Its session host listens
         on one Unix socket, which only your own Drakar can reach. The only connections Drakar
         opens of its own are Sparkle's, to check for and fetch updates, and only once you said yes
-        to update checks, and, when you open Settings › Models, one request each to where Claude
+        to update checks, and, when you open Settings › Agents, one request each to where Claude
         Code, Codex and Antigravity publish their newest version number. Everything else that
         reaches the network is the <code>claude</code>, <code>codex</code>, <code>agy</code>,
         <code>grok</code> or, once you name a runner, <code>ssh</code> you installed.
@@ -139,7 +139,7 @@ const code = "[&_code]:font-mono [&_code]:text-[0.9em] [&_code]:break-words [&_c
     <section class="mt-14">
       <h2 class={h2}>The CLI version check</h2>
       <p class={lead}>
-        Settings › Models shows each agent CLI's installed version beside the newest one its vendor
+        Settings › Agents shows each agent CLI's installed version beside the newest one its vendor
         publishes. Only when that pane is open, and at most once every 15 minutes unless you press
         its refresh button, Drakar reads that number from one of three addresses: Claude Code's
         <code>downloads.claude.ai</code>, npm's registry for Codex, and Antigravity's updater.

@@ -8,6 +8,12 @@ Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.6.0`
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 
+## [Unreleased]
+
+### Changed
+
+- **Settings › Models is now Settings › Agents.** It holds everything about the agents, so New Sessions Run and Allow Bypass Permissions move there from General, above each agent's command, version, account, model, effort and mode.
+
 ## [1.6.0] - 2026-11-28
 
 **Reviews, worktrees and a terminal.** Have another agent review a session and send its verdict back, see a project's worktrees and branches beside its sessions, open a terminal in its folder, and follow subagents and context use from the composer.

@@ -37,7 +37,7 @@ Not affiliated with Anthropic or OpenAI.
 
 - The sidebar sorts what needs you first; ⌥⌘↑ and ⌥⌘↓ move between sessions, and Next After
   Replying shows the next one waiting.
-- Sessions across `~/.claude` and every `~/.claude-*` account. Settings › General picks which
+- Sessions across `~/.claude` and every `~/.claude-*` account. Settings › Agents picks which
   `claude` runs and the account (`CLAUDE_CONFIG_DIR`) a new session starts under.
 - A small helper holds the `claude` and `codex` processes, so a quit, a crash or an update leaves
   them working; the next launch attaches and replays what they did meanwhile.
