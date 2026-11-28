@@ -36,19 +36,7 @@ struct LinkText: NSViewRepresentable {
 
   func makeNSView(context: Context) -> NSTextView {
     let view = NSTextView(usingTextLayoutManager: false)
-    view.isEditable = false
-    view.isSelectable = true
-    view.drawsBackground = false
-    view.isRichText = true
-    view.textContainerInset = .zero
-    view.textContainer?.lineFragmentPadding = 0
-    view.textContainer?.widthTracksTextView = true
-    view.isVerticallyResizable = false
-    view.isHorizontallyResizable = false
-    view.linkTextAttributes = [
-      .foregroundColor: NSColor.controlAccentColor, .cursor: NSCursor.pointingHand,
-    ]
-    view.delegate = context.coordinator
+    Self.configureTextView(view, delegate: context.coordinator)
     return view
   }
 
@@ -65,7 +53,29 @@ struct LinkText: NSViewRepresentable {
   func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextView, context: Context)
     -> CGSize?
   {
-    guard let container = nsView.textContainer, let layout = nsView.layoutManager else {
+    Self.measureSize(proposal: proposal, in: nsView, fillProposedWidth: true)
+  }
+
+  static func configureTextView(_ view: NSTextView, delegate: NSTextViewDelegate) {
+    view.isEditable = false
+    view.isSelectable = true
+    view.drawsBackground = false
+    view.isRichText = true
+    view.textContainerInset = .zero
+    view.textContainer?.lineFragmentPadding = 0
+    view.textContainer?.widthTracksTextView = true
+    view.isVerticallyResizable = false
+    view.isHorizontallyResizable = false
+    view.linkTextAttributes = [
+      .foregroundColor: NSColor.controlAccentColor, .cursor: NSCursor.pointingHand,
+    ]
+    view.delegate = delegate
+  }
+
+  static func measureSize(
+    proposal: ProposedViewSize, in textView: NSTextView, fillProposedWidth: Bool
+  ) -> CGSize? {
+    guard let container = textView.textContainer, let layout = textView.layoutManager else {
       return nil
     }
     let proposed = proposal.width.flatMap { $0.isFinite ? $0 : nil }
@@ -73,23 +83,47 @@ struct LinkText: NSViewRepresentable {
       width: proposed ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
     layout.ensureLayout(for: container)
     let used = layout.usedRect(for: container)
-    return CGSize(width: proposed ?? ceil(used.width), height: ceil(used.height))
+    let width: CGFloat
+    if fillProposedWidth {
+      width = proposed ?? ceil(used.width)
+    } else {
+      var contentWidth: CGFloat = 0
+      let glyphs = layout.glyphRange(for: container)
+      if glyphs.length > 0 {
+        layout.enumerateLineFragments(forGlyphRange: glyphs) { _, lineUsed, _, _, _ in
+          contentWidth = max(contentWidth, ceil(lineUsed.maxX))
+        }
+      }
+      width = proposed.map { min($0, contentWidth) } ?? contentWidth
+    }
+    return CGSize(width: width, height: ceil(used.height))
   }
 
   /// SwiftUI's styling of inline Markdown, in AppKit's attributes: the body font, bold,
   /// italic, code spans and strikethrough, and the links.
   static func styled(
-    _ text: AttributedString, color: NSColor, alignment: NSTextAlignment = .natural
+    _ text: AttributedString,
+    color: NSColor,
+    baseFont: NSFont = .systemFont(ofSize: NSFont.systemFontSize),
+    paragraphStyle: NSParagraphStyle? = nil,
+    alignment: NSTextAlignment = .natural
   ) -> NSAttributedString {
-    let base = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-    let paragraph = NSMutableParagraphStyle()
-    paragraph.alignment = alignment
+    let resolvedParagraph: NSParagraphStyle
+    if let paragraphStyle {
+      resolvedParagraph = paragraphStyle
+    } else {
+      let mutable = NSMutableParagraphStyle()
+      mutable.alignment = alignment
+      resolvedParagraph = mutable
+    }
+    let codeWeight: NSFont.Weight =
+      NSFontManager.shared.traits(of: baseFont).contains(.boldFontMask) ? .bold : .regular
     let result = NSMutableAttributedString()
     for run in text.runs {
       let intent = run.inlinePresentationIntent ?? []
-      var font = base
+      var font = baseFont
       if intent.contains(.code) {
-        font = .monospacedSystemFont(ofSize: base.pointSize, weight: .regular)
+        font = .monospacedSystemFont(ofSize: baseFont.pointSize, weight: codeWeight)
       }
       if intent.contains(.stronglyEmphasized) {
         font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
@@ -98,7 +132,7 @@ struct LinkText: NSViewRepresentable {
         font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
       }
       var attributes: [NSAttributedString.Key: Any] = [
-        .font: font, .foregroundColor: color, .paragraphStyle: paragraph,
+        .font: font, .foregroundColor: color, .paragraphStyle: resolvedParagraph,
       ]
       if intent.contains(.strikethrough) {
         attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
@@ -110,7 +144,7 @@ struct LinkText: NSViewRepresentable {
     return result
   }
 
-  final class Coordinator: NSObject, NSTextViewDelegate {
+  class Coordinator: NSObject, NSTextViewDelegate {
     var openURL: OpenURLAction?
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {

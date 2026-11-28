@@ -1,65 +1,79 @@
 import DrakarKit
 import SwiftUI
 
-/// A message's Markdown: DrakarKit splits the blocks, `AttributedString` styles what is
-/// inline in each (emphasis, code spans, links).
+/// A message's Markdown: DrakarKit splits the blocks, contiguous prose blocks share one
+/// selectable `MarkdownText` surface, and code blocks and tables keep their own layout.
 struct MarkdownView: View {
   let text: String
 
   var body: some View {
-    let blocks = MarkdownBlock.parse(text)
+    let sections = MarkdownSection.group(MarkdownBlock.parse(text))
     VStack(alignment: .leading, spacing: 8) {
-      ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-        BlockView(block: block)
+      ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+        switch section {
+        case .prose(let blocks):
+          MarkdownText(blocks: blocks)
+        case .code(let code):
+          CodeBlock(text: code)
+        case .table(let header, let alignments, let rows):
+          TableBlockView(header: header, alignments: alignments, rows: rows)
+        }
       }
     }
     .textSelection(.enabled)
   }
 }
 
-private struct BlockView: View {
-  let block: MarkdownBlock
+enum MarkdownSection: Equatable {
+  case prose([MarkdownBlock])
+  case code(String)
+  case table(header: [String], alignments: [MarkdownBlock.TableAlignment], rows: [[String]])
+
+  /// Merges consecutive prose blocks (headings, paragraphs, lists, quotes, rules) into one
+  /// selectable surface while keeping code blocks and tables separate.
+  static func group(_ blocks: [MarkdownBlock]) -> [MarkdownSection] {
+    var sections: [MarkdownSection] = []
+    var prose: [MarkdownBlock] = []
+
+    func flushProse() {
+      guard !prose.isEmpty else { return }
+      sections.append(.prose(prose))
+      prose = []
+    }
+
+    for block in blocks {
+      switch block {
+      case .code(_, let text):
+        flushProse()
+        sections.append(.code(text))
+      case .table(let header, let alignments, let rows):
+        flushProse()
+        sections.append(.table(header: header, alignments: alignments, rows: rows))
+      case .heading, .paragraph, .listItem, .quote, .rule:
+        prose.append(block)
+      }
+    }
+    flushProse()
+    return sections
+  }
+}
+
+private struct TableBlockView: View {
+  let header: [String]
+  let alignments: [MarkdownBlock.TableAlignment]
+  let rows: [[String]]
 
   var body: some View {
-    switch block {
-    case .heading(let level, let text):
-      Text(inline(text))
-        .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
-        .padding(.top, 4)
-    case .paragraph(let text):
-      InlineText(text: inline(text))
-    case .code(_, let text):
-      CodeBlock(text: text)
-    case .listItem(let marker, let indent, let text):
-      HStack(alignment: .firstTextBaseline, spacing: 6) {
-        Text(marker ?? "•")
-          .monospacedDigit()
-          .foregroundStyle(.secondary)
-        InlineText(text: inline(text))
+    Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 6) {
+      tableRow(header, isHeader: true)
+      Divider().gridCellUnsizedAxes(.horizontal)
+      ForEach(rows.indices, id: \.self) { index in
+        tableRow(rows[index])
       }
-      .padding(.leading, CGFloat(indent) * 18)
-    case .quote(let text):
-      InlineText(text: inline(text), isSecondary: true)
-        .padding(.leading, 10)
-        .overlay(alignment: .leading) {
-          Rectangle().fill(.tertiary).frame(width: 3)
-        }
-    case .table(let header, let alignments, let rows):
-      Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 6) {
-        tableRow(header, alignments: alignments, isHeader: true)
-        Divider().gridCellUnsizedAxes(.horizontal)
-        ForEach(rows.indices, id: \.self) { index in
-          tableRow(rows[index], alignments: alignments)
-        }
-      }
-    case .rule:
-      Divider()
     }
   }
 
-  private func tableRow(
-    _ cells: [String], alignments: [MarkdownBlock.TableAlignment], isHeader: Bool = false
-  ) -> some View {
+  private func tableRow(_ cells: [String], isHeader: Bool = false) -> some View {
     GridRow(alignment: .top) {
       ForEach(cells.indices, id: \.self) { index in
         let alignment = alignments[index]

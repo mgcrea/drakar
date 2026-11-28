@@ -48,10 +48,15 @@ struct TranscriptCopyTests {
   }
 
   /// SwiftUI draws the button itself, so it shows up in the accessibility tree and not as a view.
-  private func buttons(identified id: String) -> [AXUIElement] {
-    var found: [AXUIElement] = []
+  private func copyButtons() -> (prompts: [AXUIElement], replies: [AXUIElement]) {
+    var prompts: [AXUIElement] = []
+    var replies: [AXUIElement] = []
     func walk(_ element: AXUIElement) {
-      if attribute(element, kAXIdentifierAttribute) == id { found.append(element) }
+      switch attribute(element, kAXIdentifierAttribute) {
+      case "copy.prompt": prompts.append(element)
+      case "copy.response": replies.append(element)
+      default: break
+      }
       var children: CFTypeRef?
       guard
         AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &children)
@@ -61,27 +66,30 @@ struct TranscriptCopyTests {
       children.forEach(walk)
     }
     walk(AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier))
-    return found
+    return (prompts, replies)
   }
 
-  private func restored<T>(_ body: () throws -> T) rethrows -> T {
+  private func restored(_ body: () -> Void) {
     let types = pasteboard.types ?? []
     let saved = types.compactMap { type in pasteboard.data(forType: type).map { (type, $0) } }
     defer {
       pasteboard.clearContents()
       for (type, data) in saved { pasteboard.setData(data, forType: type) }
     }
-    return try body()
+    body()
   }
 
   @Test func eachTurnCopiesItsOwnTextAndABlankReplyDoesNot() async throws {
     let window = host()
     defer { window.contentViewController = nil }
-    try await Task.sleep(for: .milliseconds(200))
-    window.layoutIfNeeded()
-
-    let prompts = buttons(identified: "copy.prompt")
-    let replies = buttons(identified: "copy.response")
+    // The AppKit text view can cause SwiftUI's accessibility children to be published
+    // after the first tree query. Wait for both buttons in the same snapshot.
+    let deadline = ContinuousClock.now + .seconds(2)
+    var (prompts, replies) = copyButtons()
+    while (prompts.isEmpty || replies.isEmpty) && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+      (prompts, replies) = copyButtons()
+    }
     let prompt = try #require(prompts.first)
     let reply = try #require(replies.first)
     #expect(prompts.count == 1)
@@ -89,10 +97,14 @@ struct TranscriptCopyTests {
     #expect(attribute(prompt, kAXHelpAttribute) == "Copy")
     #expect(attribute(reply, kAXHelpAttribute) == "Copy response")
 
-    try restored {
-      #expect(AXUIElementPerformAction(prompt, kAXPressAction as CFString) == .success)
+    restored {
+      // AXPress can report failure even after writing to the pasteboard.
+      // Verify each press by the fresh clipboard value it produces.
+      pasteboard.clearContents()
+      AXUIElementPerformAction(prompt, kAXPressAction as CFString)
       #expect(pasteboard.string(forType: .string) == "Ship the copy button")
-      #expect(AXUIElementPerformAction(reply, kAXPressAction as CFString) == .success)
+      pasteboard.clearContents()
+      AXUIElementPerformAction(reply, kAXPressAction as CFString)
       #expect(pasteboard.string(forType: .string) == "Done. The button copies this reply.")
     }
   }
