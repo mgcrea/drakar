@@ -238,11 +238,13 @@ struct ComposerView: View {
     return context
   }
 
-  /// Offered while the field is empty and no turn runs.
+  /// Offered while no turn runs; the placeholder shows it, so only in an empty field.
+  ///
+  /// Never read `text` here, nor in `placeholder`: a placeholder that changes as the field
+  /// empties keeps the vertical TextField from taking the cleared draft after Return, and
+  /// the sent prompt stays in the field (macOS 26).
   private var offeredSuggestion: String? {
-    guard let suggestion, canSend, !isRunning, text.isEmpty, attachments.isEmpty else {
-      return nil
-    }
+    guard let suggestion, canSend, !isRunning else { return nil }
     return suggestion
   }
 
@@ -274,7 +276,7 @@ struct ComposerView: View {
           cycleMode()
           return .handled
         }
-        if let offeredSuggestion {
+        if let offeredSuggestion, text.isEmpty {
           text = offeredSuggestion
           return .handled
         }
