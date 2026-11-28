@@ -190,6 +190,7 @@ struct SessionView: View {
               autoClose: $item.armedAutoClose,
               canSend: toMarked ? project.canSendToMarked : session.canSend || session.canQueue,
               isRunning: session.status.isRunning, agentName: session.agent.shortName,
+              agent: session.agent,
               context: workspace.selection, pinned: workspace.pinned,
               unpin: { selection in workspace.pinned.removeAll { $0 == selection } },
               send: { text, context in

@@ -40,6 +40,68 @@ enum Theme {
   }
 }
 
+/// The composer in each agent's own colour, so a window of Claude Code, Codex, Antigravity
+/// and Grok sessions says which one a prompt goes to. Only the composer: the rest of the
+/// window keeps the accent, which is the window's, not the session's.
+struct AgentTint: Equatable {
+  /// The focus ring and the Send and Stop squares.
+  var fill: Color
+  /// The glyph on those squares, dark on a light fill.
+  var glyph: Color
+}
+
+extension Theme {
+  /// The company's own colour where it has one: Anthropic's orange, OpenAI's green,
+  /// Google's blue. xAI's mark is black and white, so Grok takes the window's text colour:
+  /// grey would read as the composer's resting outline.
+  static func defaultAgentColor(_ agent: AgentKind, dark: Bool) -> SwatchColor {
+    switch agent {
+    case .claude: .hex(0xD97757)
+    case .codex: .hex(0x10A37F)
+    case .agy: .hex(0x4285F4)
+    case .grok: dark ? .hex(0xF2F2F2) : .hex(0x1C1C1E)
+    }
+  }
+
+  /// On unless turned off.
+  static var tintsComposerByAgent: Bool {
+    _ = AttentionDefaults.shared.revision
+    return ClaudeChoice.defaults.object(forKey: PreferenceKey.tintsComposerByAgent) as? Bool
+      ?? true
+  }
+
+  /// The colour Settings picked for `agent`; nil for its default.
+  static func pickedAgentColor(_ agent: AgentKind) -> SwatchColor? {
+    _ = AttentionDefaults.shared.revision
+    return ClaudeChoice.defaults.string(forKey: PreferenceKey.agentColor(agent))
+      .flatMap(SwatchColor.init(hex:))
+      .map { $0.withAlpha(1) }
+  }
+
+  static func agentColor(_ agent: AgentKind, dark: Bool) -> SwatchColor {
+    pickedAgentColor(agent) ?? defaultAgentColor(agent, dark: dark)
+  }
+
+  /// The composer's colours for `agent`; nil while Settings turned them off, so the accent
+  /// stands.
+  static func agentTint(_ agent: AgentKind, dark: Bool) -> AgentTint? {
+    guard tintsComposerByAgent else { return nil }
+    let colour = agentColor(agent, dark: dark)
+    return AgentTint(fill: colour.color, glyph: colour.isLight ? .black : .white)
+  }
+}
+
+extension SwatchColor {
+  /// Light enough that white on it would not read: WCAG relative luminance over 0.5, which
+  /// keeps white on Anthropic's orange and OpenAI's green and puts black on Grok's white.
+  var isLight: Bool {
+    func linear(_ c: Double) -> Double {
+      c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue) > 0.5
+  }
+}
+
 extension View {
   /// Tints this window's controls with the accent Settings picked.
   func themed() -> some View { modifier(ThemedRoot()) }
