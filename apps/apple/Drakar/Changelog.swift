@@ -556,7 +556,7 @@ nonisolated enum Changelog {
             ordinal: 2,
             headline: "Configure MCP clients from Settings.",
             body: [
-              "Settings › MCP Server lists Claude Code (a row per account), Codex, Cursor, VS Code and Antigravity CLI, and Configure writes Drakar's address and token into each one's own config, with Remove to take it back out. Configured clients follow a regenerated token or a new port on their own; copying a configuration by hand stays for any other client.",
+              "Settings › MCP Server lists Claude Code (a row per account), Codex, Grok Build, Cursor, VS Code and Antigravity CLI, and Configure writes Drakar's address and token into each one's own config, with Remove to take it back out. Configured clients follow a regenerated token or a new port on their own; copying a configuration by hand stays for any other client.",
             ]),
         ]),
       Section(

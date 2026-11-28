@@ -16,7 +16,7 @@ from this file, which is the curated summary. `### Internal` sections are left o
 
 - **Ask another agent for a review.** The composer's new Review menu lists the agents: pick one and it opens a read-only session there with the conversation attached, asked to review a waiting plan, else the uncommitted changes, else the last answer (or pick Work or Last Answer from its submenus). When the reviewer is done, its review goes straight back to your session, which acts on it: a waiting plan is sent back for revision, anything else is sent as a message with the review attached. Turn off Send Review Back Automatically in the menu to get a card with Use instead. A reviewer asks no more than your session does: from a session in Bypass, a Claude Code reviewer runs without prompts inside Claude Code's sandbox, which lets it write nothing in the project; Codex reviewers never ask; Grok Build and Antigravity reviewers read without asking but still ask before running a command.
 
-- **Configure MCP clients from Settings.** Settings › MCP Server lists Claude Code (a row per account), Codex, Cursor, VS Code and Antigravity CLI, and Configure writes Drakar's address and token into each one's own config, with Remove to take it back out. Configured clients follow a regenerated token or a new port on their own; copying a configuration by hand stays for any other client.
+- **Configure MCP clients from Settings.** Settings › MCP Server lists Claude Code (a row per account), Codex, Grok Build, Cursor, VS Code and Antigravity CLI, and Configure writes Drakar's address and token into each one's own config, with Remove to take it back out. Configured clients follow a regenerated token or a new port on their own; copying a configuration by hand stays for any other client.
 
 ### Changed
 
@@ -24,7 +24,7 @@ from this file, which is the curated summary. `### Internal` sections are left o
 
 ### Internal
 
-- **swift-mcp-kit 1.9.0.** The client rows are the kit's `MCPClientRow` and `MCPClientWiring`, up from 1.6.1.
+- **swift-mcp-kit 1.11.0.** The client rows are the kit's `MCPClientRow` and `MCPClientWiring`, up from 1.6.1. 1.11.0 creates a client config's staged file 0600 and makes an existing one 0600 before the swap, so the token is never readable by another user during a write.
 
 ## [1.5.0] - 2026-11-27
 
