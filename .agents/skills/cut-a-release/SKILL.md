@@ -67,11 +67,11 @@ tag and the range is the whole history.
 CI's `Resolve version from tag` step refuses the tag unless **all of these** agree, and
 each is a separate hand edit:
 
-| Where | What |
-|---|---|
+| Where                                         | What                                                                                                                   |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `apps/apple/Drakar.xcodeproj/project.pbxproj` | `MARKETING_VERSION = X.Y.Z;` in **both** configurations of **both** `Drakar` and `DrakarHost` (it greps for exactly 4) |
-| `CHANGELOG.md` | the top section titled `## [X.Y.Z] - YYYY-MM-DD`, dated the day the tag is pushed; `- Unreleased` is refused |
-| `CHANGELOG.md` intro | a sentence containing `` `app-vX.Y.Z` being the newest `` |
+| `CHANGELOG.md`                                | the top section titled `## [X.Y.Z] - YYYY-MM-DD`, dated the day the tag is pushed; `- Unreleased` is refused           |
+| `CHANGELOG.md` intro                          | a sentence containing `` `app-vX.Y.Z` being the newest ``                                                              |
 
 **Open the section with its summary**: one paragraph right under `## [X.Y.Z]`, above the
 first `###`, `**Title.** A sentence or two.` It is the first paragraph of the update
@@ -160,17 +160,17 @@ gh run view <id> -R mgcrea/drakar --log-failed             # "log not found"? re
 gh api repos/mgcrea/drakar/actions/jobs/<job-id>/logs
 ```
 
-| Failed step | What it means |
-|---|---|
-| Revocations drift | `make revocations` not re-run since a refund, or no token (fatal on a tag) |
-| Website › Version | `pnpm version:sync` not run: `apps/website/src/config.ts` disagrees with the pbxproj |
-| App › Build | CI's older Swift refused or crashed on code this Mac builds; see step 3 |
-| App › Tests (swift) | often a wall-clock budget on a loaded 3-core runner (`took 1.19 s < 1 s`); widen it rather than rerun |
-| Resolve version from tag | a version copy disagrees, or the section is still `- Unreleased`; fix, commit, delete and re-push the tag |
-| Import signing certificate | a `DEVELOPER_ID_*` or `KEYCHAIN_PASSWORD` secret is missing or wrong |
-| Build, sign and notarize | a public key is still the placeholder, or notarytool's log names the problem; nothing was uploaded |
-| Verify the artifact | `make audit-release` or Gatekeeper refused the signed bundle; nothing was uploaded |
-| Sign the update | `SPARKLE_ED_PRIVATE_KEY` is missing or not `SUPublicEDKey`'s other half, or the CHANGELOG section is empty |
+| Failed step                | What it means                                                                                              |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Revocations drift          | `make revocations` not re-run since a refund, or no token (fatal on a tag)                                 |
+| Website › Version          | `pnpm version:sync` not run: `apps/website/src/config.ts` disagrees with the pbxproj                       |
+| App › Build                | CI's older Swift refused or crashed on code this Mac builds; see step 3                                    |
+| App › Tests (swift)        | often a wall-clock budget on a loaded 3-core runner (`took 1.19 s < 1 s`); widen it rather than rerun      |
+| Resolve version from tag   | a version copy disagrees, or the section is still `- Unreleased`; fix, commit, delete and re-push the tag  |
+| Import signing certificate | a `DEVELOPER_ID_*` or `KEYCHAIN_PASSWORD` secret is missing or wrong                                       |
+| Build, sign and notarize   | a public key is still the placeholder, or notarytool's log names the problem; nothing was uploaded         |
+| Verify the artifact        | `make audit-release` or Gatekeeper refused the signed bundle; nothing was uploaded                         |
+| Sign the update            | `SPARKLE_ED_PRIVATE_KEY` is missing or not `SUPublicEDKey`'s other half, or the CHANGELOG section is empty |
 
 Anything before `release-app` publishes nothing, so the fix is a new commit on top and the
 same tag moved to it, once `gh release view app-vX.Y.Z` says there is no release:
