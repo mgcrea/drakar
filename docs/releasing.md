@@ -362,13 +362,18 @@ curl -sI https://drakar.mgcrea.io/appcast.xml | grep -i location
 tmp=$(mktemp -d) && curl -sL -o "$tmp/Drakar.zip" https://drakar.mgcrea.io/download
 [ "$(shasum -a 256 "$tmp/Drakar.zip" | cut -d' ' -f1)" = "$(curl -sL https://drakar.mgcrea.io/checksum)" ] && echo checksum-ok
 ditto -x -k "$tmp/Drakar.zip" "$tmp" && spctl -a -vvv -t install "$tmp/Drakar.app"
-scripts/audit-network.sh --app "$tmp/Drakar.app"   # no entitlements, the hardened runtime, the sweep
+scripts/audit-network.sh --app "$tmp/Drakar.app"   # the three entitlements, the hardened runtime, the sweep
 /usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$tmp/Drakar.app/Contents/Info.plist"
 apps/apple/Vendor/bin/generate_keys --account drakar -p     # must print the same key
 ```
 
-Drakar ships no entitlements at all, on the app or the session host; the audit fails on any.
-Armada's runbook lists one (the microphone) here instead.
+Drakar's app carries exactly three entitlements (its identifier, its team, the iCloud
+key-value store), with `apps/apple/Drakar.provisionprofile` embedded to validate them; the
+session host carries none, and the audit fails on anything else. Armada's runbook lists one
+(the microphone) here instead. The profile expires (`scripts/profile-check.sh` prints
+nothing until it does): when `make sign` refuses on it, or on a renewed Developer ID
+certificate it does not list, regenerate "Drakar Developer ID" in the developer portal and
+commit it over the old one (docs/icloud-sync.md).
 
 Install it on this Mac with `make install-release` only once you have quit Drakar yourself: the
 target refuses while Drakar runs, because quitting it ends live sessions mid-turn.

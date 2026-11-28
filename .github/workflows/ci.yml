@@ -444,7 +444,7 @@ jobs:
           # merely that notarization was accepted.
           spctl -a -vvv -t install "$app"
           # The network claim, against the signed bundle: every Mach-O swept,
-          # Sparkle's shipped defaults, no entitlements in any signature, the
+          # Sparkle's shipped defaults, the app's three entitlements and none elsewhere, the
           # hardened runtime on every binary. SECURITY.md's "CI runs it on every
           # release" is this line.
           make audit-release

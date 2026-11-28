@@ -23,7 +23,8 @@ opens of its own are Sparkle's, to check for and fetch updates, and only once yo
 to update checks, and, when you open Settings › Agents, one request each to where Claude
 Code, Codex and Antigravity publish their newest version number. Everything else that
 reaches the network is the `claude`, `codex`, `agy`, `grok` or, once you name a runner,
-`ssh` you installed.
+`ssh` you installed, and, once you turn on Sync settings with iCloud, macOS carrying your
+settings to iCloud.
 
 In detail:
 
@@ -57,6 +58,15 @@ In detail:
   headers macOS adds to any app's request. Grok's row runs `grok update --check` instead,
   the CLI asking for itself, and Update runs the CLI's own `update` for all four, so the
   download is the CLI's, not Drakar's.
+- **Settings sync is iCloud's key-value store, and macOS does the syncing.** It does not
+  exist until you turn on Settings › General › Sync settings with iCloud: before that Drakar
+  never asks for the store. Once on, Drakar writes its settings that are a matter of taste
+  (each agent's default model, mode and effort, the reviewer, shortcuts, colours, the
+  transcript's and Attention's switches, idle compaction, the terminal) into the store, and
+  macOS's own daemon carries them to your other Macs on the same iCloud account. Drakar opens
+  no connection for it. What stays on each Mac: your projects, folders and sessions, account
+  folders, the `claude` path, Bypass, the MCP server's switches and token, keep-awake, the
+  runner, and the licence ([docs/icloud-sync.md](docs/icloud-sync.md)).
 - **A runner is reached through your own `ssh`.** Once you name a runner in Settings ›
   Runner, Drakar spawns `/usr/bin/ssh` as it spawns `claude`, to run
   `<path>/Contents/MacOS/Drakar --relay` on the runner: the connection is ssh's, on your
@@ -79,10 +89,13 @@ In detail:
   not that.
 - **No licence call.** A licence key is checked on this Mac, against a public key built
   into the app, and the trial is counted on this Mac too.
-- **No entitlements, no sandbox.** Drakar spawns `claude` and `codex`, which work on your
+- **Three entitlements, no sandbox.** Drakar spawns `claude` and `codex`, which work on your
   files and read their own settings in your home folder, and App Sandbox would hand every
-  child its container. So it ships
-  with the hardened runtime and no entitlements at all, on the app or on any helper.
+  child its container. So it ships with the hardened runtime and no sandbox. The app carries
+  exactly three entitlements, all for settings sync: its application identifier, its team,
+  and its iCloud key-value store, validated at launch by the Developer ID provisioning
+  profile embedded beside them. The session host and every other helper carry none. Before
+  settings sync the app carried none either; sync is what that was traded for.
 
 ## Checking it yourself
 
@@ -104,7 +117,8 @@ scripts/audit-network.sh --running                # and the Drakar running now
   one; the session host's folder and socket modes and its peer check; outgoing networking
   (`URLSession`, `NWConnection` to a host, `NWBrowser`, `getaddrinfo`) in one file only,
   the CLI version check's, as one GET reading only the three addresses `CLIRelease` names,
-  asked for only by Settings › Agents; no entitlements file.
+  asked for only by Settings › Agents; one entitlements file, holding exactly the three
+  keys above, and none named in the Xcode project.
 - **The bundle** (`make audit-release` on the release build): every Mach-O in it, found
   rather than listed, swept with `nm -u` and `otool -L` for URL loading, name lookup and
   TLS, and for Network.framework's outgoing API. A binary the tools could not read fails,
@@ -116,8 +130,9 @@ scripts/audit-network.sh --running                # and the Drakar running now
   and no outgoing Network.framework API, name lookup or TLS. A bundle that has lost Sparkle
   or Drakar's executable fails rather than keeping the pardon. Then Sparkle's defaults in
   the shipped Info.plist (no automatic checks, no automatic installs and no option to turn
-  them on, no profile, that one feed), its sandbox-only XPC services stripped, no
-  entitlements in any signature, and the hardened runtime on every binary.
+  them on, no profile, that one feed), its sandbox-only XPC services stripped, exactly the
+  three entitlements on Drakar's executable and none in any other signature, and the
+  hardened runtime on every binary.
 - **The running app** (`make audit-running`): it listens only on `127.0.0.1`, and beyond
   the IDE bridge's port only on the MCP server's; its lock files are 0600 in a folder no
   one else can write; the upgrade is refused without the token or with a wrong one, and

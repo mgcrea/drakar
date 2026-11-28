@@ -59,8 +59,8 @@ session host, that only your own Drakar can reach; nothing outgoing but Settings
 version check, to three named addresses), `make audit-running` against the running app,
 and `make audit-release` against the built bundle (every Mach-O swept for URL loading, DNS
 and TLS, with two exact allowances, Sparkle's URL loading, and Drakar's Network.framework
-link for the listener with the version check's URL loading; no entitlements; the hardened
-runtime).
+link for the listener with the version check's URL loading; exactly the three entitlements
+settings sync needs, on the app alone; the hardened runtime).
 
 ## Sessions on another Mac
 

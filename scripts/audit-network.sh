@@ -34,8 +34,9 @@
 #                                       # loading, DNS and TLS, with two exact allowances
 #                                       # (Sparkle's URL loading, Drakar's Network.framework
 #                                       # link and the CLI version check's URL loading);
-#                                       # Sparkle's defaults; no entitlements; the
-#                                       # hardened runtime
+#                                       # Sparkle's defaults; exactly the three
+#                                       # entitlements settings sync needs on the app
+#                                       # and none elsewhere; the hardened runtime
 #
 # Since Sparkle landed, the sources no longer hold all the code that ships: one binary
 # dependency does networking on purpose, and a symbol table is the only place that shows.
@@ -212,16 +213,27 @@ callers=$(where 'updates\.check\(|CLIUpdates\.shared\.check\(')
   && pass "the version check is asked for only by Settings › Agents" \
   || fail "CLIUpdates.check expected only from AgentsSettingsPane.swift, found in: $(echo ${callers:-nothing})"
 
-# No entitlements, by construction rather than by an empty file (Bastion's precedent,
-# PLAN.md §5). A project that cannot be read has not been checked, so it fails.
+# Exactly three entitlements, from one file `make sign` applies to the app alone: its
+# identity, its team and the iCloud key-value store settings sync needs (docs/icloud-sync.md;
+# Bastion's precedent). No sandbox, no keychain group, no iCloud Drive, nothing that opens a
+# connection: the store is synced by macOS, not by Drakar. The project names no file, so
+# Xcode's own builds carry none. A file that cannot be read has not been checked, so it fails.
+SIGNED_ENTITLEMENTS='com.apple.application-identifier=75QE9PRT3V.io.mgcrea.Drakar com.apple.developer.team-identifier=75QE9PRT3V com.apple.developer.ubiquity-kvstore-identifier=75QE9PRT3V.io.mgcrea.Drakar'
+SIGNED_KEYS='com.apple.application-identifier com.apple.developer.team-identifier com.apple.developer.ubiquity-kvstore-identifier'
 project=apps/apple/Drakar.xcodeproj/project.pbxproj
-files=$(find apps/apple \( -name .build -o -name Vendor \) -prune -o -name '*.entitlements' -print)
+entitlements=apps/apple/Drakar.entitlements
+others=$(find apps/apple \( -name .build -o -name Vendor \) -prune -o -name '*.entitlements' -print | grep -vx "$entitlements")
 if [ ! -f "$project" ]; then
   fail "no $project to read"
-elif grep -q CODE_SIGN_ENTITLEMENTS "$project" || [ -n "$files" ]; then
-  fail "an entitlements file is named or present: $(grep -o 'CODE_SIGN_ENTITLEMENTS = [^;]*' "$project" | sort -u) $files"
+elif grep -q CODE_SIGN_ENTITLEMENTS "$project" || [ -n "$others" ]; then
+  fail "an entitlements file is named in the project or present beside $entitlements: $(grep -o 'CODE_SIGN_ENTITLEMENTS = [^;]*' "$project" | sort -u) $others"
 else
-  pass "no entitlements file, none named in the project"
+  held=$(python3 -c 'import plistlib,sys
+d=plistlib.load(open(sys.argv[1],"rb"))
+print(" ".join(f"{k}={d[k]}" for k in sorted(d)))' "$entitlements" 2>/dev/null)
+  [ "$held" = "$SIGNED_ENTITLEMENTS" ] \
+    && pass "one entitlements file, exactly the three settings sync needs; none named in the project" \
+    || fail "$entitlements holds '${held:-nothing readable}', not exactly '$SIGNED_ENTITLEMENTS'"
 fi
 
 # ─── Bundle ──────────────────────────────────────────────────────────────────
@@ -468,12 +480,15 @@ EOF
         && fail "Sparkle's sandbox-only XPC services ship" || pass "Sparkle's XPC services stripped"
     fi
 
-    # DIVERGES from armada, whose one entitlement is the microphone: Drakar ships none, on
-    # anything (Bastion's precedent; `make sign` refuses while an .entitlements file
-    # exists). Read off every Mach-O found, not just the app, since a helper's signature
-    # grants its own. An unsigned binary has none to show, which is the claim, so that
-    # reads as none (the hardened-runtime check below fails it); any other error from
-    # codesign is a signature that was not read, and fails.
+    # DIVERGES from armada, whose one entitlement is the microphone: Drakar's executable
+    # carries exactly the three settings sync needs, with the profile that validates them
+    # embedded, and every other Mach-O none (Bastion's precedent; `make sign` applies the
+    # one file to the app alone). A build signed without the profile (Apple Development)
+    # carries none. Read off every Mach-O found, not just the app, since a helper's
+    # signature grants its own. An unsigned binary has none to show, which reads as none
+    # (the hardened-runtime check below fails it); any other error from codesign is a
+    # signature that was not read, and fails.
+    if [ -f "$app/Contents/embedded.provisionprofile" ]; then app_keys=$SIGNED_KEYS; else app_keys=; fi
     #
     # And the hardened runtime, on every one: `make sign` passes `--options runtime`, and
     # SECURITY.md says it ships on. Not in armada's audit, which leaves it to its sign step.
@@ -484,9 +499,12 @@ EOF
       [ -n "$rel" ] || continue
       if out=$(codesign -d --entitlements - --xml "$app/$rel" 2>&1); then
         keys=$(printf '%s\n' "$out" | grep -o '<key>[^<]*</key>')
-        if [ -n "$keys" ]; then
+        want=
+        [ "$rel" = "$DRAKAR_BIN" ] && want=$app_keys
+        got=$(printf '%s\n' "$keys" | sed 's/<[^>]*>//g' | grep . | sort | tr '\n' ' ' | sed 's/ $//')
+        if [ "$got" != "$want" ]; then
           granted=$((granted + 1))
-          fail "$rel carries entitlements:"
+          fail "$rel carries entitlements other than ${want:-none}:"
           printf '%s\n' "$keys" | sed 's/^/          /'
         fi
       else
@@ -509,7 +527,7 @@ EOF
 $paths
 EOF
     [ "$granted" -eq 0 ] && [ "$unread" -eq 0 ] && [ "$binaries" -gt 0 ] \
-      && pass "no entitlements in any signature"
+      && pass "entitlements: ${app_keys:-none} on Drakar, none on anything else"
     [ "$hardened" -gt 0 ] && [ "$hardened" -eq "$binaries" ] \
       && pass "hardened runtime on all $hardened"
   fi

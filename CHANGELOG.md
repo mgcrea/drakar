@@ -10,6 +10,10 @@ from this file, which is the curated summary. `### Internal` sections are left o
 
 ## [Unreleased]
 
+### Added
+
+- **Sync settings with iCloud.** Turn it on in Settings › General and each agent's default model, mode and effort, the reviewer, your shortcuts, the colours, the transcript's and Attention's switches, idle compaction and the terminal settings follow you to every Mac signed in to your iCloud account. Projects, folders, accounts, the `claude` path, Bypass, the MCP server, keep-awake and the runner stay on each Mac. The first time, a Mac takes the settings already in iCloud and adds its own for the rest. To reach iCloud, the app now carries three entitlements (its identifier, its team and its iCloud key-value store) where it carried none; the session host still carries none.
+
 ### Changed
 
 - **Settings › Models is now Settings › Agents.** It holds everything about the agents, so New Sessions Run and Allow Bypass Permissions move there from General, above each agent's command, version, account, model, effort and mode.
