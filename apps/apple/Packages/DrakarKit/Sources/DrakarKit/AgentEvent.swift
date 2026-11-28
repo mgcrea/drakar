@@ -216,16 +216,19 @@ public struct TurnSummary: Sendable, Equatable {
   public var text: String?
   public var costUSD: Double?
   public var durationMS: Int?
+  /// Cached input tokens reported for this turn. Nil when unavailable.
+  public var cachedReadTokens: Int?
 
   public init(
     outcome: Transcript.TurnEnd, failureText: String? = nil, text: String? = nil,
-    costUSD: Double? = nil, durationMS: Int? = nil
+    costUSD: Double? = nil, durationMS: Int? = nil, cachedReadTokens: Int? = nil
   ) {
     self.outcome = outcome
     self.failureText = failureText
     self.text = text
     self.costUSD = costUSD
     self.durationMS = durationMS
+    self.cachedReadTokens = cachedReadTokens
   }
 }
 

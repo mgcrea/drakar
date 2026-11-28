@@ -179,6 +179,8 @@ struct ContextPill: View {
     HStack(spacing: 8) {
       if let cache = SessionPills.promptCache(of: session) {
         PromptCacheLabel(cache: cache)
+      } else if let count = session.status.lastTurn?.cachedReadTokens {
+        CachedInputLabel(count: count)
       }
       if let gauge {
         ContextUsageLabel(gauge: gauge, compactsAt: session.reportedContext?.autoCompactThreshold)
@@ -222,6 +224,10 @@ struct ContextPopover: View {
             "Six minutes before this conversation’s hour of cache runs out, once its context holds 200k tokens. Settings › General sets the default for conversations."
           )
           .accessibilityIdentifier("contextPopover.compactsIdle")
+        }
+      } else if let count = session.status.lastTurn?.cachedReadTokens {
+        LabeledContent("Cached input on the last turn") {
+          Text(count.formatted()).monospacedDigit()
         }
       }
       HStack {

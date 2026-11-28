@@ -128,8 +128,10 @@ struct AgySessionTests {
     #expect(cancelled.events == [.queue(id: "u-2", .cancelled)])
 
     // Complete turn 1 → "u-3" starts automatically.
-    let done1 = try answer(&session, promptWrite, #"{"stopReason":"end_turn"}"#)
-    #expect(done1.events.contains(.turnEnded(TurnSummary(outcome: .completed))))
+    let done1 = try answer(
+      &session, promptWrite, #"{"stopReason":"end_turn","usage":{"cachedReadTokens":13510}}"#)
+    let summary = TurnSummary(outcome: .completed, cachedReadTokens: 13_510)
+    #expect(done1.events.contains(.turnEnded(summary)))
     #expect(done1.events.contains(.queue(id: "u-3", .started)))
     #expect(done1.writes.map { $0["method"]?.stringValue } == ["session/prompt"])
 

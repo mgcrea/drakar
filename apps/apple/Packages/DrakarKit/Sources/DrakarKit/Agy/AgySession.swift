@@ -443,7 +443,11 @@ public struct AgySession: Sendable {
         stopReason == "refusal"
         ? String(localized: "\(name) refused this request.") : nil
       endCompaction(completed: outcome == .completed, into: &step)
-      step.events.append(.turnEnded(TurnSummary(outcome: outcome, failureText: failureText)))
+      let cachedReadTokens = result["usage"]?["cachedReadTokens"]?.intValue
+      step.events.append(
+        .turnEnded(
+          TurnSummary(
+            outcome: outcome, failureText: failureText, cachedReadTokens: cachedReadTokens)))
       drainNextQueued(into: &step)
 
     case .setMode(let target):

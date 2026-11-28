@@ -51,7 +51,9 @@ struct SessionPills {
     let models = Self.models(for: session, account: account)
     return HStack(spacing: 6) {
       // Left of the model, as the extension has it.
-      if Self.promptCache(of: session) != nil || gauge != nil {
+      if Self.promptCache(of: session) != nil || session.status.lastTurn?.cachedReadTokens != nil
+        || gauge != nil
+      {
         ContextPill(session: session, gauge: gauge, actions: contextActions)
       }
       agents
@@ -366,6 +368,20 @@ struct PromptCacheLabel: View {
       .accessibilityLabel(state.help ?? "")
       .accessibilityIdentifier("promptCache")
     }
+  }
+}
+
+/// The last turn's cache reads, when the agent reports a count.
+struct CachedInputLabel: View {
+  let count: Int
+
+  var body: some View {
+    let description = String(localized: "Cached input tokens on the last turn: \(count.formatted())")
+    Label(SessionDetailsFormat.tokens(count), systemImage: "tray")
+      .monospacedDigit()
+      .help(description)
+      .accessibilityLabel(description)
+      .accessibilityIdentifier("cachedInputTokens")
   }
 }
 
