@@ -431,6 +431,53 @@ struct CloseTabTests {
     #expect(back.selectedID == reopened.id)
   }
 
+  /// File › Reopen Closed Tab (⇧⌘T) on a tab closed at work takes its process back from
+  /// the host, live and mid-turn, as one of the window's own tabs.
+  @Test func reopenClosedTabTakesBackATabClosedAtWork() async throws {
+    defer { cleanUp() }
+    let app = app()
+    let project = try await closedAtWork("go-stream", on: app)
+    defer { project.stopAll() }
+    #expect(project.closedTabs.count == 1)
+
+    project.reopenClosedTab()
+    #expect(project.closedTabs.isEmpty)
+    #expect(await eventually { project.sessions.contains { $0.session.isHosted } })
+    let back = try #require(project.sessions.first)
+    #expect(project.sessions.count == 1)
+    #expect(!back.isWatching)
+    #expect(back.session.transcript.isRunning)
+    #expect(project.selectedID == back.id)
+    #expect(await eventually { await heldMeta(on: app)?.closedAtWork == nil })
+  }
+
+  /// An idle tab closed comes back resumed from its transcript as one of the window's own
+  /// tabs, not the sidebar's preview; once reopened, there is nothing left to reopen.
+  @Test func reopenClosedTabResumesAnIdleTab() async throws {
+    defer { cleanUp() }
+    let app = app()
+    let project = window(on: app)
+    defer { project.stopAll() }
+    let live = await start("go-idle", in: project)
+    #expect(await eventually { live.transcript.turnEnd != nil })
+    let sessionID = try #require(live.sessionID)
+    project.monitor = try await monitor(listing: sessionID)
+    let row = try #require(project.sessions.first { $0.session === live })
+    project.closeTab(row)
+    #expect(project.sessions.isEmpty)
+    #expect(project.closedTabs.map(\.sessionID) == [sessionID])
+
+    project.reopenClosedTab()
+    let back = try #require(project.sessions.first)
+    #expect(project.sessions.count == 1)
+    #expect(back.sessionID == sessionID)
+    #expect(!back.isWatching)
+    #expect(project.selectedID == back.id)
+    #expect(project.closedTabs.isEmpty)
+    project.reopenClosedTab()
+    #expect(project.sessions.count == 1)
+  }
+
   /// An idle tab ends its process, as a removed row did: the host forgets it.
   @Test func anIdleTabClosesAndEnds() async throws {
     defer { cleanUp() }

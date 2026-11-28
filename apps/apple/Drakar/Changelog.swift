@@ -542,9 +542,26 @@ nonisolated enum Changelog {
         entries: [
           Entry(
             ordinal: 0,
+            headline: "Ask another agent for a review.",
+            body: [
+              "The composer's new Review button opens a read-only session at another agent (Codex for a Claude Code session, Claude Code otherwise, or the one you last picked) with the conversation attached, and asks it to review the uncommitted changes, else the last answer. A plan waiting for approval gets a Review Plan button of its own. When the reviewer is done, a card above the composer shows its verdict: Use puts the review in the composer to trim and send, or in the plan's feedback field.",
+            ]),
+          Entry(
+            ordinal: 1,
             headline: "Configure MCP clients from Settings.",
             body: [
               "Settings › MCP Server lists Claude Code (a row per account), Codex, Cursor, VS Code and Antigravity CLI, and Configure writes Drakar's address and token into each one's own config, with Remove to take it back out. Configured clients follow a regenerated token or a new port on their own; copying a configuration by hand stays for any other client.",
+            ]),
+        ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 2,
+            headline: "⇧⌘T reopens the last closed tab.",
+            body: [
+              "File › Reopen Closed Tab brings back the session tab you closed last in the window, and pressing it again goes further back, as in VS Code and the browsers. A session closed while still working is taken back from the background with its turn. File › New Project Tab moves to ⌥⌘T.",
             ]),
         ]),
     ])

@@ -75,13 +75,15 @@ struct DrakarApp: App {
   }
 }
 
-/// File > New Project Tab (⇧⌘T) and New Window (⇧⌘N) open home.
+/// File > New Project Tab (⌥⌘T) and New Window (⇧⌘N) open home. Reopen Closed Tab (⇧⌘T,
+/// VS Code's and the browsers' key) brings back the session tab closed last in this window.
 /// Open Project… (⌘O) tracks a folder and opens it in a new tab; New Session on Runner…
 /// starts one in a folder of the runner set up; Close Project (⇧⌘H) goes back to home in
 /// this window.
 private struct NewWindowCommand: View {
   @Environment(\.openWindow) private var openWindow
   @FocusedValue(\.closeProject) private var closeProject
+  @FocusedValue(\.project) private var project
   /// The runner Settings › Runner keeps, read here only so the menu follows it.
   @AppStorage(RunnerSettings.key) private var runner: Data?
 
@@ -90,9 +92,12 @@ private struct NewWindowCommand: View {
       WindowTabs.openWindow = WindowTabs.openWindow ?? openWindow
       WindowTabs.open(.picker(), asTab: true)
     }
-    .keyboardShortcut("t", modifiers: [.command, .shift])
+    .keyboardShortcut("t", modifiers: [.command, .option])
     Button("New Window") { openWindow(value: WindowRoute.picker()) }
       .keyboardShortcut("n", modifiers: [.command, .shift])
+    Button("Reopen Closed Tab") { project?.reopenClosedTab() }
+      .keyboardShortcut("t", modifiers: [.command, .shift])
+      .disabled(project?.closedTabs.isEmpty != false)
     Divider()
     Button("Open Project…") { openProject() }
       .keyboardShortcut("o")

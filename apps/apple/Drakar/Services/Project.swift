@@ -2641,13 +2641,100 @@ final class Project {
   private func closingTab(_ item: ProjectSession) {
     let sessionID = item.session.sessionID
     let hostID = item.session.hostID
+    let closed = sessionID.map { ClosedTab(item, sessionID: $0) }
+    let onRunner = item.session.isOnRunner
     var marked = false
     drop(item) { marked = $0.closeTab() }
+    // A runner's idle session has nothing here to come back from.
+    if let closed, marked || !onRunner { remember(closed) }
     guard marked, let sessionID, let hostID else { return }
     closedAtWork[sessionID] = hostID
     watchReleases()
     // Under the host and no longer this app's row: the registry lists it as elsewhere now.
     SessionMonitor.shared.hostedChanged()
+  }
+
+  /// A tab closed in this window, for File › Reopen Closed Tab (⇧⌘T): its session, and what
+  /// resumes it should its transcript not be listed yet. A runner's has no target: a session
+  /// there comes back only from the session host.
+  struct ClosedTab: Equatable {
+    var sessionID: String
+    var target: ResumeTarget?
+
+    init(sessionID: String, target: ResumeTarget?) {
+      self.sessionID = sessionID
+      self.target = target
+    }
+
+    init(_ item: ProjectSession, sessionID: String) {
+      let target = item.session.savedTarget ?? item.session.resuming
+      self.init(
+        sessionID: sessionID,
+        target: target?.forks == true || item.session.isOnRunner ? nil : target)
+    }
+  }
+
+  /// The tabs closed in this window, the last closed last; kept while the window is open.
+  private(set) var closedTabs: [ClosedTab] = []
+
+  private static let closedTabsKept = 20
+
+  private func remember(_ closed: ClosedTab) {
+    closedTabs.removeAll { $0.sessionID == closed.sessionID }
+    closedTabs.append(closed)
+    if closedTabs.count > Self.closedTabsKept { closedTabs.removeFirst() }
+  }
+
+  /// File › Reopen Closed Tab (⇧⌘T, as in VS Code and the browsers): the tab closed last in
+  /// this window, open again as one of the window's own. One closed at work is taken back
+  /// from the session host; one another window holds now brings that window forward; one
+  /// open here again since is passed over for the one closed before it.
+  func reopenClosedTab() {
+    while let tab = closedTabs.popLast() {
+      if reopen(tab) { return }
+    }
+  }
+
+  private func reopen(_ tab: ClosedTab) -> Bool {
+    let id = tab.sessionID
+    if let held = session(withID: id), !held.isWatching { return false }
+    if let (owner, item) = OpenSessions.shared.locate(id) {
+      owner.select(item)
+      owner.workspace.window?.makeKeyAndOrderFront(nil)
+      return true
+    }
+    if let hostID = closedAtWork[id] {
+      Task { await reopenAtWork(hostID, tab) }
+      return true
+    }
+    let groups = groups
+    if let summary = groups.elsewhere.first(where: { $0.sessionID == id }) {
+      openElsewhere(summary)
+      return true
+    }
+    let summary = groups.ended.first { $0.sessionID == id }
+    return resume(tab, summary: summary)
+  }
+
+  /// A tab closed at work, taken back while the host still holds its process, else resumed.
+  private func reopenAtWork(_ hostID: String, _ tab: ClosedTab) async {
+    guard let held = await sessionHost?.listed(), !isStopped else { return }
+    if held.contains(where: { $0.id == hostID }) {
+      await reopen(hostID, among: held)
+    } else {
+      closedAtWork = closedAtWork.filter { $0.value != hostID }
+      _ = resume(tab, summary: groups.ended.first { $0.sessionID == tab.sessionID })
+    }
+  }
+
+  /// `tab`'s session resumed as one of the window's own tabs: a preview of it taken over.
+  private func resume(_ tab: ClosedTab, summary: SessionSummary?) -> Bool {
+    guard runner == nil, let target = summary.flatMap({ ResumeTarget($0) }) ?? tab.target else {
+      return false
+    }
+    let item = attach(target)
+    if let summary, item.preview == nil { item.preview = summary }
+    return true
   }
 
   /// What closing `item`'s tab would lose, for the window to ask about first; nil when

@@ -16,6 +16,10 @@ from this file, which is the curated summary. `### Internal` sections are left o
 
 - **Configure MCP clients from Settings.** Settings › MCP Server lists Claude Code (a row per account), Codex, Cursor, VS Code and Antigravity CLI, and Configure writes Drakar's address and token into each one's own config, with Remove to take it back out. Configured clients follow a regenerated token or a new port on their own; copying a configuration by hand stays for any other client.
 
+### Changed
+
+- **⇧⌘T reopens the last closed tab.** File › Reopen Closed Tab brings back the session tab you closed last in the window, and pressing it again goes further back, as in VS Code and the browsers. A session closed while still working is taken back from the background with its turn. File › New Project Tab moves to ⌥⌘T.
+
 ### Internal
 
 - **swift-mcp-kit 1.9.0.** The client rows are the kit's `MCPClientRow` and `MCPClientWiring`, up from 1.6.1.
