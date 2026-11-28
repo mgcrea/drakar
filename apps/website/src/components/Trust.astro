@@ -6,7 +6,7 @@
  *
  * The sockets are drawn as the audit would list them: the IDE bridge's listener,
  * the MCP server's (only once you turn it on), the one Unix socket, and the one
- * outgoing caller, with what guards each.
+ * outgoing callers, with what guards each.
  */
 import { DOCS, DOWNLOAD, REPO_URL } from "../config";
 import SectionHeader from "./SectionHeader.astro";
@@ -40,6 +40,13 @@ const SOCKETS = [
     guard:
       "Not constructed until you say yes to update checks. It sends no identifier, and installs only a release carrying Drakar's own EdDSA signature, always after asking.",
   },
+  {
+    label: "connects",
+    where: "3 vendor addresses",
+    what: "The agent CLIs' newest version",
+    guard:
+      "Only when you open Settings › Models, at most every 15 minutes: one GET each to where Claude Code, Codex and Antigravity publish it, with no identifier. Updating runs the CLI's own update.",
+  },
 ] as const;
 
 const AUDITS = [
@@ -53,11 +60,12 @@ const AUDITS = [
   <div class="wrap flex flex-col gap-12">
     <SectionHeader
       eyebrow="What it connects to"
-      heading="One loopback port, two with the MCP server on, one private socket, and the updater you allowed."
+      heading="One loopback port, two with the MCP server on, one private socket, the updater you allowed, and a version check you open."
       class="mb-0!"
     >
-      Everything else that reaches the network is the <code class="font-mono text-[0.9em] text-fg">claude</code>
-      or <code class="font-mono text-[0.9em] text-fg">codex</code> you installed, talking to its vendor over
+      Everything else that reaches the network is the agent CLI you installed (<code class="font-mono text-[0.9em] text-fg">claude</code>,
+      <code class="font-mono text-[0.9em] text-fg">codex</code>, <code class="font-mono text-[0.9em] text-fg">agy</code>
+      or <code class="font-mono text-[0.9em] text-fg">grok</code>), talking to its vendor over
       your sign-in. A licence key is checked on your Mac, never by a server. Drakar has no analytics, no
       crash reporter and no account.
     </SectionHeader>
@@ -102,7 +110,7 @@ const AUDITS = [
         <p class="m-0 text-[13.5px] leading-[1.65] text-pretty text-fg-dim">
           The audit script exists to falsify the claim above, and CI runs it on every release: one
           loopback listener, two with the MCP server on, one Unix socket, nothing outgoing but
-          Sparkle; no entitlements, on the app or any helper; the hardened runtime on every binary.
+          Sparkle and the version check, to its three addresses; no entitlements, on the app or any helper; the hardened runtime on every binary.
           The source is MIT, so you can run it yourself, or build Drakar from it.
         </p>
         <p class="m-0 flex flex-wrap gap-x-5 gap-y-1 text-[13.5px]">

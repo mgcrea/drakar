@@ -6,8 +6,10 @@
 #   127.0.0.1, which answers only a client holding the token in your Keychain. Its session
 #   host listens on one Unix socket, which only your own Drakar can reach. The only
 #   connections Drakar opens of its own are Sparkle's, to check for and fetch updates, and
-#   only once you said yes to update checks. Everything else that reaches the network is
-#   the `claude`, `codex` or, once you name a runner, `ssh` you installed.
+#   only once you said yes to update checks, and, when you open Settings › Models, one
+#   request each to where Claude Code, Codex and Antigravity publish their newest version
+#   number. Everything else that reaches the network is the `claude`, `codex`, `agy`,
+#   `grok` or, once you name a runner, `ssh` you installed.
 #
 # (The MCP server's sentence is the one drafted for README and SECURITY.md, pending the
 # person's review there; if theirs changes, this one follows.)
@@ -31,7 +33,8 @@
 #                                       # and the built bundle: every Mach-O swept for URL
 #                                       # loading, DNS and TLS, with two exact allowances
 #                                       # (Sparkle's URL loading, Drakar's Network.framework
-#                                       # link); Sparkle's defaults; no entitlements; the
+#                                       # link and the CLI version check's URL loading);
+#                                       # Sparkle's defaults; no entitlements; the
 #                                       # hardened runtime
 #
 # Since Sparkle landed, the sources no longer hold all the code that ships: one binary
@@ -169,9 +172,45 @@ code 'LOCAL_PEERTOKEN' >/dev/null && code 'certificate leaf\[subject\.OU\]' >/de
   && pass "session host lets in only the user's own Drakar (uid, identifier, team)" \
   || fail "session host peer check missing"
 
-outgoing=$(code 'URLSession|NWConnection\((host|to):|NWBrowser|CFStreamCreatePairWithSocket|getaddrinfo' | wc -l | tr -d ' ')
-[ "$outgoing" -eq 0 ] && pass "no outgoing networking API in Drakar's sources" \
-  || fail "$outgoing outgoing networking call(s)"
+# Outgoing networking, in one place: Settings › Models' version check (Services/
+# CLIUpdates.swift), which asks where each agent CLI's vendor publishes its newest
+# version. Everything below pins it to what the claim says: one GET, through one fetch,
+# only to the addresses CLIRelease names, asked for only by Settings › Models.
+OUTGOING='URLSession|NWConnection\((host|to):|NWBrowser|CFStreamCreatePairWithSocket|getaddrinfo'
+CLI_CHECK=apps/apple/Drakar/Services/CLIUpdates.swift
+CLI_RELEASE=apps/apple/Packages/DrakarKit/Sources/DrakarKit/CLIRelease.swift
+outgoing_in=$(where "$OUTGOING")
+loads=$(count 'URLSession\.shared\.data\(for: request\)')
+[ "$outgoing_in" = "$CLI_CHECK" ] && [ "$loads" -eq 1 ] \
+  && [ "$(count "$OUTGOING")" -eq 1 ] \
+  && pass "outgoing networking only in the CLI version check: one URLSession load" \
+  || fail "outgoing networking expected once, in $CLI_CHECK; found in: $(echo ${outgoing_in:-nothing}) ($(count "$OUTGOING") line(s))"
+
+# The addresses it may read: exactly these three, in CLIRelease and nowhere else in the
+# code a fetch can see. Adding a host is changing the claim, and this list with it.
+CLI_HOSTS='downloads.claude.ai
+registry.npmjs.org
+antigravity-cli-auto-updater-974169037036.us-central1.run.app'
+hosts=$(grep -vE '^[[:space:]]*//' "$CLI_RELEASE" 2>/dev/null \
+  | grep -oE 'https://[^/"\\]+' | sed 's|https://||' | LC_ALL=C sort -u)
+[ "$hosts" = "$(printf '%s\n' "$CLI_HOSTS" | LC_ALL=C sort -u)" ] \
+  && pass "CLI version check reads only $(printf '%s\n' "$CLI_HOSTS" | wc -l | tr -d ' ') named addresses" \
+  || fail "CLIRelease's addresses are not the claim's three: $(echo ${hosts:-nothing})"
+
+# Every fetch takes one of CLIRelease's URLs, and nothing else builds a request there.
+fetches=$(grep -vE '^[[:space:]]*//' "$CLI_CHECK" | grep -cE 'await fetch\(')
+named=$(grep -vE '^[[:space:]]*//' "$CLI_CHECK" | grep -cE 'await fetch\(CLIRelease\.(claudeURL\(channel: channel\)|codexURL|agyURL)\)')
+requests=$(grep -vE '^[[:space:]]*//' "$CLI_CHECK" | grep -cE 'URLRequest\(')
+[ "$fetches" -eq 3 ] && [ "$named" -eq 3 ] && [ "$requests" -eq 1 ] \
+  && pass "each fetch reads a CLIRelease address, through one URLRequest" \
+  || fail "fetches: $fetches, of CLIRelease's: $named, URLRequests: $requests (expected 3, 3, 1)"
+
+# It runs only when Settings › Models asks: CLIUpdates' check is called from that pane
+# alone, and the URL-loading code is not reachable by another name.
+callers=$(where 'updates\.check\(|CLIUpdates\.shared\.check\(')
+[ "$callers" = apps/apple/Drakar/Views/ModelsSettingsPane.swift ] \
+  && pass "the version check is asked for only by Settings › Models" \
+  || fail "CLIUpdates.check expected only from ModelsSettingsPane.swift, found in: $(echo ${callers:-nothing})"
 
 # No entitlements, by construction rather than by an empty file (Bastion's precedent,
 # PLAN.md §5). A project that cannot be read has not been checked, so it fails.
@@ -234,8 +273,9 @@ DENY="$DENY"'|^_\$s7Network12NWConnectionC[0-9]+[a-z][A-Za-z0-9_]*cf[Cc]$|^_\$s7
 # Autoupdate and Updater.app, and DrakarHost, have none, so they have no row and are swept
 # like any other binary: a network symbol in one of them fails.
 
-# Sparkle is the update checker: the one thing in this bundle that opens a connection to
-# the internet. It is not even constructed until you say yes to update checks or press
+# Sparkle is the update checker: one of the two things in this bundle that open a
+# connection to the internet, the other being the CLI version check in Drakar's own
+# executable (its row, below). Sparkle is not even constructed until you say yes to update checks or press
 # Check Now (Services/Updates.swift, UpdateController), and the claim above admits it.
 SPARKLE_BIN='Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle'
 
@@ -261,12 +301,32 @@ SYMBOLS
 SPARKLE_EXPECTED="${SPARKLE_EXPECTED:-1}"
 
 # The second row. DIVERGES from armada, which has no row for its own executable: Drakar's
-# links Network.framework, for the IDE bridge's NWListener and nothing else. The link
-# line, its version numbers dropped (they move with the OS), and not one denied symbol:
-# an outgoing NWConnection, a name lookup or a URL load in Drakar itself still fails. Exact
-# both ways too, so an `otool` that read nothing fails here.
+# links Network.framework, for the IDE bridge's NWListener, and loads URLs in one place,
+# Settings › Models' CLI version check (Services/CLIUpdates.swift: one URLRequest, one
+# `URLSession.shared.data(for:)`), which "Sources" pins to CLIRelease's three addresses.
+# The link line, its version numbers dropped (they move with the OS), and those symbols:
+# an outgoing NWConnection, a name lookup, TLS by hand or a second way of loading a URL
+# in Drakar itself still fails. Exact both ways too, so an `otool` that read nothing
+# fails here.
+#
+# The URL symbols measured 2026-11-28 on an unsigned `make -C apps/apple build-release`
+# (Xcode with Swift 6.4, universal): the async `data(for:delegate:)` and its async
+# function pointer, URLRequest's initialiser, metadata and timeoutInterval setter, and
+# NSURLSession's class. CI's older Swift could mangle one differently: then release-app
+# fails at "Verify the artifact", before anything is uploaded, and this row is measured
+# again there.
 DRAKAR_BIN='Contents/MacOS/Drakar'
-DRAKAR_ALLOWED='/System/Library/Frameworks/Network.framework/Versions/A/Network'
+DRAKAR_ALLOWED=$(
+  cat <<'SYMBOLS'
+/System/Library/Frameworks/Network.framework/Versions/A/Network
+_$s10Foundation10URLRequestV15timeoutIntervalSdvs
+_$s10Foundation10URLRequestV3url11cachePolicy15timeoutIntervalAcA3URLV_So017NSURLRequestCacheE0VSdtcfC
+_$s10Foundation10URLRequestVMa
+_$sSo12NSURLSessionC10FoundationE4data3for8delegateAC4DataV_So13NSURLResponseCtAC10URLRequestV_So0A12TaskDelegate_pSgtYaKF
+_$sSo12NSURLSessionC10FoundationE4data3for8delegateAC4DataV_So13NSURLResponseCtAC10URLRequestV_So0A12TaskDelegate_pSgtYaKFTu
+_OBJC_CLASS_$_NSURLSession
+SYMBOLS
+)
 
 FEED_URL='https://drakar.mgcrea.io/appcast.xml'
 
@@ -356,7 +416,7 @@ if [ -n "$app" ]; then
           what="reaches the network: Sparkle's updates, once you said yes" ;;
         "$DRAKAR_BIN")
           allowed=$DRAKAR_ALLOWED
-          what="links Network.framework for the loopback listener, and opens nothing outgoing" ;;
+          what="links Network.framework for the loopback listener, and loads URLs only for the CLI version check" ;;
         *)
           allowed=""
           what="" ;;
