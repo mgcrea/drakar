@@ -132,3 +132,30 @@ struct AccountUsageTests {
     #expect(usage.fiveHour?.percent == 100)
   }
 }
+
+@Suite("A window's reset countdown")
+struct UsageCountdownTests {
+  private let now = Date(timeIntervalSince1970: 1_791_000_000)
+  private let english = Locale(identifier: "en_US")
+
+  private func text(_ seconds: TimeInterval) -> String {
+    UsageCountdown.text(from: now, to: now.addingTimeInterval(seconds), locale: english)
+  }
+
+  @Test func daysAndHoursNeverWeeks() {
+    #expect(text(6 * 86400 + 14 * 3600 + 59 * 60) == "6d 14h")
+  }
+
+  @Test func hoursAndMinutesFloor() {
+    #expect(text(4 * 3600 + 40 * 60 + 59) == "4h 40m")
+  }
+
+  @Test func aZeroFieldIsDropped() {
+    #expect(text(2 * 3600 + 30) == "2h")
+  }
+
+  @Test func theLastMinuteReadsOneMinute() {
+    #expect(text(45) == "1m")
+    #expect(text(-5) == "1m")
+  }
+}

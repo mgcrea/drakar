@@ -124,3 +124,29 @@ public struct AccountUsage: Sendable, Equatable {
   private static let isoWithFractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
   private static let isoPlain = Date.ISO8601FormatStyle()
 }
+
+/// How long until a window resets, narrow (`2h 14m`, `6d 14h`), for the popover's meters.
+///
+/// **Days, never weeks, and the fields floor.** A relative date style rounds to one unit and
+/// steps up to weeks, so 4 hours 40 minutes reads "in 5h" and 6 days 14 hours reads "in 1w":
+/// a window then sits on its own length for its first stretch. Two components keep the
+/// remainder. The popover ticks once a minute, so the last minute reads `1m` rather than a
+/// seconds count that would freeze between ticks.
+public enum UsageCountdown {
+  public static func text(from now: Date, to resetsAt: Date, locale: Locale = .autoupdatingCurrent)
+    -> String
+  {
+    let remaining = resetsAt.timeIntervalSince(now)
+    let fields: Set<Date.ComponentsFormatStyle.Field> =
+      switch remaining {
+      case 86400...: [.day, .hour]
+      case 3600...: [.hour, .minute]
+      default: [.minute]
+      }
+    // `now..<end` traps on a reversed range, and under a minute the floor would be empty.
+    let end = max(resetsAt, now.addingTimeInterval(60))
+    var style = Date.ComponentsFormatStyle(style: .narrow, fields: fields)
+    style.locale = locale
+    return (now..<end).formatted(style)
+  }
+}

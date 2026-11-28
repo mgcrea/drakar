@@ -227,6 +227,21 @@ private struct AccountPicker: View {
 
   var body: some View {
     let accounts = store.accounts.isEmpty ? [store.shellAccount] : store.accounts
+    // Ticks once a minute: the reset countdowns would otherwise freeze while it stays open.
+    TimelineView(.everyMinute) { context in
+      list(accounts, now: context.date)
+    }
+    .frame(width: 340)
+    .task {
+      let environment = await AgentSession.environment.value
+      codexPath = CodexLaunch.locate(path: environment["PATH"])?.path(percentEncoded: false)
+      grokPath = AgyLaunch.locate(path: environment["PATH"], binary: "grok")?.path(
+        percentEncoded: false)
+      agyPath = AgyLaunch.locate(path: environment["PATH"])?.path(percentEncoded: false)
+    }
+  }
+
+  private func list(_ accounts: [ClaudeAccount], now: Date) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       ForEach(accounts, id: \.key) { account in
         Button {
@@ -243,7 +258,7 @@ private struct AccountPicker: View {
             }
           }
         } label: {
-          accountRow(account)
+          accountRow(account, now: now)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("account.row.\(account.directory.lastPathComponent)")
@@ -251,21 +266,21 @@ private struct AccountPicker: View {
       }
       agentButton(.codex, plan: store.codexUsage?.plan, path: codexPath) {
         if let codex = store.codexUsage {
-          UsageMeters(usage: codex.usage, now: .now, compact: false)
+          UsageMeters(usage: codex.usage, now: now, compact: false)
             .padding(.leading, 22)
         }
       }
       Divider()
       agentButton(.grok, plan: store.grokUsage?.plan, path: grokPath) {
         if let grok = store.grokUsage {
-          GrokUsageMeters(usage: grok, now: .now, compact: false)
+          GrokUsageMeters(usage: grok, now: now, compact: false)
             .padding(.leading, 22)
         }
       }
       Divider()
       agentButton(.agy, plan: store.agyUsage?.plan, path: agyPath) {
         if let agy = store.agyUsage {
-          AgyUsageMeters(usage: agy, now: .now)
+          AgyUsageMeters(usage: agy, now: now)
             .padding(.leading, 22)
         }
       }
@@ -278,17 +293,9 @@ private struct AccountPicker: View {
       .fixedSize(horizontal: false, vertical: true)
       .padding(10)
     }
-    .frame(width: 340)
-    .task {
-      let environment = await AgentSession.environment.value
-      codexPath = CodexLaunch.locate(path: environment["PATH"])?.path(percentEncoded: false)
-      grokPath = AgyLaunch.locate(path: environment["PATH"], binary: "grok")?.path(
-        percentEncoded: false)
-      agyPath = AgyLaunch.locate(path: environment["PATH"])?.path(percentEncoded: false)
-    }
   }
 
-  private func accountRow(_ account: ClaudeAccount) -> some View {
+  private func accountRow(_ account: ClaudeAccount, now: Date) -> some View {
     let profile = store.profile(for: account)
     return VStack(alignment: .leading, spacing: 4) {
       HStack {
@@ -302,7 +309,7 @@ private struct AccountPicker: View {
           .font(.caption)
           .foregroundStyle(.secondary)
       }
-      UsageMeters(usage: store.usage(for: account), now: .now, compact: false)
+      UsageMeters(usage: store.usage(for: account), now: now, compact: false)
         .padding(.leading, 22)
     }
     .padding(10)
@@ -357,7 +364,7 @@ struct UsageMeters: View {
       layout {
         ForEach([("5h", usage.fiveHour), ("7d", usage.sevenDay)], id: \.0) { entry in
           if let window = entry.1?.current(at: now) {
-            UsageWindowRow(label: entry.0, window: window, compact: compact)
+            UsageWindowRow(label: entry.0, window: window, now: now, compact: compact)
           }
         }
       }
@@ -366,8 +373,9 @@ struct UsageMeters: View {
     }
   }
 
-  /// `5h resets 12:30`, `Limit reached — resets 12:30`; a reset beyond today names its day.
-  static func resetText(_ label: String?, _ window: UsageWindow) -> String {
+  /// For the toolbar tooltip: `5h resets 12:30`, `Limit reached — resets 12:30`; a reset
+  /// beyond today names its day. The popover shows a countdown instead (`UsageResetLabel`).
+  private static func resetText(_ label: String?, _ window: UsageWindow) -> String {
     guard let resetsAt = window.resetsAt else { return label ?? "" }
     let time =
       Calendar.current.isDateInToday(resetsAt)
@@ -406,7 +414,7 @@ private struct AgyUsageMeters: View {
               }
               ForEach([("5h", group.fiveHour), ("7d", group.sevenDay)], id: \.0) { entry in
                 if let window = entry.1?.current(at: now) {
-                  UsageWindowRow(label: entry.0, window: window, compact: false)
+                  UsageWindowRow(label: entry.0, window: window, now: now, compact: false)
                 }
               }
             }
@@ -429,17 +437,20 @@ private struct GrokUsageMeters: View {
   var body: some View {
     if let usage {
       let window = usage.window.current(at: now)
-      UsageWindowRow(label: usage.shortLabel ?? "", window: window, compact: compact)
-        .font(compact ? .caption : .callout)
-        .opacity(usage.isStale(at: now) ? 0.5 : 1)
+      UsageWindowRow(
+        label: usage.shortLabel ?? "", window: window, now: now, compact: compact
+      )
+      .font(compact ? .caption : .callout)
+      .opacity(usage.isStale(at: now) ? 0.5 : 1)
     }
   }
 }
 
-/// One window line: label, bar, percentage, and reset time when expanded.
+/// One window line: label, bar, percentage, and reset countdown when expanded.
 private struct UsageWindowRow: View {
   let label: String
   let window: UsageWindow
+  let now: Date
   let compact: Bool
 
   var body: some View {
@@ -449,9 +460,41 @@ private struct UsageWindowRow: View {
       }
       UsageBar(window: window).frame(width: compact ? 22 : 120, height: compact ? 4 : 6)
       Text(window.isRejected ? "100%" : "\(window.percent)%").monospacedDigit()
-      if !compact { Text(UsageMeters.resetText(nil, window)).foregroundStyle(.secondary) }
+      if !compact, let resetsAt = window.resetsAt {
+        UsageResetLabel(resetsAt: resetsAt, isRejected: window.isRejected, now: now)
+          .padding(.leading, 4)
+      }
     }
     .fixedSize(horizontal: compact, vertical: false)
+  }
+}
+
+/// When a window resets, as Armada says it: a clock glyph for "resets" and the time left
+/// (`2h 14m`, `6d 14h`) in a smaller type. The countdown answers "can I finish this now";
+/// the tooltip spells out the moment, which answers "what do I move it to".
+private struct UsageResetLabel: View {
+  let resetsAt: Date
+  let isRejected: Bool
+  let now: Date
+
+  var body: some View {
+    HStack(spacing: 3) {
+      Image(systemName: "clock").imageScale(.small)
+      Text(UsageCountdown.text(from: now, to: resetsAt)).monospacedDigit()
+    }
+    .font(.caption2)
+    .foregroundStyle(.secondary)
+    .lineLimit(1)
+    .help(help)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(help)
+  }
+
+  private var help: String {
+    let moment = resetsAt.formatted(date: .complete, time: .shortened)
+    return isRejected
+      ? String(localized: "Limit reached. Resets \(moment)")
+      : String(localized: "Resets \(moment)")
   }
 }
 
