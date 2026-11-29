@@ -4,11 +4,13 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.6.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.7.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 
-## [Unreleased]
+## [1.7.0] - 2026-11-29
+
+**Find in files and conversations.** Search and replace in the editor, find past replies and tool results in a transcript, and browse your Git history from the sidebar. Sync Drakar settings across Macs with iCloud and hand tasks to read-only agent sessions.
 
 ### Added
 
@@ -20,6 +22,10 @@ from this file, which is the curated summary. `### Internal` sections are left o
 
 - **History pane in the project sidebar.** A collapsible History pane, between Changes and Files, lists the latest commits of the folder Changes shows, with their lanes drawn as VS Code's graph draws them: the branch checked out there, its upstream and `main`, so a worktree's branch shows where it left `main`. Each row has the commit's subject, its branches and tags, and how long ago it was made; commits not pushed yet carry an arrow, and the folded pane counts them. Click a commit to open it in an editor tab with its message, author and every file it changed as a diff (a merge against its first parent), or right-click to copy its hash or message or insert it in the composer. Show More loads older commits. The pane only reads: it never checks out, reverts or resets anything.
 
+- **Claude Code Remote Control.** Start Remote Control from a Claude Code session to continue it from another device.
+
+- **Search the Sessions pane.** Filter the project’s sessions from the pane header.
+
 ### Changed
 
 - **The inspector's tabs are now Session, Skills and Connectors.** Skills and MCP servers each get a tab of their own, with their own filter, in place of the split Skills & MCP tab, and MCP servers are called connectors. Hover a connector to reconnect it: in a running session, it connects again there; otherwise Drakar checks it again as a new session would connect it. Permission rules moved out of the inspector to a sheet, Session › Permission Rules…, which lists, adds and removes them as the Rules tab did.
@@ -28,6 +34,10 @@ from this file, which is the curated summary. `### Internal` sections are left o
 
 - **Settings › Models is now Settings › Agents.** It holds everything about the agents, so New Sessions Run and Allow Bypass Permissions move there from General, above each agent's command, version, account, model, effort and mode.
 - **The context gauges turn amber from 50 %, or the share you choose.** The ring in the composer, the sidebar's gauge and the inspector's bar used to wait for 75 %. Pick 50, 60, 70, 75 or 80 % in Settings › Appearance; red still starts at 90 %.
+
+- **Open a subagent’s transcript in an editor tab.** Its card shows the latest steps, and the tab gives you the full conversation.
+- **Fork Claude Code while a turn is running.** The fork starts from before the current turn.
+- **Open folders from Home or File › Open Folder.** On Home, project search now sits in the Projects header.
 
 ## [1.6.0] - 2026-11-28
 
