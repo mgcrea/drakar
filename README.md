@@ -113,6 +113,10 @@ Before changing what a view reads or how often the UI updates, read
 [docs/performance.md](docs/performance.md): how to measure the main thread
 (`make -C apps/apple profile`, `bench`) and what keeps a streamed token from redrawing the app.
 
+The marketing screenshots are captured from fixtures by a second, isolated Drakar beside your
+own (`make screenshots-capture`, then `screenshots-check`); how it keeps off your sessions and
+preferences is in [docs/screenshots.md](docs/screenshots.md).
+
 A release is a commit, a signed `app-v<version>` tag, and CI's `release-app` job, which
 builds, signs, notarizes, verifies and publishes it; [docs/releasing.md](docs/releasing.md)
 is the runbook. The same targets rehearse it locally:

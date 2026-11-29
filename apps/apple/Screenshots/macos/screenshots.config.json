@@ -1,0 +1,81 @@
+{
+  "//": "Captions, theme and order for `appshot compose`. Text, so the copy changes without touching code or re-capturing. The targets are the `screenshots-*` section of apps/apple/Makefile; the stages are DemoSeed.Stage, their data DemoFixture.",
+  "//output": "The Mac App Store's 16:10 canvas. Drakar is not on the App Store (Developer ID, Sparkle), but it is the one shape the compositor accepts, and what a README, a launch post and an OG card want. DemoSeed pins every window to 1440x900, exactly 16:10.",
+  "output": {
+    "width": 2880,
+    "height": 1800
+  },
+  "//appearances": "Dark only: apps/website/src/styles/global.css sets `color-scheme: dark`, and nothing on the site is light. `appshot capture` does not read this key (only `appshot run` does), which is why the Makefile passes APPEARANCES too.",
+  "appearances": ["dark"],
+  "fontFamily": "'SF Pro Display', -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif",
+  "layout": {
+    "margin": 180,
+    "textTop": 150,
+    "titleFontSize": 104,
+    "titleWeight": 700,
+    "titleLineHeight": 1.12,
+    "subtitleFontSize": 46,
+    "subtitleWeight": 500,
+    "textGap": 30,
+    "screenshotGap": 90,
+    "cornerRadius": 26,
+    "shadow": {
+      "blur": 52,
+      "opacity": 0.34,
+      "dy": 26
+    },
+    "maxTitleLines": 2
+  },
+  "//themes": "Not a second palette: the site's own, from apps/website/src/styles/tokens.css. The ground is --color-bg (#0b0c0f) lifted at the bottom by the plate's two ends (--color-plate-a #007aff, --color-plate-b #af52de), darkened so the window still reads against them; the title and subtitle are --color-fg and --color-fg-dim, the accent --color-accent. 270 = bottom-up: appshot's angles are degrees clockwise from east, y-down, so offset 0 is the bottom edge. Not the CSS convention.",
+  "themes": {
+    "dark": {
+      "background": {
+        "angle": 270,
+        "stops": [
+          { "offset": 0, "color": "#2B1E5C" },
+          { "offset": 0.26, "color": "#171629" },
+          { "offset": 0.6, "color": "#101116" },
+          { "offset": 1, "color": "#0B0C0F" }
+        ]
+      },
+      "title": "#F4F2EF",
+      "subtitle": "#9B9A96",
+      "accent": "#B9A6FF"
+    }
+  },
+  "//screens": "Order here IS the order of the framed set: it stamps the 01-, 02- prefix. Captures stay unnumbered, so reordering never renames an image. `id` is <id>~dark.png in source/ and the -ScreenshotStage value DemoSeed.Stage parses. No caption quotes a fixture count or name: those are facts about DemoFixture, and they go stale the first time someone changes it.",
+  "//website": "The basename `appshot compose website` writes into apps/website/src/assets/screenshots/, a directory the pipeline owns (it deletes every .png there before writing). No component uses them yet: the site still draws its windows in HTML.",
+  "screens": [
+    {
+      "//": "The hero: a finished Claude Code turn, its edit as a diff, its test run as output, the conversation's cost in the sidebar.",
+      "id": "session",
+      "website": "session",
+      "title": "Every turn and tool call,\nwhere you can see it.",
+      "subtitle": "The agent's edits as diffs, its commands with their output, and what the conversation has cost so far, in a native Mac window."
+    },
+    {
+      "id": "agents",
+      "website": "agents",
+      "title": "Several agents,\none window.",
+      "subtitle": "Claude Code, Codex, Grok Build and Antigravity side by side, on the CLIs already on your Mac and your own subscriptions."
+    },
+    {
+      "id": "attention",
+      "website": "attention",
+      "title": "What needs you,\nfirst.",
+      "subtitle": "A command waits for your yes before it runs, and the sidebar counts the sessions waiting on you."
+    },
+    {
+      "id": "changes",
+      "website": "changes",
+      "title": "Its changes, open\nbeside it.",
+      "subtitle": "The files the session touched, listed in Changes and opened in an editor beside the conversation."
+    },
+    {
+      "id": "home",
+      "website": "home",
+      "title": "Every project,\nevery account.",
+      "subtitle": "Each folder's sessions from every agent, with your plan's usage and when it resets."
+    }
+  ]
+}

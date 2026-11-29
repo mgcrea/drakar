@@ -279,6 +279,131 @@ icon: ## Rebuild Drakar.icon from design/drakar-icon.svg
 		--mark-fraction 1.0 --flatten \
 		--out Drakar/Drakar.icon
 
+# ── Screenshots ───────────────────────────────────────────────────────────────
+#
+# The canonical section from ~/.claude/skills/appshot-screenshot-pipeline/assets/
+# Makefile.screenshots, its variables edited and nothing else. The app half is DemoSeed
+# (Drakar/Screenshots), which runs the capture in a home folder of its own: it never reads
+# or writes the person's preferences, transcripts or session host, so a capture runs beside
+# their own Drakar without quitting it. Requires `appshot` on PATH (~/Projects/appshot,
+# `make install`) and Screen Recording for the terminal that runs it.
+
+# Each `name:stage` opens the app onto that screen via -ScreenshotStage (DemoSeed.Stage).
+# Store ORDER is screens[] in the config, which stamps the 01-/02- prefix.
+SCREENS = session:session agents:agents attention:attention changes:changes home:home
+
+# Set to recapture a subset without touching the other captures:
+#   make screenshots-capture SCREENS="home:home" PARTIAL=1
+PARTIAL =
+
+# Every flag the screens depend on, since one left out falls back to whatever this Mac
+# has persisted. The accent is the asset's own (AccentColor), so only the text highlight,
+# the locale and the scroll bars are pinned. Inner quotes single: the whole value is already
+# inside --extra-args="…".
+DEMO_ARGS = -ScreenshotMode YES \
+            -AppleLocale en_US -AppleLanguages '(en)' \
+            -AppleHighlightColor '0.698039 0.843137 1.000000 Blue' \
+            -AppleShowScrollBars WhenScrolling
+
+# Dark only, matching the config's "appearances": `appshot capture` does not read that key
+# and defaults to dark AND light.
+APPEARANCES = dark
+
+# A floor, moot while READY is set: the app says when each screen exists (DemoSeed's
+# ready file, once the tab's transcript is read and drawn).
+SETTLE = 0.3
+
+# Never take the screen: ScreenCaptureKit reads an occluded window, so a run photographs
+# Drakar behind whatever you are working in. The app cooperates (DemoSeed): it never
+# activates itself, forces controlActiveState to .key, holds off App Nap, and centres its
+# window on -ScreenshotDisplay. --recolor-traffic-lights repaints the grey lights an
+# inactive window gets; --no-wallpaper-tint switches the dark window's wallpaper tint off
+# for the run and puts the person's setting back after. The goldens are from THIS mode: a
+# focused capture against them fails on chrome nobody changed.
+CAPTURE_FOCUS = --no-activate --recolor-traffic-lights --no-wallpaper-tint --capture-display builtin
+
+READY = --ready-file
+
+#   Screenshots/macos/screenshots.config.json  committed (text)
+#   Screenshots/macos/golden/                  committed via GIT LFS (.gitattributes here)
+#   Screenshots/macos/golden/manifest.json     committed as TEXT, the seal
+#   Screenshots/macos/{source,appstore,diff}/  generated, gitignored (Screenshots/.gitignore)
+SCREENSHOTS_DIR = Screenshots
+MAC_DIR         = $(SCREENSHOTS_DIR)/macos
+SOURCE_DIR      = $(MAC_DIR)/source
+GOLDEN_DIR      = $(MAC_DIR)/golden
+APPSTORE_DIR    = $(MAC_DIR)/appstore
+DIFF_DIR        = $(MAC_DIR)/diff
+CONFIG          = $(MAC_DIR)/screenshots.config.json
+
+# The site's asset folder, owned by the pipeline: `compose website` deletes every .png in
+# it before writing. No component uses the images yet.
+WEBSITE_SCREENSHOTS_DIR = $(abspath ../website)/src/assets/screenshots
+
+# The run block's bundle, so `make run` and a capture launch the same build.
+APP_PATH = $(APP_BUNDLE)
+
+.PHONY: screenshots screenshots-capture screenshots-check screenshots-update \
+        screenshots-seal screenshots-selftest screenshots-appstore screenshots-website \
+        screenshots-compose screenshots-doctor screenshots-clean
+
+screenshots: build ## Capture, gate against goldens, and compose the store visuals
+	appshot run \
+		--app "$(APP_PATH)" \
+		--config "$(CONFIG)" \
+		--source "$(SOURCE_DIR)" \
+		--golden "$(GOLDEN_DIR)" \
+		--appstore-out "$(APPSTORE_DIR)" \
+		--website-out "$(WEBSITE_SCREENSHOTS_DIR)" \
+		--screens $(SCREENS) \
+		--appearances $(APPEARANCES) \
+		--extra-args="$(DEMO_ARGS)" \
+		--settle $(SETTLE) $(READY) $(CAPTURE_FOCUS) \
+		--wait \
+		--require-manifest
+
+screenshots-capture: build ## Capture only (no gate, no compose)
+	appshot capture \
+		--app "$(APP_PATH)" \
+		--out "$(SOURCE_DIR)" \
+		--config "$(CONFIG)" \
+		--screens $(SCREENS) $(if $(PARTIAL),--partial) \
+		--appearances $(APPEARANCES) \
+		--extra-args="$(DEMO_ARGS)" \
+		--settle $(SETTLE) $(READY) $(CAPTURE_FOCUS) \
+		--wait
+
+screenshots-check: ## Fail if the captures drifted from the goldens
+	appshot check --source "$(SOURCE_DIR)" --golden "$(GOLDEN_DIR)" --config "$(CONFIG)" \
+		--require-manifest
+
+screenshots-update: ## Accept the current captures as the new goldens (review the diffs first!)
+	appshot accept --source "$(SOURCE_DIR)" --golden "$(GOLDEN_DIR)"
+	@$(MAKE) --no-print-directory screenshots-compose
+
+screenshots-seal: ## Adopt the goldens on disk as the sealed baseline (one-time migration)
+	appshot seal --golden "$(GOLDEN_DIR)"
+
+screenshots-selftest: ## Prove the golden gate actually fails when it should
+	appshot selftest --golden "$(GOLDEN_DIR)"
+
+screenshots-appstore: ## Compose framed + captioned store visuals
+	appshot compose appstore \
+		--config "$(CONFIG)" --source "$(SOURCE_DIR)" --out "$(APPSTORE_DIR)"
+
+screenshots-website: ## Emit bare app captures into the marketing site
+	appshot compose website \
+		--config "$(CONFIG)" --source "$(SOURCE_DIR)" --out "$(WEBSITE_SCREENSHOTS_DIR)"
+
+screenshots-compose: screenshots-appstore screenshots-website ## Recompose both sets (no re-capture)
+
+screenshots-doctor: ## Check the things that fail silently: font, permission, config
+	appshot doctor --config "$(CONFIG)"
+
+screenshots-clean: ## Remove generated captures and composites (keeps goldens)
+	@rm -rf $(SOURCE_DIR) $(APPSTORE_DIR) $(DIFF_DIR)
+	@echo "Removed generated screenshots. Goldens in $(GOLDEN_DIR) kept."
+
 # ── Clean ─────────────────────────────────────────────────────────────────────
 
 clean: ## Remove build products

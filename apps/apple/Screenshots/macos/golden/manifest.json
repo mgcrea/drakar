@@ -1,0 +1,71 @@
+{
+  "accepts" : [
+    {
+      "appshotVersion" : "0.38.0",
+      "argv" : [
+        "/Users/olivier/.local/bin/appshot",
+        "accept",
+        "--source",
+        "Screenshots/macos/source",
+        "--golden",
+        "Screenshots/macos/golden"
+      ],
+      "at" : "2026-11-29T11:05:53Z",
+      "count" : 5,
+      "cwd" : "/Users/olivier/Projects/apps/drakar/.claude/worktrees/screenshots/apps/apple",
+      "host" : "oliviermacbookpro.local",
+      "pid" : 62874,
+      "user" : "olivier"
+    },
+    {
+      "appshotVersion" : "0.38.0",
+      "argv" : [
+        "/Users/olivier/.local/bin/appshot",
+        "accept",
+        "--source",
+        "Screenshots/macos/source",
+        "--golden",
+        "Screenshots/macos/golden"
+      ],
+      "at" : "2026-11-29T11:02:24Z",
+      "count" : 5,
+      "cwd" : "/Users/olivier/Projects/apps/drakar/.claude/worktrees/screenshots/apps/apple",
+      "host" : "oliviermacbookpro.local",
+      "pid" : 52571,
+      "user" : "olivier"
+    }
+  ],
+  "entries" : {
+    "agents~dark.png" : {
+      "bytes" : 356325,
+      "height" : 1800,
+      "sha256" : "e437716519ab7e7998f971161d5d38b2ff5055608405c3c6e3aba25cac42be85",
+      "width" : 2880
+    },
+    "attention~dark.png" : {
+      "bytes" : 290063,
+      "height" : 1800,
+      "sha256" : "5b61a47da274c311c105dfddbe531a8c12af7fddde8c4897beb9b26b43dfeeee",
+      "width" : 2880
+    },
+    "changes~dark.png" : {
+      "bytes" : 823445,
+      "height" : 1800,
+      "sha256" : "2233fcfac65437159a4d0c9da0d35963e051a1363660fdafe9469a1d089005bb",
+      "width" : 2880
+    },
+    "home~dark.png" : {
+      "bytes" : 218812,
+      "height" : 1800,
+      "sha256" : "490a0b4007a0f3209464eaa29b7927b1e3a13a51696a258a642ee40d4c16cff0",
+      "width" : 2880
+    },
+    "session~dark.png" : {
+      "bytes" : 479232,
+      "height" : 1800,
+      "sha256" : "bbac962b079d31a0fcdb4b4ba311c37122db2395b91a5a6563a8542308ba2c58",
+      "width" : 2880
+    }
+  },
+  "schema" : 1
+}
