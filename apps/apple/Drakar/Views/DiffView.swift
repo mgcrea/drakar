@@ -72,7 +72,7 @@ struct DiffLinesView: View {
     ScrollView(.vertical) {
       VStack(alignment: .leading, spacing: 0) {
         ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-          row(line)
+          DiffLineRow(line: line)
         }
       }
       .padding(.vertical, 4)
@@ -81,8 +81,13 @@ struct DiffLinesView: View {
     .fixedSize(horizontal: false, vertical: true)
     .background(.background.tertiary, in: RoundedRectangle(cornerRadius: 6))
   }
+}
 
-  @ViewBuilder private func row(_ line: DiffLine) -> some View {
+/// One line of a diff: its marker, its text, and the tint of an added or removed line.
+struct DiffLineRow: View {
+  let line: DiffLine
+
+  var body: some View {
     switch line.kind {
     case .gap(let count):
       Text("⋯ \(count) unchanged lines")

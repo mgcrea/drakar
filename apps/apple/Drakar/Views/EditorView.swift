@@ -2,7 +2,8 @@ import AppKit
 import DrakarKit
 import SwiftUI
 
-/// The open files as tabs over a plain-text editor, and subagents' conversations beside them.
+/// The open files as tabs over a plain-text editor, and subagents' conversations and commits
+/// beside them.
 struct EditorView: View {
   let workspace: Workspace
 
@@ -14,6 +15,9 @@ struct EditorView: View {
       Divider()
       if let tab = workspace.activeTab?.subagent {
         SubagentTabView(tab: tab, workspace: workspace)
+          .id(tab.id)
+      } else if let tab = workspace.activeTab?.commit {
+        CommitTabView(tab: tab, workspace: workspace)
           .id(tab.id)
       } else if let document = workspace.active {
         DiskBanner(document: document)
@@ -97,9 +101,15 @@ private struct TabStrip: View {
               document: document, isActive: isActive,
               select: { workspace.choose(tab) }, close: { close(tab) })
           case .subagent(let subagent):
-            SubagentTabLabel(
-              tab: subagent, isActive: isActive,
-              select: { workspace.choose(tab) }, close: { close(tab) })
+            ReadOnlyTabLabel(
+              title: subagent.source.title, systemImage: "person.2",
+              help: String(localized: "Subagent: \(subagent.source.title)"), kind: "subagent",
+              isActive: isActive, select: { workspace.choose(tab) }, close: { close(tab) })
+          case .commit(let commit):
+            ReadOnlyTabLabel(
+              title: commit.title, systemImage: "smallcircle.filled.circle",
+              help: String(localized: "Commit \(commit.source.hash.prefix(7))"), kind: "commit",
+              isActive: isActive, select: { workspace.choose(tab) }, close: { close(tab) })
           }
           Divider()
         }
@@ -156,19 +166,24 @@ private struct Tab: View {
   }
 }
 
-/// A subagent's tab: its description beside the agents' symbol, closed by its cross.
-private struct SubagentTabLabel: View {
-  let tab: SubagentTab
+/// A tab with no file behind it, a subagent's or a commit's: its title beside its symbol,
+/// closed by its cross.
+private struct ReadOnlyTabLabel: View {
+  let title: String
+  let systemImage: String
+  let help: String
+  /// For the accessibility identifiers: `subagent`, `commit`.
+  let kind: String
   let isActive: Bool
   let select: () -> Void
   let close: () -> Void
 
   var body: some View {
     HStack(spacing: 6) {
-      Image(systemName: "person.2")
+      Image(systemName: systemImage)
         .font(.caption)
         .foregroundStyle(.secondary)
-      Text(tab.source.title)
+      Text(title)
         .lineLimit(1)
         .truncationMode(.tail)
         .frame(maxWidth: 220, alignment: .leading)
@@ -182,8 +197,8 @@ private struct SubagentTabLabel: View {
       .buttonStyle(.plain)
       .foregroundStyle(.secondary)
       .help("Close")
-      .accessibilityLabel("Close \(tab.source.title)")
-      .accessibilityIdentifier("editor.close.subagent")
+      .accessibilityLabel("Close \(title)")
+      .accessibilityIdentifier("editor.close.\(kind)")
     }
     .font(.callout)
     .padding(.horizontal, 10)
@@ -191,11 +206,11 @@ private struct SubagentTabLabel: View {
     .background(isActive ? AnyShapeStyle(.background) : AnyShapeStyle(.clear))
     .contentShape(Rectangle())
     .onTapGesture(perform: select)
-    .help("Subagent: \(tab.source.title)")
+    .help(help)
     .accessibilityElement(children: .contain)
     .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
     .accessibilityAction { select() }
-    .accessibilityIdentifier("editor.tab.subagent")
+    .accessibilityIdentifier("editor.tab.\(kind)")
   }
 }
 

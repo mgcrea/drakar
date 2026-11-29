@@ -2,8 +2,8 @@ import AppKit
 import DrakarKit
 import SwiftUI
 
-/// The project's sessions over Branches, Changes and Files, with split sizes and collapse state
-/// per window.
+/// The project's sessions over Branches, Changes, History and Files, with split sizes and
+/// collapse state per window.
 struct ProjectSidebar: View {
   let project: Project
   @SceneStorage("drakar.sessionsFraction") private var fraction = 0.38
@@ -13,9 +13,13 @@ struct ProjectSidebar: View {
   // The Changes pane's keys keep the names it had as the Git pane, so a window keeps its state.
   @SceneStorage("drakar.gitFraction") private var changesFraction = 0.45
   @SceneStorage("drakar.gitCollapsed") private var changesCollapsed = !ScreenshotMode.opensChanges
+  @SceneStorage("drakar.historyFraction") private var historyFraction = 0.5
+  @SceneStorage("drakar.historyCollapsed") private var historyCollapsed = true
   @SceneStorage("drakar.filesCollapsed") private var filesCollapsed = true
 
-  private var lowerCollapsed: Bool { branchesCollapsed && changesCollapsed && filesCollapsed }
+  private var lowerCollapsed: Bool {
+    branchesCollapsed && changesCollapsed && historyCollapsed && filesCollapsed
+  }
 
   var body: some View {
     if project.runner != nil {
@@ -36,7 +40,7 @@ struct ProjectSidebar: View {
         } else {
           VerticalSplit(
             fraction: $branchesFraction, collapsesTop: branchesCollapsed,
-            collapsesBottom: changesCollapsed && filesCollapsed
+            collapsesBottom: changesCollapsed && historyCollapsed && filesCollapsed
           ) {
             branches
           } bottom: {
@@ -54,17 +58,36 @@ struct ProjectSidebar: View {
   }
 
   @ViewBuilder private var changesAndFiles: some View {
-    if changesCollapsed && filesCollapsed {
+    if changesCollapsed && historyCollapsed && filesCollapsed {
       VStack(spacing: 0) {
         ChangesPane(project: project, isCollapsed: $changesCollapsed)
+        Divider()
+        historyAndFiles
+      }
+    } else {
+      VerticalSplit(
+        fraction: $changesFraction, collapsesTop: changesCollapsed,
+        collapsesBottom: historyCollapsed && filesCollapsed
+      ) {
+        ChangesPane(project: project, isCollapsed: $changesCollapsed)
+      } bottom: {
+        historyAndFiles
+      }
+    }
+  }
+
+  @ViewBuilder private var historyAndFiles: some View {
+    if historyCollapsed && filesCollapsed {
+      VStack(spacing: 0) {
+        HistoryPane(project: project, isCollapsed: $historyCollapsed)
         Divider()
         FileTreeView(workspace: project.workspace, isCollapsed: $filesCollapsed)
       }
     } else {
       VerticalSplit(
-        fraction: $changesFraction, collapsesTop: changesCollapsed, collapsesBottom: filesCollapsed
+        fraction: $historyFraction, collapsesTop: historyCollapsed, collapsesBottom: filesCollapsed
       ) {
-        ChangesPane(project: project, isCollapsed: $changesCollapsed)
+        HistoryPane(project: project, isCollapsed: $historyCollapsed)
       } bottom: {
         FileTreeView(workspace: project.workspace, isCollapsed: $filesCollapsed)
       }

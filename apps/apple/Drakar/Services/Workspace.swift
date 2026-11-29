@@ -35,6 +35,12 @@ final class Workspace {
   @ObservationIgnored private var consecutiveBranchesUnavailable = 0
   /// Reads of `branches` begun, so that one overtaken by a later read is dropped.
   @ObservationIgnored private var branchesReads = 0
+  /// The commits shown in the sidebar's History pane, of the folder the Changes pane shows.
+  private(set) var history: GitHistory.Result?
+  /// The folder `history` was read in.
+  @ObservationIgnored private var historyFolder: URL?
+  @ObservationIgnored private var consecutiveHistoryUnavailable = 0
+  @ObservationIgnored private var historyReads = 0
   /// A worktree picked in the Branches pane, which the Changes pane shows until another
   /// session is.
   var changesPin: URL?
@@ -188,11 +194,23 @@ final class Workspace {
     activate(tab)
   }
 
-  /// A subagent's tab chosen: it has no text view to take the keys, so ⌘W closes it as it
-  /// would a file's.
+  /// Opens a commit's changes in a tab, or brings its tab forward.
+  func openCommit(_ source: CommitTab.Source) {
+    guard runner == nil else { return }
+    if let existing = tabs.first(where: { $0.commit?.source.isSame(as: source) == true }) {
+      choose(existing)
+      return
+    }
+    let tab = WorkspaceTab.commit(CommitTab(source))
+    insertTab(tab)
+    choose(tab)
+  }
+
+  /// A subagent's or a commit's tab chosen: it has no text view to take the keys, so ⌘W
+  /// closes it as it would a file's.
   func choose(_ tab: WorkspaceTab) {
     activate(tab)
-    if tab.subagent != nil { focusedPane = .editor }
+    if tab.document == nil { focusedPane = .editor }
   }
 
   /// After the active tab, as editors open a new one.
@@ -213,7 +231,7 @@ final class Workspace {
   func requestClose(_ tab: WorkspaceTab) {
     switch tab {
     case .file(let document): requestClose(document)
-    case .subagent: close(tab)
+    case .subagent, .commit: close(tab)
     }
   }
 
@@ -393,6 +411,74 @@ final class Workspace {
     }
   }
 
+  /// Reads the commits of the repository `folder` is in, `limit` of them, or with
+  /// `withLog` false (the pane folded) only where HEAD is and what it hasn't pushed. The log
+  /// is read again only when a branch or HEAD moved, or more commits are asked for.
+  func refreshHistory(in folder: URL, limit: Int = GitHistory.page, withLog: Bool) async {
+    guard runner == nil else {
+      history = .noRepository
+      return
+    }
+    historyReads += 1
+    let read = historyReads
+    let moved = folder != historyFolder
+    historyFolder = folder
+    let current: () -> Bool = { [weak self] in
+      !Task.isCancelled && self?.historyReads == read
+    }
+    let refs: GitHistory.Refs
+    switch await GitHistory.readRefs(in: folder) {
+    case .noRepository:
+      guard current() else { return }
+      consecutiveHistoryUnavailable = 0
+      history = .noRepository
+      return
+    case .unavailable:
+      guard current() else { return }
+      historyUnavailable(moved: moved)
+      return
+    case .refs(let read):
+      refs = read
+    }
+    guard current() else { return }
+    var shown: GitHistory?
+    if !moved, case .repository(let kept) = history, kept.refs == refs { shown = kept }
+    if let shown, !withLog || (shown.commits != nil && shown.limit == limit) {
+      consecutiveHistoryUnavailable = 0
+      return
+    }
+    let unpushed = await GitHistory.readUnpushed(refs, in: folder)
+    guard current() else { return }
+    guard withLog else {
+      // Folded: the log read last stays, if HEAD is still where it was, for unfolding.
+      consecutiveHistoryUnavailable = 0
+      history = .repository(
+        GitHistory(
+          refs: refs, commits: shown?.commits, hasMore: shown?.hasMore ?? false,
+          limit: shown?.limit ?? limit, unpushed: unpushed))
+      return
+    }
+    let probe = GitHistory(refs: refs, commits: nil, unpushed: unpushed)
+    guard let log = await GitHistory.readLog(heads: probe.heads, limit: limit, in: folder) else {
+      guard current() else { return }
+      historyUnavailable(moved: moved)
+      return
+    }
+    guard current() else { return }
+    consecutiveHistoryUnavailable = 0
+    history = .repository(
+      GitHistory(
+        refs: refs, commits: log.commits, hasMore: log.hasMore, limit: limit, unpushed: unpushed))
+  }
+
+  /// One failure keeps what was read in the same folder; a second, or another folder's,
+  /// says so.
+  private func historyUnavailable(moved: Bool) {
+    consecutiveHistoryUnavailable = moved ? 1 : consecutiveHistoryUnavailable + 1
+    if !moved, case .repository = history, consecutiveHistoryUnavailable < 2 { return }
+    history = .unavailable
+  }
+
   private func filesChanged(_ resolvedPaths: [String]) {
     // Back to the path the tree uses: FSEvents resolves `/tmp` to `/private/tmp`.
     let paths = resolvedPaths.map { workspacePath(forPath: FileTree.normalized($0)) }
@@ -479,16 +565,23 @@ final class Workspace {
   }
 }
 
-/// One of the editor's tabs: a file, or a subagent's conversation read from its own file.
+/// One of the editor's tabs: a file, a subagent's conversation read from its own file, or a
+/// commit's changes.
 enum WorkspaceTab: Identifiable {
   case file(EditorDocument)
   case subagent(SubagentTab)
+  case commit(CommitTab)
 
   var id: UUID {
     switch self {
     case .file(let document): document.id
     case .subagent(let tab): tab.id
+    case .commit(let tab): tab.id
     }
+  }
+
+  var commit: CommitTab? {
+    if case .commit(let tab) = self { tab } else { nil }
   }
 
   var document: EditorDocument? {
