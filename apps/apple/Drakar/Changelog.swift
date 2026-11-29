@@ -740,7 +740,7 @@ nonisolated enum Changelog {
             ordinal: 1,
             headline: "The inspector's tabs are now Session, Skills and Connectors.",
             body: [
-              "Skills and MCP servers each get a tab of their own, with their own filter, in place of the split Skills & MCP tab, and MCP servers are called connectors. Hover a connector of a running session to reconnect it. Permission rules moved out of the inspector to a sheet, Session › Permission Rules…, which lists, adds and removes them as the Rules tab did.",
+              "Skills and MCP servers each get a tab of their own, with their own filter, in place of the split Skills & MCP tab, and MCP servers are called connectors. Hover a connector to reconnect it: in a running session, it connects again there; otherwise Drakar checks it again as a new session would connect it. Permission rules moved out of the inspector to a sheet, Session › Permission Rules…, which lists, adds and removes them as the Rules tab did.",
             ]),
           Entry(
             ordinal: 2,

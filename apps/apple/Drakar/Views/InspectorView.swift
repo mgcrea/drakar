@@ -368,14 +368,7 @@ private struct ServersPane: View {
             ForEach(shown) { server in
               ServerRow(
                 server: server, isMarked: project.capabilityMarks.servers.contains(server.name),
-                reconnect: liveList == nil
-                  ? nil
-                  : live.map { live in
-                    ServerReconnect(
-                      isRunning: live.reconnecting.contains(server.name),
-                      failure: live.failures[server.name],
-                      start: { Task { await live.reconnect(server.name) } })
-                  }
+                reconnect: reconnect(server, live: liveList == nil ? nil : live)
               ) { project.unmarkServer(server.name) }
               .accessibilityIdentifier("inspector.server.\(server.name)")
             }
@@ -408,6 +401,25 @@ private struct ServersPane: View {
   }
 
   private var isRunning: Bool { project.selected?.session.status.isRunning ?? false }
+
+  /// A running process's server connects again in it; on the probe's list, which no process
+  /// holds, the button asks again what a new session would connect.
+  private func reconnect(_ server: MCPServerEntry, live: SessionServers?) -> ServerReconnect {
+    if let live {
+      return ServerReconnect(
+        title: String(localized: "Reconnect"),
+        help: String(localized: "Reconnect \(server.name) in this session"),
+        isRunning: live.reconnecting.contains(server.name),
+        failure: live.failures[server.name],
+        start: { Task { await live.reconnect(server.name) } })
+    }
+    return ServerReconnect(
+      title: String(localized: "Check Again"),
+      help: String(localized: "Check \(server.name) again, as a new session would connect it"),
+      // The header's spinner shows the probe, which asks for every server at once.
+      isRunning: false, failure: nil,
+      start: { capabilities.refresh() })
+  }
 }
 
 /// What reading the selected session's servers again hangs on.
@@ -420,19 +432,23 @@ private struct LiveRead: Equatable {
 /// Reconnect on a row of a running process's list: whether one is under way, and why the
 /// last one failed.
 private struct ServerReconnect {
+  /// "Reconnect" on a running process's list, "Check Again" on the probe's.
+  var title: String
+  var help: String
   var isRunning: Bool
   var failure: String?
   var start: () -> Void
 }
 
 /// A server: its status, its name, where it is configured and what it offers, or why it
-/// failed. Its tools fold out. A running process's server can be connected again: from the
-/// row's button, shown while it is failed or under the pointer, and from its menu.
+/// failed. Its tools fold out. The row's button, shown while it is failed or under the
+/// pointer, and its menu connect it again: in the running process, or as a new session
+/// would.
 private struct ServerRow: View {
   let server: MCPServerEntry
   let isMarked: Bool
-  /// Nil on the probe's list, which no process holds.
-  let reconnect: ServerReconnect?
+  /// Reconnect on a running process's list, Check Again on the probe's.
+  let reconnect: ServerReconnect
   let opened: () -> Void
   @State private var isExpanded = false
   @State private var isHovered = false
@@ -440,9 +456,7 @@ private struct ServerRow: View {
   var body: some View {
     content
       .contextMenu {
-        if let reconnect {
-          Button("Reconnect", action: reconnect.start).disabled(reconnect.isRunning)
-        }
+        Button(reconnect.title, action: reconnect.start).disabled(reconnect.isRunning)
       }
   }
 
@@ -479,18 +493,16 @@ private struct ServerRow: View {
     HStack(spacing: 4) {
       label
       Spacer(minLength: 0)
-      if let reconnect {
-        if reconnect.isRunning {
-          ProgressView().controlSize(.mini)
-            .help("Reconnecting…")
-        } else if server.status == .failed || isHovered {
-          Button("Reconnect", systemImage: "arrow.clockwise", action: reconnect.start)
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
-            .help("Reconnect \(server.name) in this session")
-            .accessibilityIdentifier("inspector.server.\(server.name).reconnect")
-        }
+      if reconnect.isRunning {
+        ProgressView().controlSize(.mini)
+          .help(String(localized: "Connecting…"))
+      } else if server.status == .failed || isHovered {
+        Button(reconnect.title, systemImage: "arrow.clockwise", action: reconnect.start)
+          .labelStyle(.iconOnly)
+          .buttonStyle(.borderless)
+          .foregroundStyle(.secondary)
+          .help(reconnect.help)
+          .accessibilityIdentifier("inspector.server.\(server.name).reconnect")
       }
     }
     // The whole row's width, so the pointer anywhere on it shows the button.
@@ -535,7 +547,7 @@ private struct ServerRow: View {
   /// Why it failed: the last reconnect's error while it is still failed, else the list's.
   private var failure: String? {
     guard server.status == .failed else { return server.error }
-    return reconnect?.failure ?? server.error
+    return reconnect.failure ?? server.error
   }
 
   /// "User · 11 tools", "Plugin · Needs authentication", or the failure.
