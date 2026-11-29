@@ -375,6 +375,8 @@ struct ContentView: View {
     resetTerminal()
     project?.stopAll(handingOver: true)
     project?.workspace.window?.isDocumentEdited = false
+    // The window shows Home now: nothing of the project's answers for it, ⌘F among them.
+    project?.workspace.window = nil
     OpenSessions.shared.unregister(window: windowID)
     // The next project this window opens must not restore this one's sessions.
     storedProject = ""

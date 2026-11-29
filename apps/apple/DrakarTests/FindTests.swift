@@ -45,8 +45,9 @@ struct FindTests {
     return (document, textView, find, coordinator)
   }
 
+  /// Up to 10 s: under the whole suite the main actor is busy, and a search lands late.
   private func waitUntil(_ condition: () -> Bool) async throws {
-    for _ in 0..<50 where !condition() { try await Task.sleep(for: .milliseconds(50)) }
+    for _ in 0..<200 where !condition() { try await Task.sleep(for: .milliseconds(50)) }
   }
 
   private func search(_ query: String, in find: EditorFind) async throws {
@@ -57,8 +58,9 @@ struct FindTests {
   }
 
   @Test func countsAndStepsThroughMatches() async throws {
-    let (_, _, find, coordinator) = editor("foo bar foo\nfoo")
-    _ = coordinator
+    let (_, textView, find, coordinator) = editor("foo bar foo\nfoo")
+    // Alive to the end: the find holds the text view weakly, as the app's scroll view owns it.
+    defer { withExtendedLifetime((textView, coordinator)) {} }
     try await search("foo", in: find)
     #expect(find.state.count == 3)
     #expect(find.state.current == 0)
@@ -72,7 +74,8 @@ struct FindTests {
 
   @Test func replacesTheCurrentMatchAndMovesOn() async throws {
     let (document, textView, find, coordinator) = editor("foo foo foo")
-    _ = coordinator
+    // Alive to the end: the find holds the text view weakly, as the app's scroll view owns it.
+    defer { withExtendedLifetime((textView, coordinator)) {} }
     try await search("foo", in: find)
     find.next()
     find.state.replacement = "x"
@@ -86,7 +89,8 @@ struct FindTests {
 
   @Test func replaceAllIsOneUndo() async throws {
     let (document, textView, find, coordinator) = editor("a1 a22 a333\nend a4")
-    _ = coordinator
+    // Alive to the end: the find holds the text view weakly, as the app's scroll view owns it.
+    defer { withExtendedLifetime((textView, coordinator)) {} }
     options.regex = true
     try await search("a(\\d+)", in: find)
     #expect(find.state.count == 4)
@@ -100,7 +104,8 @@ struct FindTests {
 
   @Test func closingSelectsTheCurrentMatch() async throws {
     let (_, textView, find, coordinator) = editor("one two one")
-    _ = coordinator
+    // Alive to the end: the find holds the text view weakly, as the app's scroll view owns it.
+    defer { withExtendedLifetime((textView, coordinator)) {} }
     try await search("one", in: find)
     find.next()
     find.state.focusedField = .query
@@ -112,7 +117,8 @@ struct FindTests {
   /// Esc from the text, where the caret may have been put since the last step, leaves it.
   @Test func closingFromTheTextKeepsTheCaret() async throws {
     let (_, textView, find, coordinator) = editor("one two one")
-    _ = coordinator
+    // Alive to the end: the find holds the text view weakly, as the app's scroll view owns it.
+    defer { withExtendedLifetime((textView, coordinator)) {} }
     try await search("one", in: find)
     find.next()
     textView.setSelectedRange(NSRange(location: 4, length: 0))
@@ -123,7 +129,8 @@ struct FindTests {
   /// A match left from before the text shrank is never replaced: the text has moved under it.
   @Test func aStaleMatchIsNotReplaced() async throws {
     let (_, textView, find, coordinator) = editor("aaa bbb aaa")
-    _ = coordinator
+    // Alive to the end: the find holds the text view weakly, as the app's scroll view owns it.
+    defer { withExtendedLifetime((textView, coordinator)) {} }
     try await search("aaa", in: find)
     find.next()
     textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: 11), with: "x")
@@ -133,8 +140,9 @@ struct FindTests {
   }
 
   @Test func aBadPatternSaysSo() async throws {
-    let (_, _, find, coordinator) = editor("(")
-    _ = coordinator
+    let (_, textView, find, coordinator) = editor("(")
+    // Alive to the end: the find holds the text view weakly, as the app's scroll view owns it.
+    defer { withExtendedLifetime((textView, coordinator)) {} }
     options.regex = true
     try await search("(", in: find)
     try await waitUntil { find.state.failure != nil }

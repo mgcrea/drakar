@@ -129,13 +129,12 @@ import Observation
     search = Task { [weak self] in
       if delay > .zero { try? await Task.sleep(for: delay) }
       guard !Task.isCancelled else { return }
-      let result = await Task.detached { () -> (Result<[NSRange], TextFind.Failure>, [Double]) in
-        let found = find.matches(in: text)
-        guard case .success(let ranges) = found, !ranges.isEmpty else { return (found, []) }
-        let lines = LineIndex(text)
-        let count = Double(max(lines.count, 1))
-        return (found, ranges.map { Double(lines.line(containing: $0.location)) / count })
-      }.value
+      // A file of ordinary size is searched here, in a few milliseconds; only a large one
+      // goes to the thread pool, where a busy moment could hold it back.
+      let result =
+        (text as NSString).length < Self.searchedInPlace
+        ? Self.search(find, in: text)
+        : await Task.detached { Self.search(find, in: text) }.value
       guard !Task.isCancelled, let self, let textView = self.textView, textView.string == text
       else { return }
       switch result.0 {
@@ -162,6 +161,20 @@ import Observation
     state.setResult(count: ranges.count, current: current, failure: failure)
     if let textView { draw(in: textView) }
     setMarks(fractions, current: current.flatMap { $0 < fractions.count ? fractions[$0] : nil })
+  }
+
+  /// Files shorter than this, in UTF-16 units, are searched on the main thread.
+  nonisolated static let searchedInPlace = 200_000
+
+  /// The matches in `text`, and each one's place down it, 0 at the top.
+  nonisolated static func search(_ find: TextFind, in text: String) -> (
+    Result<[NSRange], TextFind.Failure>, [Double]
+  ) {
+    let found = find.matches(in: text)
+    guard case .success(let ranges) = found, !ranges.isEmpty else { return (found, []) }
+    let lines = LineIndex(text)
+    let count = Double(max(lines.count, 1))
+    return (found, ranges.map { Double(lines.line(containing: $0.location)) / count })
   }
 
   // MARK: Stepping

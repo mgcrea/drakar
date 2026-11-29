@@ -43,8 +43,13 @@ enum FindRouting {
   }
 
   /// The window's workspace, for a project window.
+  /// The window's workspace, while the window shows its project: a window gone back to Home
+  /// keeps its guard, and Home has a ⌘F of its own.
   static func workspace(of window: NSWindow?) -> Workspace? {
-    (window?.delegate as? WindowCloseGuard)?.guardedWorkspace
+    guard let window, let workspace = (window.delegate as? WindowCloseGuard)?.guardedWorkspace,
+      workspace.window === window
+    else { return nil }
+    return workspace
   }
 
   /// Whether `event` was a find key for the key window, now done.
