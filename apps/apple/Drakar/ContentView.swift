@@ -481,6 +481,14 @@ struct ContentView: View {
     #if DEBUG
       let defaults = UserDefaults.standard
       guard project == nil, route?.folder == nil else { return }
+      // A screenshot stage's project, its tabs opened by the stage.
+      if DemoSeed.isEnabled {
+        guard let folder = DemoSeed.stageFolder else { return }
+        route = .project(folder)
+        open(route)  // now, not on the next update: the stage needs the project
+        if let project { DemoSeed.stage(project) }
+        return
+      }
       let prompt = defaults.string(forKey: "drakar.debugPrompt")
       if let id = defaults.string(forKey: "drakar.debugResume") {
         Task {

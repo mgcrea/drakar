@@ -120,7 +120,7 @@ final class MCPServerController {
 
   /// Drakar's own check for a test host, as `SessionHost` and the licence make it.
   private static var isHosted: Bool {
-    ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    AppEnvironment.isIsolated
   }
 
   /// Brings the listener into line with the preferences. Driven from `DrakarApp`'s scene,

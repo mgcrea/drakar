@@ -624,6 +624,8 @@ struct ToolCallView: View {
   var task: AgentTask? = nil
   @State private var isExpanded = false
   @Environment(\.taskControls) private var controls
+  /// A reveal naming this call opens it, as it opens an agent's card (`AgentCallView`).
+  @Environment(\.transcriptReveal) private var reveal
 
   private var state: TaskCardState {
     TaskCardState.of(result: call.result, task: task, isBackground: task?.isBackgrounded == true)
@@ -652,6 +654,11 @@ struct ToolCallView: View {
   private var fileChanges: [FileChange] {
     guard case .fileChange(_, let edits) = call.kind else { return [] }
     return FileChange.each(edits: edits)
+  }
+
+  private func openIfRevealed(_ reveal: TranscriptReveal?) {
+    guard let reveal, reveal.callIDs.contains(call.id), !isExpanded else { return }
+    withAnimation(.snappy) { isExpanded = true }
   }
 
   var body: some View {
@@ -757,6 +764,8 @@ struct ToolCallView: View {
           outputFile: task.outputFile ?? TaskOutput.outputFile(inResult: call.result?.content))
       }
     }
+    .onChange(of: reveal) { _, reveal in openIfRevealed(reveal) }
+    .onAppear { if reveal?.isFresh == true { openIfRevealed(reveal) } }
     .padding(10)
     .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
@@ -916,7 +925,7 @@ private struct CopyOnHover: ViewModifier {
         .overlay(alignment: .topTrailing) {
           if let text { CopyIconButton(text: text, label: label, isHovering: isHovering) }
         }
-        .onHover { isHovering = $0 }
+        .hoverTracked { isHovering = $0 }
     case .beside:
       if let text {
         HStack(alignment: .bottom, spacing: 6) {
@@ -927,7 +936,7 @@ private struct CopyOnHover: ViewModifier {
           )
           .padding(.bottom, 4)
         }
-        .onHover { isHovering = $0 }
+        .hoverTracked { isHovering = $0 }
       } else {
         content
       }

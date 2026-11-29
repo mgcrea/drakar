@@ -96,7 +96,7 @@ final class AccountStore {
       }
     self.probeAgy =
       probeAgy ?? {
-        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
+        guard !AppEnvironment.isIsolated,
           AgyLimitsProbe.isHomePresent()
         else { return nil }
         let environment = await AgentSession.environment.value
@@ -105,7 +105,7 @@ final class AccountStore {
       }
     self.probeGrok =
       probeGrok ?? {
-        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else {
+        guard !AppEnvironment.isIsolated else {
           return nil
         }
         let environment = await AgentSession.environment.value

@@ -2673,8 +2673,10 @@ final class AgentSession {
 
   /// The login shell's environment, read once per launch and shared by every window: a
   /// terminal `claude` sees the user's PATH, and so must this one and the tools it runs.
-  /// Without it, launchd's PATH plus the usual install directories.
+  /// Without it, launchd's PATH plus the usual install directories. A screenshot capture's
+  /// own, as `DemoSeed` set it: the person's shell would put their real CLIs on its PATH.
   static let environment = Task<[String: String], Never> {
+    if ScreenshotMode.isEnabled { return ProcessInfo.processInfo.environment }
     if let environment = await ShellEnvironment.read() { return environment }
     var environment = ProcessInfo.processInfo.environment
     let home = FileManager.default.homeDirectoryForCurrentUser.path

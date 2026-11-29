@@ -487,7 +487,7 @@ private struct PillChrome: ViewModifier {
         Color.secondary.opacity(activeHover ? 0.2 : filled ? 0.12 : 0), in: Capsule()
       )
       .contentShape(Capsule())
-      .onHover { isHovered = $0 }
+      .hoverTracked { isHovered = $0 }
       .animation(.easeOut(duration: 0.12), value: activeHover)
   }
 }

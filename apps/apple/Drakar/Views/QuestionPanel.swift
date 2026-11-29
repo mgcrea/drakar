@@ -397,7 +397,7 @@ struct OptionRow: View {
     if let pick {
       Button(action: pick) { row }
         .buttonStyle(.plain)
-        .onHover(perform: hover)
+        .hoverTracked(perform: hover)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     } else {
       row

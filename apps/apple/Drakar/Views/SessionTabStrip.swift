@@ -242,7 +242,7 @@ private struct NewSessionTabButton: View {
         .contentShape(RoundedRectangle(cornerRadius: SessionTab.radius))
     }
     .buttonStyle(.plain)
-    .onHover { isHovered = $0 }
+    .hoverTracked { isHovered = $0 }
     .help(helpText)
     .contextMenu {
       if project.runner == nil {
@@ -375,7 +375,7 @@ struct SessionTab: View, Equatable {
     .frame(maxWidth: .infinity, minHeight: 24, maxHeight: 24)
     .background(background)
     .contentShape(RoundedRectangle(cornerRadius: Self.radius))
-    .onHover { isHovered = $0 }
+    .hoverTracked { isHovered = $0 }
     .onTapGesture(perform: select)
     .help(tooltip)
     .accessibilityElement(children: .ignore)

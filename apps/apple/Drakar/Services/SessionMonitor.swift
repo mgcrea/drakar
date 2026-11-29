@@ -8,7 +8,7 @@ import Observation
 final class SessionMonitor {
   static let shared: SessionMonitor = {
     let monitor = SessionMonitor(
-      cacheFile: ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+      cacheFile: AppEnvironment.isHostingTests
         ? nil
         : SessionSummaryCache.file(
           bundleID: Bundle.main.bundleIdentifier ?? "io.mgcrea.Drakar",

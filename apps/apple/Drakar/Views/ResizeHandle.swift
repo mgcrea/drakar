@@ -36,7 +36,7 @@ struct ResizeHandle: View {
       }
       .contentShape(Rectangle())
       .pointerStyle(axis == .horizontal ? .columnResize : .rowResize)
-      .onHover { isHovered = $0 }
+      .hoverTracked { isHovered = $0 }
       .task(id: isHovered) {
         guard isHovered else {
           isLit = false

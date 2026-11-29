@@ -443,12 +443,8 @@ private struct ProjectRow: View {
             )
           }
         }
-        Text(
-          stats.sessionCount == 0
-            ? String(localized: "No sessions")
-            : String(localized: "\(stats.sessionCount) sessions")
-        )
-        .foregroundStyle(.secondary)
+        Text(sessionCount(stats.sessionCount))
+          .foregroundStyle(.secondary)
         if let date = stats.lastActivity {
           Text(date, format: .relative(presentation: .named))
             .foregroundStyle(.secondary)
@@ -523,7 +519,7 @@ private struct SuggestionRow: View {
           .truncationMode(.middle)
       }
       Spacer()
-      Text("\(suggestion.sessionCount) sessions")
+      Text(sessionCount(suggestion.sessionCount))
         .foregroundStyle(.secondary)
       Text(suggestion.lastActivity, format: .relative(presentation: .named))
         .foregroundStyle(.secondary)
@@ -575,5 +571,15 @@ private struct PickerRow: View {
       .foregroundStyle(.secondary)
     }
     .padding(.vertical, 3)
+  }
+}
+
+/// "No sessions", "1 session", "12 sessions". There is no string catalog to carry a plural
+/// rule, so the singular is spelled out.
+private func sessionCount(_ count: Int) -> String {
+  switch count {
+  case 0: String(localized: "No sessions")
+  case 1: String(localized: "1 session")
+  default: String(localized: "\(count) sessions")
   }
 }

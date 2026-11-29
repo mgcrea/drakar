@@ -13,7 +13,7 @@ import OSLog
   /// Off under tests: no test run writes the person's environment file or keeps their host
   /// up, whatever their own setting says.
   static let shared = RunnerRole(
-    directory: ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
+    directory: !AppEnvironment.isIsolated
       ? SessionHost.hostDirectory.deletingLastPathComponent() : nil)
 
   /// Not the main actor's: the relay reads it, and never runs the app.

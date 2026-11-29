@@ -23,14 +23,15 @@ import Observation
 final class EntitlementMonitor {
   static let shared = EntitlementMonitor(isSelling: LicenceLinks.isSelling && !isTestHost)
 
-  /// The app's own test host, in a Debug build: there `shared` gates nothing, so the
-  /// suites that drive sessions send as they did before the store opened, and the gate's
-  /// own tests build monitors of their own with `isSelling` set. Fenced `#if DEBUG`, as
-  /// bastion's and cupertino's demo licence is: a shipped build answers the licence
-  /// question from a key, never from its environment.
+  /// The app's own test host or a screenshot capture, in a Debug build: there `shared`
+  /// gates nothing, so the suites that drive sessions send as they did before the store
+  /// opened, a capture shows no trial, and the gate's own tests build monitors of their own
+  /// with `isSelling` set. Fenced `#if DEBUG`, as bastion's and cupertino's demo licence
+  /// is: a shipped build answers the licence question from a key, never from its
+  /// environment.
   private static var isTestHost: Bool {
     #if DEBUG
-      ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+      AppEnvironment.isIsolated
     #else
       false
     #endif
@@ -91,7 +92,8 @@ final class EntitlementMonitor {
     current = entitlement()
     guard self === Self.shared else { return }
     if isEntitled {
-      IDEBridge.shared.start()
+      // Not for a capture: a second Drakar advertising itself to terminal sessions.
+      if !ScreenshotMode.isEnabled { IDEBridge.shared.start() }
       for project in OpenSessions.shared.projects.values { project.resumeFanOuts() }
     } else {
       IDEBridge.shared.stopListening()

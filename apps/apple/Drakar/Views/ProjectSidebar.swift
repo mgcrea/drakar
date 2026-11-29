@@ -12,7 +12,7 @@ struct ProjectSidebar: View {
   @SceneStorage("drakar.branchesCollapsed") private var branchesCollapsed = true
   // The Changes pane's keys keep the names it had as the Git pane, so a window keeps its state.
   @SceneStorage("drakar.gitFraction") private var changesFraction = 0.45
-  @SceneStorage("drakar.gitCollapsed") private var changesCollapsed = true
+  @SceneStorage("drakar.gitCollapsed") private var changesCollapsed = !ScreenshotMode.opensChanges
   @SceneStorage("drakar.filesCollapsed") private var filesCollapsed = true
 
   private var lowerCollapsed: Bool { branchesCollapsed && changesCollapsed && filesCollapsed }

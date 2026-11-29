@@ -112,6 +112,6 @@ final class ReopenedWindows {
   /// Not when the app hosts the tests, whose windows are not the user's: their launch must
   /// not reopen the user's projects, nor their quit forget them.
   static var isEnabled: Bool {
-    ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
+    !AppEnvironment.isIsolated
   }
 }

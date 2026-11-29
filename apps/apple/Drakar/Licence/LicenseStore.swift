@@ -12,10 +12,10 @@ import Foundation
 /// to get wrong.
 ///
 /// No `demoLicensed` branch, as in armada (bastion and cupertino carry one for their
-/// screenshot captures, fenced `#if DEBUG`). Drakar has no capture pipeline, and a
-/// branch here unfenced would let a shipped binary answer the licence question from a
-/// flag rather than from a signature. The only way to a licensed state is a key that
-/// verifies.
+/// screenshot captures). A capture is answered upstream instead: `EntitlementMonitor` sells
+/// nothing under it, fenced `#if DEBUG`, so a shipped binary still answers the licence
+/// question from a signature and never from a flag. The only way to a licensed state is a
+/// key that verifies.
 nonisolated enum LicenseStore {
   private static let defaultsKey = "license"
 

@@ -125,7 +125,7 @@ private struct Tab: View {
     .background(isActive ? AnyShapeStyle(.background) : AnyShapeStyle(.clear))
     .contentShape(Rectangle())
     .onTapGesture(perform: select)
-    .onHover { isHovering = $0 }
+    .hoverTracked { isHovering = $0 }
     .help(ContentView.abbreviated(document.url))
     // A tap gesture is no press to accessibility: the tab says it is one, and does it.
     .accessibilityElement(children: .contain)

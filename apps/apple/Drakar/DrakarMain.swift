@@ -12,6 +12,12 @@ enum DrakarMain {
     if CommandLine.arguments.contains("--relay") {
       RelayCommand.run(arguments: CommandLine.arguments)
     }
+    #if DEBUG
+      // A screenshot capture moves into a home of its own before anything reads the
+      // person's: it re-executes the process and never comes back here.
+      DemoSeed.enterFixtureHome()
+      DemoSeed.forgetEarlierCaptures()
+    #endif
     DrakarApp.main()
   }
 }

@@ -39,7 +39,7 @@ struct TimelineRail: View, Equatable {
         draw(in: &context, size: size, spans: spans)
       }
       .contentShape(Rectangle())
-      .onContinuousHover { phase in
+      .continuousHoverTracked { phase in
         switch phase {
         case .active(let point): hovered = TranscriptTimeline.turn(at: point.y, in: spans)
         case .ended: hovered = nil

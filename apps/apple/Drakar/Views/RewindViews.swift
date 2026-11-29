@@ -128,7 +128,7 @@ private struct RewindMenu: ViewModifier {
         .animation(.easeOut(duration: 0.15), value: isHovering)
         .padding(.bottom, 4)
       }
-      .onHover { isHovering = $0 }
+      .hoverTracked { isHovering = $0 }
       .contextMenu {
         RewindMenuItems(
           messageID: messageID, text: text, offer: offer, act: rewindAction.callAsFunction)

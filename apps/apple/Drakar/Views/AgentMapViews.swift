@@ -294,7 +294,7 @@ private struct RowAction: ViewModifier {
         in: RoundedRectangle(cornerRadius: 6)
       )
       .contentShape(Rectangle())
-      .onHover { isHovered = $0 }
+      .hoverTracked { isHovered = $0 }
       .onTapGesture { open?() }
       .help(help ?? "")
   }

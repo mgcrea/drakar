@@ -823,7 +823,7 @@ private struct SessionFooter: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { isStartHovered = $0 }
+        .hoverTracked { isStartHovered = $0 }
         .help(
           session.resuming != nil
             ? String(localized: "Click to restart the session.")

@@ -23,6 +23,7 @@ struct DrakarApp: App {
     WindowGroup(for: WindowRoute.self) { $route in
       ContentView(route: $route)
         .themed()
+        .modifier(ScreenshotStaging())
     }
     // A test host opens no window at launch (SupportKitTestHost): it would sit over the work
     // of whoever is at the Mac for the whole run.
@@ -351,6 +352,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    #if DEBUG
+      DemoSeed.launched()
+    #endif
     // Before any view reads `Changelog.hasUnseen`, or a fresh install draws the
     // What's New count on its very first launch.
     Changelog.markSeenIfUnset()
@@ -367,7 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // build (`UpdateController.isDevelopmentBuild`). DIVERGES from armada, which has no
     // hosted tests: the test host runs under the app's bundle id, and so would find the
     // owner's own yes and start checking from inside a test run.
-    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+    if !AppEnvironment.isIsolated {
       UpdateController.shared.startIfConsented()
       // A test's sessions take no assertion, and mark nothing with a test's host.
       KeepAwake.shared.start()
@@ -426,7 +430,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     // Not when the app hosts the tests: their tabs are not the user's, and the quit that
     // reaches the host is usually `make run` relaunching Drakar from another checkout.
-    guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else {
+    guard !AppEnvironment.isIsolated else {
       return .terminateNow
     }
     let workspaces = Workspace.all.filter { !$0.unsavedDocuments.isEmpty }

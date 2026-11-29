@@ -103,7 +103,7 @@ enum RunnerSection {
   /// tests' own; `project`: the open window a route names. Tests give their own.
   init(
     host: @escaping () -> SessionHost? = {
-      ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
+      !AppEnvironment.isIsolated
         ? SessionHost.runner : nil
     },
     project: @escaping (WindowRoute) -> Project? = { OpenSessions.shared.project(for: $0) }

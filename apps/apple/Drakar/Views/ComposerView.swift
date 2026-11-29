@@ -613,7 +613,7 @@ private struct SendButtonStyle: ButtonStyle {
         .brightness(isEnabled && isHovered ? 0.08 : 0)
         .opacity(configuration.isPressed ? 0.75 : 1)
         .contentShape(RoundedRectangle(cornerRadius: 7))
-        .onHover { isHovered = $0 }
+        .hoverTracked { isHovered = $0 }
         .animation(.easeOut(duration: 0.12), value: isHovered)
     }
   }

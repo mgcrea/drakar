@@ -27,7 +27,7 @@ import Synchronization
   /// long as a runner is configured (`useRunner`). None under tests, which never reach the
   /// person's runner.
   static var runner: SessionHost? =
-    ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    AppEnvironment.isIsolated
     ? nil
     : RunnerSettings.current.map { SessionHost(endpoint: .runner($0), keptIn: .standard) }
 
@@ -546,9 +546,9 @@ import Synchronization
   /// Nil for a runner, whose host is in a directory of the runner's.
   private var directory: URL? {
     guard !isRunner else { return nil }
-    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
-      return underTests
-    }
+    if AppEnvironment.isHostingTests { return underTests }
+    // A capture is a second Drakar beside the person's: it reaches no host, theirs least of all.
+    if ScreenshotMode.isEnabled { return nil }
     return Self.hostDirectory
   }
 
