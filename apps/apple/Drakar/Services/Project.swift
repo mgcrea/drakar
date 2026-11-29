@@ -1254,7 +1254,7 @@ final class Project {
     case .extend:
       // The window's own tabs: the preview is not one to mark.
       guard !item.isWatching else { return }
-      let rows = held.map(\.id)
+      let rows = matching(held).map(\.id)
       guard let end = rows.firstIndex(of: item.id) else { return }
       // The last clicked row, else the one shown when that one was removed since.
       let start =
@@ -1267,7 +1267,7 @@ final class Project {
   func markAll() {
     lastBroadcast = nil
     markedSummaries = []
-    marked = Set(held.map(\.id))
+    marked = Set(matching(held).map(\.id))
   }
 
   /// Takes the marks off every row, tabs and summaries alike.
@@ -1291,8 +1291,8 @@ final class Project {
   /// can be seen to be marked.
   func rows(of section: SummarySection) -> [SessionSummary] {
     switch section {
-    case .ended: showsEnded ? listedEnded(listedGroups) : []
-    case .archived: showsArchived ? archivedEnded : []
+    case .ended: endedShown ? listedEnded(shownGroups) : []
+    case .archived: archivedShown ? shownArchived : []
     }
   }
 
@@ -1377,7 +1377,7 @@ final class Project {
     guard !going.isEmpty else { return false }
     let gone = Set(going.map(\.id))
     // Ended whole, past the 20 listed: the row after the last listed slides into view.
-    let all = listedGroups.ended
+    let all = shownGroups.ended
     let shownIndex = all.firstIndex { $0.sessionID == shown && gone.contains($0.id) }
     let next = shownIndex.flatMap { index in
       all[(index + 1)...].first { !gone.contains($0.id) }
@@ -1396,9 +1396,9 @@ final class Project {
     return true
   }
 
-  /// Archives every ended row, those past the first 20 too.
+  /// Archives every ended row, those past the first 20 too; while searching, those that match.
   func archiveAllEnded() {
-    monitor.setArchived(listedGroups.ended, to: true)
+    monitor.setArchived(shownGroups.ended, to: true)
     if markedSection == .ended { markedSummaries = [] }
   }
 
@@ -2039,9 +2039,89 @@ final class Project {
     return groups.ended.filter { archived.contains($0.archiveKey) }
   }
 
-  /// Ended's rows as the sidebar lists them, expanded or not.
+  /// Ended's rows as the sidebar lists them, expanded or not: all of them while searching.
   func listedEnded(_ groups: ProjectGroups) -> [SessionSummary] {
-    showsAllEnded ? groups.ended : Array(groups.ended.prefix(20))
+    showsAllEnded || isSearchingSessions ? groups.ended : Array(groups.ended.prefix(20))
+  }
+
+  // MARK: Search
+
+  /// What the Sessions pane's search field holds; empty lists every row. Kept while the
+  /// window is open, not between launches.
+  var sessionSearch = ""
+  /// Whether the Sessions pane shows its search field.
+  var showsSessionSearch = false
+
+  /// Whether the search narrows the list. Open, Ended and Archived then show expanded, Ended
+  /// past its newest 20: a match folded away would read as none.
+  var isSearchingSessions: Bool { !SessionFilter(sessionSearch).isEmpty }
+
+  /// Whether each section's rows can be seen, folded by the person or opened by a search.
+  var heldShown: Bool { showsHeld || isSearchingSessions }
+  var endedShown: Bool { showsEnded || isSearchingSessions }
+  var archivedShown: Bool { showsArchived || isSearchingSessions }
+
+  /// The window's own rows the sidebar shows: `listedHeld` that match the search.
+  var shownHeld: [ProjectSession] { matching(listedHeld) }
+
+  /// `listedGroups` as the sidebar shows them, Elsewhere and Ended narrowed by the search.
+  /// What else reads Elsewhere (the next session wanting the person, the Branches pane)
+  /// takes `listedGroups`, which the search leaves whole.
+  var shownGroups: ProjectGroups {
+    var groups = listedGroups
+    let filter = SessionFilter(sessionSearch)
+    guard !filter.isEmpty else { return groups }
+    groups.elsewhere = groups.elsewhere.filter { matches($0, filter) }
+    groups.ended = groups.ended.filter { matches($0, filter) }
+    return groups
+  }
+
+  /// `archivedEnded` that match the search.
+  var shownArchived: [SessionSummary] {
+    let filter = SessionFilter(sessionSearch)
+    guard !filter.isEmpty else { return archivedEnded }
+    return archivedEnded.filter { matches($0, filter) }
+  }
+
+  /// Asked for the search field to take the keys, from the pane's button or Find Session.
+  private(set) var sessionSearchRequests = 0
+
+  /// Shows the search field, the keys in it.
+  func beginSessionSearch() {
+    showsSessionSearch = true
+    sessionSearchRequests += 1
+  }
+
+  /// Hides the search field and lists every row again.
+  func endSessionSearch() {
+    sessionSearch = ""
+    showsSessionSearch = false
+  }
+
+  /// `items` whose row matches the search.
+  private func matching(_ items: [ProjectSession]) -> [ProjectSession] {
+    let filter = SessionFilter(sessionSearch)
+    guard !filter.isEmpty else { return items }
+    return items.filter { item in
+      filter.matches(
+        [
+          item.displayTitle, item.session.title, item.session.status.firstPrompt,
+          item.preview?.title, item.preview?.lastPrompt,
+          subfolder(of: item.session.folder.path(percentEncoded: false)),
+        ], sessionID: item.sessionID)
+    }
+  }
+
+  private func matches(_ summary: SessionSummary, _ filter: SessionFilter) -> Bool {
+    filter.matches(
+      [summary.title, summary.lastPrompt, summary.cwd.flatMap(subfolder(of:))],
+      sessionID: summary.sessionID)
+  }
+
+  /// The project's subfolder `path` is in, when not the project's own: the folder name of
+  /// the project itself would match every row.
+  private func subfolder(of path: String) -> String? {
+    ProjectPath.child(of: path, below: folder.path(percentEncoded: false))
   }
 
   /// Whether the selected row is watching `summary` here, so the list shows it selected.
@@ -2066,7 +2146,7 @@ final class Project {
 
   /// The sidebar's ↑ and ↓: the row `offset` rows from the selected one (else the first row),
   /// in the sidebar's order — This Window as sorted, Elsewhere as sorted, then Ended while
-  /// expanded — opened as a click opens it, with the keys kept in the list. A held row shows
+  /// expanded, all narrowed by the search — opened as a click opens it, with the keys kept in the list. A held row shows
   /// its tab; Elsewhere and Ended land in the preview, which the next one replaces (a tab
   /// closed at work is taken back as a tab). Not a row another Drakar window holds as a tab:
   /// opened, it brings that window forward and leaves the selection where it was. Stops at
@@ -2077,13 +2157,13 @@ final class Project {
       case elsewhere(SessionSummary)
       case ended(SessionSummary)
     }
-    let groups = listedGroups
+    let groups = shownGroups
     let elsewhere = groups.elsewhere.filter { OpenSessions.shared.locate($0.sessionID) == nil }
     let rows =
-      (showsHeld ? listedHeld.map(Row.held) : [])
+      (heldShown ? shownHeld.map(Row.held) : [])
       + elsewhere.map(Row.elsewhere)
-      + (showsEnded ? listedEnded(groups).map(Row.ended) : [])
-      + (showsArchived ? archivedEnded.map(Row.ended) : [])
+      + (endedShown ? listedEnded(groups).map(Row.ended) : [])
+      + (archivedShown ? shownArchived.map(Row.ended) : [])
     guard !rows.isEmpty else { return false }
     let selected = self.selected
     let current = rows.firstIndex { row in

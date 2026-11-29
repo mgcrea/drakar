@@ -140,6 +140,31 @@ struct SessionStepTests {
     project.tabs.filter(\.isWatching).map(\.sessionID)
   }
 
+  /// While the Sessions pane's search holds words, the rows it lists, and so ↑ and ↓, are those
+  /// that match; folded sections open, and ending the search lists every row again.
+  @Test func theSearchNarrowsTheRowsTheArrowKeysGoThrough() throws {
+    let project = try project()
+    let a = project.newSession()
+    let b = project.newSession()
+    let c = project.newSession()
+    (a.restoredTitle, b.restoredTitle, c.restoredTitle) = (
+      "Fix the auth flow", "Docs", "Auth tests"
+    )
+    project.showsHeld = false
+    project.beginSessionSearch()
+    project.sessionSearch = "AUTH"
+    #expect(project.shownHeld.map(\.id) == [a.id, c.id])
+    #expect(project.heldShown && project.endedShown && project.archivedShown)
+    project.select(a)
+    #expect(project.stepSidebar(1))
+    #expect(project.selectedID == c.id)
+    #expect(!project.stepSidebar(1))
+    project.endSessionSearch()
+    #expect(!project.showsSessionSearch)
+    #expect(project.shownHeld.count == 3)
+    #expect(!project.heldShown)
+  }
+
   /// The sidebar's ↓ walks from This Window's rows into Ended in the preview tab, then the
   /// next in its place, the keys staying in the list; it stops at the ends, and ↑ goes back
   /// into This Window.

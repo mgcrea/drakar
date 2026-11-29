@@ -467,9 +467,11 @@ private struct SaveCommand: View {
   }
 }
 
-/// File > Open Quickly: a file of the focused window's folder, by name.
+/// File > Open Quickly: a file of the focused window's folder, by name; Find Session: the
+/// sidebar's session search.
 private struct QuickOpenCommand: View {
   @FocusedValue(\.workspace) private var workspace
+  @FocusedValue(\.project) private var project
 
   var body: some View {
     Button("Open Quickly…") { workspace?.showQuickOpen() }
@@ -478,6 +480,9 @@ private struct QuickOpenCommand: View {
     Button("Search in Folder…") { workspace?.showSearch() }
       .keyboardShortcut("f", modifiers: [.command, .shift])
       .disabled(workspace == nil)
+    Button("Find Session…") { project?.beginSessionSearch() }
+      .keyboardShortcut("f", modifiers: [.command, .option])
+      .disabled(project == nil)
   }
 }
 

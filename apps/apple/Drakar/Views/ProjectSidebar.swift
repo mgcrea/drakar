@@ -95,15 +95,25 @@ struct SessionListView: View {
   /// The list keeps ↑ and ↓ while they move through its rows; a click hands the keys to the
   /// composer.
   @FocusState private var isFocused: Bool
+  @FocusState private var searchFocused: Bool
   private var monitor: SessionMonitor { .shared }
 
-  private var groups: ProjectGroups { project.listedGroups }
+  private var groups: ProjectGroups { project.shownGroups }
 
   var body: some View {
     let _ = (picks, settingsAccount)
     VStack(spacing: 0) {
       header
-      if !isCollapsed { list }
+      if !isCollapsed {
+        if project.showsSessionSearch { searchField }
+        list
+      }
+    }
+    // Find Session, or the header's button: the pane unfolds and the field takes the keys.
+    .onChange(of: project.sessionSearchRequests) {
+      isCollapsed = false
+      // The field is drawn on the next pass.
+      Task { @MainActor in searchFocused = true }
     }
     // Folded, the list can't take back the keys it had at the last quit: the composer does.
     .onAppear { if isCollapsed { _ = project.claimsRestoredSidebarFocus(shown: false) } }
@@ -133,6 +143,18 @@ struct SessionListView: View {
           .accessibilityLabel("\(waiting) waiting for you")
           .accessibilityIdentifier("sessions.waiting")
       }
+      Button("Search Sessions", systemImage: "magnifyingglass") {
+        if project.showsSessionSearch, !isCollapsed {
+          project.endSessionSearch()
+        } else {
+          project.beginSessionSearch()
+        }
+      }
+      .labelStyle(.iconOnly)
+      .buttonStyle(.borderless)
+      .foregroundStyle(project.isSearchingSessions ? Color.accentColor : .secondary)
+      .help(project.showsSessionSearch ? "Hide search (⌥⌘F)" : "Search sessions (⌥⌘F)")
+      .accessibilityIdentifier("sessions.search.toggle")
       Menu {
         Picker("Sort Sessions", selection: Bindable(project).sessionOrder) {
           ForEach(SessionOrder.allCases) { order in
@@ -170,14 +192,63 @@ struct SessionListView: View {
     }
   }
 
+  /// The search field under the header: the list narrows as the person types. ↑ and ↓ move
+  /// through the rows that match with the keys kept here, Return opens the selected match (else
+  /// the first), and Escape clears the field, then hides it.
+  private var searchField: some View {
+    HStack(spacing: 4) {
+      Image(systemName: "magnifyingglass")
+        .foregroundStyle(.secondary)
+        .accessibilityHidden(true)
+      TextField("Search", text: Bindable(project).sessionSearch)
+        .textFieldStyle(.plain)
+        .focused($searchFocused)
+        .onSubmit { project.stepSidebar(0) }
+        .onKeyPress(.downArrow) { project.stepSidebar(1) ? .handled : .ignored }
+        .onKeyPress(.upArrow) { project.stepSidebar(-1) ? .handled : .ignored }
+        .onExitCommand {
+          if project.sessionSearch.isEmpty {
+            project.endSessionSearch()
+            isFocused = true
+          } else {
+            project.sessionSearch = ""
+          }
+        }
+        .accessibilityIdentifier("sessions.search")
+      if !project.sessionSearch.isEmpty {
+        Button("Clear Search", systemImage: "xmark.circle.fill") {
+          project.sessionSearch = ""
+          searchFocused = true
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier("sessions.search.clear")
+      }
+    }
+    .font(.callout)
+    .padding(.horizontal, 6)
+    .padding(.vertical, 4)
+    .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
+    .padding(.horizontal, 8)
+    .padding(.vertical, 6)
+  }
+
+  /// A section's fold, held open while a search lists its matches.
+  private func expansion(_ key: ReferenceWritableKeyPath<Project, Bool>) -> Binding<Bool> {
+    project.isSearchingSessions
+      ? .constant(true)
+      : Binding(get: { project[keyPath: key] }, set: { project[keyPath: key] = $0 })
+  }
+
   private var list: some View {
-    let held = project.listedHeld
+    let held = project.shownHeld
     let groups = groups
     // Once a pass, not once a marked row: each row's menu asks whether it is one of several.
     let markedRows = project.markedSummaryRows
     return List {
       if !project.fanOuts.isEmpty || !held.isEmpty {
-        Section(isExpanded: Bindable(project).showsHeld) {
+        Section(isExpanded: expansion(\.showsHeld)) {
           ForEach(project.fanOuts) { batch in
             FanOutBanner(batch: batch) { project.cancelFanOut(batch) }
           }
@@ -203,7 +274,7 @@ struct SessionListView: View {
           }
         } header: {
           // The sessions open in this window, as against those running elsewhere or ended.
-          Text(project.showsHeld ? "Open" : "Open (\(held.count))")
+          Text(project.heldShown ? "Open" : "Open (\(held.count))")
             .padding(.top, 6)
         }
       }
@@ -224,11 +295,11 @@ struct SessionListView: View {
         }
       }
       if !groups.ended.isEmpty {
-        Section(isExpanded: Bindable(project).showsEnded) {
+        Section(isExpanded: expansion(\.showsEnded)) {
           ForEach(project.listedEnded(groups)) { summary in
             endedRow(summary, in: .ended, markedRows: markedRows)
           }
-          if groups.ended.count > 20, !project.showsAllEnded {
+          if groups.ended.count > 20, !project.showsAllEnded, !project.isSearchingSessions {
             Button("Show All \(groups.ended.count)") { project.showsAllEnded = true }
               .buttonStyle(.link)
           }
@@ -239,13 +310,20 @@ struct SessionListView: View {
             }
         }
       }
-      let archived = project.archivedEnded
+      let archived = project.shownArchived
       if !archived.isEmpty {
-        Section(isExpanded: Bindable(project).showsArchived) {
+        Section(isExpanded: expansion(\.showsArchived)) {
           ForEach(archived) { summary in endedRow(summary, in: .archived, markedRows: markedRows) }
         } header: {
           Text("Archived (\(archived.count))")
         }
+      }
+      if project.isSearchingSessions, held.isEmpty, groups.elsewhere.isEmpty,
+        groups.ended.isEmpty, archived.isEmpty
+      {
+        Text("No sessions match “\(project.sessionSearch)”")
+          .foregroundStyle(.secondary)
+          .accessibilityIdentifier("sessions.search.empty")
       }
     }
     .listStyle(.sidebar)
@@ -262,9 +340,15 @@ struct SessionListView: View {
     }
     .onKeyPress(.downArrow) { project.stepSidebar(1) ? .handled : .ignored }
     .onKeyPress(.upArrow) { project.stepSidebar(-1) ? .handled : .ignored }
+    // Escape takes the marks off, else ends the search.
     .onKeyPress(.escape) {
-      guard project.hasMarks else { return .ignored }
-      project.clearMarks()
+      if project.hasMarks {
+        project.clearMarks()
+      } else if project.showsSessionSearch {
+        project.endSessionSearch()
+      } else {
+        return .ignored
+      }
       return .handled
     }
     // ⌘⌫ archives the marked rows of Ended, else the one in the preview; never unarchives.
