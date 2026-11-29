@@ -181,6 +181,8 @@ final class CodexBackend: AgentBackend {
     case .readServers, .reconnectServer: nil
     // `features.suggestsPrompts` is false: nothing sends it.
     case .pauseSuggestions: nil
+    // `features.remoteControl` is false: nothing sends it.
+    case .remoteControl: nil
     }
   }
 }

@@ -97,6 +97,10 @@ enum AgentCommand: Codable, Equatable {
   /// comes back on screen (`AgentFeatures.suggestsPrompts`). Sent without a note: a replay
   /// tells the process afresh where the composer is.
   case pauseSuggestions(Bool)
+  /// Turn Remote Control on or off (`AgentFeatures.remoteControl`), `name` being what
+  /// claude.ai lists the session as. Sent without a note: what the process answered is in
+  /// its log, which a replay reads for the state, and a replay must not connect it again.
+  case remoteControl(enabled: Bool, name: String?)
 }
 
 /// How a running process answered for its permission rules.
@@ -161,4 +165,15 @@ enum SessionSignal: Equatable {
   case serversAnswered(requestID: String, [MCPServerEntry]?)
   /// A `reconnectServer` was answered: `error` nil when the server connected.
   case reconnectAnswered(requestID: String, error: String?)
+  /// A `remoteControl` was answered, the request saying which way it went (`enabled`): the
+  /// link when turning it on took, the CLI's error when it was refused. Read off the log by
+  /// a replay too, which sent nothing.
+  case remoteControlAnswered(
+    requestID: String, enabled: Bool, link: RemoteControlLink?, error: String?)
+  /// How the connection to claude.ai is doing (`bridge_state`).
+  case bridgeState(BridgeState)
+  /// What `initialize` and `get_settings` say of offering Remote Control at all: nil for
+  /// what the reply did not say.
+  case remoteControlAvailable(Bool)
+  case remoteControlLock(String?)
 }

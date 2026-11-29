@@ -70,6 +70,22 @@ final class AgentSession {
   /// The pause the process was last told; nil while unknown, as for a process reattached,
   /// which an earlier launch of the app may have paused.
   @ObservationIgnored private var toldSuggestionsPaused: Bool?
+  /// Remote Control, as the process last answered or said (`bridge_state`): read off its log
+  /// by a replay as well, so a relaunch shows a session still connected as connected.
+  private(set) var remoteControl: RemoteControlState = .off
+  /// What `initialize` said of offering Remote Control at all; nil until a process said.
+  private(set) var remoteControlAvailable: Bool?
+  /// Why an organisation's policy keeps Remote Control off (`get_settings`).
+  private(set) var remoteControlLock: String?
+  /// The last `remoteControl` request sent to this process: only its answer counts, so that a
+  /// click that changed its mind is not undone by the answer to the one before, whichever
+  /// order they come in. A replay reads it off the log's `in` records, so it follows the
+  /// same rule as the live session did.
+  @ObservationIgnored private var remoteControlRequest: String?
+  /// Remote Control was asked for with no process yet: sent once one has started.
+  @ObservationIgnored private var remoteControlOnStart = false
+  /// The name `/remote-control <name>` gave, over the session's title.
+  @ObservationIgnored private var remoteControlName: String?
   /// What the transcript view draws: `transcript`, with text growing in an entry taken at most
   /// every `displayInterval` (20 times a second) rather than per token, since each redraw lays
   /// the transcript out again. A new entry or a change of `status` (a turn starting or
@@ -262,6 +278,11 @@ final class AgentSession {
       // A new process has said nothing about rewinding yet.
       rewindNotEnabled = false
       toldSuggestionsPaused = nil
+      // Remote Control lives in the process. A replay's transport hands it to the live one
+      // with what the log said; a process started from none keeps what was asked meanwhile.
+      if process == nil || (oldValue != nil && !(oldValue is ReplayTransport)) {
+        endRemoteControl()
+      }
       // What the one before was asked will not be answered.
       if oldValue != nil {
         tasks.processEnded()
@@ -635,6 +656,132 @@ final class AgentSession {
     _ = try? backend.send(.pauseSuggestions(paused), to: process)
   }
 
+  /// Remote Control can be offered for this session: Claude Code, a session Drakar drives
+  /// (not one open elsewhere, nor a reviewer, which must stay read-only), and not switched
+  /// off for good by managed settings.
+  var offersRemoteControl: Bool {
+    features.remoteControl && !readsOnly && !isReadOnly && !isMoving
+      && remoteControlAvailable != false
+  }
+
+  /// Why Remote Control can't be turned on now; nil when it can. Turning it off is never
+  /// refused.
+  var remoteControlRefusal: String? {
+    if let remoteControlLock { return remoteControlLock }
+    if isReconnecting || waitsForHost || isOutOfReach || isGoneOnRunner || historyFailed {
+      return String(localized: "The session's process is out of reach.")
+    }
+    if !EntitlementMonitor.allowsWorkNow {
+      return String(localized: "Remote Control needs a licence or a trial.")
+    }
+    return nil
+  }
+
+  /// Turns Remote Control on or off. On with no process starts one, resuming the session,
+  /// and asks once it is up; off takes at once, whatever the process answers, as the
+  /// extension's does.
+  func setRemoteControl(_ on: Bool, name: String? = nil) {
+    guard offersRemoteControl else { return }
+    if on {
+      guard remoteControl == .off, remoteControlRefusal == nil else { return }
+      remoteControl = .connecting
+      remoteControlName = name
+      if process == nil || phase == .starting {
+        remoteControlOnStart = true
+        if process == nil, phase != .starting { Task { await spawn() } }
+      } else {
+        sendRemoteControl(true)
+      }
+    } else {
+      guard remoteControl != .off else { return }
+      if remoteControlOnStart {
+        // Nothing was sent yet: the start connects nothing.
+        remoteControlOnStart = false
+        remoteControl = .off
+        return
+      }
+      // Shown off only once the process is told: one not told stays connected, and a replay
+      // of its log would show it on again.
+      guard canSendRemoteControl else { return }
+      remoteControl = .off
+      sendRemoteControl(false)
+    }
+  }
+
+  /// A request can reach the process now: a live one, not a replay's stand-in, with the
+  /// connection to its host up.
+  private var canSendRemoteControl: Bool {
+    guard let process, !(process is ReplayTransport) else { return false }
+    return !isReplaying && !isReconnecting
+  }
+
+  /// `/remote-control` typed in the composer: Drakar's own toggle, as the CLI's interactive
+  /// command is. Read by the composer alone, never by `send`, so that only the person turns
+  /// it on, not an agent sending through Drakar's MCP server.
+  static func isRemoteControlCommand(_ text: String) -> Bool {
+    remoteControlCommandName(text) != nil
+  }
+
+  /// `/remote-control`'s argument, the name claude.ai lists the session as: "" for none, nil
+  /// for a draft that is not the command. A shell's 2.1.332 answers it, typed in a prompt,
+  /// "isn't available in this environment", turning nothing on.
+  static func remoteControlCommandName(_ text: String) -> String? {
+    let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let command = "/remote-control"
+    guard typed.lowercased().hasPrefix(command) else { return nil }
+    let rest = typed.dropFirst(command.count)
+    guard rest.isEmpty || rest.first?.isWhitespace == true else { return nil }
+    return rest.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  /// Not `write`: a note would have a replay connect the session again; the answer, in the
+  /// log, is what a replay reads.
+  private func sendRemoteControl(_ enabled: Bool) {
+    guard canSendRemoteControl, let process else {
+      if enabled { remoteControl = .off }
+      return
+    }
+    do {
+      remoteControlRequest = try backend.send(
+        .remoteControl(enabled: enabled, name: enabled ? remoteControlName ?? title : nil),
+        to: process)
+    } catch {
+      remoteControlRequest = nil
+      if enabled {
+        remoteControl = .off
+        transcript.addNotice(
+          String(localized: "Couldn't turn on Remote Control: \(error.localizedDescription)"))
+      }
+    }
+  }
+
+  private func remoteControlAnswered(
+    _ id: String, enabled: Bool, link: RemoteControlLink?, error: String?
+  ) {
+    guard id == remoteControlRequest else { return }
+    guard enabled else {
+      remoteControl = .off
+      return
+    }
+    if let link {
+      remoteControl = .on(link)
+    } else {
+      remoteControl = .off
+      transcript.addNotice(
+        String(
+          localized:
+            "Couldn't turn on Remote Control: \(error ?? String(localized: "Claude Code gave no link."))"
+        ))
+    }
+  }
+
+  /// The process went, or never came: its connection to claude.ai went with it.
+  private func endRemoteControl() {
+    remoteControl = .off
+    remoteControlRequest = nil
+    remoteControlOnStart = false
+  }
+
   /// The skills and commands a replayed process listed, which the replay told nobody: said
   /// once the window holds the session, as a live start says them.
   func reportReplayedCommands() {
@@ -679,6 +826,10 @@ final class AgentSession {
   /// Mid-turn, with a task running in the background, or waiting on the person: what a quit
   /// hands to the host rather than ends.
   var isAtWork: Bool { status.isWorking || status.isWaitingOnPerson }
+
+  /// Its process is kept by the session host when the app quits or its tab closes: at work,
+  /// or reachable from claude.ai under Remote Control, which an ended process would cut off.
+  var isHeldOpen: Bool { isAtWork || remoteControl != .off }
 
   /// The record a relaunched app rebuilds the session from, for its last process; nil before
   /// one was launched.
@@ -1422,6 +1573,10 @@ final class AgentSession {
       // A process starts guessing; one started out of sight is told to stop.
       toldSuggestionsPaused = false
       syncSuggestionsPause()
+      if remoteControlOnStart {
+        remoteControlOnStart = false
+        sendRemoteControl(true)
+      }
       pendingPrompt = nil
       pendingEffect = .none
       phase = .ready
@@ -1532,6 +1687,7 @@ final class AgentSession {
     phase = .idle
     pendingPrompt = nil
     pendingEffect = .none
+    endRemoteControl()
     notingPermissions { transcript.processExited() }
     return false
   }
@@ -1717,6 +1873,8 @@ final class AgentSession {
     pendingPrompt = nil
     pendingEffect = .none
     compaction = nil
+    let heldOpen = isHeldOpen
+    endRemoteControl()
     idleTimer?.task.cancel()
     idleTimer = nil
     let wasRunning = process != nil
@@ -1726,7 +1884,7 @@ final class AgentSession {
       if lettingGo || (isOnRunner && !ending) {
         // Reconnecting too: the host lets it go by itself once a stale relay holding it has.
         hosted.detach()
-      } else if !isOnRunner, handingOver || AppLifecycle.isTerminating, isAtWork {
+      } else if !isOnRunner, handingOver || AppLifecycle.isTerminating, heldOpen {
         hosted.detach()
       } else if isReconnecting {
         end(hosted, onceReconnected: sessionHost, waitingOutStaleRelay: isOnRunner)
@@ -1768,9 +1926,11 @@ final class AgentSession {
   /// lose its turn: as a closed window leaves it, for the next launch to take back.
   /// Anything else stops as a removed row did: idle, it ends; the app's own child at work
   /// loses its turn, which the window asks about first; a runner's session carries on in its
-  /// host as any stop leaves it. True when it was handed over marked closed.
+  /// host as any stop leaves it. True when it was handed over marked closed. Under Remote
+  /// Control it is handed over too, idle or not, and not ended with its turn: claude.ai keeps
+  /// it, and it is listed and reopenable as one closed at work is.
   @discardableResult func closeTab() -> Bool {
-    guard isAtWork, !isOnRunner, let hosted = process as? HostedProcess else {
+    guard isHeldOpen, !isOnRunner, let hosted = process as? HostedProcess else {
       stop()
       return false
     }
@@ -1779,7 +1939,11 @@ final class AgentSession {
       return false
     }
     let marked = sendMeta(closedAtWork: true)
-    if marked, transcript.queuedPrompts.isEmpty { hosted.endWhen(until: agent.turnEnds) }
+    // Under Remote Control it runs on for claude.ai, past its turn, until ended there or
+    // here once its tab is opened again.
+    if marked, transcript.queuedPrompts.isEmpty, remoteControl == .off {
+      hosted.endWhen(until: agent.turnEnds)
+    }
     stop(handingOver: true)
     return marked
   }
@@ -1978,6 +2142,7 @@ final class AgentSession {
     if let message { phase = .failed(message) }
     pendingPrompt = nil
     pendingEffect = .none
+    endRemoteControl()
     notingPermissions { transcript.processExited() }
     onFailed?()
   }
@@ -2291,6 +2456,9 @@ final class AgentSession {
       receive(line, at: record.time)
     case .in:
       transport.logged(record.bytes)
+      if let id = ClaudeBackend.remoteControlRequestID(in: record.bytes) {
+        remoteControlRequest = id
+      }
     }
   }
 
@@ -2392,6 +2560,20 @@ final class AgentSession {
     case .permissionRulesAnswered(let id, _), .planAnswered(let id, _),
       .serversAnswered(let id, _), .reconnectAnswered(let id, _):
       resumeControlReply(id, with: signal)
+    case .remoteControlAnswered(let id, let enabled, let link, let error):
+      remoteControlAnswered(id, enabled: enabled, link: link, error: error)
+    case .bridgeState(let state):
+      guard state.hasEnded, let link = remoteControl.link, state.concerns(link) else { break }
+      remoteControl = .off
+      transcript.addNotice(
+        state.state == "policy_disabled"
+          ? String(localized: "Remote Control was turned off by your organization's policy.")
+          : state.detail.map { String(localized: "Remote Control disconnected: \($0)") }
+            ?? String(localized: "Remote Control disconnected."))
+    case .remoteControlAvailable(let available):
+      remoteControlAvailable = available
+    case .remoteControlLock(let reason):
+      remoteControlLock = reason
     case .unusable(let message):
       stop()
       phase = .failed(message)

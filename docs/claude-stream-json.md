@@ -255,6 +255,60 @@ anything, or a new turn, drops it. Drakar does the same (`Transcript.suggestedPr
   most every few seconds while the person types in an idle composer. Drakar does not send it
   yet; 2.1.325 does not know it.
 
+## Remote Control (verified 2026-11-28, 2.1.332)
+
+Remote Control connects the session to claude.ai/code and the Claude app, so the person can
+drive it from there too while the process keeps running here. In a terminal it is
+`/remote-control` or `claude --remote-control`. Under stream-json it is a control request,
+the one the VS Code extension's toggle sends:
+
+```json
+{"type":"control_request","request_id":"remote-on-…","request":{"subtype":"remote_control","enabled":true,"name":"Fix the build"}}
+```
+
+- **On.** Answered once the connection is up, with the link:
+  `{"session_url":"https://claude.ai/code/session_…","connect_url":"https://claude.ai/code?environment=…","environment_id":"","bridge_epoch":1,"bridge_session_id":"cse_…"}`.
+  Asking again while it is on answers the same link, and connects nothing new. `session_url`
+  is the session itself, which the Claude app opens too; `connect_url` (with an empty
+  `environment_id` here) is claude.ai's list of the person's machines.
+- **Off.** `enabled: false` answers an empty success.
+- **`bridge_state`.** A `system` line says how the connection is doing:
+  `{"type":"system","subtype":"bridge_state","state":"connected","bridge_epoch":1,…}`. 2.1.332
+  writes `ready` at start, before anything was asked, and `connected` once turned on. It
+  writes `failed` (with `detail` and `failure_kind`) or `policy_disabled` when the connection
+  ends on its own; the extension shows that as off only when `bridge_epoch` is absent or
+  matches the link's, so word about an older connection changes nothing.
+- **Availability.** `initialize` answers `remote_control_available` (false when managed
+  settings turn it off for good), beside `remote_control_auto_enable`,
+  `remote_control_auto_connect_default` and `remote_control_auto_on_by_default` (all false
+  here), which the extension reads to connect new sessions by itself. `get_settings`
+  carries `remote_control_policy_lock_reason` when an organisation's policy keeps it off.
+- **Refusals** come as control errors: "Remote Control cannot be enabled from inside a
+  remote session", and "Remote control isn't available in … yet. To use it, start the
+  session without …" for a mode of the CLI's that the bundle does not name.
+- The extension also sends `reattach_session_id`, `keep_session_on_exit` and `work_secret`,
+  for the desktop app's own sessions. Drakar sends none of them.
+
+What Drakar does (`AgentSession.setRemoteControl`): the composer's Remote Control button, or
+`/remote-control [name]` typed in the composer, sends the request off the note log. The
+request id says which way it went (`remote-on-` or `remote-off-`), so a replay, which sent
+nothing, reads the answer from the log as the live session did, and a relaunch shows a
+session still connected as connected. Only the answer to the last request sent counts, live
+and in a replay (which reads the requests off the log's `in` records), so a cancel answered
+before the link it cancelled stays a cancel. Off shows at once in the window, as in the
+extension, but only once the process can be told: never while the host is being reconnected.
+The connection lives in the process, so a session under Remote Control is held open
+(`AgentSession.isHeldOpen`): Drakar's quit and the tab's close hand it to the session host,
+idle or not, and a closed tab's is not ended with its turn. It ends with End Session.
+
+Typed as a prompt, `/remote-control` is answered by the CLI itself, with an assistant line
+"/remote-control isn't available in this environment.", and turns nothing on (2.1.332): an
+agent sending it through Drakar's MCP server connects nothing.
+
+Not checked yet: whether a prompt typed in claude.ai shows in the stream as a `user` line,
+and whether a permission answered there reaches Drakar as a `control_cancel_request`, so
+that its card closes.
+
 ## Mode and model (verified 2026-10-06, 2.1.288)
 
 Before any prompt, no API call:

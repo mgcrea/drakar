@@ -194,6 +194,15 @@ struct SessionView: View {
               context: workspace.selection, pinned: workspace.pinned,
               unpin: { selection in workspace.pinned.removeAll { $0 == selection } },
               send: { text, context in
+                // Drakar's own toggle, as the CLI's command is in a terminal.
+                if !project.sendsToMarked, session.offersRemoteControl,
+                  item.attachments.isEmpty,
+                  let name = AgentSession.remoteControlCommandName(text)
+                {
+                  session.setRemoteControl(
+                    session.remoteControl == .off, name: name.isEmpty ? nil : name)
+                  return
+                }
                 let autoClose = item.armedAutoClose
                 item.armedAutoClose = false
                 if project.sendsToMarked {
@@ -242,6 +251,11 @@ struct SessionView: View {
               fork: project.offersFork(item) && !toMarked
                 ? ForkControl(
                   refusal: project.forkRefusal(for: item), fork: { project.fork(item) })
+                : nil,
+              remoteControl: session.offersRemoteControl && !toMarked
+                ? RemoteControlControl(
+                  state: session.remoteControl, refusal: session.remoteControlRefusal,
+                  set: { session.setRemoteControl($0) })
                 : nil,
               cycleMode: session.readsOnly
                 ? nil : { SessionPills.cycle(session, account: account) },

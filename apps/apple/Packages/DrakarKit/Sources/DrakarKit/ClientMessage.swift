@@ -73,6 +73,12 @@ public enum ClientMessage: Sendable, Equatable {
   /// success, also by a CLI that keeps guessing regardless (docs/claude-stream-json.md,
   /// "Prompt suggestions").
   case setPromptSuggestionsPaused(requestID: String, paused: Bool)
+  /// Connect the session to claude.ai and the Claude app, so that it can be driven from
+  /// there too (`enabled`), or disconnect it. Turning it on answers the link
+  /// (`RemoteControlLink`), the one already up when it was on; off answers an empty success.
+  /// `name` is what claude.ai lists the session as (docs/claude-stream-json.md, "Remote
+  /// Control").
+  case remoteControl(requestID: String, enabled: Bool, name: String?)
   /// The answer to a request Drakar cannot serve, so that the CLI stops waiting on it.
   case refuse(requestID: String, error: String)
 
@@ -83,6 +89,12 @@ public enum ClientMessage: Sendable, Equatable {
         id,
         ["subtype": .string("initialize"), "hooks": .null].merging(
           promptSuggestions ? ["promptSuggestions": .bool(true)] : [:]
+        ) { first, _ in first })
+    case .remoteControl(let id, let enabled, let name):
+      Self.controlRequest(
+        id,
+        ["subtype": .string("remote_control"), "enabled": .bool(enabled)].merging(
+          name.map { ["name": .string($0)] } ?? [:]
         ) { first, _ in first })
     case .setPromptSuggestionsPaused(let id, let paused):
       Self.controlRequest(

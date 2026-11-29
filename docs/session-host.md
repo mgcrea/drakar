@@ -217,7 +217,10 @@ host forgets it once it ends, the app being gone by then. The connection is flus
 will-terminate. End Session or a removed row stops its process the same way, at work or not,
 and the app also acknowledges it when its exit arrives (an older host ignores `forget`). So
 what a project's next window finds, in this launch or the next, is only what a quit or a
-close handed over at work. A window that closes while it takes a process back stops the
+close handed over at work, or under Remote Control. A session under Remote Control
+(`AgentSession.isHeldOpen`) is handed over like one at work, idle or not, since claude.ai
+still drives it, and a tab closed under it is not ended with its turn either
+(docs/claude-stream-json.md, "Remote Control"). A window that closes while it takes a process back stops the
 session it rebuilt as it stops its rows, rather than leave the process attached to the app
 with no row.
 

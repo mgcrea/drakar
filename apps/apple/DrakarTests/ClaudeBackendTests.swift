@@ -34,7 +34,9 @@ struct ClaudeBackendTests {
       from: process, at: .now)
     #expect(
       output.signals == [
-        .settingsApplied(effort: "high", model: "claude-opus-5-5", autoModeDisabled: true)
+        .settingsApplied(effort: "high", model: "claude-opus-5-5", autoModeDisabled: true),
+        // No policy keeps Remote Control off.
+        .remoteControlLock(nil),
       ])
   }
 

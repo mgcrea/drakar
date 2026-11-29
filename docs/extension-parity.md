@@ -217,8 +217,8 @@ docs/claude-stream-json.md explains. Drakar does it itself, with a command to ru
 | `check_git_status` | no | Check the working tree is clean before a teleport checkout | | skip: Drakar stays local |
 | `checkout_branch` | no | Check out a teleported session's branch | | skip: Drakar stays local |
 | `update_skipped_branch` | no | Record a branch skipped during teleport | | skip: Drakar stays local |
-| `toggle_remote_control` | no | Let the session be driven remotely from claude.ai | | adopt: Remote Control only, no teleport |
-| `refresh_remote_control_lock` | no | Read the policy lock on remote control | | adopt: Remote Control only, no teleport |
+| `toggle_remote_control` | has | Let the session be driven remotely from claude.ai | `AgentSession.setRemoteControl` (`apps/apple/Drakar/Services/AgentSession.swift`), the composer's `RemoteControlButton`; Drakar does not connect new sessions by itself (`remote_control_auto_enable`) | adopt: Remote Control only, no teleport |
+| `refresh_remote_control_lock` | partial | Read the policy lock on remote control | Read from the `get_settings` Drakar sends after each start and each model or effort change (`RemoteControl.lockReason`), not asked again on demand | adopt: Remote Control only, no teleport |
 | `open_terminal` | no | Open a collaborator's tmux session in a terminal | | skip: no terminal panel |
 | `get_chrome_dialog` | no | Load the Claude in Chrome settings dialog | | skip: tied to VS Code or Chrome |
 | `get_chrome_browsers` | no | List Chrome browsers for the integration | | skip: tied to VS Code or Chrome |
@@ -301,7 +301,7 @@ the SDK sends outside this path.
 | `reload_output_styles` | no | `create_output_style` | | |
 | `reload_plugins` | no | `reload_plugins` | | |
 | `reload_skills` | no | unused | | |
-| `remote_control` | no | `toggle_remote_control` | | |
+| `remote_control` | sends | `toggle_remote_control` | `ClientMessage.remoteControl` (`apps/apple/Packages/DrakarKit/Sources/DrakarKit/ClientMessage.swift`); docs/claude-stream-json.md, "Remote Control" | |
 | `rename_session` | sends | `rename_session` | | |
 | `rewind_files` | sends | `rewind_code` | Takes a `user_message_id` and `dry_run`; `ClientMessage.rewindFiles` (`apps/apple/Packages/DrakarKit/Sources/DrakarKit/ClientMessage.swift:56`) | |
 | `seed_read_state` | no | unused | | |

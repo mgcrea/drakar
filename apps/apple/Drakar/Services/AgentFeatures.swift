@@ -77,13 +77,17 @@ struct AgentFeatures: Equatable {
   /// The agent guesses the next prompt once a turn ends (`AgentEvent.promptSuggested`), and
   /// can be told to stop while nobody sees the composer (`AgentCommand.pauseSuggestions`).
   var suggestsPrompts = false
+  /// The session can be connected to claude.ai and the Claude app, to be driven from there
+  /// too (`AgentCommand.remoteControl`).
+  var remoteControl = false
 
   var name: String { agent.name }
 
   static let claude = AgentFeatures(
     agent: .claude, cancelsQueued: true, slashCommands: true, forks: true, moves: true,
     showsAccount: true, showsPromptCache: true, acceptsPDF: true, usesSettingsDefaults: true,
-    picksApplyAtOnce: true, controlsTasks: true, suggestsPrompts: true)
+    picksApplyAtOnce: true, controlsTasks: true, suggestsPrompts: true,
+    remoteControl: true)
 
   static let codex = AgentFeatures(
     agent: .codex, cancelsQueued: false, slashCommands: true, forks: false, moves: false,

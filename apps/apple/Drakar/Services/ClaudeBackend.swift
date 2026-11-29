@@ -142,6 +142,11 @@ final class ClaudeBackend: AgentBackend {
       let id = "reconnect-\(UUID().uuidString)"
       readRequests.insert(id)
       return (.reconnectServer(requestID: id, name: name), id)
+    case .remoteControl(let enabled, let name):
+      // Off `requestCount`, never noted. The id says which way it went, so that a replay,
+      // which sent nothing, reads the answer as the live session did.
+      let id = "\(enabled ? Self.remoteOnPrefix : Self.remoteOffPrefix)\(UUID().uuidString)"
+      return (.remoteControl(requestID: id, enabled: enabled, name: name), id)
     case .pauseSuggestions(let paused):
       // Off `requestCount`, as the task controls are: never noted, so never replayed.
       return (
@@ -167,6 +172,9 @@ final class ClaudeBackend: AgentBackend {
         if let mode = response.response?["current_permission_mode"]?.stringValue {
           output.signals.append(.modeAdopted(mode))
         }
+        if let available = RemoteControl.isAvailable(fromInitialize: response.response) {
+          output.signals.append(.remoteControlAvailable(available))
+        }
         output.signals.append(.initialized(response.response))
       }
     case .controlResponse(let response)
@@ -190,7 +198,22 @@ final class ClaudeBackend: AgentBackend {
             effort: EffortLevel.applied(fromSettings: response.response),
             model: ModelName.applied(fromSettings: response.response),
             autoModeDisabled: AutoMode.isDisabled(bySettings: response.response)))
+        output.signals.append(
+          .remoteControlLock(RemoteControl.lockReason(fromSettings: response.response)))
       }
+      return output
+    case .controlResponse(let response)
+    where response.requestID.hasPrefix(Self.remoteOnPrefix)
+      || response.requestID.hasPrefix(Self.remoteOffPrefix):
+      let enabled = response.requestID.hasPrefix(Self.remoteOnPrefix)
+      output.signals.append(
+        .remoteControlAnswered(
+          requestID: response.requestID, enabled: enabled,
+          link: response.isSuccess && enabled ? RemoteControlLink(response.response) : nil,
+          error: response.isSuccess
+            ? nil
+            : response.error.flatMap { $0.isEmpty ? nil : $0 }
+              ?? String(localized: "Claude Code refused it.")))
       return output
     case .controlResponse(let response) where response.requestID.hasPrefix("suggestions-"):
       // Nothing to learn: a CLI that has not enabled the pause yet acknowledges it and keeps
@@ -271,6 +294,8 @@ final class ClaudeBackend: AgentBackend {
       if let mode = info.permissionMode { output.signals.append(.modeAdopted(mode)) }
     case .system(.status(_, let mode?)):
       output.signals.append(.modeAdopted(mode))
+    case .system(.other("bridge_state", let raw)):
+      if let state = BridgeState(raw) { output.signals.append(.bridgeState(state)) }
     case .system(.commandsChanged(let commands)):
       output.signals.append(.commandsChanged(commands))
     case .controlRequest(let request):
@@ -316,6 +341,21 @@ final class ClaudeBackend: AgentBackend {
   private func askAppliedSettings(_ process: any ProcessTransport) {
     try? process.send(.getSettings(requestID: nextRequestID("settings")))
   }
+
+  /// The id of a `remote_control` request in a line written to the process; nil for any
+  /// other line. A replay reads it off the log's `in` records.
+  static func remoteControlRequestID(in line: Data) -> String? {
+    guard line.range(of: Data(#""remote_control""#.utf8)) != nil,
+      let json = try? JSONValue.parse(line),
+      json["type"]?.stringValue == "control_request",
+      json["request"]?["subtype"]?.stringValue == "remote_control"
+    else { return nil }
+    return json["request_id"]?.stringValue
+  }
+
+  /// The ids of `remoteControl` requests: which way each went, read back from the answer.
+  static let remoteOnPrefix = "remote-on-"
+  static let remoteOffPrefix = "remote-off-"
 
   private func taskRequestID(_ prefix: String, for target: String) -> String {
     let id = "\(prefix)-\(UUID().uuidString)"

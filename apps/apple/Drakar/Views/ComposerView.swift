@@ -45,6 +45,8 @@ struct ComposerView: View {
   var review: ReviewControl? = nil
   /// Fork, after Review: nil where the session's agent forks nothing.
   var fork: ForkControl? = nil
+  /// Remote Control, after Fork: nil where the session offers none.
+  var remoteControl: RemoteControlControl? = nil
   /// ⇧Tab in the field: the next permission mode.
   var cycleMode: (() -> Void)? = nil
   /// What the `/` menu offers: the skills and the CLI's own commands.
@@ -320,6 +322,7 @@ struct ComposerView: View {
       }
       if let review { ReviewButton(control: review) }
       if let fork { ForkButton(control: fork) }
+      if let remoteControl { RemoteControlButton(control: remoteControl) }
       shortcutControls
       Spacer(minLength: 8)
       if let pills { pills.mode }
