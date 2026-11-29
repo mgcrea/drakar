@@ -2,8 +2,8 @@ import DrakarKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Home: the projects the person tracks, how busy each is, and folders with recent sessions
-/// to add. Searching also finds sessions, across every account and folder.
+/// Home: the projects the person has opened, how busy each is, and folders with recent
+/// sessions to open. Searching also finds sessions, across every account and folder.
 struct HomeView: View {
   private enum Sort: String {
     case lastUsed
@@ -17,6 +17,7 @@ struct HomeView: View {
   let enter: (WindowRoute) -> Void
 
   @State private var query = ""
+  @FocusState private var searchFocused: Bool
   @State private var choosingFolder = false
   @State private var showsAllSuggestions = false
   @AppStorage("home.projectSort") private var sort: Sort = .lastUsed
@@ -46,28 +47,25 @@ struct HomeView: View {
       UpdateConsentCard()
       if !monitor.isLoaded {
         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else if list.tracked.projects.isEmpty && suggestions.isEmpty && query.isEmpty
-        && runner.name == nil
-      {
+      } else if isEmpty {
         ContentUnavailableView {
-          Label("Add a project to start", systemImage: "folder.badge.plus")
+          Label("Open a folder to start", systemImage: "folder.badge.plus")
         } actions: {
-          Button("Add Project…") { choosingFolder = true }
+          Button("Open Folder…") { choosingFolder = true }
         }
       } else {
         content
       }
     }
-    .searchable(text: $query, placement: .toolbar, prompt: "Search projects and sessions")
     .fileImporter(
       isPresented: $choosingFolder, allowedContentTypes: [.folder],
       allowsMultipleSelection: true
     ) { result in
-      if case .success(let folders) = result { folders.forEach(list.track) }
+      if case .success(let folders) = result { open(folders) }
     }
     .dropDestination(for: URL.self) { urls, _ in
       let folders = urls.filter(\.hasDirectoryPath)
-      folders.forEach(list.track)
+      open(folders)
       return !folders.isEmpty
     }
     .onAppear { resort() }
@@ -102,6 +100,14 @@ struct HomeView: View {
     }
   }
 
+  /// Folders picked in the panel or dropped: each goes on the list, and a single one opens in
+  /// this window, as File › Open Folder does. Several stay on home, none of them the obvious
+  /// one to enter.
+  private func open(_ folders: [URL]) {
+    folders.forEach(list.track)
+    if folders.count == 1, let folder = folders.first { enter(.project(folder)) }
+  }
+
   private var header: some View {
     HStack(spacing: 12) {
       Image(systemName: "sailboat")
@@ -109,11 +115,12 @@ struct HomeView: View {
         .foregroundStyle(.secondary)
       VStack(alignment: .leading, spacing: 2) {
         Text("Projects").font(.title3.weight(.semibold))
-        Text("Click a project to open it, or add a folder to track.")
+        Text("Click a project to open it, or open any folder.")
           .font(.callout)
           .foregroundStyle(.secondary)
       }
       Spacer()
+      if !isEmpty { searchField }
       if !list.tracked.projects.isEmpty {
         Menu {
           Picker("Sort Projects", selection: $sort) {
@@ -131,11 +138,59 @@ struct HomeView: View {
         .accessibilityLabel("Sort Projects")
         .accessibilityIdentifier("home.sortProjects")
       }
-      Button("Add Project…") { choosingFolder = true }
+      Button("Open Folder…") { choosingFolder = true }
         .buttonStyle(.borderedProminent)
-        .accessibilityIdentifier("home.addProject")
+        .accessibilityIdentifier("home.openFolder")
     }
     .padding(16)
+  }
+
+  /// Nothing to list and nothing searched: the call to add a first project instead.
+  private var isEmpty: Bool {
+    list.tracked.projects.isEmpty && suggestions.isEmpty && query.isEmpty && runner.name == nil
+  }
+
+  /// Narrows projects, runner projects and recent folders by path, and lists the sessions
+  /// whose title or folder match, across every account. ⌘F takes the keys, Return opens the
+  /// first matching project, and Escape clears the field, then gives up the keys.
+  private var searchField: some View {
+    HStack(spacing: 4) {
+      Image(systemName: "magnifyingglass")
+        .foregroundStyle(.secondary)
+        .accessibilityHidden(true)
+      TextField("Search projects and sessions", text: $query)
+        .textFieldStyle(.plain)
+        .focused($searchFocused)
+        .onSubmit { if let first = projects.first { enter(.project(first.url)) } }
+        .onExitCommand {
+          if query.isEmpty { searchFocused = false } else { query = "" }
+        }
+        .accessibilityIdentifier("home.search")
+      if !query.isEmpty {
+        Button("Clear Search", systemImage: "xmark.circle.fill") {
+          query = ""
+          searchFocused = true
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier("home.search.clear")
+      }
+    }
+    .font(.callout)
+    .padding(.horizontal, 6)
+    .padding(.vertical, 5)
+    .frame(width: 240)
+    .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
+    .help("Search projects and sessions (⌘F)")
+    // ⌘F: no menu item claims it on home.
+    .background {
+      Button("Search") { searchFocused = true }
+        .keyboardShortcut("f")
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+    }
   }
 
   private var content: some View {
@@ -172,7 +227,7 @@ struct HomeView: View {
         Section("Recent Folders") {
           ForEach(shownSuggestions) { suggestion in
             SuggestionRow(suggestion: suggestion) {
-              list.track(URL(filePath: suggestion.path, directoryHint: .isDirectory))
+              open([URL(filePath: suggestion.path, directoryHint: .isDirectory)])
             } hide: {
               list.hide(suggestion.path)
             }
@@ -450,7 +505,7 @@ private struct ProjectRow: View {
 /// A folder with recent sessions nobody tracks yet.
 private struct SuggestionRow: View {
   let suggestion: FolderSuggestion
-  let add: () -> Void
+  let open: () -> Void
   let hide: () -> Void
 
   var body: some View {
@@ -473,8 +528,8 @@ private struct SuggestionRow: View {
       Text(suggestion.lastActivity, format: .relative(presentation: .named))
         .foregroundStyle(.secondary)
         .frame(minWidth: 70, alignment: .trailing)
-      Button("Add", action: add)
-        .accessibilityIdentifier("home.suggestion.add.\(suggestion.path)")
+      Button("Open", action: open)
+        .accessibilityIdentifier("home.suggestion.open.\(suggestion.path)")
       Button("Hide", systemImage: "xmark", action: hide)
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
