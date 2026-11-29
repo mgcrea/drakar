@@ -97,6 +97,11 @@ public struct TranscriptTimeline: Sendable, Equatable {
     return first...last
   }
 
+  /// The turns holding any of `rows`: those with a find match, for the rail to mark.
+  public func turns(containing rows: Set<String>) -> Set<Int> {
+    Set(rows.compactMap { turnByRow[$0] })
+  }
+
   /// Each turn's span down a column `height` tall, top to bottom: `minimum` each, and what is
   /// left shared by weight. Too many turns for their minimum share the column equally.
   public func layout(height: Double, minimum: Double) -> [Range<Double>] {

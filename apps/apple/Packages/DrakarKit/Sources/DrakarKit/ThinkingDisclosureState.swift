@@ -34,6 +34,13 @@ public struct ThinkingDisclosureState: Sendable, Equatable {
     fallback = expanded
   }
 
+  /// Opens block `id` alone, as a find stepping to a match in it does: the blocks below stay
+  /// as they were.
+  public mutating func open(_ id: String) {
+    guard !isExpanded(id) else { return }
+    pinned[id] = true
+  }
+
   public mutating func setAll(expanded: Bool) {
     pinned = [:]
     fallback = expanded
