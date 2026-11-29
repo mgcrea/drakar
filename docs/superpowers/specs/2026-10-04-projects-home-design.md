@@ -40,9 +40,11 @@ wants.
   `ProjectPath.normalize` writes them, with the date each was added. Stored in
   `UserDefaults` under `drakar.projects` as JSON; app-wide, not scene storage, so every
   window sees the same list.
-- **A folder is tracked** when it is added from home (Add Project…, or a drop of a folder
-  on the list, which track without opening), when it is opened with Open Project… (⌘O), when it is opened in a project window by any route, and when a
-  suggestion is accepted. Every project window open at the first launch with this code is
+- **A folder is tracked** when it is opened, by any route: Open Folder… on home or in the
+  File menu (⌘O), a folder dropped on home, a Recent Folders row's Open, or a project
+  window opening it. There is no separate "add": opening is the one verb, as in VS Code.
+  On home, one folder picked or dropped opens in that window; several are tracked and home
+  stays. Every project window open at the first launch with this code is
   tracked then, so nothing the person had open disappears from home.
 - **Removing** a project untracks it and nothing else: its files, transcripts and any open
   window stay. A removed project that is opened again is tracked again.
@@ -104,7 +106,7 @@ not on every transcript write, so a row does not move under the pointer.
 ### Suggested folders
 
 Below the projects, a "Recent Folders" section: folders with a session in the last 30 days
-that no tracked project owns, each with Add. A folder is suggested as its git top level
+that no tracked project owns, each with Open, which opens it in that window. A folder is suggested as its git top level
 (after the worktree mapping), or as the session's `cwd` when it is not in a repo, so a
 session in `foo/apps/apple` suggests `foo`. Temporary folders (`/private/tmp`,
 `/private/var/folders`, `TMPDIR`) are never suggested. At most 8, then Show All. Hide
@@ -120,7 +122,7 @@ as phase 5's picker does now.
 
 ### Empty
 
-No tracked projects and no suggestions: "Add a project to start", with Add Project….
+No tracked projects and no suggestions: "Open a folder to start", with Open Folder….
 
 ## Tabs, windows and commands
 
@@ -130,7 +132,7 @@ No tracked projects and no suggestions: "Add a project to start", with Add Proje
 | New Tab | ⌘T | Home, in a new tab of this window | Home, in a new tab of this window |
 | New Window | ⇧⌘N | A home window | A home window |
 | Close Project | ⇧⌘H, and the Projects button in project windows | Disabled | Asks what a close asks, stops the sessions, and shows home in this window |
-| Open Project… | ⌘O | Tracks the folder and opens it in a new tab | The same |
+| Open Folder… | ⌘O | Tracks the folder and opens it in a new tab | The same |
 
 A new tab is a new window of the same `WindowGroup`, merged into the key window's tab group.
 The tab bar's own **+** does the same, since a window opened with no value already shows

@@ -78,7 +78,7 @@ struct DrakarApp: App {
 
 /// File > New Project Tab (⌥⌘T) and New Window (⇧⌘N) open home. Reopen Closed Tab (⇧⌘T,
 /// VS Code's and the browsers' key) brings back the session tab closed last in this window.
-/// Open Project… (⌘O) tracks a folder and opens it in a new tab; New Session on Runner…
+/// Open Folder… (⌘O) opens a folder as a project in a new tab, putting it on home's list; New Session on Runner…
 /// starts one in a folder of the runner set up; Close Project (⇧⌘H) goes back to home in
 /// this window.
 private struct NewWindowCommand: View {
@@ -100,7 +100,7 @@ private struct NewWindowCommand: View {
       .keyboardShortcut("t", modifiers: [.command, .shift])
       .disabled(project?.closedTabs.isEmpty != false)
     Divider()
-    Button("Open Project…") { openProject() }
+    Button("Open Folder…") { openFolder() }
       .keyboardShortcut("o")
     Button("New Session on Runner…") {
       WindowTabs.openWindow = WindowTabs.openWindow ?? openWindow
@@ -112,7 +112,7 @@ private struct NewWindowCommand: View {
       .disabled(closeProject == nil)
   }
 
-  private func openProject() {
+  private func openFolder() {
     let panel = NSOpenPanel()
     panel.canChooseDirectories = true
     panel.canChooseFiles = false
