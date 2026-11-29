@@ -762,18 +762,24 @@ nonisolated enum Changelog {
             ]),
           Entry(
             ordinal: 5,
+            headline: "An agent that ends a session over the MCP server can close its tab too.",
+            body: [
+              "`drakar_end_session` takes `close_tab`, which closes the tab as Close Tab does, so a session an agent started and is done with leaves your tabs and is listed with the ended ones; ⇧⌘T brings it back. A tab holding a message you typed and have not sent is never closed that way. A session ended but still in its tab is now listed with the state `ended`, where it read `idle` before.",
+            ]),
+          Entry(
+            ordinal: 6,
             headline: "Grok Build and Antigravity sessions show when they last worked.",
             body: [
               "Their rows in the sidebar and over the MCP server had no last-activity time until reopened; they now take it when a turn ends. A reopened Codex row also keeps the newer of its two dates rather than the one read when it was restored.",
             ]),
           Entry(
-            ordinal: 6,
+            ordinal: 7,
             headline: "Settings › Models is now Settings › Agents.",
             body: [
               "It holds everything about the agents, so New Sessions Run and Allow Bypass Permissions move there from General, above each agent's command, version, account, model, effort and mode.",
             ]),
           Entry(
-            ordinal: 7,
+            ordinal: 8,
             headline: "The context gauges turn amber from 50 %, or the share you choose.",
             body: [
               "The ring in the composer, the sidebar's gauge and the inspector's bar used to wait for 75 %. Pick 50, 60, 70, 75 or 80 % in Settings › Appearance; red still starts at 90 %.",

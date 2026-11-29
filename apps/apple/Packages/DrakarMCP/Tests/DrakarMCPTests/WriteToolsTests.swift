@@ -230,6 +230,16 @@ struct WriteToolsTests {
     #expect(source.calls == ["interrupt \(Self.id)", "end \(Self.id)"])
   }
 
+  @Test("close_tab reaches the source and the answer says the tab closed")
+  func endClosingTab() async {
+    live()
+    let result = await call(
+      "drakar_end_session", ["session": .string(Self.id), "close_tab": .bool(true)])
+    #expect(result.structuredContent == ["ok": true])
+    #expect(result.text == "Ended \(Self.id) and closed its tab.")
+    #expect(source.calls == ["end \(Self.id) closing tab"])
+  }
+
   @Test("A source's refusal reaches the caller as a tool error")
   func writeErrorSurfaces() async {
     live()

@@ -48,7 +48,7 @@ extension Tools {
           + "once the session has an id, with its row as drakar_list_sessions gives it. "
           + "drakar_list_projects lists the folders and the runner. To hand it work and get "
           + "the answer, call drakar_wait with until turn_end on its id, which gives its reply, "
-          + "and end it with drakar_end_session once you are done with it.",
+          + "and end it with drakar_end_session, close_tab true, once you are done with it.",
         properties: [
           "folder": [
             "type": "string",
@@ -159,18 +159,28 @@ extension Tools {
       MCPTool(
         name: "drakar_end_session",
         description:
-          "End a session, as End Session does: its process stops and its row stays, and a "
-          + "later drakar_send_message resumes it (a runner session starts anew). A runner "
-          + "session ends on the runner. Refused for a session held by another Drakar or "
-          + "running elsewhere.",
-        properties: ["session": sessionArgument],
+          "End a session, as End Session does: its process stops and its tab stays, listed "
+          + "as ended, and a later drakar_send_message resumes it (a runner session starts "
+          + "anew). With close_tab its tab closes too, as Close Tab does, and it is listed with "
+          + "the ended sessions. A runner session ends on the runner. Refused for a session "
+          + "held by another Drakar or running elsewhere, and with close_tab for a tab holding "
+          + "a message the person typed and has not sent.",
+        properties: [
+          "session": sessionArgument,
+          "close_tab": [
+            "type": "boolean", "default": false,
+            "description":
+              "Close its tab too: for a session you started and are done with, out of the person's tabs.",
+          ],
+        ],
         required: ["session"],
         gate: .requiresWrites,
         annotations: .mutating(destructive: true, idempotent: true))
     ) { arguments in
       let id = try await Arguments.session(arguments["session"], in: source)
-      try await source.end(id)
-      return .answer("Ended \(id).", ["ok": true])
+      let closeTab = try Arguments.bool(arguments["close_tab"], name: "close_tab") ?? false
+      try await source.end(id, closingTab: closeTab)
+      return .answer(closeTab ? "Ended \(id) and closed its tab." : "Ended \(id).", ["ok": true])
     }
   }
 
@@ -380,6 +390,12 @@ extension Tools {
       guard case .permission(_, let request) = item else {
         throw SessionError(
           "Request \(requestID) is an MCP server's form: use drakar_answer_question.")
+      }
+      // Trust lets a folder's hooks and MCP servers run: the person decides it, in Drakar.
+      guard !request.isFolderTrust else {
+        throw SessionError(
+          "Request \(requestID) asks the person to trust a folder for Grok. Only they can "
+            + "answer it, in Drakar's window.")
       }
       let decision = try PermissionAnswer.decision(
         for: request, verdict: verdict, message: message, interrupt: interrupt, always: always)

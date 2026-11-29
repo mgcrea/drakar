@@ -93,8 +93,8 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
     try await interruptOnMain(id)
   }
 
-  func end(_ id: String) async throws {
-    try await endOnMain(id)
+  func end(_ id: String, closingTab: Bool) async throws {
+    try await endOnMain(id, closingTab: closingTab)
   }
 
   func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision)
@@ -273,11 +273,19 @@ extension SessionMCPSource {
     session.interrupt(keepingQueued: true)
   }
 
-  /// End Session: the process stops, the row stays.
-  @MainActor private func endOnMain(_ id: String) async throws {
+  /// End Session: the process stops, the row stays unless `closingTab`.
+  @MainActor private func endOnMain(_ id: String, closingTab: Bool) async throws {
     let (project, item) = try await target(of: id, resumingEnded: false)
     if let refusal = heldRefusal(item, in: project) { throw SessionError(refusal) }
+    // Checked before anything ends, so a refusal leaves the session as it was. Ended first,
+    // nothing else closing would ask about remains: no turn is left to stop.
+    if closingTab, project.hasUnsent(item) {
+      throw SessionError(
+        "\(Self.shownTitle(of: item)) has a message typed and not sent in its tab: close it "
+          + "in Drakar, or end it without close_tab.")
+    }
     project.end(item)
+    if closingTab { project.closeTab(item) }
   }
 
   // Each answer reads the request again now, by its raw id and what it asks: the person may

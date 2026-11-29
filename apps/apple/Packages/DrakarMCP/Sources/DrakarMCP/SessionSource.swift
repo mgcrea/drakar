@@ -234,7 +234,10 @@ public protocol SessionSource: Sendable {
   func start(_ request: StartRequest) async throws -> String
   func send(to id: String, text: String) async throws -> SendOutcome
   func interrupt(_ id: String) async throws
-  func end(_ id: String) async throws
+  /// `closingTab`: its tab closes too, as Close Tab closes it, so the session is listed as
+  /// ended rather than staying open in its window. Refused, nothing ended, for a tab holding
+  /// a message typed and not sent.
+  func end(_ id: String, closingTab: Bool) async throws
   /// Answers the request `requestID.raw` names, refused as no longer waiting unless it still
   /// asks what the caller read (`RequestID.names`).
   func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision)

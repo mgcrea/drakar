@@ -53,10 +53,13 @@ extension SessionMCPSource {
   }
 
   /// A window's session folded into the one vocabulary: a connection lost or a process out
-  /// of reach before what the transcript says, then waiting on the person, then a turn.
+  /// of reach before what the transcript says, then no process at all, then waiting on the
+  /// person, then a turn. Ended is a started session with no process that none is being
+  /// taken back for: End Session's tab, or one shown from its history until its next prompt.
   static func state(of session: AgentSession) -> SessionState {
     if session.isReconnecting { return .reconnecting }
     if session.isOutOfReach || session.isGoneOnRunner { return .unreachable }
+    if session.isStarted, !session.isProcessRunning, !session.waitsForHost { return .ended }
     if session.status.isWaitingOnPerson { return .waiting }
     if session.status.isWorking { return .working }
     return .idle

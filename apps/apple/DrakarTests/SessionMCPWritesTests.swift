@@ -353,7 +353,7 @@ struct SessionMCPWritesTests {
       try await source.interrupt("s-old")
     }
     await #expect(throws: SessionError("s-old has ended. drakar_send_message resumes it.")) {
-      try await source.end("s-old")
+      try await source.end("s-old", closingTab: false)
     }
     await #expect(throws: SessionError("Open a Drakar window once, then try again.")) {
       _ = try await source.send(to: "s-old", text: "Again")
@@ -362,7 +362,7 @@ struct SessionMCPWritesTests {
       _ = try await source.send(to: "s-else", text: "Hi")
     }
     await #expect(throws: SessionError("s-else runs in a terminal; Drakar only follows it.")) {
-      try await source.end("s-else")
+      try await source.end("s-else", closingTab: false)
     }
   }
 
@@ -503,12 +503,58 @@ struct SessionMCPWritesTests {
       $0.transcript.turnEnd != nil
     }
 
-    try await source(open).end("s-end")
+    try await source(open).end("s-end", closingTab: false)
 
     #expect(project.sessions.contains { $0 === item })
     #expect(item.session.isProcessRunning == false)
+    let row = await source(open).sessions(includeEnded: false, endedLimit: 0)
+      .first { $0.id == "s-end" }
+    #expect(row?.place == .window)
+    #expect(row?.state == .ended)
     await #expect(throws: SessionError("Build it has no turn running.")) {
       try await source(open).interrupt("s-end")
     }
+  }
+
+  /// With `closingTab` the row goes too, as Close Tab takes it, and ⇧⌘T can bring it back.
+  @Test func endClosingTabClosesIt() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let (item, _) = try await session("s-close", Self.done, in: project) {
+      $0.transcript.turnEnd != nil
+    }
+
+    try await source(open).end("s-close", closingTab: true)
+
+    #expect(!project.sessions.contains { $0 === item })
+    #expect(item.session.isProcessRunning == false)
+    #expect(project.closedTabs.map(\.sessionID) == ["s-close"])
+  }
+
+  /// A tab holding a message the person typed is not closed from here, nor its session
+  /// ended: the call is refused whole.
+  @Test func endClosingTabRefusedOverADraft() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let (item, _) = try await session("s-draft", Self.done, in: project) {
+      $0.transcript.turnEnd != nil
+    }
+    item.draft = "Half a thought"
+
+    await #expect(
+      throws: SessionError(
+        "Build it has a message typed and not sent in its tab: close it in Drakar, or end it "
+          + "without close_tab.")
+    ) {
+      try await source(open).end("s-draft", closingTab: true)
+    }
+    #expect(project.sessions.contains { $0 === item })
+    #expect(item.session.isProcessRunning)
   }
 }

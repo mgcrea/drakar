@@ -79,8 +79,9 @@ public enum Tools {
           + "background, elsewhere), followedOnly (Drakar only follows it: another app or "
           + "Drakar holds it, heldBy says which), readOnly (it writes nothing in its folder: a "
           + "reviewer, or started read_only) and heldBy. An idle session with waitingFor set "
-          + "ended its turn asking or offering something. With include_ended, recently ended "
-          + "sessions follow, newest first.",
+          + "ended its turn asking or offering something. A window's tab whose process was "
+          + "ended stays listed, with state ended, until its tab closes. With include_ended, "
+          + "recently ended sessions follow, newest first.",
         properties: [
           "folder": [
             "type": "string",

@@ -82,7 +82,7 @@ private nonisolated struct NoSessions: SessionSource {
   func start(_ request: StartRequest) async throws -> String { "" }
   func send(to id: String, text: String) async throws -> SendOutcome { .sent }
   func interrupt(_ id: String) async throws {}
-  func end(_ id: String) async throws {}
+  func end(_ id: String, closingTab: Bool) async throws {}
   func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision) async throws {}
   func answer(_ id: String, requestID: RequestID, with answer: ElicitationAnswer) async throws {}
 }

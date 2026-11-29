@@ -168,8 +168,8 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
     try record("interrupt \(id)") {}
   }
 
-  func end(_ id: String) async throws {
-    try record("end \(id)") {}
+  func end(_ id: String, closingTab: Bool) async throws {
+    try record(closingTab ? "end \(id) closing tab" : "end \(id)") {}
   }
 
   func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision)
