@@ -143,6 +143,7 @@ extension SessionMCPSource {
       blank.flatMap { agent == nil || $0.session.agent == agent ? $0 : nil }
       ?? project.newSession(agent: agent, select: false)
     guard item.session.canSend else { throw SessionError(sendRefusal(item, in: project)) }
+    if request.readOnly { item.session.startsReadOnly(readsUnasked: request.readsUnasked) }
     if let model = request.model { item.session.setModel(model) }
     project.forAgent { item.session.send(request.prompt) }
     return try await sessionID(
@@ -452,7 +453,7 @@ extension SessionMCPSource {
   /// app runs it and this window only follows it. Nil for a row of the window's own.
   @MainActor private func heldRefusal(_ item: ProjectSession, in project: Project) -> String? {
     let row = windowRow(item, in: project, summary: item.sessionID.flatMap { summariesByID()[$0] })
-    guard row.readOnly else { return nil }
+    guard row.followedOnly else { return nil }
     let title = Self.shownTitle(of: item)
     let holder = row.heldBy ?? "another app"
     if item.session.heldElsewhere != nil {

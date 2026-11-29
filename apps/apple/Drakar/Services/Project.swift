@@ -322,12 +322,13 @@ final class ProjectSession: Identifiable {
       accountModelID: accountModel, messageModelID: status.contextModelID)
   }
 
-  /// When a Codex session's rollout file was last written, as of the last read: a Codex
-  /// row has no `preview`, which only Claude's transcripts give.
-  var rolloutModified: Date?
+  /// The last activity this window saw itself, for an agent whose files nothing watches: a
+  /// Codex rollout file's date, or when a Grok Build or Antigravity turn ended.
+  var activityDate: Date?
 
-  /// When the transcript was last written: the session's last activity, from the file.
-  var lastActivity: Date? { preview?.modified ?? rolloutModified }
+  /// The session's last activity: the newer of its summary's date (Claude Code's watched
+  /// transcript, or what a restored row read once) and `activityDate`.
+  var lastActivity: Date? { [preview?.modified, activityDate].compactMap { $0 }.max() }
 
   /// Why the row stopped, for its second line: the failure, or "Stopped, exit 1".
   var stopReason: String? {
@@ -3030,7 +3031,7 @@ final class Project {
     fanOutFinished(item)
     if autoCloseIfNeeded(item) { return }
     if item.id != selectedID { item.isUnread = true }
-    readRolloutDate(item)
+    noteActivity(item)
     Attention.shared.turnEnded(item, in: self)
   }
 
@@ -3109,7 +3110,7 @@ final class Project {
   private func readPreview(_ item: ProjectSession) {
     guard let target = item.session.resuming else { return }
     let kind = target.agentKind
-    if kind == .codex { readRolloutDate(item) }
+    if kind == .codex { noteActivity(item) }
     let (id, provider, file, home, account) = (
       target.sessionID, kind.rawValue, target.file, target.account.directory, target.account
     )
@@ -3128,10 +3129,18 @@ final class Project {
     }
   }
 
-  /// A Codex row's last activity, off the main thread: its rollout file's date, as a Claude
-  /// row's comes with its transcript's summary. Nothing watches Codex's files, so it is read
-  /// again when a turn ends, by which point Codex has written the turn.
-  private func readRolloutDate(_ item: ProjectSession) {
+  /// A row's last activity where nothing watches the agent's files, as a Claude row's comes
+  /// with its transcript's summary: a Codex rollout file's date, read off the main thread, and
+  /// for Grok Build and Antigravity, whose metadata can lag the turn, the moment it ended.
+  /// Read again when a turn ends, by which point Codex has written the turn.
+  private func noteActivity(_ item: ProjectSession) {
+    switch item.session.agent {
+    case .claude: return
+    case .grok, .agy:
+      if item.session.sessionID != nil { item.activityDate = .now }
+      return
+    case .codex: break
+    }
     guard let target = item.session.savedTarget ?? item.session.resuming,
       target.agentKind == .codex, !target.file.isEmpty
     else { return }
@@ -3140,7 +3149,7 @@ final class Project {
       let date = await Task.detached {
         try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
       }.value
-      item?.rolloutModified = date
+      item?.activityDate = date
     }
   }
 }

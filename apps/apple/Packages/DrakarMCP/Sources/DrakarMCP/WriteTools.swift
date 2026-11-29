@@ -30,6 +30,13 @@ extension Tools {
     addAnswerPermission(to: &table, source: source)
   }
 
+  /// `drakar_start_session`'s `read_only`, out of the literal to keep it quick to type-check.
+  private static let readOnlyHelp =
+    "Start it as a reviewer: it reads the folder and writes nothing in it. Its reads go "
+    + "unasked while Let agents answer permission prompts is on, and Claude Code and Codex "
+    + "then ask nothing; Grok Build and Antigravity still ask before running a command. "
+    + "Left out, it may edit files and asks as the agent's mode says. Not on the runner."
+
   private static func addStartSession(to table: inout ToolTable, source: some SessionSource) {
     table.add(
       MCPTool(
@@ -39,7 +46,9 @@ extension Tools {
           + "folder's project window without taking the keyboard: a window already open gets "
           + "a tab it does not switch to, and a window opened for it stays behind. Returns "
           + "once the session has an id, with its row as drakar_list_sessions gives it. "
-          + "drakar_list_projects lists the folders and the runner.",
+          + "drakar_list_projects lists the folders and the runner. To hand it work and get "
+          + "the answer, call drakar_wait with until turn_end on its id, which gives its reply, "
+          + "and end it with drakar_end_session once you are done with it.",
         properties: [
           "folder": [
             "type": "string",
@@ -61,6 +70,7 @@ extension Tools {
           "model": [
             "type": "string", "description": "The model to run; left out, the agent's default.",
           ],
+          "read_only": ["type": "boolean", "description": .string(readOnlyHelp)],
         ],
         required: ["folder", "prompt"],
         gate: .requiresWrites,
@@ -80,10 +90,18 @@ extension Tools {
           "A runner's sessions are Claude Code's: leave agent out or pass \"claude\".")
       }
       let model = try Arguments.string(arguments["model"], name: "model")
+      let readOnly = try Arguments.bool(arguments["read_only"], name: "read_only") ?? false
+      if runner != nil, readOnly {
+        throw SessionError("A runner's session can't be read-only: leave read_only out.")
+      }
       if let refusal = await source.workRefusal() { throw SessionError(refusal) }
 
+      // Unasked reads give a caller nothing it could not take by answering the prompts.
+      let readsUnasked = readOnly ? await source.permissionsAllowed() : false
       let id = try await source.start(
-        StartRequest(folder: folder, runner: runner, prompt: prompt, agent: agent, model: model))
+        StartRequest(
+          folder: folder, runner: runner, prompt: prompt, agent: agent, model: model,
+          readOnly: readOnly, readsUnasked: readsUnasked))
       // Started and gone again before it could be read: the id is still the answer.
       let session = await source.detail(of: id).map { Encoding.row($0.row) } ?? ["id": .string(id)]
       return .answer("Started \(id) in \(folder).", ["session": session])

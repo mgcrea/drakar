@@ -36,6 +36,10 @@ public struct SessionRow: Sendable, Equatable {
   public var contextLimit: Int?
   public var lastActivity: Date?
   public var place: SessionPlace
+  /// Drakar only follows it: another app runs it, or another Drakar holds its process. Nothing
+  /// is sent to it from here.
+  public var followedOnly: Bool
+  /// It reads and writes nothing in its folder: a reviewer, or a session started read-only.
   public var readOnly: Bool
   public var heldBy: String?
 
@@ -43,7 +47,8 @@ public struct SessionRow: Sendable, Equatable {
     id: String, title: String? = nil, agent: Agent, folder: String, runner: String? = nil,
     state: SessionState, waitingFor: String? = nil, model: String? = nil,
     contextUsed: Int? = nil, contextLimit: Int? = nil, lastActivity: Date? = nil,
-    place: SessionPlace, readOnly: Bool = false, heldBy: String? = nil
+    place: SessionPlace, followedOnly: Bool = false, readOnly: Bool = false,
+    heldBy: String? = nil
   ) {
     self.id = id
     self.title = title
@@ -57,6 +62,7 @@ public struct SessionRow: Sendable, Equatable {
     self.contextLimit = contextLimit
     self.lastActivity = lastActivity
     self.place = place
+    self.followedOnly = followedOnly
     self.readOnly = readOnly
     self.heldBy = heldBy
   }
@@ -165,16 +171,24 @@ public struct StartRequest: Sendable, Equatable {
   /// Nil for the agent Drakar would pick.
   public var agent: Agent?
   public var model: String?
+  /// It reads and writes nothing in the folder, as a reviewer does.
+  public var readOnly: Bool
+  /// A read-only session's reads go unasked, as a reviewer's from a session in Bypass do:
+  /// set by the tool only while agents may answer permission prompts, which could allow them
+  /// anyway. Ignored unless `readOnly`.
+  public var readsUnasked: Bool
 
   public init(
     folder: String, runner: String? = nil, prompt: String, agent: Agent? = nil,
-    model: String? = nil
+    model: String? = nil, readOnly: Bool = false, readsUnasked: Bool = false
   ) {
     self.folder = folder
     self.runner = runner
     self.prompt = prompt
     self.agent = agent
     self.model = model
+    self.readOnly = readOnly
+    self.readsUnasked = readsUnasked
   }
 }
 

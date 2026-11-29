@@ -179,13 +179,9 @@ extension Project {
     // The previous review's tab goes, unless closing it would lose something.
     if let previous = reviewer(of: item), closeAsk(for: previous) == nil { closeTab(previous) }
     let reviewerSession = AgentSession(folder: session.folder, agent: agent)
-    reviewerSession.readsOnly = true
-    // It asks no more than the session it reviews: from one in Bypass, Claude Code runs in
-    // Bypass inside its sandbox, and Grok Build's and Antigravity's reads go unasked.
-    reviewerSession.reviewerBypass = PermissionMode(rawValue: session.shownMode) == .bypass
-    // Both agents' read-only mode for Grok and Antigravity; Claude Code's sandbox and denied
-    // tools and Codex's sandbox do the rest (`AgentStart.readsOnly`).
-    reviewerSession.setMode(agent == .grok || agent == .agy ? .plan : .ask)
+    // It asks no more than the session it reviews.
+    reviewerSession.startsReadOnly(
+      readsUnasked: PermissionMode(rawValue: session.shownMode) == .bypass)
     reviewerSession.rename(
       to: String(localized: "Review · \(title ?? String(localized: "New session"))"))
     let reviewer = make(reviewerSession)

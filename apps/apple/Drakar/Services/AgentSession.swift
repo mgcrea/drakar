@@ -184,6 +184,18 @@ final class AgentSession {
   /// A reviewer started from a session in Bypass: it asks no more than its read-only footing
   /// needs, while Settings allows Bypass (`AgentStart.reviewerBypass`).
   var reviewerBypass = false
+
+  /// Sets a session not started yet to read and write nothing, a reviewer's footing, its reads
+  /// unasked when `readsUnasked` (Claude Code in Bypass inside its sandbox, Grok Build's and
+  /// Antigravity's reads), as a review from a session in Bypass or an agent allowed to answer
+  /// permission prompts asks. Grok Build and Antigravity take their own read-only mode, plan;
+  /// Claude Code's sandbox and denied tools and Codex's sandbox do the rest
+  /// (`AgentStart.readsOnly`).
+  func startsReadOnly(readsUnasked: Bool) {
+    readsOnly = true
+    reviewerBypass = readsUnasked
+    setMode(agent == .grok || agent == .agy ? .plan : .ask)
+  }
   /// The mode the process last reported: `system/init`, a `status` line, a confirmed
   /// change. Nil without a process.
   private(set) var permissionMode: String?

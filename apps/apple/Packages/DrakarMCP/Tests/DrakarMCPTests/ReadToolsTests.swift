@@ -128,7 +128,7 @@ struct ReadToolsTests {
       id: "aaaaaaaa-1", title: "Fix the build", agent: .codex, folder: "/Users/me/app",
       runner: "eva", state: .waiting, waitingFor: "Bash", model: "gpt-5", contextUsed: 1200,
       contextLimit: 200_000, lastActivity: Date(timeIntervalSince1970: 0), place: .elsewhere,
-      readOnly: true, heldBy: "Terminal")
+      followedOnly: true, heldBy: "Terminal")
     let encoded = Encoding.row(row)
     #expect(encoded["id"] == "aaaaaaaa-1")
     #expect(encoded["title"] == "Fix the build")
@@ -141,7 +141,8 @@ struct ReadToolsTests {
     #expect(encoded["context"] == ["used": 1200, "limit": 200_000])
     #expect(encoded["lastActivity"] == "1970-01-01T00:00:00Z")
     #expect(encoded["where"] == "elsewhere")
-    #expect(encoded["readOnly"] == true)
+    #expect(encoded["followedOnly"] == true)
+    #expect(encoded["readOnly"] == false)
     #expect(encoded["heldBy"] == "Terminal")
 
     let bare = Encoding.row(Self.row("bbbbbbbb-1"))

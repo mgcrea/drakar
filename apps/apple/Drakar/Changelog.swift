@@ -727,6 +727,18 @@ nonisolated enum Changelog {
         entries: [
           Entry(
             ordinal: 0,
+            headline: "Find with ⌘F, as in VS Code.",
+            body: [
+              "⌘F searches whatever has the keys. In the editor, a find box opens over the file's top-right corner and marks every match as you type, the current one stronger, with ticks down the edge for the rest of the file. It has Match Case, Whole Word and Regular Expression switches, a count (\"3 of 12\"), and ⌘G and ⇧⌘G (or Return and ⇧Return) to step through. ⌥⌘F opens it with a replace row: Replace, or Replace All as one step of Undo, with `$1` filled in from a regular expression. From the composer, the tabs or the transcript itself, ⌘F searches the session's transcript: prompts, replies, thinking, and what tool calls ran and returned, including in cards that are closed. Stepping to a match scrolls there and opens the card or the thinking block it is in, and the timeline rail marks the turns with matches. ⌘E searches for the selection, and the query is shared with the system's find pasteboard, so it carries over to and from Safari or Xcode. Esc closes the box.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "Hand work to another agent over Drakar's MCP server.",
+            body: [
+              "An agent can now start a read-only session at another agent with `drakar_start_session`'s `read_only`, set up as a reviewer is: it reads the folder and writes nothing. While Let agents answer permission prompts is on, its reads go unasked, since the calling agent could allow them anyway. `drakar_wait` with `turn_end` now gives what each session's turn said last, as `reply`, so a hand-off is a start and a wait. Rows name a session Drakar only follows `followedOnly`, and `readOnly` now means a session that writes nothing.",
+            ]),
+          Entry(
+            ordinal: 2,
             headline: "Sync settings with iCloud.",
             body: [
               "Turn it on in Settings › General and each agent's default model, mode and effort, the reviewer, your shortcuts, the colours, the transcript's and Attention's switches, idle compaction and the terminal settings follow you to every Mac signed in to your iCloud account. Projects, folders, accounts, the `claude` path, Bypass, the MCP server, keep-awake and the runner stay on each Mac. The first time, a Mac takes the settings already in iCloud and adds its own for the rest. To reach iCloud, the app now carries three entitlements (its identifier, its team and its iCloud key-value store) where it carried none; the session host still carries none.",
@@ -737,16 +749,28 @@ nonisolated enum Changelog {
         lead: [],
         entries: [
           Entry(
-            ordinal: 1,
+            ordinal: 3,
             headline: "The inspector's tabs are now Session, Skills and Connectors.",
             body: [
               "Skills and MCP servers each get a tab of their own, with their own filter, in place of the split Skills & MCP tab, and MCP servers are called connectors. Hover a connector to reconnect it: in a running session, it connects again there; otherwise Drakar checks it again as a new session would connect it. Permission rules moved out of the inspector to a sheet, Session › Permission Rules…, which lists, adds and removes them as the Rules tab did.",
             ]),
           Entry(
-            ordinal: 2,
+            ordinal: 4,
+            headline: "Grok Build and Antigravity sessions show when they last worked.",
+            body: [
+              "Their rows in the sidebar and over the MCP server had no last-activity time until reopened; they now take it when a turn ends. A reopened Codex row also keeps the newer of its two dates rather than the one read when it was restored.",
+            ]),
+          Entry(
+            ordinal: 5,
             headline: "Settings › Models is now Settings › Agents.",
             body: [
               "It holds everything about the agents, so New Sessions Run and Allow Bypass Permissions move there from General, above each agent's command, version, account, model, effort and mode.",
+            ]),
+          Entry(
+            ordinal: 6,
+            headline: "The context gauges turn amber from 50 %, or the share you choose.",
+            body: [
+              "The ring in the composer, the sidebar's gauge and the inspector's bar used to wait for 75 %. Pick 50, 60, 70, 75 or 80 % in Settings › Appearance; red still starts at 90 %.",
             ]),
         ]),
     ])

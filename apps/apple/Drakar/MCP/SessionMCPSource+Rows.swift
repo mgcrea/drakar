@@ -27,7 +27,8 @@ extension SessionMCPSource {
       state: Self.state(of: session), waitingFor: item.waitingFor ?? item.closingAsk?.text,
       model: session.runningModel ?? item.preview?.modelID, contextUsed: gauge?.used,
       contextLimit: gauge?.window.limit, lastActivity: item.lastActivity, place: .window,
-      readOnly: session.isReadOnly || session.heldElsewhere != nil)
+      followedOnly: session.isReadOnly || session.heldElsewhere != nil,
+      readOnly: session.readsOnly)
     if session.heldElsewhere != nil {
       row.heldBy = session.belongsTo ?? "another Drakar window"
     } else if session.isReadOnly {
@@ -159,7 +160,8 @@ extension SessionMCPSource {
         waitingFor: state == .waiting ? live?.waitingFor : nil,
         model: meta.modelPick ?? summary?.modelID, contextUsed: gauge?.used,
         contextLimit: gauge?.window.limit,
-        lastActivity: live?.updatedAt ?? summary?.modified, place: .background)
+        lastActivity: live?.updatedAt ?? summary?.modified, place: .background,
+        readOnly: meta.start.readsOnly == true)
       rows.append(Background(row: row, meta: meta, hostID: process.id))
     }
     return rows
@@ -174,7 +176,7 @@ extension SessionMCPSource {
     row.state = Self.state(of: summary.live)
     row.waitingFor = level(of: summary, dismissed: dismissed)?.wants(of: summary)
     row.lastActivity = summary.live?.updatedAt.map { max($0, summary.modified) } ?? summary.modified
-    row.readOnly = true
+    row.followedOnly = true
     row.heldBy = monitor.host(of: summary)
     return row
   }

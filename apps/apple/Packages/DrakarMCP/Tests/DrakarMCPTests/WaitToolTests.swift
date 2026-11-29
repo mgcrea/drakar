@@ -55,6 +55,46 @@ struct WaitToolTests {
     #expect(result.structuredContent?["timedOut"] == true)
   }
 
+  @Test("turn_end gives what the turn said last; a transcript that can't be read, null")
+  func waitTurnEndReply() async throws {
+    source.transcripts = [
+      Self.a: Transcript.history(
+        lines: [
+          #"{"type":"user","message":{"role":"user","content":"Old"}}"#,
+          #"{"type":"assistant","message":{"id":"m0","content":[{"type":"text","text":"Old answer."}]}}"#,
+          #"{"type":"user","message":{"role":"user","content":"Check it"}}"#,
+          #"{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"Reading."}]}}"#,
+          #"{"type":"assistant","message":{"id":"m2","stop_reason":"end_turn","content":[{"type":"text","text":"It holds."}]}}"#,
+        ].map { Data($0.utf8) })
+    ]
+    source.sessions = [Self.row(Self.a, .working), Self.row(Self.b, .working)]
+    source.liveThen = [[Self.row(Self.a, .idle), Self.row(Self.b, .idle)]]
+    let result = await wait(["until": "turn_end", "timeout_seconds": 5])
+    #expect(result.structuredContent?["moved"]?[0]?["reply"] == "It holds.")
+    #expect(result.structuredContent?["moved"]?[0]?["replyTruncated"] == nil)
+    #expect(result.structuredContent?["moved"]?[1]?["reply"] == .null)
+  }
+
+  @Test("A turn that said nothing since its prompt has no reply")
+  func replyNeedsTextSincePrompt() {
+    let transcript = Transcript.history(
+      lines: [
+        #"{"type":"user","message":{"role":"user","content":"Old"}}"#,
+        #"{"type":"assistant","message":{"id":"m0","content":[{"type":"text","text":"Old answer."}]}}"#,
+        #"{"type":"user","message":{"role":"user","content":"Again"}}"#,
+      ].map { Data($0.utf8) })
+    #expect(TranscriptEncoding.reply(transcript) == nil)
+    #expect(TranscriptEncoding.reply(Transcript()) == nil)
+  }
+
+  @Test("change and attention carry no reply")
+  func onlyTurnEndReplies() async throws {
+    source.sessions = [Self.row(Self.a, .working)]
+    source.liveThen = [[Self.row(Self.a, .idle)]]
+    let result = await wait(["until": "change", "timeout_seconds": 5])
+    #expect(result.structuredContent?["moved"]?[0]?["reply"] == nil)
+  }
+
   @Test("With nothing moving, the wait times out")
   func waitTimesOut() async throws {
     source.sessions = [Self.row(Self.a, .working)]

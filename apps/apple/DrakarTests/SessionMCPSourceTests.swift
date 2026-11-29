@@ -111,6 +111,7 @@ struct SessionMCPSourceTests {
     #expect(row.folder == ProjectPath.normalize(project.folder))
     #expect(row.runner == nil)
     #expect(row.title == "Build it")
+    #expect(row.followedOnly == false)
     #expect(row.readOnly == false)
     #expect(row.waitingFor == nil)
   }
@@ -271,7 +272,7 @@ struct SessionMCPSourceTests {
     #expect(live.map(\.id) == ["s-else"])
     #expect(live.first?.place == .elsewhere)
     #expect(live.first?.state == .waiting)
-    #expect(live.first?.readOnly == true)
+    #expect(live.first?.followedOnly == true)
     #expect(live.first?.heldBy == "a terminal")
     #expect(live.first?.waitingFor == "permission prompt")
     #expect(live.first?.folder == "/w/drakar")
@@ -334,7 +335,8 @@ struct SessionMCPSourceTests {
     #expect(rows.map(\.id) == ["s-term"])
     let row = try #require(rows.first)
     #expect(row.place == .elsewhere)
-    #expect(row.readOnly)
+    #expect(row.followedOnly)
+    #expect(!row.readOnly)
     #expect(row.heldBy == "a terminal")
     #expect(row.state == .working)
   }

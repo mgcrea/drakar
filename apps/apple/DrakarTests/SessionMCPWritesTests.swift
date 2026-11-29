@@ -132,6 +132,31 @@ struct SessionMCPWritesTests {
     #expect(started.session.status.firstPrompt == "Write the tests")
   }
 
+  /// A read-only start sets the new session up as a reviewer is, its reads unasked only when
+  /// the request says so.
+  @Test func startReadOnlyIsAReviewersFooting() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    project.newSession(agent: .claude)
+    project.executableOverride = try fake([Self.initLine("s-ro")])
+
+    _ = try await source(open).start(
+      StartRequest(
+        folder: project.folder.path(percentEncoded: false), prompt: "Look", agent: .claude,
+        readOnly: true, readsUnasked: true))
+
+    let started = try #require(project.sessions.first { $0.sessionID == "s-ro" })
+    #expect(started.session.readsOnly)
+    #expect(started.session.reviewerBypass)
+    let row = try #require(
+      await source(open).sessions(includeEnded: false, endedLimit: 0).first { $0.id == "s-ro" })
+    #expect(row.readOnly)
+    #expect(!row.followedOnly)
+  }
+
   /// A runner out of reach, or none by that name: refused before any window or row is made.
   @Test func startUnreachableRunnerLeavesNoRow() async throws {
     let (project, open, window) = try window()

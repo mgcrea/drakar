@@ -160,6 +160,38 @@ struct WriteToolsTests {
     #expect(result.structuredContent?["session"]?["state"] == "idle")
   }
 
+  @Test("A read-only start reads unasked only while agents may answer permission prompts")
+  func startReadOnly() async throws {
+    source.startedID = "bbbbbbbb-2222"
+    source.allowsPermissions = false
+    _ = await call(
+      "drakar_start_session",
+      ["folder": "/srv/app", "prompt": "Look", "agent": "grok", "read_only": true])
+    #expect(source.started?.readOnly == true)
+    #expect(source.started?.readsUnasked == false)
+
+    source.allowsPermissions = true
+    _ = await call(
+      "drakar_start_session",
+      ["folder": "/srv/app", "prompt": "Look", "agent": "grok", "read_only": true])
+    #expect(source.started?.readsUnasked == true)
+
+    // Not read-only: the switch gives it nothing.
+    _ = await call("drakar_start_session", ["folder": "/srv/app", "prompt": "Fix it"])
+    #expect(source.started?.readOnly == false)
+    #expect(source.started?.readsUnasked == false)
+  }
+
+  @Test("A read-only start on the runner is refused before anything starts")
+  func startReadOnlyOnRunner() async {
+    let result = await call(
+      "drakar_start_session",
+      ["folder": "/srv/app", "runner": "eva", "prompt": "Look", "read_only": true])
+    #expect(result.isError)
+    #expect(result.text.contains("can't be read-only"))
+    #expect(source.calls.isEmpty)
+  }
+
   // MARK: - drakar_send_message
 
   @Test("A message behind a running turn answers queued")

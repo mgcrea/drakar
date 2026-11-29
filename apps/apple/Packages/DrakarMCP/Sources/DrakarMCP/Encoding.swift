@@ -37,6 +37,7 @@ enum Encoding {
       "model": string(row.model),
       "lastActivity": string(row.lastActivity.map(date)),
       "where": .string(row.place.rawValue),
+      "followedOnly": .bool(row.followedOnly),
       "readOnly": .bool(row.readOnly),
       "heldBy": string(row.heldBy),
     ]

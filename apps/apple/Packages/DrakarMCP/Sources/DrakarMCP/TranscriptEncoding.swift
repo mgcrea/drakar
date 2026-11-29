@@ -69,6 +69,20 @@ enum TranscriptEncoding {
     return indices.sorted()
   }
 
+  /// The most of a turn's reply `drakar_wait` carries, in UTF-8 bytes.
+  static let replyLimit = 8192
+
+  /// What the last turn said last: the newest main-thread text since the newest prompt, nil
+  /// when it said nothing (or no turn ran).
+  static func reply(_ transcript: Transcript) -> String? {
+    let all = transcript.entries
+    let start = all.lastIndex { if case .prompt = $0.kind { true } else { false } } ?? -1
+    for entry in all[(start + 1)...].reversed() where entry.parentToolUseID == nil {
+      if case .text(let text) = entry.kind { return text }
+    }
+    return nil
+  }
+
   /// One entry; nil for thinking.
   static func entry(_ entry: Transcript.Entry, index: Int) -> MCPKit.JSONValue? {
     let fields: [String: MCPKit.JSONValue]

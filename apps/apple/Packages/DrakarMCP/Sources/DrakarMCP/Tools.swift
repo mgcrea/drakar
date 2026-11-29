@@ -73,10 +73,12 @@ public enum Tools {
           "List the sessions Drakar knows of that are live: in a project window, held in the "
           + "background by this Mac's or the runner's session host, or running elsewhere (a "
           + "terminal's or VS Code's) and followed by Drakar. Each: id, title, agent (claude, "
-          + "codex), folder, runner (null for this Mac), state (working, waiting, idle, "
+          + "codex, agy, grok), folder, runner (null for this Mac), state (working, waiting, idle, "
           + "reconnecting, unreachable, ended), waitingFor (what it waits on, as Drakar shows "
           + "it), model, context (tokens used and limit), lastActivity, where (window, "
-          + "background, elsewhere), readOnly and heldBy. An idle session with waitingFor set "
+          + "background, elsewhere), followedOnly (Drakar only follows it: another app or "
+          + "Drakar holds it, heldBy says which), readOnly (it writes nothing in its folder: a "
+          + "reviewer, or started read_only) and heldBy. An idle session with waitingFor set "
           + "ended its turn asking or offering something. With include_ended, recently ended "
           + "sessions follow, newest first.",
         properties: [
@@ -280,7 +282,10 @@ public enum Tools {
           + "now idle or ended, or loses its connection; stopping to wait on the person is not "
           + "an end), change (a session's state changed, or one started or ended). Returns "
           + "moved, the sessions that moved as they are now (one that went, with state "
-          + "ended), and timedOut. Call it in a loop to supervise. A client that gives up on "
+          + "ended), and timedOut. With turn_end each also has reply, what its turn said last "
+          + "(null when it said nothing or its transcript can't be read; cut at 8 KB, "
+          + "replyTruncated set when it was): drakar_read_transcript has the rest. Call it in "
+          + "a loop to supervise. A client that gives up on "
           + "a tool call sooner than the wait (Codex's default is 60 s) should pass "
           + "timeout_seconds of 50 or less.",
         properties: [
@@ -319,12 +324,31 @@ public enum Tools {
           until: until, watched: watched)
         if !moved.isEmpty {
           let lede = "\(moved.count) \(moved.count == 1 ? "session" : "sessions") moved."
-          return .answer(lede, ["moved": .array(moved.map(Encoding.row)), "timedOut": false])
+          var rows: [MCPKit.JSONValue] = []
+          for row in moved {
+            rows.append(until == .turnEnd ? await withReply(row, from: source) : Encoding.row(row))
+          }
+          return .answer(lede, ["moved": .array(rows), "timedOut": false])
         }
         before = now
       }
       return .answer("Nothing moved in \(timeout) s.", ["moved": [], "timedOut": true])
     }
+  }
+
+  /// `row` with what its turn said last, `reply`, for `drakar_wait`'s turn_end.
+  private static func withReply(_ row: SessionRow, from source: some SessionSource) async
+    -> MCPKit.JSONValue
+  {
+    let reply = (try? await source.transcript(of: row.id)).flatMap(TranscriptEncoding.reply)
+    var fields: [String: MCPKit.JSONValue] = ["reply": .null]
+    if let reply {
+      let (text, truncated) = Encoding.truncating(
+        .string(reply), limit: TranscriptEncoding.replyLimit)
+      fields["reply"] = text
+      if truncated { fields["replyTruncated"] = true }
+    }
+    return Encoding.row(row).merging(fields)
   }
 
   /// The live sessions and the ids of those that want the person, as `drakar_wait` compares.
