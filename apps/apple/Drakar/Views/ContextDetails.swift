@@ -27,6 +27,8 @@ struct ContextHeadline: View {
   let gauge: ContextGauge?
   let modelID: String?
   let compactsAt: Int?
+  @AppStorage(PreferenceKey.contextHighlight) private var highlightFrom =
+    ContextGauge.defaultHighlight
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
@@ -45,9 +47,9 @@ struct ContextHeadline: View {
           Spacer()
           Text(gauge.fraction, format: .percent.precision(.fractionLength(0)))
             .monospacedDigit()
-            .foregroundStyle(gauge.level == .normal ? Color.secondary : tint(gauge.level))
+            .foregroundStyle(level(gauge) == .normal ? Color.secondary : tint(level(gauge)))
         }
-        ContextBar(fraction: gauge.fraction, tint: tint(gauge.level), mark: mark(gauge))
+        ContextBar(fraction: gauge.fraction, tint: tint(level(gauge)), mark: mark(gauge))
         if let compactsAt {
           Text("Compacts itself at \(SessionDetailsFormat.tokens(compactsAt))")
             .font(.caption)
@@ -66,6 +68,10 @@ struct ContextHeadline: View {
     compactsAt.map { Double($0) / Double(max(gauge.window.limit, 1)) }.flatMap {
       $0 < 1 ? $0 : nil
     }
+  }
+
+  private func level(_ gauge: ContextGauge) -> ContextGauge.Level {
+    gauge.level(highlightingFrom: highlightFrom)
   }
 
   private func tint(_ level: ContextGauge.Level) -> Color {

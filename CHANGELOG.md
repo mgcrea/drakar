@@ -17,6 +17,7 @@ from this file, which is the curated summary. `### Internal` sections are left o
 ### Changed
 
 - **Settings › Models is now Settings › Agents.** It holds everything about the agents, so New Sessions Run and Allow Bypass Permissions move there from General, above each agent's command, version, account, model, effort and mode.
+- **The context gauges turn amber from 50 %, or the share you choose.** The ring in the composer, the sidebar's gauge and the inspector's bar used to wait for 75 %. Pick 50, 60, 70, 75 or 80 % in Settings › Appearance; red still starts at 90 %.
 
 ## [1.6.0] - 2026-11-28
 

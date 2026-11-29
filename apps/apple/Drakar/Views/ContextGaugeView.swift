@@ -1,16 +1,19 @@
 import DrakarKit
 import SwiftUI
 
-/// How full a session's context is: a percentage over a thin bar, amber from 75 % and red
-/// from 90 %, with the figures and the window's source in the tooltip.
+/// How full a session's context is: a percentage over a thin bar, amber from the share chosen
+/// in Settings › Appearance and red from 90 %, with the figures and the window's source in the
+/// tooltip.
 struct ContextGaugeView: View {
   let gauge: ContextGauge
+  @AppStorage(PreferenceKey.contextHighlight) private var highlightFrom =
+    ContextGauge.defaultHighlight
 
   var body: some View {
     VStack(alignment: .trailing, spacing: 2) {
       Text(gauge.fraction, format: .percent.precision(.fractionLength(0)))
         .font(.caption2.monospacedDigit())
-        .foregroundStyle(gauge.level == .normal ? .secondary : tint)
+        .foregroundStyle(level == .normal ? .secondary : tint)
       Capsule()
         .fill(.quaternary)
         .frame(width: 34, height: 3)
@@ -24,8 +27,10 @@ struct ContextGaugeView: View {
     .accessibilityValue(help)
   }
 
+  private var level: ContextGauge.Level { gauge.level(highlightingFrom: highlightFrom) }
+
   private var tint: Color {
-    switch gauge.level {
+    switch level {
     case .normal: .secondary
     case .high: .orange
     case .critical: .red

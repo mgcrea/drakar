@@ -45,7 +45,8 @@ struct ContextWindowTests {
         accountModelID: nil, messageModelID: nil))
     #expect(gauge.window == ContextWindow(limit: 200_000, source: .reported))
     #expect(gauge.fraction == 0.75)
-    #expect(gauge.level == .high)
+    #expect(gauge.level() == .high)
+    #expect(gauge.level(highlightingFrom: 80) == .normal)
   }
 
   @Test func theInitModelStandsForTheSession() throws {
@@ -55,7 +56,15 @@ struct ContextWindowTests {
         reportedLimit: nil, initModelID: "claude-opus-5[1m]", attachmentModelID: nil,
         accountModelID: nil, messageModelID: "claude-opus-5"))
     #expect(gauge.window.limit == 1_000_000)
-    #expect(gauge.level == .critical)
+    #expect(gauge.level() == .critical)
+    #expect(gauge.level(highlightingFrom: 80) == .critical)
+  }
+
+  @Test func theHighlightStartsAtTheChosenShare() {
+    let gauge = ContextGauge(used: 55, window: ContextWindow(limit: 100, source: .reported))
+    #expect(gauge.level() == .high)
+    #expect(gauge.level(highlightingFrom: 60) == .normal)
+    #expect(ContextGauge(used: 49, window: gauge.window).level() == .normal)
   }
 
   @Test func noUsageIsNoGauge() {

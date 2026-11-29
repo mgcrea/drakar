@@ -133,6 +133,9 @@ enum PreferenceKey {
   static let pinsLastPrompt = "drakar.pinsLastPrompt"
   /// Whether the transcript shows its timeline rail; on unless turned off.
   static let showsTimeline = "drakar.showsTimeline"
+  /// The context share, in percent, from which the gauges turn amber; unset for
+  /// `ContextGauge.defaultHighlight`.
+  static let contextHighlight = "drakar.contextHighlight"
   static let terminalFontSize = "drakar.terminalFontSize"
   static let terminalScrollback = "drakar.terminalScrollback"
   static let terminalBell = "drakar.terminalBell"
@@ -563,6 +566,8 @@ struct AppearancePane: View {
   @AppStorage(PreferenceKey.editorLeads) private var editorLeads = false
   @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
   @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
+  @AppStorage(PreferenceKey.contextHighlight) private var contextHighlight =
+    ContextGauge.defaultHighlight
 
   var body: some View {
     Form {
@@ -619,6 +624,18 @@ struct AppearancePane: View {
       } footer: {
         Text(
           "A rail along the transcript's right edge, from two messages on: your messages and the agent's turns, with file changes, failures and questions marked. Hover to see a turn, click or drag to scroll to it. View › Show Timeline switches it."
+        )
+      }
+      Section {
+        Picker("Highlight context use from", selection: $contextHighlight) {
+          ForEach(ContextGauge.highlightChoices, id: \.self) { percent in
+            Text(Double(percent) / 100, format: .percent).tag(percent)
+          }
+        }
+        .accessibilityIdentifier("settings.contextHighlight")
+      } footer: {
+        Text(
+          "The context ring in the composer, the gauge in the sidebar and the inspector's bar turn amber from this share of the context window, and red from 90 %."
         )
       }
     }

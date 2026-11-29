@@ -406,19 +406,21 @@ struct CachedInputLabel: View {
 }
 
 /// How full the context is, beside the cache timer and in its spirit: a ring and the share
-/// used, amber from 75 % and red from 90 % as the sidebar gauge has it, and the figures on
-/// hover.
+/// used, amber from the share chosen in Settings › Appearance and red from 90 % as the sidebar
+/// gauge has it, and the figures on hover.
 struct ContextUsageLabel: View {
   let gauge: ContextGauge
   /// Where the session compacts itself, when its process said.
   var compactsAt: Int? = nil
+  @AppStorage(PreferenceKey.contextHighlight) private var highlightFrom =
+    ContextGauge.defaultHighlight
 
   var body: some View {
     HStack(spacing: 4) {
       Ring(fraction: gauge.fraction, tint: tint)
       Text(gauge.fraction, format: .percent.precision(.fractionLength(0)))
         .monospacedDigit()
-        .foregroundStyle(gauge.level == .normal ? AnyShapeStyle(.secondary) : AnyShapeStyle(tint))
+        .foregroundStyle(level == .normal ? AnyShapeStyle(.secondary) : AnyShapeStyle(tint))
     }
     .help(help)
     .accessibilityElement(children: .ignore)
@@ -427,8 +429,10 @@ struct ContextUsageLabel: View {
     .accessibilityIdentifier("contextUsage")
   }
 
+  private var level: ContextGauge.Level { gauge.level(highlightingFrom: highlightFrom) }
+
   private var tint: Color {
-    switch gauge.level {
+    switch level {
     case .normal: .secondary
     case .high: .orange
     case .critical: .red

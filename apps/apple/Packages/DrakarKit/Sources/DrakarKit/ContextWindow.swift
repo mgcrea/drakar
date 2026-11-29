@@ -91,11 +91,15 @@ public struct ContextWindow: Sendable, Equatable {
 public struct ContextGauge: Sendable, Equatable {
   public enum Level: Sendable, Equatable {
     case normal
-    /// From 75 %.
+    /// From the share the person chose in Settings › Appearance, 50 % unless they changed it.
     case high
     /// From 90 %.
     case critical
   }
+
+  /// The shares Settings › Appearance offers to highlight from, in percent, and the default.
+  public static let highlightChoices = [50, 60, 70, 75, 80]
+  public static let defaultHighlight = 50
 
   public var used: Int
   public var window: ContextWindow
@@ -107,8 +111,9 @@ public struct ContextGauge: Sendable, Equatable {
 
   public var fraction: Double { min(Double(used) / Double(max(window.limit, 1)), 1) }
 
-  public var level: Level {
-    fraction >= 0.9 ? .critical : fraction >= 0.75 ? .high : .normal
+  /// Amber from `highlightFrom` percent, red from 90 % whatever that is.
+  public func level(highlightingFrom highlightFrom: Int = defaultHighlight) -> Level {
+    fraction >= 0.9 ? .critical : fraction >= Double(highlightFrom) / 100 ? .high : .normal
   }
 
   /// A gauge from whatever is known, best source first: a reported limit, the session's own
