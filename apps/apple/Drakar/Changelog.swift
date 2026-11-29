@@ -722,11 +722,28 @@ nonisolated enum Changelog {
     date: "",
     sections: [
       Section(
-        name: "Changed",
+        name: "Added",
         lead: [],
         entries: [
           Entry(
             ordinal: 0,
+            headline: "Sync settings with iCloud.",
+            body: [
+              "Turn it on in Settings › General and each agent's default model, mode and effort, the reviewer, your shortcuts, the colours, the transcript's and Attention's switches, idle compaction and the terminal settings follow you to every Mac signed in to your iCloud account. Projects, folders, accounts, the `claude` path, Bypass, the MCP server, keep-awake and the runner stay on each Mac. The first time, a Mac takes the settings already in iCloud and adds its own for the rest. To reach iCloud, the app now carries three entitlements (its identifier, its team and its iCloud key-value store) where it carried none; the session host still carries none.",
+            ]),
+        ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 1,
+            headline: "The inspector's tabs are now Session, Skills and Connectors.",
+            body: [
+              "Skills and MCP servers each get a tab of their own, with their own filter, in place of the split Skills & MCP tab, and MCP servers are called connectors. Hover a connector of a running session to reconnect it. Permission rules moved out of the inspector to a sheet, Session › Permission Rules…, which lists, adds and removes them as the Rules tab did.",
+            ]),
+          Entry(
+            ordinal: 2,
             headline: "Settings › Models is now Settings › Agents.",
             body: [
               "It holds everything about the agents, so New Sessions Run and Allow Bypass Permissions move there from General, above each agent's command, version, account, model, effort and mode.",

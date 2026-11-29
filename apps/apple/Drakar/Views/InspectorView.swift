@@ -2,37 +2,41 @@ import AppKit
 import DrakarKit
 import SwiftUI
 
-/// The inspector's tabs: the selected session, what the project's agent would load, or the
-/// selected session's permission rules.
+/// The inspector's tabs: the selected session, and the skills and the connectors (MCP
+/// servers) the project's agent would load. Raw values are kept per window: an old one
+/// ("capabilities", "permissions") reads as nothing, and the window opens on Session.
 enum InspectorTab: String {
-  case session, capabilities, permissions
+  case session, skills, connectors
 }
 
 /// The window's right-hand column, in three tabs: the selected session's context and
-/// details, the project's skills and MCP servers, and the session's permission rules. The
-/// tabs sit in the toolbar over the column, so they never scroll with it. The tab is kept
-/// per window; one opened while its lists changed shows them, since that is what the
-/// toolbar's dot pointed at.
+/// details, the project's skills, and its connectors. The tabs sit in the toolbar over the
+/// column, so they never scroll with it. The tab is kept per window; one opened while its
+/// lists changed shows them, since that is what the toolbar's dot pointed at. The session's
+/// permission rules are a sheet, Session › Permission Rules….
 struct InspectorView: View {
   let project: Project
   /// SwiftUI keeps a hidden inspector's toolbar items, so the tabs leave with the column here.
   let isShown: Bool
   @SceneStorage("drakar.inspectorTab") private var tab = InspectorTab.session
+  /// A tab asked for while the column was hidden, which its showing keeps.
+  @State private var keepsRequestedTab = false
 
   var body: some View {
     Group {
       switch tab {
       case .session: SessionInspector(project: project)
-      case .capabilities:
+      case .skills, .connectors:
         if project.runner != nil {
           // No probe of this Mac's lists a runner's folder, nor a Refresh one (spec §4).
           ContentUnavailableView(
-            "Not Listed on a Runner", systemImage: "sparkles",
+            "Not Listed on a Runner", systemImage: tab == .skills ? "sparkles" : "server.rack",
             description: Text(Capabilities.notListedOnRunner))
+        } else if tab == .skills {
+          SkillsPane(project: project)
         } else {
-          CapabilitiesInspector(project: project)
+          ServersPane(project: project, isShown: isShown)
         }
-      case .permissions: PermissionsInspector(project: project, isShown: isShown)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -42,8 +46,8 @@ struct InspectorView: View {
         ToolbarItem {
           Picker("Inspector", selection: $tab) {
             Text("Session").tag(InspectorTab.session)
-            Text("Skills & MCP").tag(InspectorTab.capabilities)
-            Text("Rules").tag(InspectorTab.permissions)
+            Text("Skills").tag(InspectorTab.skills)
+            Text("Connectors").tag(InspectorTab.connectors)
           }
           .pickerStyle(.segmented)
           .labelsHidden()
@@ -51,57 +55,68 @@ struct InspectorView: View {
         }
       }
     }
-    .onAppear {
-      if !project.capabilityMarks.isEmpty { tab = .capabilities }
+    // SwiftUI keeps a hidden inspector's views, so each showing picks the tab, not only the
+    // first: Skills for new skills, else Connectors for servers that went wrong.
+    .onChange(of: isShown, initial: true) { was, now in
+      if now {
+        if keepsRequestedTab { keepsRequestedTab = false } else { showMarkedTab() }
+        return
+      }
+      // Hidden on the tab that shows some marks: those were seen. The other tab's were not,
+      // and the toolbar's dot shows them now.
+      guard was else { return }
+      switch tab {
+      case .skills: project.clearSkillMarks()
+      case .connectors: project.clearServerMarks()
+      case .session: break
+      }
     }
-    // Hidden on the tab that shows the marks: they were seen. Hidden on Session, they were
-    // not, and the toolbar's dot shows them now.
-    .onChange(of: isShown) { was, now in
-      if was, !now, tab == .capabilities { project.clearCapabilityMarks() }
-    }
-    // After `onAppear`: a tab asked for wins over the marks' own.
+    // A tab asked for wins over the marks' own.
     .onChange(of: project.inspectorRequest, initial: true) { _, request in
       guard let request else { return }
       tab = request
+      if !isShown { keepsRequestedTab = true }
       project.inspectorRequest = nil
     }
   }
-}
 
-/// What the project's `claude` would load, its skills over its MCP servers, both filtered by
-/// one field; Codex's skills instead of Claude Code's while a Codex session is shown. The
-/// split and the folding are kept per window, as the sidebar's are.
-private struct CapabilitiesInspector: View {
-  let project: Project
-  @SceneStorage("drakar.skillsFraction") private var fraction = 0.6
-  @SceneStorage("drakar.skillsCollapsed") private var skillsCollapsed = false
-  @SceneStorage("drakar.mcpCollapsed") private var serversCollapsed = false
-  @State private var filter = ""
-
-  var body: some View {
-    VStack(spacing: 0) {
-      TextField("Filter", text: $filter, prompt: Text("Filter skills and servers"))
-        .textFieldStyle(.roundedBorder)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .accessibilityIdentifier("inspector.filter")
-      Divider()
-      VerticalSplit(
-        fraction: $fraction, collapsesTop: skillsCollapsed, collapsesBottom: serversCollapsed,
-        stacksFolded: true
-      ) {
-        SkillsPane(project: project, filter: filter, isCollapsed: $skillsCollapsed)
-      } bottom: {
-        ServersPane(project: project, filter: filter, isCollapsed: $serversCollapsed)
-      }
+  private func showMarkedTab() {
+    let marks = project.capabilityMarks
+    if !marks.skills.isEmpty {
+      tab = .skills
+    } else if !marks.servers.isEmpty {
+      tab = .connectors
     }
   }
 }
 
+/// A tab's row over its list: the filter field, then the count and the buttons.
+private struct ListHeader<Trailing: View>: View {
+  @Binding var filter: String
+  let prompt: String
+  let identifier: String
+  @ViewBuilder let trailing: Trailing
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 6) {
+        TextField("Filter", text: $filter, prompt: Text(prompt))
+          .textFieldStyle(.roundedBorder)
+          .accessibilityIdentifier(identifier)
+        trailing
+      }
+      .padding(.horizontal, 10)
+      .padding(.vertical, 8)
+      Divider()
+    }
+  }
+}
+
+/// What the project's `claude` would load as skills; Codex's, Antigravity's or Grok's
+/// while one of their sessions is shown.
 private struct SkillsPane: View {
   let project: Project
-  let filter: String
-  @Binding var isCollapsed: Bool
+  @State private var filter = ""
   /// The last skill a click ran, so a double-click runs it once.
   @State private var lastRun: SkillClick?
 
@@ -147,10 +162,9 @@ private struct SkillsPane: View {
     let marks = codex == nil && agy == nil ? project.capabilityMarks.skills : []
     let shown = (all ?? []).filter { $0.matches(filter) }
     VStack(spacing: 0) {
-      PaneHeader(
-        title: String(localized: "Skills"), systemImage: "sparkles", isCollapsed: $isCollapsed,
-        help: isCollapsed ? String(localized: "Show skills") : String(localized: "Hide skills"),
-        identifier: "inspector.skills.header"
+      ListHeader(
+        filter: $filter, prompt: String(localized: "Filter skills"),
+        identifier: "inspector.skills.filter"
       ) {
         if let all { CountLabel(count: all.count) }
         ManageSkillsButton(folder: project.folder)
@@ -158,7 +172,7 @@ private struct SkillsPane: View {
           reading: reading, problem: all == nil ? nil : reading.problem,
           identifier: "inspector.skills.refresh")
       }
-      if !isCollapsed {
+      Group {
         if all == nil {
           PaneStatus(reading: reading)
         } else {
@@ -298,10 +312,13 @@ struct Tooltip: ViewModifier {
   }
 }
 
+/// The connectors (MCP servers): the selected session's while its process answers for them,
+/// else what a new session would connect.
 private struct ServersPane: View {
   let project: Project
-  let filter: String
-  @Binding var isCollapsed: Bool
+  /// Whether the inspector's column is on screen: hidden, the process is asked nothing.
+  let isShown: Bool
+  @State private var filter = ""
 
   private var capabilities: Capabilities { project.capabilities }
   /// The selected session's servers while its process answers for them, else nil: a server
@@ -324,25 +341,22 @@ private struct ServersPane: View {
       })
     let shown = (all ?? []).filter { $0.matches(filter) }
     VStack(spacing: 0) {
-      PaneHeader(
-        title: String(localized: "MCP Servers"), systemImage: "server.rack",
-        isCollapsed: $isCollapsed,
-        help: isCollapsed
-          ? String(localized: "Show MCP servers") : String(localized: "Hide MCP servers"),
-        identifier: "inspector.servers.header"
+      ListHeader(
+        filter: $filter, prompt: String(localized: "Filter connectors"),
+        identifier: "inspector.servers.filter"
       ) {
         if let all { CountLabel(count: all.count) }
         RefreshButton(
           reading: reading, problem: all == nil ? nil : reading.problem,
           identifier: "inspector.servers.refresh")
       }
-      if !isCollapsed {
+      Group {
         if all == nil {
           PaneStatus(reading: reading)
         } else {
           Text(
             liveList != nil
-              ? "This session's servers" : "What a new session would connect"
+              ? "This session's connectors" : "What a new session would connect"
           )
           .font(.caption)
           .foregroundStyle(.secondary)
@@ -369,8 +383,13 @@ private struct ServersPane: View {
           .listStyle(.sidebar)
           .overlay {
             if shown.isEmpty {
-              Text(filter.isEmpty ? "No MCP servers" : "No match")
+              Text(filter.isEmpty ? "No connectors" : "No match")
                 .foregroundStyle(.secondary)
+                .modifier(
+                  Tooltip(
+                    text: filter.isEmpty
+                      ? String(localized: "Connectors are the MCP servers the agent connects to.")
+                      : nil))
             }
           }
           .accessibilityIdentifier("inspector.servers")
@@ -378,12 +397,12 @@ private struct ServersPane: View {
       }
     }
     // Read when the session or its process changes, and after each turn, which may have
-    // lost a server; never while folded.
+    // lost a server; never while the column is hidden.
     .task(
       id: LiveRead(
-        session: live.map(ObjectIdentifier.init), isRunning: isRunning, isCollapsed: isCollapsed)
+        session: live.map(ObjectIdentifier.init), isRunning: isRunning, isShown: isShown)
     ) {
-      guard let live, !isCollapsed else { return }
+      guard let live, isShown else { return }
       await live.read()
     }
   }
@@ -395,7 +414,7 @@ private struct ServersPane: View {
 private struct LiveRead: Equatable {
   var session: ObjectIdentifier?
   var isRunning: Bool
-  var isCollapsed: Bool
+  var isShown: Bool
 }
 
 /// Reconnect on a row of a running process's list: whether one is under way, and why the
@@ -408,7 +427,7 @@ private struct ServerReconnect {
 
 /// A server: its status, its name, where it is configured and what it offers, or why it
 /// failed. Its tools fold out. A running process's server can be connected again: from the
-/// row while it is failed, from its menu always.
+/// row's button, shown while it is failed or under the pointer, and from its menu.
 private struct ServerRow: View {
   let server: MCPServerEntry
   let isMarked: Bool
@@ -416,6 +435,7 @@ private struct ServerRow: View {
   let reconnect: ServerReconnect?
   let opened: () -> Void
   @State private var isExpanded = false
+  @State private var isHovered = false
 
   var body: some View {
     content
@@ -453,7 +473,8 @@ private struct ServerRow: View {
     }
   }
 
-  /// The label, then Reconnect while the server is failed, or its spinner while one runs.
+  /// The label, then Reconnect while the server is failed or the pointer is over the row, or
+  /// its spinner while one runs.
   private var row: some View {
     HStack(spacing: 4) {
       label
@@ -462,7 +483,7 @@ private struct ServerRow: View {
         if reconnect.isRunning {
           ProgressView().controlSize(.mini)
             .help("Reconnecting…")
-        } else if server.status == .failed {
+        } else if server.status == .failed || isHovered {
           Button("Reconnect", systemImage: "arrow.clockwise", action: reconnect.start)
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
@@ -472,6 +493,9 @@ private struct ServerRow: View {
         }
       }
     }
+    // The whole row's width, so the pointer anywhere on it shows the button.
+    .contentShape(Rectangle())
+    .onHover { isHovered = $0 }
   }
 
   private var label: some View {
@@ -651,7 +675,7 @@ struct InspectorToggle: View {
     let action =
       isShown
       ? String(localized: "Hide the inspector (⌥⌘0)")
-      : String(localized: "Show the session's context, skills and MCP servers (⌥⌘0)")
+      : String(localized: "Show the session's context, skills and connectors (⌥⌘0)")
     guard showsDot else { return action }
     return marks.summary(servers: project.capabilities.lists.mcpServers ?? []) + "\n" + action
   }

@@ -4,10 +4,10 @@ import Testing
 
 @testable import Drakar
 
-/// The Permissions tab's model against a fake source: what it reads, what it sends, and how
+/// The Permission Rules sheet's model against a fake source: what it reads, what it sends, and how
 /// it reads again after an edit.
 @MainActor
-@Suite("The Permissions tab's listing and edits")
+@Suite("The Permission Rules sheet's listing and edits")
 struct PermissionRulesModelTests {
   /// A session's rules as the fake lists them, and what was asked of it.
   private final class Fake {
@@ -350,7 +350,7 @@ struct PermissionRulesModelTests {
       "mcpMount": "MCP", "hostCredential": "hostCredential",
     ]
     for (source, label) in labels {
-      #expect(PermissionsInspector.sourceLabel(source) == label)
+      #expect(PermissionRulesSheet.sourceLabel(source) == label)
     }
   }
 

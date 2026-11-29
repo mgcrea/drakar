@@ -125,9 +125,9 @@ Protocol changes are the other half and have their own procedure (end of
 | `open_config` | has | Open the extension's settings (Drakar: its own Settings window) | `apps/apple/Drakar/Views/SettingsView.swift:292` | |
 | `open_config_file` | no | Open a Claude config file (settings.json) in the editor | | adopt: in an editor tab |
 | `get_status` | partial | Status dialog, /status (Drakar: the inspector shows id, model, context) | `apps/apple/Drakar/Views/SessionInspector.swift:144` | differ: the inspector |
-| `add_permission_rules` | has | Add allow or deny rules (Drakar: Add Rule… in the inspector's Rules tab, and a prompt's "always allow" suggestions) | `apps/apple/Drakar/Views/PermissionsInspector.swift:333` | adopt: permissions promise |
-| `list_permission_rules` | has | List permission rules (Drakar: the inspector's Rules tab) | `apps/apple/Drakar/Views/PermissionsInspector.swift:12` | adopt: permissions promise |
-| `remove_permission_rule` | has | Remove a permission rule (Drakar: on a settings-file rule's row) | `apps/apple/Drakar/Views/PermissionsInspector.swift:265` | adopt: permissions promise |
+| `add_permission_rules` | has | Add allow or deny rules (Drakar: Add Rule… in Session › Permission Rules…, and a prompt's "always allow" suggestions) | `apps/apple/Drakar/Views/PermissionRulesSheet.swift:341` | adopt: permissions promise |
+| `list_permission_rules` | has | List permission rules (Drakar: Session › Permission Rules…) | `apps/apple/Drakar/Views/PermissionRulesSheet.swift:9` | adopt: permissions promise |
+| `remove_permission_rule` | has | Remove a permission rule (Drakar: on a settings-file rule's row) | `apps/apple/Drakar/Views/PermissionRulesSheet.swift:272` | adopt: permissions promise |
 | `get_sandbox_dialog` | no | Load the Bash sandbox settings dialog | | skip: editors for files you own; Drakar opens the files |
 | `set_sandbox_setting` | no | Change a Bash sandbox setting | | skip: editors for files you own; Drakar opens the files |
 | `get_hooks_listing` | no | List the configured hooks | | adopt: read-only, in the inspector |
@@ -163,7 +163,7 @@ docs/claude-stream-json.md explains. Drakar does it itself, with a command to ru
 | `add_mcp_server` | no | Add an MCP server to the config | | skip: editors for files you own; Drakar opens the files |
 | `remove_mcp_server` | no | Remove an MCP server | | skip: editors for files you own; Drakar opens the files |
 | `set_mcp_server_enabled` | no | Enable or disable an MCP server | | adopt: a failed server is unfixable without it |
-| `reconnect_mcp_server` | has | Reconnect a failed MCP server (Drakar: the inspector's MCP pane, on the selected session's own servers) | `apps/apple/Drakar/Services/SessionServers.swift:45` | adopt: a failed server is unfixable without it |
+| `reconnect_mcp_server` | has | Reconnect a failed MCP server (Drakar: the inspector's Connectors tab, on the selected session's own servers) | `apps/apple/Drakar/Services/SessionServers.swift:45` | adopt: a failed server is unfixable without it |
 | `authenticate_mcp_server` | no | Run OAuth sign-in for an MCP server | | adopt: MCP sign-in |
 | `clear_mcp_server_auth` | no | Forget an MCP server's stored auth | | adopt: MCP sign-in |
 | `submit_mcp_oauth_callback_url` | no | Paste an MCP OAuth callback URL by hand | | adopt: MCP sign-in |

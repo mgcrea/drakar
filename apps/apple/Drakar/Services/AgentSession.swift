@@ -32,7 +32,7 @@ final class AgentSession {
   /// A code rewind's dry run, confirmation and outcome for the sheet: sent straight to the
   /// process, never noted, as `tasks` is.
   @ObservationIgnored let rewinds = Rewinds()
-  /// The process's MCP servers for the Skills & MCP tab, and their reconnects: asked of the
+  /// The process's MCP servers for the Connectors tab, and their reconnects: asked of the
   /// process, never noted, as `tasks` is.
   @ObservationIgnored let servers = SessionServers()
   /// This process answered "File rewinding is not enabled.": it offers no code rewind again.

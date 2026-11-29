@@ -2,8 +2,8 @@ import DrakarKit
 import Foundation
 import Observation
 
-/// The MCP servers of a session's running process, for the Skills & MCP tab, and Reconnect
-/// for a failed one. The project's probe lists what a new process would connect; this one's
+/// The MCP servers of a session's running process, for the Connectors tab, and Reconnect
+/// for any of them. The project's probe lists what a new process would connect; this one's
 /// can differ, since a server that failed as it started stays failed until it is connected
 /// again (docs/claude-stream-json.md, "Reconnecting an MCP server").
 @Observable

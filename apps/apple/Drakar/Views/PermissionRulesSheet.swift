@@ -2,27 +2,36 @@ import AppKit
 import DrakarKit
 import SwiftUI
 
-/// The inspector's Rules tab: the selected session's permission rules, Allow over Ask
-/// over Deny, with the folders it may work in and the settings files Claude Code skipped.
-/// Rules in a settings file the edit command writes can be removed, and Add Rule… writes new
-/// ones. The listing is read when the tab shows, when another session is selected while it
-/// shows, after an answer that added rules, and on Refresh; never while the tab is hidden.
-/// SwiftUI keeps a hidden inspector's views, so the column's showing is passed in: it reads
-/// nothing while hidden, and reads again when shown.
-struct PermissionsInspector: View {
-  let project: Project
-  /// Whether the inspector's column is on screen.
-  let isShown: Bool
+/// Session › Permission Rules…: a session's permission rules, Allow over Ask over Deny, with
+/// the folders it may work in and the settings files Claude Code skipped. Rules in a
+/// settings file the edit command writes can be removed, and Add Rule… writes new ones. The
+/// listing is read when the sheet opens, after an answer that added rules, and on Refresh.
+struct PermissionRulesSheet: View {
+  let item: ProjectSession
   @State private var model = PermissionRulesModel()
+  @Environment(\.dismiss) private var dismiss
 
   var body: some View {
-    if let item = project.selected {
-      PermissionsDetails(item: item, model: model, isShown: isShown)
-    } else {
-      ContentUnavailableView(
-        "No Session", systemImage: "lock.shield",
-        description: Text("Select a session to see its permission rules."))
+    VStack(spacing: 0) {
+      PermissionsDetails(item: item, model: model)
+      Divider()
+      HStack {
+        Text(item.displayTitle)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+          .truncationMode(.middle)
+        Spacer()
+        Button("Done") { dismiss() }
+          .keyboardShortcut(.defaultAction)
+          .accessibilityIdentifier("permissions.done")
+      }
+      .padding(.horizontal, 16)
+      .padding(.vertical, 12)
     }
+    .frame(minWidth: 480, idealWidth: 540, minHeight: 420, idealHeight: 560)
+    // Escape closes it too, as the Add Rule sheet's Cancel does.
+    .onExitCommand { dismiss() }
   }
 
   /// The tag at the end of a rule's row, and beside a directory: where it came from, in
@@ -43,29 +52,23 @@ struct PermissionsInspector: View {
   }
 }
 
-/// What a listing is read for: another session reads it anew; the same one reads it again
-/// once its process starts or goes, after an answer added rules, or when the column shows
-/// again.
+/// What a listing is read for: read anew when the sheet opens, and again once the
+/// session's process starts or goes, or after an answer added rules.
 private struct RulesReading: Hashable {
-  var session: ProjectSession.ID
   var isLive: Bool
   var revision: Int
-  var isShown: Bool
 }
 
 private struct PermissionsDetails: View {
   let item: ProjectSession
   let model: PermissionRulesModel
-  let isShown: Bool
   @State private var isAdding = false
-  /// The session the last read was for: a change of `RulesReading` for the same one reads
-  /// again, which `show` alone would not.
-  @State private var readFor: ProjectSession.ID?
+  /// Whether a listing was read already: a change of `RulesReading` after it reads again,
+  /// which `show` alone would not.
+  @State private var hasRead = false
 
   private var reading: RulesReading {
-    RulesReading(
-      session: item.id, isLive: item.session.hasLiveRules, revision: item.session.rulesRevision,
-      isShown: isShown)
+    RulesReading(isLive: item.session.hasLiveRules, revision: item.session.rulesRevision)
   }
 
   /// The listing's state while it lists, else nil.
@@ -83,20 +86,18 @@ private struct PermissionsDetails: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     .task(id: reading) {
-      // Hidden, nothing is read: no probe starts for a session clicked meanwhile.
-      guard isShown else { return }
-      let isSameSession = readFor == reading.session
       // Taken afresh each time: whether the session's process answers changes with it.
       model.show(PermissionRulesModel.source(for: item))
-      if isSameSession { model.refresh() }
-      readFor = reading.session
+      if hasRead { model.refresh() }
+      hasRead = true
     }
     .sheet(isPresented: $isAdding) { AddRuleSheet(model: model) }
   }
 
-  /// The tab's own row of controls: the window's toolbar holds the tab picker.
+  /// The sheet's title, Refresh and Add Rule….
   private var header: some View {
     HStack(spacing: 8) {
+      Text("Permission Rules").font(.headline)
       Spacer()
       if model.listing == .loading {
         ProgressView().controlSize(.small)
@@ -118,8 +119,8 @@ private struct PermissionsDetails: View {
         )
         .accessibilityIdentifier("permissions.add")
     }
-    .padding(.horizontal, 10)
-    .padding(.vertical, 8)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
   }
 
   @ViewBuilder private var content: some View {
@@ -226,7 +227,7 @@ private struct RulesForm: View {
           ForEach(Array(state.directories.enumerated()), id: \.offset) { _, directory in
             LabeledContent {
               if !directory.source.isEmpty {
-                Text(PermissionsInspector.sourceLabel(directory.source))
+                Text(PermissionRulesSheet.sourceLabel(directory.source))
               }
             } label: {
               Text(ContentView.abbreviated(URL(filePath: directory.path)))
@@ -249,7 +250,7 @@ private struct RulesForm: View {
       }
     }
     .formStyle(.grouped)
-    .accessibilityIdentifier("inspector.permissions")
+    .accessibilityIdentifier("permissions.rules")
   }
 
   private var notLive: some View {
@@ -299,7 +300,7 @@ private struct RuleRow: View {
       // Not selectable: a selectable text's own menu (Cut, Paste, Font…) would take the
       // right-click from the row's Remove Rule and Copy Rule.
       .frame(maxWidth: .infinity, alignment: .leading)
-      Text(PermissionsInspector.sourceLabel(rule.source))
+      Text(PermissionRulesSheet.sourceLabel(rule.source))
         .font(.caption)
         .foregroundStyle(.secondary)
       if isRemoving {

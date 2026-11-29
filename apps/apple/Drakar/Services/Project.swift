@@ -474,6 +474,8 @@ final class Project {
   /// A tab of the inspector asked for from outside it (the composer's context popover): the
   /// window shows its inspector, which opens on the tab and clears this.
   var inspectorRequest: InspectorTab?
+  /// The session whose permission rules Session › Permission Rules… shows in a sheet.
+  var permissionRulesSession: ProjectSession?
   /// The tab switch `select` began, until the deck has drawn its session
   /// (`TabSignposts.switchDrawn`).
   @ObservationIgnored var pendingSwitch: (id: ProjectSession.ID, state: OSSignpostIntervalState)?
@@ -1625,9 +1627,14 @@ final class Project {
     fanOuts.removeAll { $0.queue.isDone }
   }
 
-  /// Hiding the inspector on its Skills & MCP tab: everything marked was seen.
-  func clearCapabilityMarks() {
-    capabilityMarks = CapabilityMarks()
+  /// Hiding the inspector on its Skills tab: the new skills were seen.
+  func clearSkillMarks() {
+    capabilityMarks.skills.removeAll()
+  }
+
+  /// Hiding the inspector on its Connectors tab: the servers that went wrong were seen.
+  func clearServerMarks() {
+    capabilityMarks.servers.removeAll()
   }
 
   /// A server row was opened.

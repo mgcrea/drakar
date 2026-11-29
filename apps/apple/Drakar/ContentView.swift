@@ -149,6 +149,7 @@ struct ContentView: View {
     .sheet(item: fanOutRequest(project)) { request in
       SkillFanOutSheet(project: project, request: request)
     }
+    .sheet(item: permissionRulesSession(project)) { PermissionRulesSheet(item: $0) }
     .onChange(of: appearsActive, initial: true) { _, active in
       if active { workspace.becameActive() }
     }
@@ -289,6 +290,11 @@ struct ContentView: View {
 
   private func fanOutRequest(_ project: Project) -> Binding<FanOutRequest?> {
     Binding(get: { project.fanOutRequest }, set: { project.fanOutRequest = $0 })
+  }
+
+  private func permissionRulesSession(_ project: Project) -> Binding<ProjectSession?> {
+    Binding(
+      get: { project.permissionRulesSession }, set: { project.permissionRulesSession = $0 })
   }
 
   private func searchShown(_ workspace: Workspace) -> Binding<Bool> {

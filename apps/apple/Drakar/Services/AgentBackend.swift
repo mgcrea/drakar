@@ -85,12 +85,12 @@ enum AgentCommand: Codable, Equatable {
   case taskOutput(taskID: String)
   /// A code rewind (`Rewinds`), sent without a note as the task controls are.
   case rewindFiles(userMessageID: String, dryRun: Bool)
-  /// Reads of the running process for the Rules tab and Open Plan, sent without a note
+  /// Reads of the running process for the Permission Rules sheet and Open Plan, sent without a note
   /// as `rewindFiles` is: they change nothing a replay would need.
   case listPermissionRules
   case getPlan
   /// The running process's MCP servers (`mcp_status`), and a failed one connected again,
-  /// for the Skills & MCP tab: sent without a note, as the reads above.
+  /// for the Connectors tab: sent without a note, as the reads above.
   case readServers
   case reconnectServer(name: String)
   /// Stop or start again the agent's guesses at the next prompt, as the composer leaves or

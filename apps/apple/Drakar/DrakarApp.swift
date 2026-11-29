@@ -215,6 +215,9 @@ private struct SessionCommands: View {
     }
     ForkSessionCommand(project: project)
     OpenPlanCommand(project: project)
+    // Claude Code's alone: the other agents have no rules to list.
+    Button("Permission Rules…") { project?.permissionRulesSession = project?.selected }
+      .disabled(project?.selected?.session.agent != .claude)
     Button("Run Skill in Subfolders…") { project?.fanOutRequest = FanOutRequest() }
       .disabled(project?.offersFanOut != true)
     Button("Rename Session…") {
