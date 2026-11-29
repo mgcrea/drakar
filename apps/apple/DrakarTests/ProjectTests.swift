@@ -327,6 +327,58 @@ struct ProjectTests {
     #expect(project.sessions.count == 1)
   }
 
+  /// A fork taken during a turn copies the session as it was before it: resumed at the
+  /// message before the prompt that opened the turn, its composer empty.
+  @Test func aForkDuringATurnEndsBeforeIt() async throws {
+    try writeTwoPrompts("a")
+    let script = folder.appending(path: "claude")
+    try Data("#!/bin/sh\ncat > /dev/null\n".utf8).write(to: script)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    let project = Project(folder: folder)
+    project.executableOverride = script
+    let attached = project.attach(target("a"))
+    defer { project.stopAll() }
+    await attached.session.loadHistory()
+    attached.session.send("Third")
+    #expect(attached.session.transcript.isRunning)
+    let prompt = try #require(attached.session.transcript.lastPrompt?.messageID)
+    #expect(project.midTurnForkPrompt(attached) == prompt)
+    #expect(project.canFork(attached))
+    #expect(project.forkRefusal(for: attached) == nil)
+    // The CLI writes the prompt's line as the turn opens.
+    let file = folder.appending(path: "a.jsonl")
+    let handle = try FileHandle(forWritingTo: file)
+    try handle.seekToEnd()
+    try handle.write(
+      contentsOf: Data(
+        (#"{"type":"user","uuid":"\#(prompt)","parentUuid":"r-2","message":{"role":"user","content":"Third"}}"#
+          + "\n").utf8))
+    try handle.close()
+    let fork = try #require(await project.fork(attached, before: prompt))
+    #expect(fork.id != attached.id)
+    #expect(fork.session.resuming?.forks == true)
+    #expect(fork.session.resuming?.resumeAt == "r-2")
+    #expect(fork.draft.isEmpty)
+    #expect(attached.session.transcript.isRunning)
+  }
+
+  /// The first turn has nothing before it to copy: the fork waits for it to end.
+  @Test func noForkDuringTheFirstTurn() throws {
+    let script = folder.appending(path: "claude")
+    try Data("#!/bin/sh\ncat > /dev/null\n".utf8).write(to: script)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    let project = Project(folder: folder)
+    project.executableOverride = script
+    let first = project.attach(target("a"))
+    defer { project.stopAll() }
+    first.session.send("hello")
+    #expect(project.midTurnForkPrompt(first) == nil)
+    #expect(!project.canFork(first))
+    #expect(project.forkRefusal(for: first) == "Fork once this turn ends (⇧⌘D)")
+    project.forkSelected()
+    #expect(project.sessions.count == 1)
+  }
+
   /// A message id the transcript does not hold has no point to fork at.
   @Test func noForkFromAPromptNotInTheFile() async throws {
     try writeTwoPrompts("a")

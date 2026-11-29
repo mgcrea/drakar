@@ -250,7 +250,9 @@ struct SessionView: View {
                 : nil,
               fork: project.offersFork(item) && !toMarked
                 ? ForkControl(
-                  refusal: project.forkRefusal(for: item), fork: { project.fork(item) })
+                  refusal: project.forkRefusal(for: item),
+                  beforeTurn: project.midTurnForkPrompt(item) != nil,
+                  fork: { project.fork(item) })
                 : nil,
               remoteControl: session.offersRemoteControl && !toMarked
                 ? RemoteControlControl(

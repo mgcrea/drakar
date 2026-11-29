@@ -806,6 +806,12 @@ final class AgentSession {
 
   var isProcessRunning: Bool { process != nil }
 
+  /// The message uuid of the prompt that opened the running turn, sent here or a queued one
+  /// taken: where a fork taken during the turn cuts (`Project.midTurnForkPrompt`). Nil for a
+  /// turn no prompt opened (a background task's notification) or one Drakar saw already
+  /// running, as after a reattach; and once the turn ends.
+  private(set) var turnOpeningPrompt: String?
+
   /// Whether this session has started a conversation, process, or resumed history.
   var isStarted: Bool { phase != .idle || resuming != nil || status.hasEntries }
 
@@ -1347,6 +1353,7 @@ final class AgentSession {
     }
     let answersTurn = !transcript.entries.isEmpty
     transcript.addPrompt(text, context: label, attachments: previews, uuid: uuid)
+    turnOpeningPrompt = uuid
     rewinds.turnStarted()
     onPromptSent?()
     if answersTurn, byPerson { onReplied?() }
@@ -2335,11 +2342,19 @@ final class AgentSession {
     let known = sessionID
     var wasRunning = status.isRunning
     for event in output.events {
+      let promptBefore = transcript.lastPrompt?.id
       transcript.apply(event, at: time)
-      if case .turnEnded = event { turnEnded = true }
+      if case .turnEnded = event {
+        turnEnded = true
+        turnOpeningPrompt = nil
+      }
       // A queued prompt taken once the turn ended starts one with no `send`, which may
       // also end within these lines.
-      if !wasRunning, status.isRunning { rewinds.turnStarted() }
+      if !wasRunning, status.isRunning {
+        rewinds.turnStarted()
+        let prompt = transcript.lastPrompt
+        turnOpeningPrompt = prompt?.id != promptBefore ? prompt?.messageID : nil
+      }
       wasRunning = status.isRunning
     }
     // A new or forked session has no id until `system/init`: a registry read before it

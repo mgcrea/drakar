@@ -1845,8 +1845,14 @@ final class Project {
   }
 
   /// A copy of a session open elsewhere, continued under a new id beside it. Its own
-  /// transcript first: a fork still running its first process resumes its original.
+  /// transcript first: a fork still running its first process resumes its original. Taken
+  /// during a turn, the copy ends before it (`midTurnForkPrompt`), made once the transcript
+  /// is read: `item` is returned then, as when nothing is forked.
   @discardableResult func fork(_ item: ProjectSession) -> ProjectSession {
+    if let prompt = midTurnForkPrompt(item) {
+      Task { await fork(item, before: prompt) }
+      return item
+    }
     guard hasForkableTranscript(item),
       var target = item.session.savedTarget ?? item.session.resuming
     else { return item }
@@ -1854,10 +1860,39 @@ final class Project {
     return attach(target)
   }
 
-  /// Whether `item` has a transcript to copy and no turn writing it: a fork taken mid-turn
-  /// would copy a history that can end on a tool call with no result.
+  /// Forks `item` as it was before the turn its prompt `messageID` opened, with an empty
+  /// composer. A fork not made (the prompt not in the file yet) is said in `item`'s
+  /// conversation.
+  @discardableResult func fork(_ item: ProjectSession, before messageID: String) async
+    -> ProjectSession?
+  {
+    guard let forked = await forkIfAble(item, from: messageID, text: "", duringTurn: true) else {
+      item.session.noteNotForked(afterRewind: false)
+      return nil
+    }
+    return forked
+  }
+
+  /// Whether `item` has a transcript to copy, and a point to copy it to: the end of the last
+  /// finished turn. With no turn running, the whole of it; during one, before the prompt
+  /// that opened it, so that the copy never ends on a tool call with no result.
   func canFork(_ item: ProjectSession) -> Bool {
-    hasForkableTranscript(item) && !item.session.status.isRunning
+    hasForkableTranscript(item)
+      && (!item.session.status.isRunning || midTurnForkPrompt(item) != nil)
+  }
+
+  /// During a turn, the prompt that opened it, which a fork taken now cuts before; nil with
+  /// no turn running, or none to cut at: a turn no prompt Drakar saw opened, the first turn
+  /// (nothing before it), or an agent whose fork can't resume at a message (Codex).
+  func midTurnForkPrompt(_ item: ProjectSession) -> String? {
+    let session = item.session
+    guard session.status.isRunning, offersForkFrom(item),
+      let prompt = session.turnOpeningPrompt,
+      let first = session.transcript.entries.first(where: {
+        if case .prompt = $0.kind { true } else { false }
+      }), first.messageID != prompt
+    else { return nil }
+    return prompt
   }
 
   /// Whether `item`'s agent forks at all, so that a Fork control shows for it, disabled until
@@ -1873,7 +1908,7 @@ final class Project {
     if !hasForkableTranscript(item) {
       return String(localized: "Nothing to fork until the first turn ends")
     }
-    if item.session.status.isRunning {
+    if item.session.status.isRunning, midTurnForkPrompt(item) == nil {
       return String(localized: "Fork once this turn ends (⇧⌘D)")
     }
     return nil
@@ -1913,14 +1948,17 @@ final class Project {
     }.value
   }
 
-  private func forkIfAble(_ item: ProjectSession, from messageID: String, text: String) async
-    -> ProjectSession?
-  {
-    guard canForkFrom(item), var target = item.session.savedTarget ?? item.session.resuming
+  /// `duringTurn`: `messageID` opened the running turn, and the cut before it keeps only
+  /// finished turns, whatever the turn writes meanwhile.
+  private func forkIfAble(
+    _ item: ProjectSession, from messageID: String, text: String, duringTurn: Bool = false
+  ) async -> ProjectSession? {
+    let able = { duringTurn ? self.offersForkFrom(item) : self.canForkFrom(item) }
+    guard able(), var target = item.session.savedTarget ?? item.session.resuming
     else { return nil }
     let point = await readResumePoint(target.transcriptFile, messageID)
     // A turn that started during the read writes the history the fork would copy.
-    guard canForkFrom(item) else { return nil }
+    guard able() else { return nil }
     let forked: ProjectSession
     switch point {
     case nil:
@@ -1930,6 +1968,8 @@ final class Project {
       target.resumeAt = message
       forked = attach(target)
     case .start:
+      // Before the first turn there is nothing to copy, and a blank session is no fork.
+      if duringTurn { return nil }
       forked = newSession(agent: .claude, folder: item.session.folder, account: target.account)
       if let mode = item.session.modePick { forked.session.setMode(mode) }
       if let model = item.session.modelPick { forked.session.setModel(model) }
