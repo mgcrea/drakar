@@ -37,6 +37,8 @@ struct TranscriptView: View {
   var sendQueuedNow: (() -> Void)? = nil
   /// What this session continues from other providers, oldest first, shown above it.
   var earlier: [EarlierPart] = []
+  /// ⌘F here; nil where the transcript is not a session tab's.
+  var find: TranscriptFind? = nil
 
   @State private var position = ScrollPosition(edge: .bottom)
   /// Whether new output scrolls into view. Scrolling up to read stops it; scrolling back
@@ -82,6 +84,10 @@ struct TranscriptView: View {
     let _ = thinkingDisclosure.setOrder { [transcript, earlier] in
       Self.thinkingOrder(earlier: earlier, transcript: transcript)
     }
+    // Read when a search starts, so assigning it costs nothing either.
+    let _ = find?.setSource { [transcript, earlier] in
+      Self.findSource(earlier: earlier, transcript: transcript)
+    }
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 14) {
         ForEach(earlier.indices, id: \.self) { index in
@@ -124,6 +130,7 @@ struct TranscriptView: View {
         }
       }
       .scrollTargetLayout()
+      .modifier(FindMarksEnvironment(find: find))
       .environment(\.thinkingDisclosure, thinkingDisclosure)
       .environment(\.transcriptReveal, revealed)
       .environment(\.agentName, agent.shortName)
@@ -149,6 +156,7 @@ struct TranscriptView: View {
     .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.6) { visible in
       Task { @MainActor in
         if visibleIDs != visible { visibleIDs = visible }
+        find?.visibleRows = visible
         if !isFollowing, anchor != visible.first { anchor = visible.first }
       }
     }
@@ -193,7 +201,9 @@ struct TranscriptView: View {
     }
     .onChange(of: transcript.revision) {
       if isFollowing && !isUserScrolling { position.scrollTo(edge: .bottom) }
+      find?.transcriptChanged()
     }
+    .modifier(FindStepFollower(find: find, go: go(to:)))
     .accessibilityIdentifier("transcript")
     // A card floating below the toolbar, not an inset: the scroll view's top inset is part
     // of the toolbar's glass band, which grew when the bar arrived after the history and
@@ -208,11 +218,12 @@ struct TranscriptView: View {
     // Under the bar and the follow button, between which it runs.
     .overlay(alignment: .trailing) {
       if let timeline {
-        TimelineRail(timeline: timeline, onScreen: timeline.turns(onScreen: onScreenIDs)) { id in
+        FindMarkedRail(
+          timeline: timeline, onScreen: timeline.turns(onScreen: onScreenIDs), find: find
+        ) { id in
           isFollowing = false
           position.scrollTo(id: id, anchor: .top)
         }
-        .equatable()
         .padding(.top, LastPromptBar.room + 4)
         .padding(.bottom, 52)
         .padding(.trailing, TimelineRail.room - 14)
@@ -229,7 +240,16 @@ struct TranscriptView: View {
             .transition(.opacity)
         }
       }
+      // Below the find box while it is open, rather than under it.
+      .padding(.top, find?.state.isPresented == true ? 40 : 0)
       .animation(.easeOut(duration: 0.15), value: prompt?.id)
+    }
+    .overlay(alignment: .topTrailing) {
+      if let find, find.state.isPresented {
+        FindBar(controller: find)
+          .padding(.top, 6)
+          .padding(.trailing, 12)
+      }
     }
     .overlay(alignment: .bottomTrailing) {
       ZStack {
@@ -301,6 +321,50 @@ struct TranscriptView: View {
     timeline.append(top)
     timeline.settle(transcript)
     return timeline.promptCount >= 2 ? timeline : nil
+  }
+
+  /// Scrolls to a find match, opening the cards and the thinking block that hold it on a step
+  /// (not while the query is typed). A long row is scrolled to about where in it the match is,
+  /// rather than to its middle; once what opened has grown, the scroll is made again, unless
+  /// another step came since.
+  private func go(to step: TranscriptFind.Step) {
+    let match = step.match
+    isFollowing = false
+    var opened = false
+    if step.opens, !match.opens.isEmpty {
+      revealed = TranscriptReveal(callIDs: match.opens, at: .now)
+      opened = true
+    }
+    if step.opens, let id = match.thinkingID, !thinkingDisclosure.isExpanded(id) {
+      withAnimation(.snappy) { thinkingDisclosure.open(id) }
+      opened = true
+    }
+    let anchor = UnitPoint(x: 0.5, y: min(max(match.position, 0), 1))
+    position.scrollTo(id: match.rowID, anchor: anchor)
+    guard opened else { return }
+    Task { @MainActor in
+      try? await Task.sleep(for: .milliseconds(350))
+      guard find?.step?.serial == step.serial else { return }
+      position.scrollTo(id: match.rowID, anchor: anchor)
+    }
+  }
+
+  /// What a find searches: the earlier parts' entries, under the ids their rows have, then
+  /// this session's; and the rows in order, for a new search to start at the top of the view.
+  static func findSource(earlier: [EarlierPart], transcript: Transcript) -> (
+    sources: [TranscriptSearch.Source], rows: [String]
+  ) {
+    var sources: [TranscriptSearch.Source] = []
+    var rows: [String] = []
+    for part in earlier {
+      guard let earlier = part.transcript else { continue }
+      let prefix = "earlier:\(part.id):"
+      sources.append(TranscriptSearch.Source(entries: earlier.entries, rowPrefix: prefix))
+      rows += earlier.entries.lazy.filter { $0.parentToolUseID == nil }.map { prefix + $0.id }
+    }
+    sources.append(TranscriptSearch.Source(entries: transcript.entries))
+    rows += transcript.entries.lazy.filter { $0.parentToolUseID == nil }.map(\.id)
+    return (sources, rows)
   }
 
   /// Not following and not at the bottom either: paused at the bottom, there is nothing to
@@ -461,7 +525,7 @@ struct EntryView: View, Equatable {
           }
           if !entry.attachments.isEmpty { AttachmentRow(previews: entry.attachments) }
           if !text.isEmpty {
-            Text(text)
+            FindableText(text, key: "prompt")
               .textSelection(.enabled)
               .padding(.horizontal, 12)
               .padding(.vertical, 8)
@@ -502,22 +566,29 @@ struct EntryView: View, Equatable {
         }
       case .notice(let text):
         // The CLI brackets its own notes ("[Request interrupted by user]").
-        Label(
-          text.trimmingCharacters(in: CharacterSet(charactersIn: "[]")), systemImage: "info.circle"
-        )
+        Label {
+          FindableText(text.trimmingCharacters(in: CharacterSet(charactersIn: "[]")), key: "notice")
+        } icon: {
+          Image(systemName: "info.circle")
+        }
         .font(.callout)
         .foregroundStyle(.secondary)
       case .failure(let text):
-        Label(text, systemImage: "exclamationmark.triangle")
-          .font(.callout)
-          .foregroundStyle(.red)
-          .textSelection(.enabled)
-          .padding(.trailing, 30)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .copyOnHover(text)
+        Label {
+          FindableText(text, key: "failure")
+        } icon: {
+          Image(systemName: "exclamationmark.triangle")
+        }
+        .font(.callout)
+        .foregroundStyle(.red)
+        .textSelection(.enabled)
+        .padding(.trailing, 30)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .copyOnHover(text)
       }
     }
     .padding(.leading, entry.parentToolUseID == nil ? 0 : 20)
+    .environment(\.findEntryID, entry.id)
   }
 }
 
@@ -529,6 +600,45 @@ extension TranscriptView {
         if case .thinking = entry.kind { entry.id } else { nil }
       }
     }
+  }
+}
+
+/// The find marks, read here and not in the transcript's body: a search redraws the rows that
+/// draw marks, not the whole transcript.
+private struct FindMarksEnvironment: ViewModifier {
+  let find: TranscriptFind?
+
+  func body(content: Content) -> some View {
+    content.environment(\.transcriptFindMarks, find?.marks)
+  }
+}
+
+/// Scrolls to each match a find steps to.
+private struct FindStepFollower: ViewModifier {
+  let find: TranscriptFind?
+  let go: (TranscriptFind.Step) -> Void
+
+  func body(content: Content) -> some View {
+    content.onChange(of: find?.step) { _, step in
+      if let step { go(step) }
+    }
+  }
+}
+
+/// The timeline rail with the turns holding a find match marked, read here so that a search
+/// redraws the rail and not the transcript.
+private struct FindMarkedRail: View {
+  let timeline: TranscriptTimeline
+  let onScreen: ClosedRange<Int>?
+  let find: TranscriptFind?
+  let jump: (String) -> Void
+
+  var body: some View {
+    TimelineRail(
+      timeline: timeline, onScreen: onScreen,
+      found: find.map { timeline.turns(containing: $0.rowsWithMatches) } ?? [], jump: jump
+    )
+    .equatable()
   }
 }
 
@@ -547,6 +657,8 @@ extension TranscriptView {
   func toggle(_ id: String) { state.toggle(id, order: order()) }
 
   func setAll(expanded: Bool) { state.setAll(expanded: expanded) }
+
+  func open(_ id: String) { state.open(id) }
 }
 
 private struct ThinkingView: View {
@@ -586,7 +698,7 @@ private struct ThinkingView: View {
         get: { disclosure.isExpanded(id) },
         set: { if $0 != disclosure.isExpanded(id) { toggle() } })
       DisclosureGroup(isExpanded: isExpanded) {
-        Text(text)
+        FindableText(text, key: "thinking")
           .font(.callout)
           .foregroundStyle(.secondary)
           .textSelection(.enabled)
@@ -624,8 +736,6 @@ struct ToolCallView: View {
   var task: AgentTask? = nil
   @State private var isExpanded = false
   @Environment(\.taskControls) private var controls
-  /// A reveal naming this call opens it, as it opens an agent's card (`AgentCallView`).
-  @Environment(\.transcriptReveal) private var reveal
 
   private var state: TaskCardState {
     TaskCardState.of(result: call.result, task: task, isBackground: task?.isBackgrounded == true)
@@ -656,11 +766,6 @@ struct ToolCallView: View {
     return FileChange.each(edits: edits)
   }
 
-  private func openIfRevealed(_ reveal: TranscriptReveal?) {
-    guard let reveal, reveal.callIDs.contains(call.id), !isExpanded else { return }
-    withAnimation(.snappy) { isExpanded = true }
-  }
-
   var body: some View {
     let offer = TaskOffer.of(call: call, task: task, controls: controls)
     let changes = fileChanges
@@ -676,9 +781,9 @@ struct ToolCallView: View {
             }
           } else if case .shell = call.kind, !call.summary.isEmpty {
             // The whole command, which the summary line may cut short.
-            CodeBlock(text: call.summary)
+            CodeBlock(text: call.summary, findKey: "input")
           } else {
-            CodeBlock(text: call.input.prettyPrinted)
+            CodeBlock(text: call.input.prettyPrinted, findKey: "input")
           }
           if let result = call.result {
             if !result.images.isEmpty {
@@ -690,7 +795,7 @@ struct ToolCallView: View {
             if !content.isEmpty || result.images.isEmpty {
               CodeBlock(
                 text: content.isEmpty ? "(no output)" : content,
-                isCopyable: !content.isEmpty
+                isCopyable: !content.isEmpty, findKey: content.isEmpty ? nil : "output"
               )
               .foregroundStyle(result.isError ? .red : .primary)
             }
@@ -764,8 +869,6 @@ struct ToolCallView: View {
           outputFile: task.outputFile ?? TaskOutput.outputFile(inResult: call.result?.content))
       }
     }
-    .onChange(of: reveal) { _, reveal in openIfRevealed(reveal) }
-    .onAppear { if reveal?.isFresh == true { openIfRevealed(reveal) } }
     .padding(10)
     .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
@@ -774,6 +877,8 @@ struct ToolCallView: View {
         Button("Open in Editor") { openInEditor(URL(filePath: path)) }
       }
     }
+    // Opened by a find stepping to a match inside it.
+    .modifier(OpensOnReveal(callID: call.id, isExpanded: $isExpanded))
     // A container, so the controls inside keep their own identifiers.
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("tool.\(call.id)")
@@ -867,14 +972,38 @@ struct CodeBlock: View {
   let text: String
   /// False for a placeholder such as "(no output)", which is not worth a copy button.
   var isCopyable = true
+  /// The field of the transcript's find this block shows (`TranscriptSearch.Field`), to draw
+  /// its matches; nil outside the transcript.
+  var findKey: String? = nil
+  @Environment(\.transcriptFindMarks) private var findMarks
+  @Environment(\.findEntryID) private var findEntryID
+  @State private var scroll = ScrollPosition()
+
+  private static let lineHeight = NSLayoutManager().defaultLineHeight(
+    for: .monospacedSystemFont(
+      ofSize: NSFont.preferredFont(forTextStyle: .callout).pointSize, weight: .regular))
+
+  /// The line of the find's current match, when it is in this block: the block's own scroll
+  /// (it is at most 240 points tall) is moved there, or the match would stay out of sight.
+  private var currentLine: Int? {
+    guard let findKey,
+      let current = findMarks?.ranges(in: text, entryID: findEntryID, key: findKey)?.current
+    else { return nil }
+    return LineIndex(text).line(containing: current.location)
+  }
 
   var body: some View {
     ScrollView([.vertical, .horizontal]) {
-      Text(text)
+      FindableText(text, key: findKey ?? "")
         .font(.callout.monospaced())
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8)
+    }
+    .scrollPosition($scroll)
+    .onChange(of: currentLine, initial: true) { _, line in
+      guard let line else { return }
+      scroll.scrollTo(y: max(0, CGFloat(line) * Self.lineHeight - 60))
     }
     .frame(maxHeight: 240)
     .fixedSize(horizontal: false, vertical: true)

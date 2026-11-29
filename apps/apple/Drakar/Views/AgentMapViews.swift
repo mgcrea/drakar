@@ -23,6 +23,25 @@ extension EnvironmentValues {
   @Entry var transcriptReveal: TranscriptReveal? = nil
 }
 
+/// Opens a call's card when the transcript reveals it (the agent map, a find stepping to a
+/// match inside it), also when the lazy stack makes the card as the scroll lands.
+struct OpensOnReveal: ViewModifier {
+  let callID: String
+  @Binding var isExpanded: Bool
+  @Environment(\.transcriptReveal) private var reveal
+
+  func body(content: Content) -> some View {
+    content
+      .onChange(of: reveal) { _, reveal in open(reveal) }
+      .onAppear { if reveal?.isFresh == true { open(reveal) } }
+  }
+
+  private func open(_ reveal: TranscriptReveal?) {
+    guard let reveal, reveal.callIDs.contains(callID), !isExpanded else { return }
+    withAnimation(.snappy) { isExpanded = true }
+  }
+}
+
 extension AgentMap.State {
   /// The sidebar's colours: green at work, blue waiting on the person, red for a failure.
   var tint: Color {

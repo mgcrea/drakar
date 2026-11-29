@@ -16,6 +16,8 @@ struct TimelineRail: View, Equatable {
   let timeline: TranscriptTimeline
   /// The turns with a row on screen.
   let onScreen: ClosedRange<Int>?
+  /// The turns holding a find match, marked down the rail's leading edge.
+  var found: Set<Int> = []
   /// Scrolls the transcript to a row.
   let jump: (String) -> Void
 
@@ -29,7 +31,7 @@ struct TimelineRail: View, Equatable {
   private static let minimumTurn = 4.0
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.timeline == rhs.timeline && lhs.onScreen == rhs.onScreen
+    lhs.timeline == rhs.timeline && lhs.onScreen == rhs.onScreen && lhs.found == rhs.found
   }
 
   var body: some View {
@@ -162,6 +164,13 @@ struct TimelineRail: View, Equatable {
         // Never above the turn, even one squeezed under the mark's height.
         let markTop = max(min(y, bottom - 2), span.lowerBound)
         layer.fill(rect(markTop, markTop + 2), with: .color(Self.color(of: mark.kind)))
+      }
+      if found.contains(index) {
+        let strip = Path(
+          roundedRect: CGRect(
+            x: 0, y: span.lowerBound, width: 2.5, height: max(bottom - span.lowerBound, 2)),
+          cornerRadius: 1)
+        context.fill(strip, with: .color(Color(nsColor: .systemOrange)))
       }
       if turn.state == .failed, bottom - 2 > span.lowerBound {
         layer.fill(rect(bottom - 2, bottom), with: .color(.red))

@@ -7,8 +7,13 @@ import SwiftUI
 /// inline styling and clickable links.
 struct MarkdownText: NSViewRepresentable {
   let blocks: [MarkdownBlock]
+  /// The field of the transcript's find this text is (`TranscriptSearch.Field`), to draw its
+  /// matches; nil outside the transcript.
+  var findKey: String? = nil
   @Environment(\.runnerName) private var runner
   @Environment(\.sessionFolder) private var folder
+  @Environment(\.transcriptFindMarks) private var findMarks
+  @Environment(\.findEntryID) private var findEntryID
 
   func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -23,13 +28,17 @@ struct MarkdownText: NSViewRepresentable {
     let stripLinks = runner != nil
     let key = RenderKey(
       blocks: blocks, stripFileLinks: stripLinks, folder: stripLinks ? folder : nil)
-    guard context.coordinator.lastKey != key else { return }
-    context.coordinator.lastKey = key
-
-    let string = Self.attributedString(
-      for: blocks, stripFileLinks: stripLinks, folder: folder)
-    guard let storage = view.textStorage else { return }
-    Self.updateStorage(storage, in: view, with: string)
+    if context.coordinator.lastKey != key {
+      context.coordinator.lastKey = key
+      let string = Self.attributedString(
+        for: blocks, stripFileLinks: stripLinks, folder: folder)
+      if let storage = view.textStorage { Self.updateStorage(storage, in: view, with: string) }
+      // A rewrite of the storage drops the temporary attributes past where it starts.
+      context.coordinator.findWasWiped()
+    }
+    context.coordinator.drawFind(
+      findKey.flatMap { key in findMarks?.ranges(in: view.string, entryID: findEntryID, key: key) },
+      in: view)
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, nsView: MarkdownNSTextView, context: Context)
@@ -250,6 +259,34 @@ struct MarkdownText: NSViewRepresentable {
 
   final class Coordinator: LinkText.Coordinator {
     fileprivate var lastKey: RenderKey?
+    /// The find matches drawn now, to leave the layout alone when they did not change.
+    private var drawnFind: [NSRange] = []
+    private var drawnCurrent: NSRange?
+
+    /// The transcript's find matches in this text, as temporary attributes: nothing changes
+    /// in the text, its selection or its size.
+    func findWasWiped() {
+      drawnFind = []
+      drawnCurrent = nil
+    }
+
+    func drawFind(_ found: (all: [NSRange], current: NSRange?)?, in view: NSTextView) {
+      let all = found?.all ?? []
+      let current = found?.current
+      guard all != drawnFind || current != drawnCurrent,
+        let layoutManager = view.layoutManager
+      else { return }
+      let length = view.textStorage?.length ?? 0
+      layoutManager.removeTemporaryAttribute(
+        .backgroundColor, forCharacterRange: NSRange(location: 0, length: length))
+      for range in all where NSMaxRange(range) <= length {
+        layoutManager.addTemporaryAttribute(
+          .backgroundColor, value: range == current ? FindColors.current : FindColors.match,
+          forCharacterRange: range)
+      }
+      drawnFind = all
+      drawnCurrent = current
+    }
   }
 }
 

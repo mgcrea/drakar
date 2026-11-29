@@ -171,7 +171,16 @@ not in advance.
    ⇧⌘F searches the folder's text (smart case), each hit opening its file with the match
    selected. ⌥K pins the selection to the next prompt, so one prompt can carry several;
    ⌘⌥K sends `at_mentioned` to a terminal `claude`. A proposal can be edited before it is
-   accepted. Not yet: diagnostics, find-and-replace across files.
+   accepted. ⌘F is VS Code's find box, not AppKit's bar (`EditorFind`, `TextFind`): Match
+   Case, Whole Word, Regular Expression, the count, replace and Replace All as one undo,
+   matches as temporary attributes and ticks down the edge. ⌘F routes by the keys
+   (`FindRouting`, a key monitor ahead of the menus, whose Find items the composer's field
+   editor would swallow): the editor's text or box → the editor; anywhere else → the shown
+   session's transcript (`TranscriptFind`, `TranscriptSearch`), which searches the entries,
+   not the lazy rows, closed cards and collapsed thinking included, opens what holds the
+   match and draws marks in prompts, replies, thinking, code and tool output. Replace All's
+   single undo checked by hosted tests; the box, the keys and the transcript live check are
+   not done. Not yet: diagnostics, find-and-replace across files.
 5. **Project windows.** _Built 2026-10-04; the live checks below are still to do._
    (`docs/superpowers/specs/2026-10-04-project-windows-design.md`). A window is a folder
    and every session in it and below: the window's own, those live in a terminal, VS Code

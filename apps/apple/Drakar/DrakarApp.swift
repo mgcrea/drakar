@@ -358,6 +358,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Before any view reads `Changelog.hasUnseen`, or a fresh install draws the
     // What's New count on its very first launch.
     Changelog.markSeenIfUnset()
+    // ⌘F and its keys, to whichever pane of the key window has the keys.
+    FindRouting.install()
     // Starts the editor bridge when entitled, as armada starts its watchers here; while
     // nothing is sold that is always, exactly as before the gate.
     EntitlementMonitor.shared.apply()

@@ -12,10 +12,12 @@ struct CodeTextView: NSViewRepresentable {
   var takesFocus = true
   /// Called when the text view takes the keys.
   var focused: (() -> Void)? = nil
+  /// ⌘F's search, which this text view is the one to search while it shows.
+  var find: EditorFind? = nil
   let selectionMoved: () -> Void
 
   func makeCoordinator() -> Coordinator {
-    Coordinator(document: document, selectionMoved: selectionMoved)
+    Coordinator(document: document, find: find, selectionMoved: selectionMoved)
   }
 
   func makeNSView(context: Context) -> NSScrollView {
@@ -33,8 +35,11 @@ struct CodeTextView: NSViewRepresentable {
     textView.isRichText = false
     textView.importsGraphics = false
     textView.allowsUndo = true
-    textView.usesFindBar = true
-    textView.isIncrementalSearchingEnabled = true
+    // ⌘F is the editor's own find box (`EditorFind`), not AppKit's bar; a text view without
+    // one (a review's proposed file, in its own window) keeps AppKit's.
+    textView.usesFindBar = find == nil
+    textView.isIncrementalSearchingEnabled = find == nil
+    textView.find = find
     textView.isAutomaticQuoteSubstitutionEnabled = false
     textView.isAutomaticDashSubstitutionEnabled = false
     textView.isAutomaticTextReplacementEnabled = false
@@ -67,6 +72,7 @@ struct CodeTextView: NSViewRepresentable {
     scrollView.rulersVisible = true
 
     context.coordinator.attach(layoutManager: layoutManager, ruler: ruler)
+    find?.attach(textView, document: document)
 
     let range = NSIntersectionRange(
       document.selectedRange, NSRange(location: 0, length: document.storage.length))
@@ -90,11 +96,13 @@ struct CodeTextView: NSViewRepresentable {
   }
 
   static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
+    if let textView = scrollView.documentView as? NSTextView { coordinator.find?.detach(textView) }
     coordinator.detach()
   }
 
   final class Coordinator: NSObject, NSTextViewDelegate {
     let document: EditorDocument
+    let find: EditorFind?
     let selectionMoved: () -> Void
     private var layoutManager: NSLayoutManager?
     private var ruler: LineNumberRuler?
@@ -102,8 +110,9 @@ struct CodeTextView: NSViewRepresentable {
     private var observer: NSObjectProtocol?
     private let language: Syntax.Language?
 
-    init(document: EditorDocument, selectionMoved: @escaping () -> Void) {
+    init(document: EditorDocument, find: EditorFind?, selectionMoved: @escaping () -> Void) {
       self.document = document
+      self.find = find
       self.selectionMoved = selectionMoved
       language = Syntax.language(forFile: document.name)
     }
@@ -116,7 +125,10 @@ struct CodeTextView: NSViewRepresentable {
         forName: NSTextStorage.didProcessEditingNotification, object: document.storage,
         queue: .main
       ) { [weak self] _ in
-        MainActor.assumeIsolated { self?.textChanged(delay: .milliseconds(120)) }
+        MainActor.assumeIsolated {
+          self?.textChanged(delay: .milliseconds(120))
+          self?.find?.textChanged()
+        }
       }
       textChanged(delay: .zero)
     }
@@ -280,6 +292,44 @@ final class LineNumberRuler: NSRulerView {
 final class CodeNSTextView: NSTextView {
   var pin: (() -> Void)?
   var focused: (() -> Void)?
+  var find: EditorFind?
+
+  /// The Edit menu's Find items, clicked while the editor has the keys: its own find box.
+  /// The keys themselves are caught before the menus (`FindRouting`).
+  override func performTextFinderAction(_ sender: Any?) {
+    guard find != nil else { return super.performTextFinderAction(sender) }
+    performFind(sender)
+  }
+
+  override func performFindPanelAction(_ sender: Any?) {
+    guard find != nil else { return super.performFindPanelAction(sender) }
+    performFind(sender)
+  }
+
+  private func performFind(_ sender: Any?) {
+    guard let find, let action = FindRouting.action(forMenuItem: sender) else { return }
+    switch action {
+    case .show: find.show(replace: false)
+    case .showReplace: find.show(replace: true)
+    case .next: find.next()
+    case .previous: find.previous()
+    case .useSelection: find.useSelection()
+    case .replace: find.replace()
+    case .replaceAll: find.replaceAll()
+    case .hide: find.close()
+    case .toggleMatchCase, .toggleWholeWord, .toggleRegex: break
+    }
+  }
+
+  override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+    if find != nil,
+      item.action == #selector(performTextFinderAction(_:))
+        || item.action == #selector(performFindPanelAction(_:))
+    {
+      return FindRouting.Action(tag: item.tag) != nil
+    }
+    return super.validateUserInterfaceItem(item)
+  }
 
   override func becomeFirstResponder() -> Bool {
     let became = super.becomeFirstResponder()

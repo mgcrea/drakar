@@ -47,7 +47,6 @@ struct AgentCallView: View {
   @State private var window: ObjectIdentifier?
   @State private var isWindowVisible = false
   @Environment(\.taskControls) private var controls
-  @Environment(\.transcriptReveal) private var reveal
   @Environment(\.openInEditor) private var openInEditor
   @Environment(\.sessionFolder) private var sessionFolder
 
@@ -172,9 +171,9 @@ struct AgentCallView: View {
       }
     }
     .modifier(CardFrame(id: call.id))
-    // Opened by the agent map, also when the lazy stack makes it as the scroll lands.
-    .onChange(of: reveal) { _, reveal in openIfRevealed(reveal) }
-    .onAppear { if reveal?.isFresh == true { openIfRevealed(reveal) } }
+    // Opened by the agent map or a find, also when the lazy stack makes it as the scroll
+    // lands.
+    .modifier(OpensOnReveal(callID: call.id, isExpanded: $isExpanded))
     .background(
       WindowReader { found in
         // Not during the update that put the view in its window.
@@ -231,11 +230,6 @@ struct AgentCallView: View {
       }
       .accessibilityIdentifier("agent.earlierSteps")
     }
-  }
-
-  private func openIfRevealed(_ reveal: TranscriptReveal?) {
-    guard let reveal, reveal.callIDs.contains(call.id), !isExpanded else { return }
-    withAnimation(.snappy) { isExpanded = true }
   }
 
   /// What starts, restarts or stops following the file: a card closed, a task that ended,
@@ -362,6 +356,7 @@ struct PlanCallView: View {
       .onTapGesture { withAnimation(.snappy) { isExpanded.toggle() } }
     }
     .modifier(CardFrame(id: call.id))
+    .modifier(OpensOnReveal(callID: call.id, isExpanded: $isExpanded))
   }
 
   @ViewBuilder private var outcome: some View {

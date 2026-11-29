@@ -39,6 +39,10 @@ final class Workspace {
   /// session is.
   var changesPin: URL?
   var isQuickOpenShown = false
+  /// ⌘F in the editor.
+  let editorFind = EditorFind()
+  /// ⌘F in the shown session's transcript; set by the project.
+  @ObservationIgnored var shownTranscriptFind: () -> TranscriptFind? = { nil }
   /// The pane that last took the keys, kept with the window. A pane taking them is the
   /// sidebar's list no longer having them.
   var focusedPane: FocusedPane? {
@@ -723,6 +727,9 @@ final class WindowCloseGuard: NSObject, NSWindowDelegate {
   nonisolated(unsafe) private weak var original: NSWindowDelegate?
   private weak var workspace: Workspace?
   private var running: () -> Int
+
+  /// The workspace of the window guarded, for what else needs the window's: ⌘F's routing.
+  var guardedWorkspace: Workspace? { workspace }
   /// Shows the alert as a sheet on the window; a test swaps in one that answers without
   /// putting anything on screen.
   var present: (NSAlert, NSWindow, @escaping (NSApplication.ModalResponse) -> Void) -> Void = {
@@ -756,6 +763,34 @@ final class WindowCloseGuard: NSObject, NSWindowDelegate {
 
   nonisolated override func forwardingTarget(for selector: Selector!) -> Any? {
     original
+  }
+
+  /// The Edit menu's Find items, clicked while nothing in the window takes them: last in the
+  /// responder chain, the window's delegate routes them to the pane they are for.
+  @objc func performTextFinderAction(_ sender: Any?) {
+    performFind(sender)
+  }
+
+  @objc func performFindPanelAction(_ sender: Any?) {
+    performFind(sender)
+  }
+
+  private func performFind(_ sender: Any?) {
+    guard let workspace, let window = workspace.window ?? NSApp.keyWindow,
+      let action = FindRouting.action(forMenuItem: sender)
+    else { return }
+    FindRouting.perform(action, in: workspace, window: window)
+  }
+
+  @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    guard
+      item.action == #selector(performTextFinderAction(_:))
+        || item.action == #selector(performFindPanelAction(_:))
+    else {
+      // Asked for the items whose actions are forwarded to SwiftUI's delegate: its answer.
+      return (original as AnyObject?)?.validateMenuItem?(item) ?? true
+    }
+    return FindRouting.Action(tag: item.tag) != nil
   }
 
   func windowShouldClose(_ window: NSWindow) -> Bool {

@@ -117,6 +117,8 @@ final class ProjectSession: Identifiable {
   var questionFocusRequest = 0
   /// A call the agent map asked the transcript to scroll to and open.
   var revealRequest: RevealRequest?
+  /// ⌘F in this session's transcript, its query and place kept while another is shown.
+  let find = TranscriptFind()
   /// The review this session asked for (`Project.review`), until it is used or dismissed.
   var review: ReviewLink?
   /// The session this one reviews, when it is a reviewer.
@@ -622,6 +624,7 @@ final class Project {
     observeCapabilities()
     workspace.onCapabilityFilesChanged = { [weak self] in self?.capabilityFilesChanged() }
     workspace.onCodexSkillFilesChanged = { [weak self] in self?.codexSkillFilesChanged() }
+    workspace.shownTranscriptFind = { [weak self] in self?.selected?.find }
   }
 
   /// What to call a runner project's runner: its name as set up now, or that it is no longer

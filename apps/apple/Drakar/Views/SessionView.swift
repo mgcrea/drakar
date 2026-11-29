@@ -31,7 +31,7 @@ struct SessionView: View {
   var body: some View {
     LiveTranscript(
       session: session, earlier: item.earlier, anchor: $item.scrollAnchor,
-      reveal: item.revealRequest,
+      reveal: item.revealRequest, find: item.find,
       cancelQueued: session.features.cancelsQueued ? { session.cancelQueued($0) } : nil,
       // As Esc: not while a server's question waits, whose panel lets the turn go on.
       sendQueuedNow: session.status.isRunning && !session.isReadOnly
@@ -853,6 +853,7 @@ private struct LiveTranscript: View {
   var earlier: [EarlierPart] = []
   @Binding var anchor: String?
   var reveal: RevealRequest?
+  var find: TranscriptFind?
   var cancelQueued: ((QueuedPrompt) -> Void)?
   var sendQueuedNow: (() -> Void)?
 
@@ -860,6 +861,6 @@ private struct LiveTranscript: View {
     TranscriptView(
       transcript: session.displayedTranscript, agent: session.agent, anchor: $anchor,
       reveal: reveal, cancelQueued: cancelQueued, sendQueuedNow: sendQueuedNow,
-      earlier: earlier)
+      earlier: earlier, find: find)
   }
 }

@@ -136,6 +136,11 @@ enum PreferenceKey {
   /// The context share, in percent, from which the gauges turn amber; unset for
   /// `ContextGauge.defaultHighlight`.
   static let contextHighlight = "drakar.contextHighlight"
+  /// The find box's Match Case, Whole Word and Regular Expression, in the editor and the
+  /// transcript alike.
+  static let findMatchCase = "drakar.find.matchCase"
+  static let findWholeWord = "drakar.find.wholeWord"
+  static let findRegex = "drakar.find.regex"
   static let terminalFontSize = "drakar.terminalFontSize"
   static let terminalScrollback = "drakar.terminalScrollback"
   static let terminalBell = "drakar.terminalBell"

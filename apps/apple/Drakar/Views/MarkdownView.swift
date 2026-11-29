@@ -9,12 +9,12 @@ struct MarkdownView: View {
   var body: some View {
     let sections = MarkdownSection.group(MarkdownBlock.parse(text))
     VStack(alignment: .leading, spacing: 8) {
-      ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+      ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
         switch section {
         case .prose(let blocks):
-          MarkdownText(blocks: blocks)
+          MarkdownText(blocks: blocks, findKey: "md.\(index)")
         case .code(let code):
-          CodeBlock(text: code)
+          CodeBlock(text: code, findKey: "md.\(index)")
         case .table(let header, let alignments, let rows):
           TableBlockView(header: header, alignments: alignments, rows: rows)
         case .directive(let name, let attributes):
@@ -26,44 +26,6 @@ struct MarkdownView: View {
   }
 }
 
-enum MarkdownSection: Equatable {
-  case prose([MarkdownBlock])
-  case code(String)
-  case table(header: [String], alignments: [MarkdownBlock.TableAlignment], rows: [[String]])
-  case directive(name: String, attributes: [String: String])
-
-  /// Merges consecutive prose blocks (headings, paragraphs, lists, quotes, rules) into one
-  /// selectable surface while keeping code blocks and tables separate.
-  static func group(_ blocks: [MarkdownBlock]) -> [MarkdownSection] {
-    var sections: [MarkdownSection] = []
-    var prose: [MarkdownBlock] = []
-
-    func flushProse() {
-      guard !prose.isEmpty else { return }
-      sections.append(.prose(prose))
-      prose = []
-    }
-
-    for block in blocks {
-      switch block {
-      case .code(_, let text):
-        flushProse()
-        sections.append(.code(text))
-      case .table(let header, let alignments, let rows):
-        flushProse()
-        sections.append(.table(header: header, alignments: alignments, rows: rows))
-      case .directive(let name, let attributes):
-        flushProse()
-        sections.append(.directive(name: name, attributes: attributes))
-      case .heading, .paragraph, .listItem, .quote, .rule:
-        prose.append(block)
-      }
-    }
-    flushProse()
-    return sections
-  }
-}
-
 /// A Codex app directive (`::browser-complete{title="…"}`) as the quiet line that app
 /// shows for it, its title or, without one, its name in words.
 private struct DirectiveView: View {
@@ -72,17 +34,12 @@ private struct DirectiveView: View {
 
   var body: some View {
     Label {
-      Text(attributes["title"].flatMap { $0.isEmpty ? nil : $0 } ?? humanizedName)
+      Text(MarkdownSection.directiveTitle(name: name, attributes: attributes))
     } icon: {
       Image(systemName: name == "browser-complete" ? "cursorarrow.click.2" : "sparkle")
     }
     .font(.callout)
     .foregroundStyle(.secondary)
-  }
-
-  private var humanizedName: String {
-    let words = name.split { $0 == "-" || $0 == "_" }.joined(separator: " ")
-    return words.prefix(1).uppercased() + words.dropFirst()
   }
 }
 

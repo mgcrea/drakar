@@ -20,11 +20,13 @@ struct EditorView: View {
         CodeTextView(
           document: document, pin: { workspace.pinSelection() },
           takesFocus: !workspace.holdsEditorFocus,
-          focused: { workspace.focusedPane = .editor }
+          focused: { workspace.focusedPane = .editor },
+          find: workspace.editorFind
         ) {
           workspace.selectionMoved()
         }
         .id(document.id)
+        .overlay(alignment: .topTrailing) { EditorFindOverlay(find: workspace.editorFind) }
       } else {
         Spacer()
       }
@@ -57,6 +59,25 @@ struct EditorView: View {
 
   private var hasProblem: Binding<Bool> {
     Binding(get: { workspace.problem != nil }, set: { if !$0 { workspace.problem = nil } })
+  }
+}
+
+/// The find box over the editor's top-right corner, clear of the scroller, and its matches'
+/// ticks down the edge.
+private struct EditorFindOverlay: View {
+  let find: EditorFind
+
+  var body: some View {
+    if find.state.isPresented {
+      ZStack(alignment: .topTrailing) {
+        FindMarkStrip(marks: find.marks, current: find.currentMark)
+          .frame(maxHeight: .infinity)
+          .padding(.bottom, 14)
+        FindBar(controller: find)
+          .padding(.top, 4)
+          .padding(.trailing, 18)
+      }
+    }
   }
 }
 
