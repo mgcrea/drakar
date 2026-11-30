@@ -39,7 +39,8 @@ In detail:
   MCP Server. It is swift-mcp-kit's, bound to `127.0.0.1`, and it refuses any request
   without the token Drakar keeps in your Keychain.
 - **The relay connection is Drakar for iPhone's**, and it does not exist until you press
-  Pair iPhone in Settings › iPhone, or while no phone is paired: one WebSocket, from
+  Pair iPhone in Settings › iPhone, and goes when no phone is paired, once the relay has
+  heard of any phone you revoked: one WebSocket, from
   `Remote/RelayConnection.swift`, to `relay.drakar.mgcrea.io` or the relay you name there.
   What crosses it is end to end encrypted between your Mac and your phone (HPKE, keys made
   on each and exchanged by the QR code), so the relay reads none of it: not a session, a
