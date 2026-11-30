@@ -82,6 +82,15 @@ needed: `xcodebuild build -scheme DrakarMobile -destination 'id=<udid>'
 -allowProvisioningUpdates -authenticationKeyPath <AuthKey_….p8> -authenticationKeyID <id>
 -authenticationKeyIssuerID <issuer>`.
 
+## TestFlight
+
+`make -C apps/apple testflight-ios` archives, exports, validates and uploads Drakar for iPhone.
+The app record is "Drakar" (App Store Connect id 6841173958, SKU `drakar-ios`), created by hand
+on 2026-11-30: Apple has no API that creates one. Its internal group, "Internal", gets every
+build without review. The build number is the repository's commit count, passed at archive
+time as the Mac app's is, so the pbxproj keeps 1 and a second upload needs a new commit. The
+iPhone app's `MARKETING_VERSION` (1.0) is its own, apart from the Mac's.
+
 ## Trying it
 
 - The phone without a Mac: launch with `-DemoMode`, or Try Without a Mac on the pairing screen.

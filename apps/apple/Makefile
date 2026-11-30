@@ -134,6 +134,47 @@ build-mobile: ## Build Drakar for iPhone for the Simulator, unsigned
 
 test-all: test test-app ## Every suite
 
+# ── Drakar for iPhone on TestFlight ───────────────────────────────────────────
+#
+# The Mac app ships Developer ID through the root's `release`; only the iPhone app goes
+# through App Store Connect. Its build number is the commit count, passed at archive time
+# (VERSION_ARGS) as the Mac's is, so the pbxproj keeps 1 and nothing needs bumping; a
+# second upload needs a new commit. `-allowProvisioningUpdates` with the API key creates the
+# distribution certificate and App Store profile on first run. altool takes the key's id
+# and finds the .p8 in ~/.appstoreconnect/private_keys.
+ASC_KEY_ID     := MW93M7CHGP
+ASC_ISSUER     := 69a6de86-015b-47e3-e053-5b8c7c11a4d1
+ASC_KEY_PATH   := $(HOME)/.appstoreconnect/private_keys/AuthKey_$(ASC_KEY_ID).p8
+ASC_AUTH       := -authenticationKeyPath $(ASC_KEY_PATH) -authenticationKeyID $(ASC_KEY_ID) \
+	-authenticationKeyIssuerID $(ASC_ISSUER)
+ARCHIVE_IOS    := $(DERIVED_DATA)/DrakarMobile.xcarchive
+EXPORT_IOS     := $(DERIVED_DATA)/export-ios
+
+archive-ios: ## Archive Drakar for iPhone in Release, numbered by the commit count
+	xcodebuild archive $(XCODE_PLUGIN_FLAGS) -project $(PROJECT) -scheme DrakarMobile \
+		-configuration Release -destination 'generic/platform=iOS' -archivePath $(ARCHIVE_IOS) \
+		-derivedDataPath $(DERIVED_DATA)/mobile -allowProvisioningUpdates $(ASC_AUTH) \
+		$(VERSION_ARGS) $(XCARGS)
+
+export-ios: archive-ios ## Export a signed .ipa for App Store Connect
+	rm -rf $(EXPORT_IOS)
+	xcodebuild -exportArchive -archivePath $(ARCHIVE_IOS) -exportOptionsPlist ExportOptions-Mobile.plist \
+		-exportPath $(EXPORT_IOS) -allowProvisioningUpdates $(ASC_AUTH)
+
+validate-ios: ## Validate the iPhone .ipa against App Store Connect
+	xcrun altool --validate-app -f $(EXPORT_IOS)/DrakarMobile.ipa -t ios \
+		--apiKey $(ASC_KEY_ID) --apiIssuer $(ASC_ISSUER)
+
+upload-ios: ## Upload the iPhone .ipa to TestFlight
+	xcrun altool --upload-app -f $(EXPORT_IOS)/DrakarMobile.ipa -t ios \
+		--apiKey $(ASC_KEY_ID) --apiIssuer $(ASC_ISSUER)
+
+# Each step a separate $(MAKE), so the order holds under `make -j` too.
+testflight-ios: ## Archive, export, validate and upload Drakar for iPhone
+	$(MAKE) export-ios
+	$(MAKE) validate-ios
+	$(MAKE) upload-ios
+
 # Attaches to the Drakar already running, whichever build it is; for numbers worth comparing,
 # run a Release build made here (`make build-release`); a notarized one should refuse the attach
 # (hardened runtime, no get-task-allow), not tried.
@@ -422,5 +463,5 @@ screenshots-clean: ## Remove generated captures and composites (keeps goldens)
 clean: ## Remove build products
 	rm -rf $(DERIVED_DATA) $(KIT)/.build $(MCP)/.build
 
-.PHONY: help sparkle build build-release build-mobile test test-app hosted-windows-check test-all profile bench quit run \
+.PHONY: help sparkle build build-release build-mobile archive-ios export-ios validate-ios upload-ios testflight-ios test test-app hosted-windows-check test-all profile bench quit run \
 	swift-format-version format-swift format-swift-check blame-setup icon clean
