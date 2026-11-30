@@ -265,6 +265,13 @@ import UIKit
 
   func clearRefusal(_ key: String) { refusals[key] = nil }
 
+  /// The folders a session can start in, and the runner.
+  func projects() async -> ([WireProject], WireRunner?) {
+    guard case .projects(let projects, let runner)? = try? await connection?.request(.projects)
+    else { return ([], nil) }
+    return (projects, runner)
+  }
+
   /// An Inbox item's key: its request, or its session's ask.
   static func key(of item: WireAttention) -> String {
     "\(item.session.id)/\(item.requestID ?? item.kind.rawValue)"

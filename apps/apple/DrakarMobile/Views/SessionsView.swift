@@ -4,6 +4,8 @@ import SwiftUI
 /// Every live session the Mac knows of, by project: this Mac's, then the runner's.
 struct SessionsView: View {
   @Environment(AppModel.self) private var model
+  @State private var path: [String] = []
+  @State private var starting = false
 
   private var groups: [(key: String, sessions: [WireSession])] {
     let grouped = Dictionary(grouping: model.sessions) { session in
@@ -18,7 +20,7 @@ struct SessionsView: View {
   }
 
   var body: some View {
-    NavigationStack {
+    NavigationStack(path: $path) {
       List {
         ConnectionBanner()
         if model.sessions.isEmpty, model.status == .open {
@@ -37,6 +39,14 @@ struct SessionsView: View {
       .navigationTitle("Sessions")
       .navigationDestination(for: String.self) { id in SessionView(sessionID: id) }
       .refreshable { await model.refresh() }
+      .toolbar {
+        if model.writeRefusal == nil {
+          Button("New Session", systemImage: "plus") { starting = true }
+        }
+      }
+      .sheet(isPresented: $starting) {
+        NewSessionView { id in path.append(id) }
+      }
     }
   }
 }
