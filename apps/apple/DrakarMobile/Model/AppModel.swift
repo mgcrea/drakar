@@ -8,11 +8,13 @@ import UIKit
 @MainActor @Observable final class AppModel {
   /// One session's transcript as far as it was sent.
   struct Transcript: Equatable {
-    var items: [Item] = []
-    var hasEarlier = false
-    var isRunning = false
+    var list = ItemList()
     var error: String?
     var loaded = false
+
+    var items: [Item] { list.items }
+    var hasEarlier: Bool { list.hasEarlier }
+    var isRunning: Bool { list.isRunning }
   }
 
   private(set) var pairing: PhonePairing?
@@ -28,6 +30,12 @@ import UIKit
   private(set) var isPairing = false
   /// When the last list came: what "offline since" falls back to.
   private(set) var updated: Date?
+
+  /// The writes on their way, by what sent them (an Inbox item, a composer), so a second tap
+  /// sends nothing and the row shows a spinner.
+  private(set) var inFlight: Set<String> = []
+  /// The Mac's last refusal for each of them, kept until the next try.
+  private(set) var refusals: [String: String] = [:]
 
   @ObservationIgnored private var connection: MacConnection?
   @ObservationIgnored private var followed: Set<String> = []
@@ -157,17 +165,7 @@ import UIKit
     case .attentionChanged(let items):
       attention = items
     case .items(let id, let upserted, let removed, let running):
-      guard var transcript = transcripts[id] else { return }
-      transcript.items.removeAll { removed.contains($0.id) }
-      for item in upserted {
-        if let index = transcript.items.firstIndex(where: { $0.id == item.id }) {
-          transcript.items[index] = item
-        } else {
-          transcript.items.append(item)
-        }
-      }
-      transcript.isRunning = running
-      transcripts[id] = transcript
+      transcripts[id]?.list.apply(upserted: upserted, removed: removed, isRunning: running)
     case .licence(let refusal):
       licenceRefusal = refusal
     case .unknown:
@@ -183,8 +181,7 @@ import UIKit
     do {
       switch try await connection.request(.follow(sessionID: id, last: 60)) {
       case .page(let page):
-        transcripts[id] = Transcript(
-          items: page.items, hasEarlier: page.hasEarlier, isRunning: page.isRunning, loaded: true)
+        transcripts[id] = Transcript(list: ItemList(page: page), loaded: true)
       case .refused(let sentence):
         transcripts[id] = Transcript(error: sentence, loaded: true)
       default:
@@ -209,7 +206,67 @@ import UIKit
       case .page(let page)? = try? await connection.request(
         .earlier(sessionID: id, before: first.id, count: 60))
     else { return }
-    transcripts[id]?.items.insert(contentsOf: page.items, at: 0)
-    transcripts[id]?.hasEarlier = page.hasEarlier
+    transcripts[id]?.list.prepend(page)
+  }
+
+  // MARK: - Writes
+
+  /// Why the phone can't write now, in the sentence it shows; nil when it can.
+  var writeRefusal: String? {
+    switch status {
+    case .open:
+      guard let connection, connection.macMinor >= 1 else {
+        return String(localized: "Update Drakar on your Mac to answer from here.")
+      }
+      return nil
+    case .macOffline:
+      return String(localized: "Your Mac is offline.")
+    case .connecting:
+      return String(localized: "Connecting to your Mac…")
+    case .relayUnreachable:
+      return String(localized: "Can't reach the relay.")
+    case .unpaired(let reason):
+      return reason
+    }
+  }
+
+  /// Why work can't be sent now: the phone's reason, else the Mac's licence sentence.
+  var workRefusal: String? { writeRefusal ?? licenceRefusal }
+
+  /// The attention items for one session, answerable first.
+  func attention(for sessionID: String) -> [WireAttention] {
+    attention.filter { $0.session.id == sessionID }
+  }
+
+  /// Sends a write once for `key`; its answer, or nil with the refusal kept under `key`.
+  @discardableResult
+  func perform(_ body: RequestBody, key: String) async -> ResponseResult? {
+    guard !inFlight.contains(key) else { return nil }
+    if let refusal = writeRefusal {
+      refusals[key] = refusal
+      return nil
+    }
+    guard let connection else { return nil }
+    inFlight.insert(key)
+    refusals[key] = nil
+    defer { inFlight.remove(key) }
+    do {
+      let result = try await connection.request(body)
+      if case .refused(let sentence) = result {
+        refusals[key] = sentence
+        return nil
+      }
+      return result
+    } catch {
+      refusals[key] = error.localizedDescription
+      return nil
+    }
+  }
+
+  func clearRefusal(_ key: String) { refusals[key] = nil }
+
+  /// An Inbox item's key: its request, or its session's ask.
+  static func key(of item: WireAttention) -> String {
+    "\(item.session.id)/\(item.requestID ?? item.kind.rawValue)"
   }
 }

@@ -12,6 +12,7 @@ import os
     didSet { if status != oldValue { onStatus?(status) } }
   }
   var macName: String { pairing.macName }
+  var macMinor: Int { handshake?.peer?.minor ?? 0 }
   var onStatus: ((ConnectionStatus) -> Void)?
   var onEvent: ((Event) -> Void)?
 

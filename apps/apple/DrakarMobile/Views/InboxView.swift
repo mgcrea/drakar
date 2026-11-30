@@ -1,8 +1,7 @@
 import DrakarRemote
 import SwiftUI
 
-/// What wants the person, most urgent first (spec §6.1). Phase 1 shows it; answering comes in
-/// the next version.
+/// What wants the person, most urgent first (spec §6.1), each answerable where it stands.
 struct InboxView: View {
   @Environment(AppModel.self) private var model
 
@@ -15,9 +14,14 @@ struct InboxView: View {
             "Nothing needs you", systemImage: "checkmark.circle",
             description: Text("Sessions that ask you something appear here."))
         }
-        ForEach(Array(model.attention.enumerated()), id: \.offset) { _, item in
-          NavigationLink(value: item.session.id) {
-            AttentionRow(item: item)
+        ForEach(model.attention, id: \.key) { item in
+          Section {
+            NavigationLink(value: item.session.id) {
+              AttentionRow(item: item)
+            }
+            if item.answerable || item.session.place == .background {
+              AnswerControls(item: item)
+            }
           }
         }
       }
@@ -46,7 +50,7 @@ struct AttentionRow: View {
       if !item.answerable {
         Text(
           item.session.place == .background
-            ? "In the background on your Mac. Open it there to answer."
+            ? "In the background on your Mac: open it in its window to answer."
             : "Runs in \(item.session.heldBy ?? "another app"). Answer it there."
         )
         .font(.caption)
@@ -78,4 +82,9 @@ struct AttentionRow: View {
     case .unknown: "bell"
     }
   }
+}
+
+extension WireAttention {
+  /// One item's identity in a list: its session and its request, or its kind for an ask.
+  var key: String { AppModel.key(of: self) }
 }

@@ -17,6 +17,8 @@ enum ConnectionStatus: Equatable {
 @MainActor protocol MacConnection: AnyObject {
   var status: ConnectionStatus { get }
   var macName: String { get }
+  /// The wire minor the Mac's hello gave: 1 and up answers the writes.
+  var macMinor: Int { get }
   var onStatus: ((ConnectionStatus) -> Void)? { get set }
   var onEvent: ((Event) -> Void)? { get set }
   func start()

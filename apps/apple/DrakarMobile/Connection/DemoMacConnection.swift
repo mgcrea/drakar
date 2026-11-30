@@ -6,6 +6,7 @@ import Foundation
 @MainActor final class DemoMacConnection: MacConnection {
   private(set) var status = ConnectionStatus.connecting
   let macName = "Studio"
+  let macMinor = WireVersion.minor
   var onStatus: ((ConnectionStatus) -> Void)?
   var onEvent: ((Event) -> Void)?
 
@@ -28,7 +29,7 @@ import Foundation
     case .earlier(let id, let before, let count):
       return .page(Page.ending(before: before, count: count, of: Self.transcript(id)))
     case .unfollow, .unpair: return .ok
-    case .unknown: return .refused("Not in the demo.")
+    default: return .refused("Not in the demo.")
     }
   }
 
