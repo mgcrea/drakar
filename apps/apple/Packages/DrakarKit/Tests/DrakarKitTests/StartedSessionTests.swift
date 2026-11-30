@@ -1,0 +1,127 @@
+import Foundation
+import Testing
+
+@testable import DrakarKit
+
+/// The sessions a session started through Drakar's MCP server, read back from its own
+/// `drakar_start_session` calls (docs/superpowers/specs/2026-11-30-started-sessions-in-agent-map-design.md).
+@Suite("Started sessions")
+struct StartedSessionTests {
+
+  /// What Claude Code keeps as the result: the structured content alone, serialized
+  /// (a real transcript, 2026-11-29).
+  private static let claudeResult =
+    #"{"session":{"id":"01a2282f-a73a-7343-af9b-34b3cb90e4af","folder":"/Users/me/plumeau","#
+    + #""state":"working","heldBy":null,"lastActivity":null,"title":"Implement task 3","#
+    + #""waitingFor":null,"where":"window","agent":"grok","readOnly":false,"runner":null,"#
+    + #""model":"grok-4.7"}}"#
+
+  private func call(
+    _ id: String = "call-1", server: String = "local-drakar",
+    tool: String = StartedSession.toolName, input: JSONValue = .object([:]),
+    result: Transcript.ToolResult? = nil
+  ) -> Transcript.ToolCall {
+    Transcript.ToolCall(
+      id: id, name: "mcp__\(server)__\(tool)", input: input,
+      kind: .mcp(server: server, tool: tool), result: result)
+  }
+
+  private func result(_ content: String, isError: Bool = false) -> Transcript.ToolResult {
+    Transcript.ToolResult(content: content, isError: isError)
+  }
+
+  @Test func readsClaudeCodesStructuredResult() {
+    let started = StartedSession.parse(call(result: result(Self.claudeResult)))
+    #expect(started?.sessionID == "01a2282f-a73a-7343-af9b-34b3cb90e4af")
+    #expect(started?.agent == "grok")
+    #expect(started?.readOnly == false)
+    #expect(started?.title == "Implement task 3")
+    #expect(started?.callID == "call-1")
+  }
+
+  @Test func readsTheJSONBlockAfterTheLede() {
+    let content =
+      StartedSession.lede(sessionID: "abc", folder: "/tmp/x") + "\n"
+      + #"{"session":{"id":"abc","agent":"codex","readOnly":true,"title":null}}"#
+    let started = StartedSession.parse(call(result: result(content)))
+    #expect(started?.sessionID == "abc")
+    #expect(started?.agent == "codex")
+    #expect(started?.readOnly == true)
+  }
+
+  @Test func fallsBackToTheLedeAndTheCallsInput() {
+    let input: JSONValue = .object([
+      "folder": .string("/tmp/x"), "prompt": .string("\n  Review the diff\nthen stop"),
+      "agent": .string("agy"), "read_only": .bool(true),
+    ])
+    let content = StartedSession.lede(sessionID: "sess-9", folder: "/tmp/my folder")
+    let started = StartedSession.parse(call(input: input, result: result(content)))
+    #expect(started?.sessionID == "sess-9")
+    #expect(started?.agent == "agy")
+    #expect(started?.readOnly == true)
+    #expect(started?.title == "Review the diff")
+  }
+
+  @Test func linksNothingForARefusalAnotherToolOrNoResult() {
+    #expect(
+      StartedSession.parse(call(result: result("Allow writes is off.", isError: true))) == nil)
+    #expect(StartedSession.parse(call(tool: "drakar_send_message", result: result("Sent."))) == nil)
+    #expect(StartedSession.parse(call()) == nil)
+    #expect(StartedSession.parse(call(result: result("Something else"))) == nil)
+    var plain = call(result: result(Self.claudeResult))
+    plain.kind = .other
+    #expect(StartedSession.parse(plain) == nil)
+  }
+
+  @Test func countsAnyServerName() {
+    for server in ["drakar", "local-drakar", "gateway_drakar"] {
+      #expect(StartedSession.parse(call(server: server, result: result(Self.claudeResult))) != nil)
+    }
+  }
+
+  @Test func theTranscriptKeepsEachStartOnceInOrder() {
+    var transcript = Transcript()
+    transcript.addPrompt("Hand it off")
+    let first = call("c1")
+    let second = call("c2")
+    transcript.apply(.itemStarted(.init(id: "c1", parent: nil, kind: .tool(first))))
+    transcript.apply(.itemStarted(.init(id: "c2", parent: nil, kind: .tool(second))))
+    #expect(transcript.status.startedSessions.isEmpty)
+
+    transcript.apply(
+      .toolResult(callID: "c2", result(StartedSession.lede(sessionID: "two", folder: "/a"))))
+    transcript.apply(.toolResult(callID: "c1", result(Self.claudeResult)))
+    #expect(
+      transcript.startedSessions.map(\.sessionID) == [
+        "two", "01a2282f-a73a-7343-af9b-34b3cb90e4af",
+      ])
+
+    // A result landing again (an ACP item completed with it) adds nothing.
+    var done = first
+    done.result = result(Self.claudeResult)
+    transcript.apply(.itemCompleted(.init(id: "c1", parent: nil, kind: .tool(done))))
+    #expect(transcript.status.startedSessions.count == 2)
+  }
+
+  @Test func anItemCompletedWithItsResultLinks() {
+    var transcript = Transcript()
+    transcript.addPrompt("Go")
+    let done = call("acp-1", result: result(StartedSession.lede(sessionID: "x1", folder: "/a")))
+    transcript.apply(.itemCompleted(.init(id: "acp-1", parent: nil, kind: .tool(done))))
+    #expect(transcript.startedSessions.map(\.sessionID) == ["x1"])
+  }
+
+  @Test func claudeCodesTranscriptLinesLink() throws {
+    let use = #"""
+      {"type":"assistant","timestamp":"2026-11-29T10:00:00.000Z","message":{"id":"msg_1","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"mcp__local-drakar__drakar_start_session","input":{"folder":"/Users/me/plumeau","prompt":"Implement task 3","agent":"grok"}}]}}
+      """#
+    let answer = #"""
+      {"type":"user","timestamp":"2026-11-29T10:00:05.000Z","message":{"role":"user","content":[{"tool_use_id":"toolu_1","type":"tool_result","content":"{\"session\":{\"id\":\"01a2282f\",\"agent\":\"grok\",\"readOnly\":false,\"title\":\"Implement task 3\"}}"}]}}
+      """#
+    var feed = ClaudeFeed()
+    feed.addPrompt("Hand it off", running: false)
+    for line in [use, answer] { feed.applyHistory(try JSONValue.parse(Data(line.utf8))) }
+    #expect(feed.startedSessions.map(\.sessionID) == ["01a2282f"])
+    #expect(feed.startedSessions.first?.startedAt != nil)
+  }
+}

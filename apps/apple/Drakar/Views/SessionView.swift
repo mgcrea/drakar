@@ -238,7 +238,9 @@ struct SessionView: View {
                   commands: { project.slashCommands(for: session) },
                   loadCommands: { project.loadSlashCommands(for: session) },
                   showDetails: { project.inspectorRequest = .session }),
-                revealCall: { call in item.reveal(call: call) }),
+                revealCall: { call in item.reveal(call: call) },
+                children: { project.children(of: item) },
+                childActions: project.childActions(of: item)),
               review: project.offersReview(for: item) && !toMarked
                 ? ReviewControl(
                   sessionAgent: session.agent,

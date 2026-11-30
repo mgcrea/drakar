@@ -40,7 +40,7 @@ extension Tools {
   private static func addStartSession(to table: inout ToolTable, source: some SessionSource) {
     table.add(
       MCPTool(
-        name: "drakar_start_session",
+        name: StartedSession.toolName,
         description:
           "Start a session in a project folder and send it its first prompt. It opens in the "
           + "folder's project window without taking the keyboard: a window already open gets "
@@ -104,7 +104,7 @@ extension Tools {
           readOnly: readOnly, readsUnasked: readsUnasked))
       // Started and gone again before it could be read: the id is still the answer.
       let session = await source.detail(of: id).map { Encoding.row($0.row) } ?? ["id": .string(id)]
-      return .answer("Started \(id) in \(folder).", ["session": session])
+      return .answer(StartedSession.lede(sessionID: id, folder: folder), ["session": session])
     }
   }
 

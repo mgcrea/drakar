@@ -90,7 +90,7 @@ public struct AgentMap: Sendable, Equatable {
 
   public var summary: Summary { Summary(hasAgents: !isEmpty, working: working, state: state) }
 
-  static func state(waiting: Bool, working: Bool, failed: Bool) -> State {
+  public static func state(waiting: Bool, working: Bool, failed: Bool) -> State {
     waiting ? .waiting : working ? .running : failed ? .failed : .idle
   }
 }

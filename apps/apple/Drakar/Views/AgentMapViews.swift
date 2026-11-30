@@ -65,12 +65,16 @@ extension AgentMap.State {
   }
 }
 
-/// The extension's agents pill, left of the model: once the session started a subagent, how
-/// many are working, with a dot for the most urgent of them, and the agent map on a click.
-/// It stays at 0 once they are done, as the extension's does. The count is shown alone;
-/// VoiceOver still says "0 agents".
+/// The extension's agents pill, left of the model: once the session started a subagent or
+/// another session, how many are working, with a dot for the most urgent of them, and the
+/// agent map on a click. It stays at 0 once they are done, as the extension's does. The count
+/// is shown alone; VoiceOver still says "0 agents".
 struct AgentsPill: View {
   let session: AgentSession
+  /// The sessions this one set going, read here so that a child's change redraws the pill
+  /// alone.
+  var children: (() -> [ChildSession])?
+  var childActions: ChildSessionActions?
   /// Scrolls the transcript to a call and opens its card.
   var reveal: ((String) -> Void)?
   @State private var isShown = false
@@ -79,8 +83,24 @@ struct AgentsPill: View {
     working == 1 ? String(localized: "1 agent") : String(localized: "\(working) agents")
   }
 
+  /// What the dot says: of the subagents and the children together, naming a child when it
+  /// alone waits on the person.
+  static func help(own: AgentMap.Summary, children: [ChildSession]) -> String {
+    own.childWaits(children)
+      ? String(
+        localized: "A session this one started is waiting for you · Click to open the agent map")
+      : own.adding(children).state.help
+  }
+
   var body: some View {
-    let map = session.status.agents
+    let own = session.status.agents
+    let children = children?() ?? []
+    if own.hasAgents || !children.isEmpty {
+      pill(own.adding(children), help: Self.help(own: own, children: children))
+    }
+  }
+
+  private func pill(_ map: AgentMap.Summary, help: String) -> some View {
     Button {
       isShown.toggle()
     } label: {
@@ -94,12 +114,21 @@ struct AgentsPill: View {
     }
     .buttonStyle(PillButtonStyle())
     .fixedSize()
-    .help(map.state.help)
-    .accessibilityLabel("\(Self.label(map.working)) · \(map.state.help)")
+    .help(help)
+    .accessibilityLabel("\(Self.label(map.working)) · \(help)")
     .accessibilityIdentifier("composer.agents")
     .popover(isPresented: $isShown, arrowEdge: .top) {
       AgentMapPanel(
-        session: session,
+        session: session, children: children,
+        childActions: childActions.map { actions in
+          var actions = actions
+          let open = actions.open
+          actions.open = { child in
+            isShown = false
+            open(child)
+          }
+          return actions
+        },
         reveal: reveal.map { reveal in
           { call in
             isShown = false
@@ -115,15 +144,18 @@ struct AgentsPill: View {
 /// output and Stop already are; a working one can be stopped from here too.
 struct AgentMapPanel: View {
   let session: AgentSession
+  var children: (() -> [ChildSession])?
+  var childActions: ChildSessionActions?
   var reveal: ((String) -> Void)?
 
   var body: some View {
     // The transcript, not `status`: only while the panel is up, at the transcript view's pace.
     let map = session.displayedTranscript.agentMap
+    let children = children?() ?? []
     VStack(alignment: .leading, spacing: 0) {
       Text("Agent map").font(.headline)
         .padding(.horizontal, 14).padding(.top, 12)
-      Text(subtitle(map))
+      Text(subtitle(map, sessions: children.count))
         .font(.caption).foregroundStyle(.secondary)
         .padding(.horizontal, 14).padding(.bottom, 8)
       Divider()
@@ -134,6 +166,18 @@ struct AgentMapPanel: View {
             AgentRow(
               agent: row.agent, depth: row.depth, controls: session.tasks,
               open: reveal.map { reveal in { reveal(row.agent.callID) } })
+          }
+          if !children.isEmpty {
+            sectionHeader(
+              children.count == 1
+                ? String(localized: "1 session started")
+                : String(localized: "\(children.count) sessions started"))
+            ForEach(children) { child in
+              ChildSessionRow(
+                child: child, actions: childActions,
+                showCall: child.callID.flatMap { call in reveal.map { reveal in { reveal(call) } } }
+              )
+            }
           }
           if !map.tasks.isEmpty {
             Text(
@@ -159,10 +203,16 @@ struct AgentMapPanel: View {
     .accessibilityIdentifier("agentMap")
   }
 
-  private func subtitle(_ map: AgentMap) -> String {
-    let count = map.allAgents.count
+  private func subtitle(_ map: AgentMap, sessions: Int) -> String {
+    let count = map.allAgents.count + sessions
     let agents = count == 1 ? String(localized: "1 agent") : String(localized: "\(count) agents")
-    return reveal == nil ? agents : String(localized: "\(agents) · click one to open its card")
+    return reveal == nil ? agents : String(localized: "\(agents) · click one to open it")
+  }
+
+  private func sectionHeader(_ title: String) -> some View {
+    Text(title)
+      .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+      .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 2)
   }
 
   private var sessionRow: some View {
@@ -260,6 +310,72 @@ private struct AgentRow: View {
     .padding(.leading, 8 + CGFloat(depth - 1) * 14).padding(.trailing, 8).padding(.vertical, 5)
     .modifier(RowAction(open: open, help: task.description))
     .accessibilityIdentifier("agentMap.agent.\(agent.callID)")
+  }
+}
+
+/// A session this one set going: its agent, title and state; a click shows its tab, Stop
+/// ends its turn, and the menu reveals the call that started it or ends it.
+private struct ChildSessionRow: View {
+  let child: ChildSession
+  let actions: ChildSessionActions?
+  /// Reveals the `drakar_start_session` card in this session's transcript.
+  let showCall: (() -> Void)?
+
+  private var state: (tint: Color, label: String) {
+    switch child.state {
+    case .waiting: (.blue, String(localized: "Waiting for you"))
+    case .working: (.green, String(localized: "Working"))
+    case .failed: (.red, String(localized: "Failed"))
+    case .idle: (.secondary, String(localized: "Idle"))
+    case .background: (.secondary, String(localized: "In the background"))
+    case .ended: (.secondary, String(localized: "Ended"))
+    }
+  }
+
+  var body: some View {
+    let canOpen = actions?.canOpen(child) ?? false
+    let isOpen = child.state != .ended && child.state != .background
+    HStack(spacing: 8) {
+      Circle().fill(state.tint).frame(width: 7, height: 7).help(state.label)
+      if let agent = child.agent {
+        AgentIcon(agent: agent).foregroundStyle(.secondary).help(agent.name)
+      }
+      Text(child.title).lineLimit(1).truncationMode(.tail)
+      if child.origin == .review {
+        Image(systemName: "checkmark.seal").foregroundStyle(.secondary)
+          .help(String(localized: "Review"))
+      } else if child.readOnly {
+        Image(systemName: "eye").foregroundStyle(.secondary)
+          .help(String(localized: "Read-only"))
+      }
+      Spacer(minLength: 8)
+      // No time beside it: what the start answered is all that dates it, and a history read
+      // without the lines' times (Codex's, Antigravity's) dates it at the reading.
+      Text(state.label).font(.caption).foregroundStyle(.secondary)
+      if child.isWorking, let actions {
+        Button(String(localized: "Stop")) { actions.stop(child) }
+          .controlSize(.small)
+      }
+    }
+    .padding(.horizontal, 8).padding(.vertical, 5)
+    .modifier(
+      RowAction(
+        open: canOpen ? actions.map { actions in { actions.open(child) } } : nil,
+        help: child.title)
+    )
+    .contextMenu {
+      if canOpen, let actions {
+        Button("Show Session") { actions.open(child) }
+      }
+      if let showCall {
+        Button("Show Call") { showCall() }
+      }
+      if isOpen, let actions {
+        Divider()
+        Button("End Session") { actions.end(child) }
+      }
+    }
+    .accessibilityIdentifier("agentMap.session.\(child.id)")
   }
 }
 

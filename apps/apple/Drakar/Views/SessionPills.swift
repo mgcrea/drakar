@@ -23,6 +23,10 @@ struct SessionPills {
   var contextActions: ContextPopoverActions? = nil
   /// Scrolls the transcript to a call and opens its card: what an agent map row does.
   var revealCall: ((String) -> Void)? = nil
+  /// The sessions this one set going (`Project.children(of:)`), read by the pill itself so
+  /// that a child's change redraws the pill alone.
+  var children: (() -> [ChildSession])? = nil
+  var childActions: ChildSessionActions? = nil
 
   private var catalog: ModelCatalog { .shared }
 
@@ -38,11 +42,10 @@ struct SessionPills {
     }
   }
 
-  /// The agents pill, once the session started a subagent.
-  @ViewBuilder var agents: some View {
-    if session.status.agents.hasAgents {
-      AgentsPill(session: session, reveal: revealCall)
-    }
+  /// The agents pill, once the session started a subagent or another session.
+  var agents: some View {
+    AgentsPill(
+      session: session, children: children, childActions: childActions, reveal: revealCall)
   }
 
   /// The model, its effort when it takes one, and why the last change was refused if it was

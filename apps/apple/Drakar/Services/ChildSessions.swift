@@ -1,0 +1,199 @@
+import AppKit
+import DrakarKit
+
+/// A session another one set going: one its agent started through Drakar's MCP server
+/// (`StartedSession`, read from its transcript), or its Review's reviewer. Its agents pill
+/// counts it and its agent map lists it beside the subagents
+/// (docs/superpowers/specs/2026-11-30-started-sessions-in-agent-map-design.md).
+struct ChildSession: Identifiable, Equatable {
+  enum Origin: Equatable {
+    /// Started by the `drakar_start_session` call with this id.
+    case started(callID: String)
+    case review
+  }
+
+  /// Where it stands, read from the session itself each time it is asked.
+  enum State: Equatable {
+    /// A permission, a question or a form waits on the person.
+    case waiting
+    case working
+    /// Its last turn failed.
+    case failed
+    /// Open, its turn over: its reply waits for the session that started it.
+    case idle
+    /// Running with no window of Drakar's holding it as a tab: in the session host, or in
+    /// another app.
+    case background
+    /// Ended, or never open in a window here.
+    case ended
+  }
+
+  /// The child's session id; a reviewer without one yet goes by its tab's.
+  let id: String
+  var origin: Origin
+  var title: String
+  var agent: AgentKind?
+  var readOnly: Bool
+  var state: State
+
+  /// What the pill counts: working, or waiting on the person mid-turn.
+  var isWorking: Bool { state == .working || state == .waiting }
+
+  /// The started call whose card the parent's transcript shows.
+  var callID: String? {
+    if case .started(let call) = origin { call } else { nil }
+  }
+}
+
+extension ChildSession.State {
+  /// A tab's session, as `SessionMCPSource.state(of:)` folds it: no process first, then
+  /// waiting on the person, then a turn.
+  @MainActor init(_ session: AgentSession) {
+    if session.isStarted, !session.isProcessRunning, !session.waitsForHost {
+      self = .ended
+    } else if session.status.isWaitingOnPerson {
+      self = .waiting
+    } else if session.status.isWorking {
+      self = .working
+    } else if session.status.lastTurn?.outcome == .failed {
+      self = .failed
+    } else {
+      self = .idle
+    }
+  }
+}
+
+extension AgentMap.Summary {
+  /// The pill's summary with the sessions `children` counted in: a child waiting on the
+  /// person turns the dot blue as a subagent's permission does.
+  func adding(_ children: [ChildSession]) -> AgentMap.Summary {
+    guard !children.isEmpty else { return self }
+    let waiting = state == .waiting || children.contains { $0.state == .waiting }
+    let working = self.working > 0 || children.contains(where: \.isWorking)
+    let failed = state == .failed || children.contains { $0.state == .failed }
+    return AgentMap.Summary(
+      hasAgents: true, working: self.working + children.count(where: \.isWorking),
+      state: AgentMap.state(waiting: waiting, working: working, failed: failed))
+  }
+
+  /// Only a child, no subagent, waits on the person: the pill's help says so.
+  func childWaits(_ children: [ChildSession]) -> Bool {
+    state != .waiting && children.contains { $0.state == .waiting }
+  }
+}
+
+/// What a row of the agent map does with a child.
+struct ChildSessionActions {
+  var open: (ChildSession) -> Void
+  /// Nil for a child it can't open: ended and in no window.
+  var canOpen: (ChildSession) -> Bool
+  var stop: (ChildSession) -> Void
+  var end: (ChildSession) -> Void
+}
+
+extension Project {
+  /// The sessions `item` set going, oldest first: those its agent started, then its
+  /// reviewers.
+  func children(of item: ProjectSession, in open: OpenSessions = .shared) -> [ChildSession] {
+    let started = item.session.status.startedSessions.map { started in
+      let place = Self.place(of: started.sessionID, in: open)
+      var child = ChildSession(
+        id: started.sessionID, origin: .started(callID: started.callID),
+        title: started.title ?? String(localized: "Session"),
+        agent: started.agent.flatMap(AgentKind.init(rawValue:)), readOnly: started.readOnly,
+        state: .ended)
+      switch place {
+      case .window(_, let tab):
+        child.state = ChildSession.State(tab.session)
+        if let title = tab.knownTitle { child.title = title }
+        child.agent = tab.session.agent
+      case .elsewhere(_, let summary):
+        child.state = .background
+        if let title = summary.title { child.title = title }
+      case nil:
+        break
+      }
+      return child
+    }
+    let reviewers = sessions.filter { $0.reviewOf == item.id }.map { reviewer in
+      ChildSession(
+        id: reviewer.sessionID ?? reviewer.id.uuidString, origin: .review,
+        title: reviewer.knownTitle ?? String(localized: "Review"), agent: reviewer.session.agent,
+        readOnly: true, state: ChildSession.State(reviewer.session))
+    }
+    return started + reviewers
+  }
+
+  /// The row's actions, on `item`'s children.
+  func childActions(of item: ProjectSession) -> ChildSessionActions {
+    ChildSessionActions(
+      open: { [weak self] child in self?.open(child, of: item) },
+      canOpen: { [weak self] child in self?.canOpen(child, of: item) ?? false },
+      stop: { [weak self] child in
+        self?.tab(of: child, from: item)?.tab.session.interrupt()
+      },
+      end: { [weak self] child in
+        guard let (owner, tab) = self?.tab(of: child, from: item) else { return }
+        owner.end(tab)
+      })
+  }
+
+  private enum Place {
+    case window(Project, ProjectSession)
+    case elsewhere(Project, SessionSummary)
+  }
+
+  /// A window's own row first; else a project listing it live elsewhere, which can open it.
+  /// Only a session a process holds is listed live (`SessionSummary.live`), so the windows'
+  /// groups, dear to work out, are looked through for those alone: an ended child, the usual
+  /// end of a hand-off, costs a redraw of the pill no more than its id's lookup.
+  private static func place(of sessionID: String, in open: OpenSessions = .shared) -> Place? {
+    if let (owner, tab) = open.locate(sessionID) { return .window(owner, tab) }
+    guard SessionMonitor.shared.liveSessions.contains(where: { $0.sessionID == sessionID })
+    else { return nil }
+    for project in open.projects.values {
+      if let summary = project.groups.elsewhere.first(where: {
+        $0.sessionID == sessionID && $0.live != nil
+      }) {
+        return .elsewhere(project, summary)
+      }
+    }
+    return nil
+  }
+
+  /// The tab holding `child`: a reviewer in this window, else wherever a window holds it.
+  private func tab(of child: ChildSession, from item: ProjectSession) -> (
+    owner: Project, tab: ProjectSession
+  )? {
+    if child.origin == .review {
+      return sessions.first {
+        $0.reviewOf == item.id && ($0.sessionID ?? $0.id.uuidString) == child.id
+      }
+      .map { (self, $0) }
+    }
+    return OpenSessions.shared.locate(child.id).map { ($0.0, $0.1) }
+  }
+
+  private func canOpen(_ child: ChildSession, of item: ProjectSession) -> Bool {
+    if tab(of: child, from: item) != nil { return true }
+    if case .elsewhere? = Self.place(of: child.id) { return true }
+    return false
+  }
+
+  /// Its tab shown and its window brought forward, as a notification's click does; one
+  /// running elsewhere opened there as its sidebar row would.
+  private func open(_ child: ChildSession, of item: ProjectSession) {
+    let project: Project
+    if let (owner, tab) = tab(of: child, from: item) {
+      owner.select(tab)
+      project = owner
+    } else if case .elsewhere(let owner, let summary)? = Self.place(of: child.id) {
+      owner.openElsewhere(summary)
+      project = owner
+    } else {
+      return
+    }
+    NSApp.activate()
+    project.workspace.window?.makeKeyAndOrderFront(nil)
+  }
+}

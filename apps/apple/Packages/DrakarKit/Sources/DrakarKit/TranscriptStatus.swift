@@ -43,6 +43,9 @@ extension Transcript {
     public var costUSD: Double?
     /// What the toolbar's agents pill shows.
     public var agents = AgentMap.Summary()
+    /// The sessions this one started through Drakar's MCP server, oldest first: the pill
+    /// lists them beside its subagents. Changes only when a start answers.
+    public var startedSessions: [StartedSession] = []
 
     /// The main thread's tasks running in the background, oldest first: a command or a
     /// subagent whose report starts a turn of its own once it ends. A subagent's own stay
@@ -115,6 +118,7 @@ extension Transcript {
     status.lastTurn = lastTurn
     status.costUSD = costUSD
     status.agents = agentSummary
+    status.startedSessions = startedSessions
     status.backgroundWork = backgroundWork
     return status
   }

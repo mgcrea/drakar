@@ -1,0 +1,147 @@
+import DrakarKit
+import Foundation
+import Testing
+
+@testable import Drakar
+
+/// The sessions a session set going, as its agents pill counts them and its agent map lists
+/// them (docs/superpowers/specs/2026-11-30-started-sessions-in-agent-map-design.md).
+@MainActor
+@Suite("Sessions a session started")
+struct ChildSessionsTests {
+  private let folder: URL
+  private let suite = ScratchDefaults.name()
+
+  init() throws {
+    folder = FileManager.default.temporaryDirectory.appending(
+      path: "drakar-children-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  }
+
+  private func cleanUp() {
+    try? FileManager.default.removeItem(at: folder)
+    ScratchDefaults.discard(suite)
+  }
+
+  private func target(_ id: String, lines: [String]) throws -> ResumeTarget {
+    let file = folder.appending(path: "\(id).jsonl")
+    try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: file)
+    return ResumeTarget(
+      sessionID: id, cwd: folder.path(percentEncoded: false),
+      file: file.path(percentEncoded: false),
+      accountDirectory: folder.path(percentEncoded: false), accountIsDefault: false)
+  }
+
+  /// A finished session that started `children` through `drakar_start_session`, Claude Code's
+  /// way: the structured content alone as each result.
+  private func parent(_ id: String, starting children: [String]) throws -> ResumeTarget {
+    var lines = [#"{"type":"user","cwd":"/tmp","message":{"role":"user","content":"Hand it off"}}"#]
+    for (index, child) in children.enumerated() {
+      lines += [
+        #"{"type":"assistant","message":{"id":"m-\#(index)","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"t-\#(index)","name":"mcp__local-drakar__drakar_start_session","input":{"folder":"/tmp","prompt":"Do part \#(index)","agent":"codex"}}],"stop_reason":"tool_use"}}"#,
+        #"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t-\#(index)","content":"{\"session\":{\"id\":\"\#(child)\",\"agent\":\"codex\",\"readOnly\":true,\"title\":\"Part \#(index)\"}}"}]}}"#,
+      ]
+    }
+    lines.append(
+      #"{"type":"assistant","message":{"id":"m-end","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"Started them."}],"stop_reason":"end_turn"}}"#
+    )
+    return try target(id, lines: lines)
+  }
+
+  private func finished(_ id: String, prompt: String) throws -> ResumeTarget {
+    try target(
+      id,
+      lines: [
+        #"{"type":"user","cwd":"/tmp","message":{"role":"user","content":"\#(prompt)"}}"#,
+        #"{"type":"assistant","message":{"id":"a-\#(id)","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"Done."}],"stop_reason":"end_turn"}}"#,
+      ])
+  }
+
+  @Test func listsWhatTheTranscriptStartedResolvedAgainstTheWindows() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      let item = project.attach(try parent("p1", starting: ["open-child", "gone-child"]))
+      let tab = project.attach(try finished("open-child", prompt: "Part zero, as its tab says"))
+      await item.session.loadHistory()
+      await tab.session.loadHistory()
+      let open = OpenSessions()
+      open.register(project, window: UUID())
+
+      let children = project.children(of: item, in: open)
+      #expect(children.map(\.id) == ["open-child", "gone-child"])
+      #expect(children.map(\.callID) == ["t-0", "t-1"])
+      // In a tab: its own title and agent, and where its session stands.
+      #expect(children[0].title == "Part zero, as its tab says")
+      #expect(children[0].agent == .claude)
+      #expect(children[0].state == ChildSession.State(tab.session))
+      // In no window: what the start answered, ended.
+      #expect(children[1].title == "Part 1")
+      #expect(children[1].agent == .codex)
+      #expect(children[1].readOnly)
+      #expect(children[1].state == .ended)
+    }
+  }
+
+  @Test func listsTheReviewersToo() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      let item = project.attach(try finished("s1", prompt: "Audit"))
+      let reviewer = project.attach(try finished("r1", prompt: "Review it"), showing: false)
+      await item.session.loadHistory()
+      await reviewer.session.loadHistory()
+      reviewer.reviewOf = item.id
+
+      let children = project.children(of: item, in: OpenSessions())
+      #expect(children.map(\.id) == ["r1"])
+      #expect(children.first?.origin == .review)
+      #expect(children.first?.readOnly == true)
+      #expect(project.children(of: reviewer, in: OpenSessions()).isEmpty)
+    }
+  }
+
+  private func child(_ state: ChildSession.State) -> ChildSession {
+    ChildSession(
+      id: UUID().uuidString, origin: .review, title: "x", agent: nil, readOnly: false, state: state)
+  }
+
+  @Test func thePillCountsChildrenBesideSubagents() {
+    let none = AgentMap.Summary()
+    #expect(none.adding([]) == none)
+    #expect(!none.adding([]).hasAgents)
+
+    let ended = none.adding([child(.ended), child(.idle)])
+    #expect(ended.hasAgents)
+    #expect(ended.working == 0)
+    #expect(ended.state == .idle)
+
+    let working = AgentMap.Summary(hasAgents: true, working: 1, state: .running)
+      .adding([child(.working), child(.waiting)])
+    #expect(working.working == 3)
+    #expect(working.state == .waiting)
+
+    #expect(none.adding([child(.failed)]).state == .failed)
+    #expect(none.adding([child(.failed), child(.working)]).state == .running)
+  }
+
+  @Test func thePillsHelpSaysWhatItsDotSays() {
+    let idle = AgentMap.Summary()
+    #expect(AgentsPill.help(own: idle, children: [child(.working)]) == AgentMap.State.running.help)
+    let failedEarlier = AgentMap.Summary(hasAgents: true, working: 0, state: .failed)
+    #expect(
+      AgentsPill.help(own: failedEarlier, children: [child(.working)])
+        == AgentMap.State.running.help)
+    #expect(AgentsPill.help(own: idle, children: [child(.waiting)]).hasPrefix("A session this one"))
+    #expect(AgentsPill.help(own: idle, children: []) == AgentMap.State.idle.help)
+  }
+
+  @Test func theHelpNamesAWaitingChildOnlyWhenNoSubagentWaits() {
+    let waitingSubagent = AgentMap.Summary(hasAgents: true, working: 1, state: .waiting)
+    #expect(!waitingSubagent.childWaits([child(.waiting)]))
+    #expect(AgentMap.Summary().childWaits([child(.waiting)]))
+    #expect(!AgentMap.Summary().childWaits([child(.working)]))
+  }
+}

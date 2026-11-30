@@ -221,6 +221,9 @@ public struct Transcript: Sendable, Equatable {
   public private(set) var agentTasks: [String: AgentTask] = [:]
   /// The tasks running in the background, as the agent last listed them.
   public private(set) var backgroundTasks: [BackgroundTask] = []
+  /// The sessions this one started through Drakar's MCP server, in the order their starts
+  /// answered (`StartedSession`).
+  public private(set) var startedSessions: [StartedSession] = []
   /// A request that failed and is about to be tried again, until anything else arrives.
   public private(set) var retry: APIRetry?
   /// From a `compacting` status until the compaction lands or the turn ends.
@@ -484,6 +487,7 @@ public struct Transcript: Sendable, Equatable {
       guard let index = indexByID[id], case .tool(var call) = entries[index].kind else { return }
       call.result = result
       entries[index].kind = .tool(call)
+      noteStarted(call, at: time)
     case .note(let note):
       // Read before the note lands, which would end the scan for it.
       if note.isBackgroundTask, note.parent == nil, let closing = closingText,
@@ -604,6 +608,18 @@ public struct Transcript: Sendable, Equatable {
       }
       upsert(entry)
     }
+    if let index = indexByID[item.id], case .tool(let call) = entries[index].kind {
+      noteStarted(call, at: time)
+    }
+  }
+
+  /// Keeps the session a `drakar_start_session` call started, once its result names it.
+  private mutating func noteStarted(_ call: ToolCall, at time: Date) {
+    guard case .mcp = call.kind, call.result != nil,
+      !startedSessions.contains(where: { $0.callID == call.id }),
+      let started = StartedSession.parse(call, at: time)
+    else { return }
+    startedSessions.append(started)
   }
 
   /// The main thread's newest text already says `failure`: an API error the CLI wrote as
