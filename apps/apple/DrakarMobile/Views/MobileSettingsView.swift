@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MobileSettingsView: View {
   @Environment(AppModel.self) private var model
+  @Environment(AppLock.self) private var lock
   @State private var confirmingUnpair = false
 
   var body: some View {
@@ -13,6 +14,15 @@ struct MobileSettingsView: View {
           if let pairing = model.pairing {
             LabeledContent("Relay", value: pairing.relayHost)
           }
+        }
+        Section {
+          Toggle(
+            "App Lock",
+            isOn: Binding(get: { lock.isEnabled }, set: { lock.isEnabled = $0 }))
+        } footer: {
+          Text(
+            "Asks for Face ID or your passcode when Drakar opens, and when it comes back after 5 minutes away."
+          )
         }
         Section {
           if model.isDemo {

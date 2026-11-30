@@ -2,15 +2,23 @@ import DrakarRemote
 import SwiftUI
 
 /// Drakar for iPhone (docs/superpowers/specs/2026-11-29-iphone-companion-design.md): sees the
-/// sessions the Mac's Drakar holds, what they want, and their transcripts. Phase 1 reads.
+/// sessions the Mac's Drakar holds, what they want, and their transcripts, and answers and
+/// steers them.
 @main
 struct DrakarMobileApp: App {
   @State private var model = AppModel()
+  @State private var lock = AppLock()
+  @Environment(\.scenePhase) private var phase
 
   var body: some Scene {
     WindowGroup {
       RootView()
+        .overlay {
+          if lock.isLocked || lock.isCovered { LockCover() }
+        }
         .environment(model)
+        .environment(lock)
+        .onChange(of: phase, initial: true) { _, phase in lock.phaseChanged(to: phase) }
         // A link from outside pairs only once the person says so: anyone can make one.
         .onOpenURL { url in model.offer(url) }
     }

@@ -451,6 +451,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Drakar;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Drakar reads the pairing code your Mac shows.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Drakar asks for Face ID before showing your sessions.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -487,6 +488,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Drakar;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Drakar reads the pairing code your Mac shows.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Drakar asks for Face ID before showing your sessions.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
