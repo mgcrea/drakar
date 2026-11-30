@@ -739,12 +739,18 @@ nonisolated enum Changelog {
             ]),
           Entry(
             ordinal: 2,
+            headline: "The agents pill counts the sessions a session started.",
+            body: [
+              "When an agent starts another session through Drakar's MCP server, or you ask for a Review, the composer's agents pill now counts that session while it works, beside the subagents, and its dot turns blue when it waits for your permission or an answer. The agent map lists these sessions in a section of their own, with their agent, title and state (working, waiting for you, idle with a reply ready, in the background, or ended). Click one to go to its tab, Stop to interrupt its turn, or right-click to show the call that started it or to end it. Drakar reads the link from the parent's own transcript, so it is still there after a relaunch. This works for sessions that Claude Code and Antigravity start. Codex sessions don't show their MCP calls yet, so a session that Codex starts isn't counted.",
+            ]),
+          Entry(
+            ordinal: 3,
             headline: "Sync settings with iCloud.",
             body: [
               "Turn it on in Settings › General and each agent's default model, mode and effort, the reviewer, your shortcuts, the colours, the transcript's and Attention's switches, idle compaction and the terminal settings follow you to every Mac signed in to your iCloud account. Projects, folders, accounts, the `claude` path, Bypass, the MCP server, keep-awake and the runner stay on each Mac. The first time, a Mac takes the settings already in iCloud and adds its own for the rest. To reach iCloud, the app now carries three entitlements (its identifier, its team and its iCloud key-value store) where it carried none; the session host still carries none.",
             ]),
           Entry(
-            ordinal: 3,
+            ordinal: 4,
             headline: "History pane in the project sidebar.",
             body: [
               "A collapsible History pane, between Changes and Files, lists the latest commits of the folder Changes shows, with their lanes drawn as VS Code's graph draws them: the branch checked out there, its upstream and `main`, so a worktree's branch shows where it left `main`. Each row has the commit's subject, its branches and tags, and how long ago it was made; commits not pushed yet carry an arrow, and the folded pane counts them. Click a commit to open it in an editor tab with its message, author and every file it changed as a diff (a merge against its first parent), or right-click to copy its hash or message or insert it in the composer. Show More loads older commits. The pane only reads: it never checks out, reverts or resets anything.",
@@ -755,31 +761,31 @@ nonisolated enum Changelog {
         lead: [],
         entries: [
           Entry(
-            ordinal: 4,
+            ordinal: 5,
             headline: "The inspector's tabs are now Session, Skills and Connectors.",
             body: [
               "Skills and MCP servers each get a tab of their own, with their own filter, in place of the split Skills & MCP tab, and MCP servers are called connectors. Hover a connector to reconnect it: in a running session, it connects again there; otherwise Drakar checks it again as a new session would connect it. Permission rules moved out of the inspector to a sheet, Session › Permission Rules…, which lists, adds and removes them as the Rules tab did.",
             ]),
           Entry(
-            ordinal: 5,
+            ordinal: 6,
             headline: "An agent that ends a session over the MCP server can close its tab too.",
             body: [
               "`drakar_end_session` takes `close_tab`, which closes the tab as Close Tab does, so a session an agent started and is done with leaves your tabs and is listed with the ended ones; ⇧⌘T brings it back. A tab holding a message you typed and have not sent is never closed that way. A session ended but still in its tab is now listed with the state `ended`, where it read `idle` before.",
             ]),
           Entry(
-            ordinal: 6,
+            ordinal: 7,
             headline: "Grok Build and Antigravity sessions show when they last worked.",
             body: [
               "Their rows in the sidebar and over the MCP server had no last-activity time until reopened; they now take it when a turn ends. A reopened Codex row also keeps the newer of its two dates rather than the one read when it was restored.",
             ]),
           Entry(
-            ordinal: 7,
+            ordinal: 8,
             headline: "Settings › Models is now Settings › Agents.",
             body: [
               "It holds everything about the agents, so New Sessions Run and Allow Bypass Permissions move there from General, above each agent's command, version, account, model, effort and mode.",
             ]),
           Entry(
-            ordinal: 8,
+            ordinal: 9,
             headline: "The context gauges turn amber from 50 %, or the share you choose.",
             body: [
               "The ring in the composer, the sidebar's gauge and the inspector's bar used to wait for 75 %. Pick 50, 60, 70, 75 or 80 % in Settings › Appearance; red still starts at 90 %.",
@@ -790,7 +796,7 @@ nonisolated enum Changelog {
         lead: [],
         entries: [
           Entry(
-            ordinal: 9,
+            ordinal: 10,
             headline: "Grok Build sessions load the project's AGENTS.md and skills.",
             body: [
               "Grok ignores a folder's AGENTS.md, skills, hooks and MCP servers until you trust it, and it never asked Drakar, so a repository's own skills were missing from every Grok session there. Grok now asks the first time it opens a session in a folder you have not trusted, and Drakar shows the question as a sheet, even in Bypass. Trust it and the session starts again with the folder's instructions and skills; Grok remembers the answer. Agents driving Drakar over MCP cannot answer it for you.",
