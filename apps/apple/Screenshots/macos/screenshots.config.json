@@ -77,5 +77,38 @@
       "title": "Every project,\nevery account.",
       "subtitle": "Each folder's sessions from every agent, with your plan's usage and when it resets."
     }
+  ],
+  "//videos": "`appshot compose video --from-stills` over the captures (make screenshots-video). Rects are in the 2880x1800 capture's pixels. x: a 24 s piece for X, square and 16:9.",
+  "videos": [
+    {
+      "id": "x",
+      "stage": "session",
+      "duration": 24,
+      "poster": 13.5,
+      "outputs": {
+        "preview": false,
+        "promo": [[1200, 1200], [1920, 1080]],
+        "website": false
+      },
+      "motion": "kinetic",
+      "hook": "Your coding agents, *one Mac window*.",
+      "card": {
+        "title": "Drakar",
+        "subtitle": "A native Mac app for Claude Code, Codex and more",
+        "icon": "card-icon.png",
+        "cta": "drakar.mgcrea.io"
+      },
+      "beats": [
+        { "at": 0, "screen": "session" },
+        { "at": 3.5, "caption": "Watch each *edit land as a diff*.", "focus": { "rect": [790, 245, 1860, 640] } },
+        { "at": 7.5, "screen": "agents", "caption": "Claude Code, Codex, Grok and Antigravity, *side by side*.", "focus": "home" },
+        { "at": 8.3, "pop": { "rect": [10, 218, 540, 248], "until": 11.8 } },
+        { "at": 12, "screen": "attention", "caption": "*Approve risky commands* before they run." },
+        { "at": 12.6, "pop": { "rect": [975, 692, 930, 416], "until": 15.6 } },
+        { "at": 16, "screen": "changes", "caption": "The files it touched, *open beside it*." },
+        { "at": 16.6, "pop": { "rect": [10, 900, 540, 245], "until": 19.6 } },
+        { "at": 20, "endCard": true }
+      ]
+    }
   ]
 }
