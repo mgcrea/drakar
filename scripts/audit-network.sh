@@ -269,6 +269,8 @@ callers=$(where 'updates\.check\(|CLIUpdates\.shared\.check\(')
 # shares with its notification extension.
 SIGNED_ENTITLEMENTS='com.apple.application-identifier=75QE9PRT3V.io.mgcrea.Drakar com.apple.developer.team-identifier=75QE9PRT3V com.apple.developer.ubiquity-kvstore-identifier=75QE9PRT3V.io.mgcrea.Drakar'
 MOBILE_ENTITLEMENTS_HELD="keychain-access-groups=['\$(AppIdentifierPrefix)io.mgcrea.Drakar.mobile.shared']"
+# The keys alone, as codesign shows them on the signed executable (read in Bundle below).
+SIGNED_KEYS='com.apple.application-identifier com.apple.developer.team-identifier com.apple.developer.ubiquity-kvstore-identifier'
 project=apps/apple/Drakar.xcodeproj/project.pbxproj
 entitlements=apps/apple/Drakar.entitlements
 mobile_entitlements=apps/apple/DrakarMobile/DrakarMobile.entitlements
