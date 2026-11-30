@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Drakar for iPhone's relay (docs/superpowers/specs/2026-11-29-iphone-companion-design.md
+  // §3). One Durable Object per Mac, addressed by the Mac's id, holding the Mac's socket and
+  // its phones'. It routes frames it cannot read and stores tokens' hashes only.
+  "account_id": "0121e8859874c6fc0d674676e17d9f18",
+  "name": "drakar-relay",
+  "main": "./src/index.ts",
+  "compatibility_date": "2026-08-15",
+  "routes": [{ "pattern": "relay.drakar.mgcrea.io", "custom_domain": true }],
+  "workers_dev": false,
+  "durable_objects": { "bindings": [{ "name": "RELAY", "class_name": "MacRelay" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MacRelay"] }],
+  "observability": { "enabled": true }
+}

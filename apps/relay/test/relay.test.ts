@@ -1,0 +1,308 @@
+// The relay as the apps meet it: WebSockets through the Worker's front door into the Mac's
+// Durable Object. What it must never do: let in a wrong token, deliver to the wrong peer,
+// queue a frame, or keep a revoked phone. Spec §3; plan Task 6.
+import { env, runInDurableObject } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+
+import {
+  control,
+  decodeFrame,
+  encodeFrame,
+  Kind,
+  MAC,
+  MAX_FRAME,
+  sha256Bytes,
+  toBase64URL,
+} from "../src/frame";
+import worker from "../src/index";
+import { CLOSE_REVOKED, MAX_DEVICES } from "../src/relay";
+
+const randomID = (): Uint8Array => crypto.getRandomValues(new Uint8Array(16));
+const randomToken = (): string => toBase64URL(crypto.getRandomValues(new Uint8Array(32)));
+
+interface Peer {
+  ws: WebSocket;
+  frames: Uint8Array[];
+  closed: { code: number } | null;
+  next: () => Promise<Uint8Array>;
+}
+
+const connect = async (path: string, token: string, headers: Record<string, string> = {}) => {
+  const response = await worker.fetch(
+    new Request(`https://relay.test${path}`, {
+      headers: { upgrade: "websocket", authorization: `Bearer ${token}`, ...headers },
+    }),
+    env,
+  );
+  return response;
+};
+
+const peer = (response: Response): Peer => {
+  const ws = response.webSocket!;
+  ws.accept();
+  const frames: Uint8Array[] = [];
+  const state: Peer = {
+    ws,
+    frames,
+    closed: null,
+    next: async () => {
+      for (let i = 0; i < 100 && frames.length === 0; i++)
+        await new Promise((r) => setTimeout(r, 10));
+      const frame = frames.shift();
+      if (!frame) throw new Error("no frame came");
+      return frame;
+    },
+  };
+  // workerd's test client hands binary frames over as Blobs; the apps get bytes.
+  ws.addEventListener("message", (event) => {
+    const data = event.data as ArrayBuffer | Blob;
+    if (data instanceof Blob)
+      void data.arrayBuffer().then((buffer) => frames.push(new Uint8Array(buffer)));
+    else frames.push(new Uint8Array(data));
+  });
+  ws.addEventListener("close", (event) => (state.closed = { code: event.code }));
+  return state;
+};
+
+const settle = () => new Promise((r) => setTimeout(r, 50));
+
+const controlBody = (frame: Uint8Array) =>
+  JSON.parse(new TextDecoder().decode(decodeFrame(frame.buffer as ArrayBuffer)!.body));
+
+/** A Mac connected, and a phone paired to it through a claim. */
+const pairedMac = async () => {
+  const macID = toBase64URL(randomID());
+  const macToken = randomToken();
+  const mac = peer(await connect(`/v1/mac/${macID}`, macToken));
+  const claim = crypto.getRandomValues(new Uint8Array(32));
+  mac.ws.send(
+    control(MAC, {
+      type: "expect",
+      claimHash: await sha256Bytes(claim),
+      expires: Date.now() + 60_000,
+    }),
+  );
+  await settle();
+  const deviceBytes = randomID();
+  const device = toBase64URL(deviceBytes);
+  const deviceToken = randomToken();
+  const phone = peer(
+    await connect(`/v1/claim/${macID}/${device}`, toBase64URL(claim), {
+      "x-drakar-device-token": deviceToken,
+    }),
+  );
+  const claimed = controlBody(await mac.next());
+  expect(claimed).toEqual({ type: "claimed", device });
+  return { macID, macToken, mac, device, deviceBytes, deviceToken, phone };
+};
+
+describe("the front door", () => {
+  it("answers /health and refuses every other shape", async () => {
+    const health = await worker.fetch(new Request("https://relay.test/health"), env);
+    expect(await health.json()).toEqual({ ok: true });
+    const id = toBase64URL(randomID());
+    for (const path of [
+      "/",
+      "/v2/mac/" + id,
+      "/v1/mac/short",
+      `/v1/mac/${id}/extra`,
+      `/v1/device/${id}`,
+      `/v1/other/${id}`,
+    ]) {
+      expect((await connect(path, "t")).status, path).toBe(404);
+    }
+    const plain = await worker.fetch(new Request(`https://relay.test/v1/mac/${id}`), env);
+    expect(plain.status).toBe(426);
+  });
+});
+
+describe("tokens", () => {
+  it("takes the Mac's first token, then only that one", async () => {
+    const macID = toBase64URL(randomID());
+    const token = randomToken();
+    expect((await connect(`/v1/mac/${macID}`, token)).status).toBe(101);
+    expect((await connect(`/v1/mac/${macID}`, randomToken())).status).toBe(401);
+    expect((await connect(`/v1/mac/${macID}`, token)).status).toBe(101);
+  });
+
+  it("lets a phone in only with its own token, after its claim", async () => {
+    const { macID, device, deviceToken } = await pairedMac();
+    expect((await connect(`/v1/device/${macID}/${device}`, randomToken())).status).toBe(401);
+    expect(
+      (await connect(`/v1/device/${macID}/${toBase64URL(randomID())}`, deviceToken)).status,
+    ).toBe(401);
+    expect((await connect(`/v1/device/${macID}/${device}`, deviceToken)).status).toBe(101);
+  });
+
+  it("takes a claim once, never after it expires, never with the wrong token", async () => {
+    const macID = toBase64URL(randomID());
+    const mac = peer(await connect(`/v1/mac/${macID}`, randomToken()));
+    const claim = crypto.getRandomValues(new Uint8Array(32));
+    const claimPath = () => `/v1/claim/${macID}/${toBase64URL(randomID())}`;
+    const headers = { "x-drakar-device-token": randomToken() };
+
+    // Nothing expected yet.
+    expect((await connect(claimPath(), toBase64URL(claim), headers)).status).toBe(401);
+    mac.ws.send(
+      control(MAC, {
+        type: "expect",
+        claimHash: await sha256Bytes(claim),
+        expires: Date.now() + 60_000,
+      }),
+    );
+    await settle();
+    expect(
+      (await connect(claimPath(), toBase64URL(crypto.getRandomValues(new Uint8Array(32))), headers))
+        .status,
+    ).toBe(401);
+    expect((await connect(claimPath(), toBase64URL(claim), headers)).status).toBe(101);
+    // Burnt.
+    expect((await connect(claimPath(), toBase64URL(claim), headers)).status).toBe(401);
+
+    // Expired.
+    mac.ws.send(
+      control(MAC, {
+        type: "expect",
+        claimHash: await sha256Bytes(claim),
+        expires: Date.now() + 60_000,
+      }),
+    );
+    await settle();
+    const stub = env.RELAY.get(env.RELAY.idFromName(macID));
+    await runInDurableObject(stub, (_, state) => {
+      state.storage.sql.exec(`UPDATE claim SET expires = ?`, Date.now() - 1);
+    });
+    expect((await connect(claimPath(), toBase64URL(claim), headers)).status).toBe(401);
+  });
+
+  it("refuses a phone past the eighth", async () => {
+    const { macID, mac } = await pairedMac();
+    for (let count = 1; count <= MAX_DEVICES; count++) {
+      const claim = crypto.getRandomValues(new Uint8Array(32));
+      mac.ws.send(
+        control(MAC, {
+          type: "expect",
+          claimHash: await sha256Bytes(claim),
+          expires: Date.now() + 60_000,
+        }),
+      );
+      await settle();
+      const status = (
+        await connect(`/v1/claim/${macID}/${toBase64URL(randomID())}`, toBase64URL(claim), {
+          "x-drakar-device-token": randomToken(),
+        })
+      ).status;
+      expect(status, `device ${count + 1}`).toBe(count < MAX_DEVICES ? 101 : 403);
+      mac.frames.length = 0;
+    }
+  });
+});
+
+describe("routing", () => {
+  it("carries data both ways, naming the sender, body untouched", async () => {
+    const { mac, phone, deviceBytes } = await pairedMac();
+    const toPhone = new Uint8Array([9, 8, 7]);
+    mac.ws.send(encodeFrame({ kind: Kind.data, peer: deviceBytes, body: toPhone }));
+    const atPhone = decodeFrame((await phone.next()).buffer as ArrayBuffer)!;
+    expect(atPhone.kind).toBe(Kind.data);
+    expect([...atPhone.peer]).toEqual([...MAC]);
+    expect([...atPhone.body]).toEqual([9, 8, 7]);
+
+    phone.ws.send(encodeFrame({ kind: Kind.data, peer: MAC, body: new Uint8Array([1, 2]) }));
+    const atMac = decodeFrame((await mac.next()).buffer as ArrayBuffer)!;
+    expect([...atMac.peer]).toEqual([...deviceBytes]);
+    expect([...atMac.body]).toEqual([1, 2]);
+  });
+
+  it("never lets a phone address another phone", async () => {
+    const { macID, mac, phone, deviceBytes } = await pairedMac();
+    phone.ws.send(encodeFrame({ kind: Kind.data, peer: deviceBytes, body: new Uint8Array([1]) }));
+    await settle();
+    expect(mac.frames).toHaveLength(0);
+    expect(phone.frames).toHaveLength(0);
+    expect(macID).toBeTruthy();
+  });
+
+  it("answers offline, and keeps nothing for later", async () => {
+    const { macID, mac, phone, device, deviceBytes, deviceToken } = await pairedMac();
+    phone.ws.close(1000, "bye");
+    await settle();
+    mac.ws.send(encodeFrame({ kind: Kind.data, peer: deviceBytes, body: new Uint8Array([5]) }));
+    const offline = controlBody(await mac.next());
+    expect(offline.type).toBe("offline");
+    expect(offline.peer).toBe(device);
+    expect(typeof offline.since).toBe("number");
+
+    const back = peer(await connect(`/v1/device/${macID}/${device}`, deviceToken));
+    await settle();
+    expect(back.frames).toHaveLength(0);
+
+    mac.ws.close(1000, "bye");
+    await settle();
+    back.ws.send(encodeFrame({ kind: Kind.data, peer: MAC, body: new Uint8Array([1]) }));
+    expect(controlBody(await back.next()).type).toBe("offline");
+  });
+
+  it("drops a frame over 1 MiB, saying so", async () => {
+    const { mac, phone, deviceBytes } = await pairedMac();
+    mac.ws.send(
+      encodeFrame({ kind: Kind.data, peer: deviceBytes, body: new Uint8Array(MAX_FRAME) }),
+    );
+    expect(controlBody(await mac.next())).toEqual({ type: "limited", reason: "frame too large" });
+    await settle();
+    expect(phone.frames).toHaveLength(0);
+  });
+
+  it("answers a notification it cannot send yet", async () => {
+    const { mac, deviceBytes } = await pairedMac();
+    mac.ws.send(encodeFrame({ kind: Kind.notify, peer: deviceBytes, body: new Uint8Array([1]) }));
+    expect(controlBody(await mac.next()).type).toBe("limited");
+  });
+});
+
+describe("revoke", () => {
+  it("closes the phone's socket and refuses it after", async () => {
+    const { macID, mac, phone, device, deviceToken } = await pairedMac();
+    mac.ws.send(control(MAC, { type: "revoke", device }));
+    await settle();
+    expect(phone.closed?.code).toBe(CLOSE_REVOKED);
+    expect((await connect(`/v1/device/${macID}/${device}`, deviceToken)).status).toBe(401);
+  });
+
+  it("takes a revoke from the Mac only", async () => {
+    const { macID, phone, device, deviceToken } = await pairedMac();
+    phone.ws.send(control(MAC, { type: "revoke", device }));
+    await settle();
+    expect((await connect(`/v1/device/${macID}/${device}`, deviceToken)).status).toBe(101);
+  });
+});
+
+describe("storage", () => {
+  it("keeps hashes, never a token or a frame", async () => {
+    const { macID, macToken, mac, phone, deviceBytes, deviceToken } = await pairedMac();
+    mac.ws.send(
+      encodeFrame({
+        kind: Kind.data,
+        peer: deviceBytes,
+        body: new TextEncoder().encode("secret text"),
+      }),
+    );
+    await phone.next();
+    phone.ws.send(
+      control(MAC, { type: "register", apnsToken: "ab".repeat(32), environment: "development" }),
+    );
+    await settle();
+    const stub = env.RELAY.get(env.RELAY.idFromName(macID));
+    const dump = await runInDurableObject(stub, (_, state) =>
+      JSON.stringify(
+        ["mac", "device", "claim"].map((table) =>
+          state.storage.sql.exec(`SELECT * FROM ${table}`).toArray(),
+        ),
+      ),
+    );
+    expect(dump).not.toContain(macToken);
+    expect(dump).not.toContain(deviceToken);
+    expect(dump).not.toContain("secret text");
+    expect(dump).toContain("ab".repeat(32));
+  });
+});

@@ -106,9 +106,10 @@ test-scripts: ## Run the Node tests under scripts/
 #
 # Cheapest first, and it stops at the first failure. `license-check` is not here: it
 # needs a signing key, which a clone does not have.
-test: ## Run every offline suite: scripts, the licence Worker, DrakarKit
+test: ## Run every offline suite: scripts, the licence Worker, the relay, the Swift packages
 	@pnpm test:scripts
 	@pnpm -C apps/api test
+	@pnpm -C apps/relay test
 	@$(MAKE) --no-print-directory -C $(APPLE) test
 
 # ── Release ───────────────────────────────────────────────────────────────────
@@ -619,6 +620,7 @@ site-deploy: ## Build and publish the website to Cloudflare
 # email and on /thanks. Armada's target, which is bastion's with its one hard lesson.
 
 API_URL := https://api.drakar.mgcrea.io/health
+RELAY_URL := https://relay.drakar.mgcrea.io/health
 
 # Wrangler's d1 subcommands do not take `account_id` from wrangler.jsonc the way `deploy`
 # does, and the token reaches three accounts, so without an explicit one they stop to ask,
@@ -644,14 +646,26 @@ api-deploy: ## Build and publish the licence Worker, refusing on unapplied migra
 api-test: ## Run the licence Worker's tests (vitest, workerd, a local D1)
 	@pnpm -C apps/api test
 
+# Drakar for iPhone's relay (apps/relay, spec 2026-11-29 §3): one Durable Object per Mac.
+# Nothing to migrate by hand: its SQLite tables are made by the object itself.
+relay-deploy: ## Build and publish the iPhone relay Worker
+	pnpm -C apps/relay release
+	@# A green `wrangler deploy` does not prove the Worker answers. This does.
+	@curl -fsS --max-time 20 -o /dev/null $(RELAY_URL)
+	@echo "deployed $(RELAY_URL)"
+
+relay-test: ## Run the relay Worker's tests (vitest, workerd, a local Durable Object)
+	@pnpm -C apps/relay test
+
 # Sequential sub-makes rather than prerequisites: under -j they may run in parallel, and
 # the Worker the site's /buy flow will land on has to be live first; `make site-deploy`
 # publishes the site on its own.
-deploy: ## Deploy both halves: the licence Worker, then the website
+deploy: ## Deploy every half: the licence Worker, the relay, then the website
 	@$(MAKE) --no-print-directory api-deploy
+	@$(MAKE) --no-print-directory relay-deploy
 	@$(MAKE) --no-print-directory site-deploy
 
-.PHONY: api-deploy api-test deploy
+.PHONY: api-deploy api-test relay-deploy relay-test deploy
 
 # Explicit targets rather than a `%:` catch-all. A match-anything rule prints "'X' is up to
 # date" instead of forwarding whenever the goal happens to name a file or directory at the

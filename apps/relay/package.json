@@ -1,0 +1,31 @@
+{
+  "name": "@mgcrea/drakar-relay",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Carries Drakar for iPhone's end to end encrypted frames between a Mac and its phones",
+  "license": "MIT",
+  "author": "Olivier Louvignes <olivier@mgcrea.io>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mgcrea/drakar.git",
+    "directory": "apps/relay"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "release": "wrangler deploy",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "types": "wrangler types",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.22.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.10",
+    "wrangler": "^4.84.1"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
