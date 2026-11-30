@@ -22,11 +22,11 @@ struct PhoneSettingsPane: View {
         Text("Drakar for iPhone")
       } footer: {
         Text(
-          "Drakar for iPhone shows your sessions, what they ask you, and their transcripts, from anywhere. Your Mac and your phone talk through Drakar's relay, end to end encrypted: the relay carries what it cannot read. Pairing opens that connection; nothing connects while no phone is paired."
+          "Drakar for iPhone shows your sessions, what they ask you and their transcripts, and answers and steers them, from anywhere. Your Mac and your phone talk through Drakar's relay, end to end encrypted: the relay carries what it cannot read. Pairing opens that connection; nothing connects while no phone is paired."
         )
       }
 
-      Section("Paired") {
+      Section {
         if link.devices.isEmpty {
           Text("No phone is paired.").foregroundStyle(.secondary)
         }
@@ -48,6 +48,23 @@ struct PhoneSettingsPane: View {
             Spacer()
             Button("Revoke", role: .destructive) { link.revoke(device.id) }
           }
+          Toggle(
+            "Send work",
+            isOn: Binding(
+              get: { device.sendsWork }, set: { link.set(device.id, sendsWork: $0) }))
+          Toggle(
+            "Answer permission prompts",
+            isOn: Binding(
+              get: { device.answersPermissions },
+              set: { link.set(device.id, answersPermissions: $0) }))
+        }
+      } header: {
+        Text("Paired")
+      } footer: {
+        if !link.devices.isEmpty {
+          Text(
+            "Send work lets the phone start sessions, send messages, stop and end them. Answering questions and forms is always on. A paired iPhone acts as you: revoke it if it is lost."
+          )
         }
       }
 
