@@ -8,12 +8,16 @@ import Testing
 @Suite("The History pane's commits and a commit's tab")
 struct GitHistoryTests {
 
-  private func git(_ arguments: [String], in folder: URL) async throws {
-    let environment = [
+  private func environment(_ folder: URL) -> [String: String] {
+    [
       "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
       "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com",
       "HOME": folder.path(percentEncoded: false), "GIT_CONFIG_NOSYSTEM": "1",
     ]
+  }
+
+  private func git(_ arguments: [String], in folder: URL) async throws {
+    let environment = environment(folder)
     let output = try await ProcessRunner.run(
       URL(filePath: "/usr/bin/git"), arguments, environment: environment,
       currentDirectory: folder, timeout: .seconds(8))
@@ -103,6 +107,91 @@ struct GitHistoryTests {
     #expect(Set(commits.map(\.subject)) == ["one", "two", "three", "tabs work"])
     // Two tips, two lanes.
     #expect(read.graphWidth == 2)
+  }
+
+  private func read(_ folder: URL) async throws -> GitHistory {
+    let workspace = Workspace(folder: folder)
+    await workspace.refreshHistory(in: folder, withLog: false)
+    guard case .repository(let history) = workspace.history else {
+      throw CancellationError()
+    }
+    return history
+  }
+
+  /// A second clone of `origin.git`, on main and up to date.
+  private func clone(in parent: URL) async throws -> URL {
+    let other = parent.appending(path: "other", directoryHint: .isDirectory)
+    try await git(
+      ["clone", parent.appending(path: "origin.git").path(percentEncoded: false), "other"],
+      in: parent)
+    return other
+  }
+
+  @Test func syncPushesWhatIsNotPushed() async throws {
+    let parent = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: parent) }
+    let (main, _) = try await repository(in: parent)
+    let before = try await read(main)
+    #expect(GitSync.action(for: before) == .sync(ahead: 1, behind: 0))
+
+    #expect(
+      await GitSync.run(.sync(ahead: 1, behind: 0), in: main, environment: environment(main)) == nil
+    )
+    let after = try await read(main)
+    #expect(after.unpushed == [])
+    #expect(after.behind == 0)
+    #expect(GitSync.action(for: after) == nil)
+  }
+
+  @Test func syncPullsWhatTheUpstreamHas() async throws {
+    let parent = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: parent) }
+    let (main, _) = try await repository(in: parent)
+    let other = try await clone(in: parent)
+    try await git(["push"], in: main)
+    try await git(["fetch"], in: other)
+    let before = try await read(other)
+    #expect(GitSync.action(for: before) == .sync(ahead: 0, behind: 1))
+
+    #expect(
+      await GitSync.run(.sync(ahead: 0, behind: 1), in: other, environment: environment(other))
+        == nil)
+    let after = try await read(other)
+    #expect(after.behind == 0)
+    #expect(after.refs.head == (try await read(main)).refs.head)
+  }
+
+  @Test func aDivergedBranchSaysSoAndPushesNothing() async throws {
+    let parent = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: parent) }
+    let (main, _) = try await repository(in: parent)
+    let other = try await clone(in: parent)
+    try await git(["push"], in: main)
+    try await git(["commit", "--allow-empty", "-m", "elsewhere"], in: other)
+    try await git(["fetch"], in: other)
+    let before = try await read(other)
+    #expect(GitSync.action(for: before) == .sync(ahead: 1, behind: 1))
+
+    let error = await GitSync.run(
+      .sync(ahead: 1, behind: 1), in: other, environment: environment(other))
+    #expect(error?.contains("diverged") == true)
+    #expect(try await read(other).unpushed?.count == 1)
+  }
+
+  @Test func aBranchWithoutUpstreamIsPublished() async throws {
+    let parent = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: parent) }
+    let (_, tabs) = try await repository(in: parent)
+    let before = try await read(tabs)
+    #expect(GitSync.action(for: before) == .publish(branch: "tabs", remote: "origin"))
+
+    #expect(
+      await GitSync.run(
+        .publish(branch: "tabs", remote: "origin"), in: tabs, environment: environment(tabs)) == nil
+    )
+    let after = try await read(tabs)
+    #expect(after.refs.upstream == "refs/remotes/origin/tabs")
+    #expect(GitSync.action(for: after) == nil)
   }
 
   @Test func aSmallLimitSaysThereIsMore() async throws {

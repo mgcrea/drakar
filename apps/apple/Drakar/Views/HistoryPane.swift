@@ -4,13 +4,17 @@ import SwiftUI
 
 /// The commits of the folder the Changes pane shows, as VS Code's Source Control graph lists
 /// them: the branch checked out there, its upstream and the base branch, newest first, their
-/// lanes drawn beside them. A commit opens in an editor tab; nothing here changes the
-/// repository.
+/// lanes drawn beside them. A commit opens in an editor tab. The header's sync button is
+/// the one thing that changes the repository: it pulls and pushes the branch, or publishes it.
 struct HistoryPane: View {
   let project: Project
   @Binding var isCollapsed: Bool
   /// Commits asked for: Show More adds a page.
   @State private var limit = GitHistory.page
+  /// A pull, push or publish under way.
+  @State private var isSyncing = false
+  /// What git said when the last one failed.
+  @State private var syncError: String?
 
   private var workspace: Workspace { project.workspace }
 
@@ -36,26 +40,7 @@ struct HistoryPane: View {
         help: isCollapsed ? String(localized: "Show History") : String(localized: "Hide History"),
         identifier: "history.header"
       ) {
-        if let count = unpushedCount, count > 0 {
-          HStack(spacing: 2) {
-            Image(systemName: "arrow.up")
-              .font(.system(size: 8, weight: .bold))
-            Text(count, format: .number)
-          }
-          .font(.caption.monospacedDigit())
-          .foregroundStyle(.secondary)
-          .padding(.horizontal, 5)
-          .background(Capsule().fill(.quaternary))
-          .fixedSize()
-          .help(
-            count == 1
-              ? String(localized: "1 commit not pushed")
-              : String(localized: "\(count) commits not pushed")
-          )
-          .accessibilityLabel("Commits not pushed")
-          .accessibilityValue(count.formatted())
-          .accessibilityIdentifier("history.unpushed")
-        }
+        syncButton
       }
       if !isCollapsed {
         contents
@@ -73,6 +58,14 @@ struct HistoryPane: View {
     }
     // Another worktree's history starts again from its first page.
     .onChange(of: project.changesFolder) { limit = GitHistory.page }
+    .alert(
+      "Couldn\u{2019}t Sync",
+      isPresented: Binding(get: { syncError != nil }, set: { if !$0 { syncError = nil } })
+    ) {
+      Button("OK") { syncError = nil }
+    } message: {
+      Text(syncError ?? "")
+    }
   }
 
   private var history: GitHistory? {
@@ -84,7 +77,77 @@ struct HistoryPane: View {
     return refs.branch ?? refs.head.map { String($0.prefix(7)) }
   }
 
-  private var unpushedCount: Int? { history?.unpushed?.count }
+  private var syncAction: GitSync.Action? { history.flatMap(GitSync.action(for:)) }
+
+  /// `↓2 ↑3`: the commits to pull and to push, a click away; a cloud for a branch to publish.
+  @ViewBuilder private var syncButton: some View {
+    if isSyncing {
+      ProgressView()
+        .controlSize(.mini)
+        .help(String(localized: "Syncing\u{2026}"))
+        .accessibilityLabel("Syncing")
+        .accessibilityIdentifier("history.syncing")
+    } else if let action = syncAction {
+      Button {
+        sync(action)
+      } label: {
+        HStack(spacing: 4) {
+          switch action {
+          case .sync(let ahead, let behind):
+            if behind > 0 { count(behind, systemImage: "arrow.down") }
+            if ahead > 0 { count(ahead, systemImage: "arrow.up") }
+          case .publish:
+            Image(systemName: "icloud.and.arrow.up")
+              .font(.system(size: 10, weight: .semibold))
+          }
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 5)
+        .background(Capsule().fill(.quaternary))
+        .contentShape(Capsule())
+        .fixedSize()
+      }
+      .buttonStyle(.plain)
+      .help(Self.help(for: action))
+      .accessibilityLabel(Self.help(for: action))
+      .accessibilityIdentifier("history.sync")
+    }
+  }
+
+  private func count(_ value: Int, systemImage: String) -> some View {
+    HStack(spacing: 2) {
+      Image(systemName: systemImage)
+        .font(.system(size: 8, weight: .bold))
+      Text(value, format: .number)
+    }
+  }
+
+  static func help(for action: GitSync.Action) -> String {
+    switch action {
+    case .publish(let branch, let remote):
+      return String(localized: "Publish \(branch) to \(remote)")
+    case .sync(let ahead, 0):
+      return ahead == 1
+        ? String(localized: "Push 1 commit") : String(localized: "Push \(ahead) commits")
+    case .sync(0, let behind):
+      return behind == 1
+        ? String(localized: "Pull 1 commit") : String(localized: "Pull \(behind) commits")
+    case .sync(let ahead, let behind):
+      return String(localized: "Sync: pull \(behind), then push \(ahead)")
+    }
+  }
+
+  private func sync(_ action: GitSync.Action) {
+    let folder = project.changesFolder
+    isSyncing = true
+    Task {
+      let error = await GitSync.run(action, in: folder)
+      await workspace.refreshHistory(in: folder, limit: limit, withLog: !isCollapsed)
+      isSyncing = false
+      syncError = error
+    }
+  }
 
   @ViewBuilder private var contents: some View {
     switch workspace.history {

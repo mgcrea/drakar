@@ -188,9 +188,11 @@ struct GitStatus {
 /// for messages read back.
 enum Git {
   static func run(
-    _ arguments: [String], in folder: URL, timeout: Duration = .seconds(8)
+    _ arguments: [String], in folder: URL,
+    environment: [String: String] = ProcessInfo.processInfo.environment,
+    timeout: Duration = .seconds(8)
   ) async throws -> ProcessRunner.Output {
-    var environment = ProcessInfo.processInfo.environment
+    var environment = environment
     environment["LC_ALL"] = "C"
     return try await ProcessRunner.run(
       URL(filePath: "/usr/bin/git"),

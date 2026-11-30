@@ -448,6 +448,7 @@ final class Workspace {
       return
     }
     let unpushed = await GitHistory.readUnpushed(refs, in: folder)
+    let behind = await GitHistory.readBehind(refs, in: folder)
     guard current() else { return }
     guard withLog else {
       // Folded: the log read last stays, if HEAD is still where it was, for unfolding.
@@ -455,7 +456,7 @@ final class Workspace {
       history = .repository(
         GitHistory(
           refs: refs, commits: shown?.commits, hasMore: shown?.hasMore ?? false,
-          limit: shown?.limit ?? limit, unpushed: unpushed))
+          limit: shown?.limit ?? limit, unpushed: unpushed, behind: behind))
       return
     }
     let probe = GitHistory(refs: refs, commits: nil, unpushed: unpushed)
@@ -468,7 +469,8 @@ final class Workspace {
     consecutiveHistoryUnavailable = 0
     history = .repository(
       GitHistory(
-        refs: refs, commits: log.commits, hasMore: log.hasMore, limit: limit, unpushed: unpushed))
+        refs: refs, commits: log.commits, hasMore: log.hasMore, limit: limit, unpushed: unpushed,
+        behind: behind))
   }
 
   /// One failure keeps what was read in the same folder; a second, or another folder's,
