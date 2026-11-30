@@ -75,6 +75,13 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
   streams goes in a view of its own, as `AnswerCommands` does, and reads one folder at most.
 - **Not in a body what only needs writing.** `Project.stored` is worked out by
   `StoredProjectTracker`, away from SwiftUI's updates and at most every 250 ms.
+- **A hidden tab is not free.** A SwiftUI view streaming in a window tab not shown cost 21%
+  of a core against 26% shown (a throwaway two-tab app, 2026-11-30): AppKit skips its drawing,
+  not its updates and layout. Drakar's project tabs are windows, so every agent streaming in
+  a background tab cost nearly what the shown one did, and four pegged the main thread at
+  99% of a core. `AgentSession` draws nothing while its pane is out of sight
+  (`setComposerOnScreen`, from the deck's selection and the window's occlusion) and catches
+  up when shown.
 - **Accessibility costs once anything has read the app.** A throwaway SwiftUI app redrawing
   60 times a second spent about 2.5% of its main thread's busy time on accessibility before
   any accessibility client read it, and about 7% once one read it, still so 45 s later. In the
