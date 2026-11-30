@@ -682,7 +682,8 @@ final class Project {
     // This Mac's transcripts are none of a runner's folder's.
     let summaries = runner == nil ? monitor.summaries(under: folder) : []
     let key = GroupsKey(
-      generation: monitor.generation, others: others, attached: attached,
+      generation: runner == nil ? monitor.generation(under: folder) : 0, others: others,
+      attached: attached,
       inOtherWindows: inOtherWindows)
     if let keptGroups, keptGroups.key == key { return keptGroups.groups }
     let groups = ProjectSessions.group(
@@ -713,7 +714,10 @@ final class Project {
   }
 
   /// `groups`, Elsewhere as the sidebar lists it.
-  var listedGroups: ProjectGroups {
+  var listedGroups: ProjectGroups { listed(groups) }
+
+  /// `groups` as the sidebar lists them: Elsewhere sorted, Ended without the archived.
+  private func listed(_ groups: ProjectGroups) -> ProjectGroups {
     var groups = groups
     let archived = monitor.archived
     groups.ended.removeAll { archived.contains($0.archiveKey) }
@@ -2085,7 +2089,9 @@ final class Project {
   var showsAllEnded = false
   var showsArchived = false
 
-  var archivedEnded: [SessionSummary] {
+  var archivedEnded: [SessionSummary] { archivedEnded(in: groups) }
+
+  private func archivedEnded(in groups: ProjectGroups) -> [SessionSummary] {
     let archived = monitor.archived
     return groups.ended.filter { archived.contains($0.archiveKey) }
   }
@@ -2118,8 +2124,10 @@ final class Project {
   /// `listedGroups` as the sidebar shows them, Elsewhere and Ended narrowed by the search.
   /// What else reads Elsewhere (the next session wanting the person, the Branches pane)
   /// takes `listedGroups`, which the search leaves whole.
-  var shownGroups: ProjectGroups {
-    var groups = listedGroups
+  var shownGroups: ProjectGroups { shown(listed(groups)) }
+
+  private func shown(_ listed: ProjectGroups) -> ProjectGroups {
+    var groups = listed
     let filter = SessionFilter(sessionSearch)
     guard !filter.isEmpty else { return groups }
     groups.elsewhere = groups.elsewhere.filter { matches($0, filter) }
@@ -2128,10 +2136,30 @@ final class Project {
   }
 
   /// `archivedEnded` that match the search.
-  var shownArchived: [SessionSummary] {
+  var shownArchived: [SessionSummary] { shown(archived: archivedEnded) }
+
+  private func shown(archived: [SessionSummary]) -> [SessionSummary] {
     let filter = SessionFilter(sessionSearch)
-    guard !filter.isEmpty else { return archivedEnded }
-    return archivedEnded.filter { matches($0, filter) }
+    guard !filter.isEmpty else { return archived }
+    return archived.filter { matches($0, filter) }
+  }
+
+  /// What the Sessions pane shows, from one reading of `groups`: its header and each of its
+  /// sections asking `groups` again had it sort and filter every row several times a redraw.
+  struct SidebarLists {
+    /// `shownGroups`.
+    var groups: ProjectGroups
+    /// `shownArchived`.
+    var archived: [SessionSummary]
+    /// `waitingCount`.
+    var waiting: Int
+  }
+
+  var sidebarLists: SidebarLists {
+    let groups = groups
+    return SidebarLists(
+      groups: shown(listed(groups)), archived: shown(archived: archivedEnded(in: groups)),
+      waiting: waitingCount(elsewhere: groups.elsewhere))
   }
 
   /// Asked for the search field to take the keys, from the pane's button or Find Session.
@@ -2936,10 +2964,12 @@ final class Project {
   }
 
   /// Rows that want the person at a level that counts: the group's header.
-  var waitingCount: Int {
+  var waitingCount: Int { waitingCount(elsewhere: groups.elsewhere) }
+
+  private func waitingCount(elsewhere: [SessionSummary]) -> Int {
     let counts = { AttentionChoice.isOn($0, .counts) }
     return sessions.count { $0.urgency.map(counts) ?? false }
-      + groups.elsewhere.count { urgency(of: $0).map(counts) ?? false }
+      + elsewhere.count { urgency(of: $0).map(counts) ?? false }
   }
 
   /// Sessions mid-turn, or with a task running in the background.

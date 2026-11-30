@@ -20,12 +20,11 @@ final class SessionMonitor {
 
   /// By transcript path, its folder resolved (`key(_:)`): one id can have a transcript per
   /// account.
-  private(set) var byFile: [String: SessionSummary] = [:] {
-    didSet { changedSummaries() }
-  }
+  /// Changed through `set(_:)`, which tells the folders' lists what changed.
+  private(set) var byFile: [String: SessionSummary] = [:]
   private(set) var isLoaded = false
   private var providerSessions: [SessionSummary] = [] {
-    didSet { changedSummaries() }
+    didSet { refreshFolders() }
   }
   @ObservationIgnored private var providerScan: Task<Void, Never>?
   private(set) var archived: Set<String> = []
@@ -75,13 +74,16 @@ final class SessionMonitor {
   @ObservationIgnored private var resolvedFolders: [String: String] = [:]
   /// A linked worktree's `cwd` → the same folder in its main checkout, from `folders`.
   @ObservationIgnored private var checkouts: [String: String] = [:] {
-    didSet { changedSummaries() }
+    // Grouping reads the checkouts too: the lists are published again even when the same.
+    didSet { refreshFolders(publishing: true) }
   }
-  /// Bumped whenever a summary or a checkout changes: what a reader keeping a result built
-  /// from them compares, since every window's sidebar asks several times per redraw.
-  @ObservationIgnored private(set) var generation = 0
-  /// `summaries(under:)` by folder, as of `generation`.
-  @ObservationIgnored private var underFolder: [String: [SessionSummary]] = [:]
+  /// `ProjectPath.normalize` of each `cwd` seen: `checkout(of:)` is asked for every
+  /// transcript a folder's list is built from.
+  @ObservationIgnored private var normalizedCwds: [String: String] = [:]
+  /// `summaries(under:)` by folder, each kept up to date as transcripts are written: a
+  /// window observes its own folder's list, so that a session writing elsewhere does not
+  /// redraw it, nor make it look at every transcript on disk again.
+  @ObservationIgnored private var underFolder: [String: FolderSummaries] = [:]
   @ObservationIgnored private var folderScan: Task<Void, Never>?
   /// Whether the registries were read once: before that, no id is known to be live.
   @ObservationIgnored private(set) var hasReadRegistries = false
@@ -130,29 +132,71 @@ final class SessionMonitor {
 
   var all: [SessionSummary] { byFile.values.sorted { $0.modified > $1.modified } }
 
-  /// Kept until the next change: every transcript on disk is looked at.
-  func summaries(under folder: String) -> [SessionSummary] {
-    // Read whether or not the result is kept, so that a view asking is redrawn on a change.
-    let byFile = byFile
-    let providerSessions = providerSessions
+  /// The transcripts and other agents' sessions whose `cwd` is `folder` or below it. A view
+  /// asking is redrawn when they change, not when another folder's do.
+  func summaries(under folder: String) -> [SessionSummary] { folderSummaries(folder).summaries }
+
+  /// Bumped each time `summaries(under: folder)` changes: what a reader keeping a result
+  /// built from them compares, since a window's sidebar asks several times per redraw.
+  func generation(under folder: String) -> Int { folderSummaries(folder).generation }
+
+  private func folderSummaries(_ folder: String) -> FolderSummaries {
     if let kept = underFolder[folder] { return kept }
-    let owners = ProjectPath.Owners([folder])
-    let found = (Array(byFile.values) + providerSessions).filter { summary in
-      summary.cwd.map { owners.owner(of: checkout(of: $0)) != nil } ?? false
-    }
-    underFolder[folder] = found
-    return found
+    let entry = FolderSummaries(owners: ProjectPath.Owners([folder]))
+    entry.refresh(
+      files: byFile.filter { belongs($0.value, to: entry) }, providers: providers(of: entry),
+      publishing: true)
+    underFolder[folder] = entry
+    return entry
   }
 
-  private func changedSummaries() {
-    generation += 1
-    underFolder = [:]
+  private func belongs(_ summary: SessionSummary, to entry: FolderSummaries) -> Bool {
+    summary.cwd.map { entry.owners.owner(of: checkout(of: $0)) != nil } ?? false
+  }
+
+  private func providers(of entry: FolderSummaries) -> [SessionSummary] {
+    providerSessions.filter { belongs($0, to: entry) }
+  }
+
+  /// Every folder's list built again: the checkouts or the other agents' sessions changed.
+  private func refreshFolders(publishing: Bool = false) {
+    for entry in underFolder.values {
+      entry.refresh(
+        files: byFile.filter { belongs($0.value, to: entry) }, providers: providers(of: entry),
+        publishing: publishing)
+    }
+  }
+
+  /// Sets `byFile[key]` for each change, then the lists of the folders a summary was or is
+  /// under, each published once for the batch.
+  private func apply(_ changes: [(key: String, summary: SessionSummary?)]) {
+    var changed: [(key: String, summary: SessionSummary?)] = []
+    for (key, summary) in changes where byFile[key] != summary {
+      byFile[key] = summary
+      changed.append((key, summary))
+    }
+    guard !changed.isEmpty else { return }
+    for entry in underFolder.values {
+      let updates = changed.compactMap { key, summary -> (key: String, summary: SessionSummary?)? in
+        let isUnder = summary.map { belongs($0, to: entry) } ?? false
+        guard isUnder || entry.files[key] != nil else { return nil }
+        return (key, isUnder ? summary : nil)
+      }
+      entry.set(updates)
+    }
   }
 
   /// `cwd` as it sits in its main checkout: a linked worktree's sessions belong to their
   /// repository. Known once the folders are scanned; until then, `cwd` itself.
   func checkout(of cwd: String) -> String {
-    checkouts[ProjectPath.normalize(cwd)] ?? cwd
+    let normalized =
+      normalizedCwds[cwd]
+      ?? {
+        let normalized = ProjectPath.normalize(cwd)
+        normalizedCwds[cwd] = normalized
+        return normalized
+      }()
+    return checkouts[normalized] ?? cwd
   }
 
   /// The summary of `file`, when it is among those read.
@@ -361,22 +405,25 @@ final class SessionMonitor {
         SessionIndex.folders(accounts: accounts, previous: previous)
       }.value
       guard !Task.isCancelled else { return }
+      // Set once: each change of the checkouts builds every folder's list again.
+      var checkouts = self.checkouts
       for entry in scanned {
-        if let cwd = entry.cwd, let checkout = entry.checkout,
-          checkouts[ProjectPath.normalize(cwd)] != checkout
-        {
+        if let cwd = entry.cwd, let checkout = entry.checkout {
           checkouts[ProjectPath.normalize(cwd)] = checkout
         }
       }
+      if checkouts != self.checkouts { self.checkouts = checkouts }
       if scanned != folders { folders = scanned }
     }
   }
 
   private func merge(_ summaries: [SessionSummary]) {
-    for var summary in summaries {
-      summary.live = live[summary.account.directory]?[summary.sessionID]
-      byFile[key(summary.file)] = summary
-    }
+    apply(
+      summaries.map { summary in
+        var summary = summary
+        summary.live = live[summary.account.directory]?[summary.sessionID]
+        return (key(summary.file), summary)
+      })
   }
 
   /// The transcript's path with its folder's links resolved: FSEvents reports resolved
@@ -438,7 +485,7 @@ final class SessionMonitor {
 
   /// A transcript that was deleted leaves the lists.
   private func forget(_ path: String) {
-    byFile[key(URL(filePath: path))] = nil
+    apply([(key(URL(filePath: path)), nil)])
   }
 
   /// The session host, or the sessions this app's rows run there, changed: those are not
@@ -456,10 +503,14 @@ final class SessionMonitor {
         read.map { ($0.sessionID, $0) },
         uniquingKeysWith: { first, _ in first })
     }
-    for (key, summary) in byFile {
-      let current = live[summary.account.directory]?[summary.sessionID]
-      if summary.live != current { byFile[key]?.live = current }
-    }
+    apply(
+      byFile.compactMap { key, summary in
+        let current = live[summary.account.directory]?[summary.sessionID]
+        guard summary.live != current else { return nil }
+        var summary = summary
+        summary.live = current
+        return (key, summary)
+      })
     let sessions = live.values.flatMap(\.values).sorted { $0.pid < $1.pid }
     if sessions != liveSessions { liveSessions = sessions }
     hasReadRegistries = true
@@ -471,5 +522,41 @@ final class SessionMonitor {
       sessions.values.contains { !LiveSession.isAlive($0.pid) }
     }
     if dead { readRegistries() }
+  }
+}
+
+/// One folder's `SessionMonitor.summaries(under:)`, observed on its own.
+@Observable
+private final class FolderSummaries {
+  @ObservationIgnored let owners: ProjectPath.Owners
+  /// The transcripts under the folder, by `byFile`'s key.
+  @ObservationIgnored private(set) var files: [String: SessionSummary] = [:]
+  @ObservationIgnored private var providers: [SessionSummary] = []
+  /// Observed too: a list published again the same (the checkouts changed) is not a change
+  /// of `summaries`, which tells no one, but grouping it may give another answer.
+  private(set) var generation = 0
+  private(set) var summaries: [SessionSummary] = []
+
+  init(owners: ProjectPath.Owners) {
+    self.owners = owners
+  }
+
+  /// `publishing` publishes the list even when it is the same.
+  func refresh(files: [String: SessionSummary], providers: [SessionSummary], publishing: Bool) {
+    guard publishing || files != self.files || providers != self.providers else { return }
+    self.files = files
+    self.providers = providers
+    publish()
+  }
+
+  func set(_ updates: [(key: String, summary: SessionSummary?)]) {
+    guard !updates.isEmpty else { return }
+    for (key, summary) in updates { files[key] = summary }
+    publish()
+  }
+
+  private func publish() {
+    generation += 1
+    summaries = Array(files.values) + providers
   }
 }

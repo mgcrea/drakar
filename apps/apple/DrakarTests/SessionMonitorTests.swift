@@ -1,5 +1,6 @@
 import DrakarKit
 import Foundation
+import Observation
 import Testing
 
 @testable import Drakar
@@ -74,6 +75,50 @@ struct SessionMonitorTests {
     }
     #expect(monitor.summaries(under: "/w/drakar").isEmpty)
     monitor.stop()
+  }
+
+  /// A window watches its own folder's sessions: a transcript written under another folder
+  /// neither changes its list nor tells a view reading it to redraw.
+  @Test func aTranscriptElsewhereLeavesAFoldersListAlone() async throws {
+    let (home, account, projects) = try fixture()
+    defer { try? FileManager.default.removeItem(at: home) }
+    try Data(Self.line.utf8).write(to: projects.appending(path: "here.jsonl"))
+    let other = account.directory.appending(path: "projects/-w-other")
+    try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+    let monitor = SessionMonitor(accounts: [account])
+    await monitor.start()
+    #expect(monitor.summaries(under: "/w/drakar").map(\.sessionID) == ["here"])
+    let generation = monitor.generation(under: "/w/drakar")
+    let redrawn = Flag()
+    withObservationTracking {
+      _ = monitor.summaries(under: "/w/drakar")
+    } onChange: {
+      redrawn.set()
+    }
+
+    try Data(#"{"type":"user","cwd":"/w/other","message":{"role":"user","content":"go"}}"#.utf8)
+      .write(to: other.appending(path: "there.jsonl"))
+    for _ in 0..<40 where monitor.summaries(under: "/w/other").isEmpty {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    #expect(monitor.summaries(under: "/w/other").map(\.sessionID) == ["there"])
+    #expect(monitor.generation(under: "/w/drakar") == generation)
+    #expect(!redrawn.isSet)
+
+    // Its own transcript written again does.
+    try Data((Self.line + "\n" + #"{"type":"ai-title","aiTitle":"Again"}"#).utf8)
+      .write(to: projects.appending(path: "here.jsonl"))
+    for _ in 0..<40 where !redrawn.isSet {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    #expect(redrawn.isSet)
+    #expect(monitor.generation(under: "/w/drakar") > generation)
+    monitor.stop()
+  }
+
+  private final class Flag: @unchecked Sendable {
+    private(set) var isSet = false
+    func set() { isSet = true }
   }
 
   /// `~/.claude` may be a link: the listing spells paths through it, FSEvents reports them

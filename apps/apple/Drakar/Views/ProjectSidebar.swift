@@ -121,15 +121,15 @@ struct SessionListView: View {
   @FocusState private var searchFocused: Bool
   private var monitor: SessionMonitor { .shared }
 
-  private var groups: ProjectGroups { project.shownGroups }
-
   var body: some View {
     let _ = (picks, settingsAccount)
+    // Once a redraw: the header and every section read from it. Folded, only the count.
+    let lists = isCollapsed ? nil : project.sidebarLists
     VStack(spacing: 0) {
-      header
-      if !isCollapsed {
+      header(waiting: lists?.waiting ?? project.waitingCount)
+      if let lists {
         if project.showsSessionSearch { searchField }
-        list
+        list(lists)
       }
     }
     // Find Session, or the header's button: the pane unfolds and the field takes the keys.
@@ -148,9 +148,8 @@ struct SessionListView: View {
     }
   }
 
-  private var header: some View {
-    let waiting = project.waitingCount
-    return PaneHeader(
+  private func header(waiting: Int) -> some View {
+    PaneHeader(
       title: String(localized: "Sessions"), systemImage: "bubble.left.and.bubble.right",
       isCollapsed: $isCollapsed,
       help: isCollapsed ? String(localized: "Show sessions") : String(localized: "Hide sessions"),
@@ -264,9 +263,9 @@ struct SessionListView: View {
       : Binding(get: { project[keyPath: key] }, set: { project[keyPath: key] = $0 })
   }
 
-  private var list: some View {
+  private func list(_ lists: Project.SidebarLists) -> some View {
     let held = project.shownHeld
-    let groups = groups
+    let groups = lists.groups
     // Once a pass, not once a marked row: each row's menu asks whether it is one of several.
     let markedRows = project.markedSummaryRows
     return List {
@@ -333,7 +332,7 @@ struct SessionListView: View {
             }
         }
       }
-      let archived = project.shownArchived
+      let archived = lists.archived
       if !archived.isEmpty {
         Section(isExpanded: expansion(\.showsArchived)) {
           ForEach(archived) { summary in endedRow(summary, in: .archived, markedRows: markedRows) }
