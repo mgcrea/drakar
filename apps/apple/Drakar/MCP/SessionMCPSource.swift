@@ -23,8 +23,8 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
   @MainActor private var lastHeld: [HostListings.Key: [HeldProcess]] = [:]
   /// The runner set up now; tests give their own.
   @MainActor var runnerHost: () -> SessionHost? = { SessionHost.runner }
-  /// How a project's window is opened when none is (`MCPWindows`), nil before any window has
-  /// handed the scene's action over; tests give their own.
+  /// How a project's window is opened when none is (`MCPWindows`): the scene's action, kept
+  /// from the File menu at launch (`WindowTabs.adoptAtLaunch`); tests give their own.
   @MainActor var openWindow: () -> ((WindowRoute) -> Void)? = { MCPWindows.openWindow }
   /// Whether work may be sent now (`EntitlementMonitor.allowsWorkNow`); tests give their own,
   /// to change it while a window opens.

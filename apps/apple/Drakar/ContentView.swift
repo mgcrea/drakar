@@ -687,9 +687,15 @@ private struct WindowLevel: NSViewRepresentable {
 
 /// Windows opened as tabs of the frontmost project or picker window.
 @MainActor enum WindowTabs {
-  /// The scene's action, handed over by the first window to appear: menus and rows open
-  /// windows through it.
+  /// The scene's action, handed over when the menu is first built (`adoptAtLaunch`), or by
+  /// the first window to appear: menus and rows open windows through it.
   static var openWindow: OpenWindowAction?
+
+  /// Keeps the scene's action from the File menu, built at launch with no window open yet.
+  /// The first one handed over stands. Returns nothing: called from a view's body.
+  static func adoptAtLaunch(_ action: OpenWindowAction) {
+    if openWindow == nil { openWindow = action }
+  }
   /// The window the one being opened joins as a tab.
   private static weak var tabHost: NSWindow?
   /// The window `openWindow` built for `tabHost`, handed over by `adopt`.

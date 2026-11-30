@@ -70,7 +70,8 @@ struct MCPWindowsTests {
     return folder
   }
 
-  /// With no window ever up, the scene has not handed its action over: refused, saying so.
+  /// Should the scene never have handed its action over (the menu keeps it at launch, so
+  /// only a test sees this): refused, saying so.
   @Test func noOpenWindowActionRefused() async throws {
     let kept = WindowTabs.openWindow
     WindowTabs.openWindow = nil

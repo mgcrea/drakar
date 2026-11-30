@@ -90,6 +90,9 @@ private struct NewWindowCommand: View {
   @AppStorage(RunnerSettings.key) private var runner: Data?
 
   var body: some View {
+    // The menu is built at launch, before any window: the scene's action is handed over
+    // here, so a window can be opened for an agent or a phone with none open yet.
+    let _ = WindowTabs.adoptAtLaunch(openWindow)
     Button("New Project Tab") {
       WindowTabs.openWindow = WindowTabs.openWindow ?? openWindow
       WindowTabs.open(.picker(), asTab: true)
