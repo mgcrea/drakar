@@ -93,16 +93,19 @@ public struct WireAttention: Codable, Sendable, Equatable {
   public var requestID: String?
   /// It can be answered where it is listed: a window's session.
   public var answerable: Bool
+  /// The request whole, to answer it (minor 1); nil from an older Mac, and for an ask in text.
+  public var pending: WirePending?
 
   public init(
     session: WireSession, kind: WireAttentionKind, text: String? = nil, requestID: String? = nil,
-    answerable: Bool
+    answerable: Bool, pending: WirePending? = nil
   ) {
     self.session = session
     self.kind = kind
     self.text = text
     self.requestID = requestID
     self.answerable = answerable
+    self.pending = pending
   }
 }
 

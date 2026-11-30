@@ -5,7 +5,8 @@ import Foundation
 /// not know.
 public enum WireVersion {
   public static let major = 1
-  public static let minor = 0
+  /// 1: pending requests in the Inbox, and the writes (phase 2).
+  public static let minor = 1
 }
 
 /// The first message each way once the channel opens.
@@ -60,8 +61,9 @@ public struct Request: Codable, Sendable, Equatable {
   }
 }
 
-/// What the phone asks. Phase 1 reads; what a later version adds decodes here as `.unknown`
-/// and is answered `refused`.
+/// What the phone asks. What a later version adds decodes here as `.unknown` and is answered
+/// `refused`. The writes (minor 1) carry intent: the Mac builds the reply from the request it
+/// holds, as its own controls do.
 public enum RequestBody: Sendable, Equatable {
   case sessions(includeEnded: Bool)
   case attention
@@ -73,7 +75,35 @@ public enum RequestBody: Sendable, Equatable {
   case unfollow(sessionID: String)
   /// The phone forgets this Mac: the Mac forgets the phone.
   case unpair
+  /// Sent now, or queued behind the running turn: answered `sent(queued:)`.
+  case send(sessionID: String, text: String)
+  /// Ends the running turn and drops what was queued, as the Stop button does.
+  case stop(sessionID: String)
+  /// Ends the running turn so the first queued prompt runs now.
+  case sendNow(sessionID: String)
+  /// A background session reattached in its project window, nothing sent.
+  case takeIntoWindow(sessionID: String)
+  /// Ends the session; its tab on the Mac stays.
+  case end(sessionID: String)
+  /// Allow (with suggestions by index) or deny a permission prompt or a plan.
+  case answerPermission(
+    sessionID: String, requestID: String, verdict: Verdict, always: [Int], message: String?,
+    interrupt: Bool)
+  /// Each question's text to its answer.
+  case answerQuestion(sessionID: String, requestID: String, answers: [String: String])
+  case answerForm(
+    sessionID: String, requestID: String, action: FormAction, values: [String: FormValue])
+  /// Answered `started(sessionID:)`.
+  case start(WireStart)
   case unknown(String)
+
+  /// Sends work, which the device's Send work switch and the licence gate govern.
+  public var sendsWork: Bool {
+    switch self {
+    case .send, .stop, .sendNow, .end, .start: true
+    default: false
+    }
+  }
 }
 
 public struct Response: Codable, Sendable, Equatable {
@@ -94,6 +124,8 @@ public enum ResponseResult: Sendable, Equatable {
   case attention([WireAttention])
   case projects([WireProject], runner: WireRunner?)
   case page(Page)
+  case sent(queued: Bool)
+  case started(sessionID: String)
   case unknown(String)
 }
 
@@ -115,6 +147,7 @@ private enum TaggedKeys: String, CodingKey {
   case includeEnded, sessionID, last, before, count
   case sessions, attention, projects, runner, page, message
   case upserted, removed, isRunning, refusal, echo
+  case text, requestID, verdict, always, interrupt, answers, action, values, start, queued
 }
 
 extension Message: Codable {
@@ -180,6 +213,35 @@ extension RequestBody: Codable {
         count: try c.decode(Int.self, forKey: .count))
     case "unfollow": self = .unfollow(sessionID: try c.decode(String.self, forKey: .sessionID))
     case "unpair": self = .unpair
+    case "send":
+      self = .send(
+        sessionID: try c.decode(String.self, forKey: .sessionID),
+        text: try c.decode(String.self, forKey: .text))
+    case "stop": self = .stop(sessionID: try c.decode(String.self, forKey: .sessionID))
+    case "sendNow": self = .sendNow(sessionID: try c.decode(String.self, forKey: .sessionID))
+    case "takeIntoWindow":
+      self = .takeIntoWindow(sessionID: try c.decode(String.self, forKey: .sessionID))
+    case "end": self = .end(sessionID: try c.decode(String.self, forKey: .sessionID))
+    case "answerPermission":
+      self = .answerPermission(
+        sessionID: try c.decode(String.self, forKey: .sessionID),
+        requestID: try c.decode(String.self, forKey: .requestID),
+        verdict: try c.decode(Verdict.self, forKey: .verdict),
+        always: try c.decodeIfPresent([Int].self, forKey: .always) ?? [],
+        message: try c.decodeIfPresent(String.self, forKey: .message),
+        interrupt: try c.decodeIfPresent(Bool.self, forKey: .interrupt) ?? false)
+    case "answerQuestion":
+      self = .answerQuestion(
+        sessionID: try c.decode(String.self, forKey: .sessionID),
+        requestID: try c.decode(String.self, forKey: .requestID),
+        answers: try c.decode([String: String].self, forKey: .answers))
+    case "answerForm":
+      self = .answerForm(
+        sessionID: try c.decode(String.self, forKey: .sessionID),
+        requestID: try c.decode(String.self, forKey: .requestID),
+        action: try c.decode(FormAction.self, forKey: .action),
+        values: try c.decodeIfPresent([String: FormValue].self, forKey: .values) ?? [:])
+    case "start": self = .start(try c.decode(WireStart.self, forKey: .start))
     default: self = .unknown(type)
     }
   }
@@ -205,6 +267,46 @@ extension RequestBody: Codable {
       try c.encode("unfollow", forKey: .type)
       try c.encode(sessionID, forKey: .sessionID)
     case .unpair: try c.encode("unpair", forKey: .type)
+    case .send(let sessionID, let text):
+      try c.encode("send", forKey: .type)
+      try c.encode(sessionID, forKey: .sessionID)
+      try c.encode(text, forKey: .text)
+    case .stop(let sessionID):
+      try c.encode("stop", forKey: .type)
+      try c.encode(sessionID, forKey: .sessionID)
+    case .sendNow(let sessionID):
+      try c.encode("sendNow", forKey: .type)
+      try c.encode(sessionID, forKey: .sessionID)
+    case .takeIntoWindow(let sessionID):
+      try c.encode("takeIntoWindow", forKey: .type)
+      try c.encode(sessionID, forKey: .sessionID)
+    case .end(let sessionID):
+      try c.encode("end", forKey: .type)
+      try c.encode(sessionID, forKey: .sessionID)
+    case .answerPermission(
+      let sessionID, let requestID, let verdict, let always, let message,
+      let interrupt):
+      try c.encode("answerPermission", forKey: .type)
+      try c.encode(sessionID, forKey: .sessionID)
+      try c.encode(requestID, forKey: .requestID)
+      try c.encode(verdict, forKey: .verdict)
+      try c.encode(always, forKey: .always)
+      try c.encodeIfPresent(message, forKey: .message)
+      try c.encode(interrupt, forKey: .interrupt)
+    case .answerQuestion(let sessionID, let requestID, let answers):
+      try c.encode("answerQuestion", forKey: .type)
+      try c.encode(sessionID, forKey: .sessionID)
+      try c.encode(requestID, forKey: .requestID)
+      try c.encode(answers, forKey: .answers)
+    case .answerForm(let sessionID, let requestID, let action, let values):
+      try c.encode("answerForm", forKey: .type)
+      try c.encode(sessionID, forKey: .sessionID)
+      try c.encode(requestID, forKey: .requestID)
+      try c.encode(action, forKey: .action)
+      try c.encode(values, forKey: .values)
+    case .start(let start):
+      try c.encode("start", forKey: .type)
+      try c.encode(start, forKey: .start)
     case .unknown(let type): try c.encode(type, forKey: .type)
     }
   }
@@ -224,6 +326,8 @@ extension ResponseResult: Codable {
         try c.decode([WireProject].self, forKey: .projects),
         runner: try c.decodeIfPresent(WireRunner.self, forKey: .runner))
     case "page": self = .page(try c.decode(Page.self, forKey: .page))
+    case "sent": self = .sent(queued: try c.decodeIfPresent(Bool.self, forKey: .queued) ?? false)
+    case "started": self = .started(sessionID: try c.decode(String.self, forKey: .sessionID))
     default: self = .unknown(type)
     }
   }
@@ -248,6 +352,12 @@ extension ResponseResult: Codable {
     case .page(let page):
       try c.encode("page", forKey: .type)
       try c.encode(page, forKey: .page)
+    case .sent(let queued):
+      try c.encode("sent", forKey: .type)
+      try c.encode(queued, forKey: .queued)
+    case .started(let sessionID):
+      try c.encode("started", forKey: .type)
+      try c.encode(sessionID, forKey: .sessionID)
     case .unknown(let type): try c.encode(type, forKey: .type)
     }
   }
