@@ -65,6 +65,23 @@ connects and `offline` when it goes. Eight phones per Mac, 50 frames a second su
 under 512 KB), `earlier`, `unfollow`, `unpair`. The Mac also sends `sessionsChanged`,
 `attentionChanged` and `licence` when they move. Anything else is answered `refused`.
 
+## Signing the iPhone targets
+
+Both bundle ids are registered explicitly under the team's prefix `75QE9PRT3V`:
+`io.mgcrea.Drakar.mobile` (push on) and `io.mgcrea.Drakar.mobile.notifications`. Keep it that
+way for any target added later. The team also has a legacy App ID prefix, `CDV6DT8QF2`, and
+automatic signing gives a target with no capability of its own the old "iOS Team Provisioning
+Profile: *" under that prefix. The target then lands in another Keychain group, and its
+Keychain reads fail with `errSecMissingEntitlement` (-34018). Seen on 2026-11-30 with the
+spike's notification extension. Check a signed build with
+`codesign -d --entitlements :- <app or appex>`: `application-identifier` must start with
+`75QE9PRT3V.`.
+
+A device build signs from the command line with the App Store Connect key, no Xcode account
+needed: `xcodebuild build -scheme DrakarMobile -destination 'id=<udid>'
+-allowProvisioningUpdates -authenticationKeyPath <AuthKey_….p8> -authenticationKeyID <id>
+-authenticationKeyIssuerID <issuer>`.
+
 ## Trying it
 
 - The phone without a Mac: launch with `-DemoMode`, or Try Without a Mac on the pairing screen.

@@ -85,8 +85,9 @@ what v1 leaves out: [docs/runner.md](docs/runner.md).
 
 | Path                 | What it is                                                                                           |
 | -------------------- | ---------------------------------------------------------------------------------------------------- |
-| `apps/apple`         | The app: one Xcode project, one macOS target, local SPM packages, driven by `make`.                  |
+| `apps/apple`         | The app: one Xcode project, the macOS target and Drakar for iPhone's, local SPM packages, `make`.    |
 | `apps/api`           | The licence Worker (Cloudflare Workers and D1): a Stripe payment in, a key out.                      |
+| `apps/relay`         | Drakar for iPhone's relay (Workers, a Durable Object per Mac): [docs/remote.md](docs/remote.md).     |
 | `apps/website`       | `drakar.mgcrea.io`: the landing page, privacy, and the update and download links.                    |
 | `scripts/`           | The release path's helpers, the network audit, and their tests.                                      |
 | `docs/`              | Protocol spike, product documentation, the release runbook; briefs and measurements in `marketing/`. |
