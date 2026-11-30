@@ -104,10 +104,12 @@ struct BranchesPane: View {
         of: ProjectPath.resolved(ProjectPath.normalize(project.changesFolder)),
         among: branches.worktrees.map(\.worktree))?.path
       List {
-        ForEach(branches.worktrees) { worktree in
-          worktreeRow(
-            worktree, in: branches, sessions: sessions[worktree.id],
-            isShown: worktree.id == shown)
+        Section("Worktrees") {
+          ForEach(branches.worktrees) { worktree in
+            worktreeRow(
+              worktree, in: branches, sessions: sessions[worktree.id],
+              isShown: worktree.id == shown)
+          }
         }
         if !branches.branches.isEmpty {
           Section("Not Checked Out") {
@@ -290,8 +292,8 @@ private struct WorktreeSessions {
   subscript(_ path: String) -> [WorktreeSession] { byWorktree[path] ?? [] }
 }
 
-/// A worktree: its branch, then its folder, changes and last commit; its distance from the
-/// base and its sessions at the end.
+/// A worktree: a folder (a house for the main checkout), its branch, then its folder,
+/// changes and last commit; its distance from the base and its sessions at the end.
 private struct WorktreeRow: View {
   let worktree: GitBranches.Worktree
   let base: String?
@@ -304,6 +306,9 @@ private struct WorktreeRow: View {
 
   var body: some View {
     HStack(spacing: 6) {
+      RowIcon(systemImage: icon)
+        .help(
+          worktree.isMain ? String(localized: "Main checkout") : String(localized: "Worktree"))
       VStack(alignment: .leading, spacing: 1) {
         HStack(spacing: 4) {
           Text(worktree.worktree.title)
@@ -358,6 +363,11 @@ private struct WorktreeRow: View {
     .contentShape(Rectangle())
   }
 
+  private var icon: String {
+    if worktree.isMain { return "house" }
+    return worktree.worktree.isPrunable ? "questionmark.folder" : "folder"
+  }
+
   private var detail: String {
     var parts: [String] = []
     if isRemoving {
@@ -384,6 +394,8 @@ private struct BranchRow: View {
 
   var body: some View {
     HStack(spacing: 6) {
+      RowIcon(systemImage: "arrow.triangle.branch")
+        .help(String(localized: "Branch, not checked out"))
       VStack(alignment: .leading, spacing: 1) {
         Text(branch.ref.name)
           .lineLimit(1)
@@ -407,6 +419,19 @@ private struct BranchRow: View {
       }
     }
     .accessibilityIdentifier("branches.branch.\(branch.ref.name)")
+  }
+}
+
+/// What a row is, a worktree or a bare branch, at the head of its first line.
+private struct RowIcon: View {
+  let systemImage: String
+
+  var body: some View {
+    Image(systemName: systemImage)
+      .font(.callout)
+      .foregroundStyle(.secondary)
+      .frame(width: 16)
+      .accessibilityHidden(true)
   }
 }
 
