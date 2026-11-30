@@ -24,7 +24,10 @@ which answers only a client holding the token in your Keychain. Its session host
 on one Unix socket, which only your own Drakar can reach. The only connections Drakar
 opens of its own are Sparkle's, to check for and fetch updates, and only once you said yes
 to update checks, and, when you open Settings › Agents, one request each to where Claude
-Code, Codex and Antigravity publish their newest version number. Everything else that
+Code, Codex and Antigravity publish their newest version number, and, once you pair an
+iPhone in Settings › iPhone, one connection to Drakar's relay, or the one you name there,
+which carries what Drakar for iPhone shows end to end encrypted: the relay cannot read it.
+Everything else that
 reaches the network is the `claude`, `codex`, `agy`, `grok` or, once you name a runner,
 `ssh` you installed.
 [SECURITY.md](SECURITY.md) says how to check that yourself, and how to report a hole.

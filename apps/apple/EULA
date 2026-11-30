@@ -138,9 +138,10 @@ regardless.
 7. WHAT THE SOFTWARE DOES WITH YOUR DATA
 
 Drakar runs the `claude` and `codex` you installed, in the folders you open, and
-shows what they do. Nothing leaves your Mac by way of Drakar itself.
+shows what they do. Nothing leaves your Mac by way of Drakar itself, but what
+you pair a phone to see.
 
-Three honest limits on that sentence:
+Four honest limits on that sentence:
 
   (a) The agents are the vendors' programs. They talk to Anthropic and OpenAI
       over your own sign-in, read and change your files as you allow them to, and
@@ -158,6 +159,12 @@ Three honest limits on that sentence:
       running and logs what passes between them and Drakar, under Application
       Support. A session's log is deleted once it has ended and Drakar has read
       its end. None of it leaves your Mac.
+
+  (d) Once you pair an iPhone with Drakar for iPhone, your sessions, what they ask
+      and their transcripts cross to that phone, through Drakar's relay or one you
+      name. They are encrypted end to end between your Mac and your phone; the
+      relay cannot read them, and sees only that the two talk, when, how much and
+      from which addresses. Unpairing stops it.
 
 8. WHAT IT ASKS OF YOUR SYSTEM
 

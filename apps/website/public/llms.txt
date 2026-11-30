@@ -70,8 +70,10 @@ Not affiliated with Anthropic or OpenAI.
 - With update checks enabled, Sparkle reads drakar.mgcrea.io/appcast.xml without an identifier
   and can fetch updates. When the CLI version pane is open, Drakar checks where Claude Code,
   Codex and Antigravity publish their versions, at most once every 15 minutes unless you refresh.
-  The Grok row runs the installed CLI's own update check. Agent requests run through the
-  installed CLIs, and a configured runner uses SSH.
+  The Grok row runs the installed CLI's own update check. Once you pair an iPhone, Drakar also
+  keeps one connection to Drakar's relay, end to end encrypted between your Mac and your phone,
+  so the relay cannot read it. Agent requests run through the installed CLIs, and a configured
+  runner uses SSH.
 - The licence key is checked on your Mac, never by a server. No analytics, no telemetry, no crash
   reporter.
 - No entitlements and no sandbox, by design: it spawns agents that work on your files. Hardened

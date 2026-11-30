@@ -59,7 +59,7 @@ import {
 import Layout from "../layouts/Layout.astro";
 
 /** Set by hand when the page changes, never `new Date()`, which shows the deploy date. */
-const updated = "28 November 2026";
+const updated = "30 November 2026";
 
 const h2 = "m-0 font-display text-[22px] font-semibold tracking-[-0.03em]";
 const lead = "mt-5 mb-0 max-w-[62ch] text-[15px] leading-[1.65] text-pretty text-fg-dim";
@@ -89,7 +89,10 @@ const code = "[&_code]:font-mono [&_code]:text-[0.9em] [&_code]:break-words [&_c
         on one Unix socket, which only your own Drakar can reach. The only connections Drakar
         opens of its own are Sparkle's, to check for and fetch updates, and only once you said yes
         to update checks, and, when you open Settings › Agents, one request each to where Claude
-        Code, Codex and Antigravity publish their newest version number. Everything else that
+        Code, Codex and Antigravity publish their newest version number, and, once you pair an
+        iPhone in Settings › iPhone, one connection to Drakar's relay, or the one you name there,
+        which carries what Drakar for iPhone shows end to end encrypted: the relay cannot read it.
+        Everything else that
         reaches the network is the <code>claude</code>, <code>codex</code>, <code>agy</code>,
         <code>grok</code> or, once you name a runner, <code>ssh</code> you installed.
       </p>
@@ -103,6 +106,19 @@ const code = "[&_code]:font-mono [&_code]:text-[0.9em] [&_code]:break-words [&_c
         Help › Send Feedback is not a second connection. It opens the
         <a href={FEEDBACK_URL} class={link}>feedback form</a> in your browser with the app version,
         macOS version, Mac model and language in the address bar, and the app sends nothing itself.
+      </p>
+    </section>
+
+    <section class="mt-14">
+      <h2 class={h2}>Drakar for iPhone</h2>
+      <p class={prose}>
+        Pairing a phone in Settings › iPhone opens one connection from your Mac to Drakar's relay,
+        and the phone opens its own. What they say to each other is encrypted end to end with keys
+        made on each and exchanged by the QR code: the relay carries it and cannot read it. It sees
+        that your Mac and your phone talk, when, how much and from which addresses, keeps hashes of
+        the tokens that let each in, and stores no message. Notifications, once they come, go from
+        the relay to Apple's push service with a placeholder, and your phone decrypts the real text.
+        Unpairing, on either side, forgets the phone at the relay.
       </p>
     </section>
 

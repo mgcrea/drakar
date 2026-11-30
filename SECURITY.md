@@ -21,7 +21,10 @@ which answers only a client holding the token in your Keychain. Its session host
 on one Unix socket, which only your own Drakar can reach. The only connections Drakar
 opens of its own are Sparkle's, to check for and fetch updates, and only once you said yes
 to update checks, and, when you open Settings › Agents, one request each to where Claude
-Code, Codex and Antigravity publish their newest version number. Everything else that
+Code, Codex and Antigravity publish their newest version number, and, once you pair an
+iPhone in Settings › iPhone, one connection to Drakar's relay, or the one you name there,
+which carries what Drakar for iPhone shows end to end encrypted: the relay cannot read it.
+Everything else that
 reaches the network is the `claude`, `codex`, `agy`, `grok` or, once you name a runner,
 `ssh` you installed, and, once you turn on Sync settings with iCloud, macOS carrying your
 settings to iCloud.
@@ -35,6 +38,15 @@ In detail:
   ([docs/mcp.md](docs/mcp.md)), and it does not exist until you turn it on in Settings ›
   MCP Server. It is swift-mcp-kit's, bound to `127.0.0.1`, and it refuses any request
   without the token Drakar keeps in your Keychain.
+- **The relay connection is Drakar for iPhone's**, and it does not exist until you press
+  Pair iPhone in Settings › iPhone, or while no phone is paired: one WebSocket, from
+  `Remote/RelayConnection.swift`, to `relay.drakar.mgcrea.io` or the relay you name there.
+  What crosses it is end to end encrypted between your Mac and your phone (HPKE, keys made
+  on each and exchanged by the QR code), so the relay reads none of it: not a session, a
+  transcript, a title or a folder. It sees that your Mac and a phone talk, when, how much,
+  from which addresses, and (once notifications come) your phone's push token. It keeps
+  hashes of the tokens that let each side in, and no frame. The relay is open source, in
+  `apps/relay`.
 - **The session host's socket** is a Unix socket in a 0700 folder, made 0600 before it
   listens, and it lets in only a peer running as you, signed with Drakar's identifier by
   Drakar's team.

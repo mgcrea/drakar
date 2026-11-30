@@ -53,8 +53,9 @@ Core promises, in priority order:
    127.0.0.1 for terminal sessions holding its token, and, only if you turn on its MCP
    server, a second one on 127.0.0.1 answers only a client holding the token in your
    Keychain. The only connections it opens of its own are Sparkle's, once you said yes to
-   update checks, and Settings › Agents' check of the agent CLIs' newest versions, when you
-   open it (§5, the checkable claim).
+   update checks, Settings › Agents' check of the agent CLIs' newest versions, when you
+   open it, and, once you pair an iPhone, one end to end encrypted connection to Drakar's
+   relay (§5, the checkable claim).
 
 ## 2. How it drives Claude
 
@@ -251,7 +252,9 @@ Keychain. Its session host listens on one Unix socket, which only your own Draka
 reach. The only connections Drakar opens of its own are Sparkle's, to check for and fetch
 updates, and only once you said yes to update checks, and, when you open Settings › Agents,
 one request each to where Claude Code, Codex and Antigravity publish their newest version
-number. Everything else that reaches the network is the `claude`, `codex`, `agy`, `grok`
+number, and, once you pair an iPhone in Settings › iPhone, one connection to Drakar's relay,
+or the one you name there, which carries what Drakar for iPhone shows end to end encrypted:
+the relay cannot read it. Everything else that reaches the network is the `claude`, `codex`, `agy`, `grok`
 or, once you name a runner, `ssh` you installed._ `make audit` asserts the sources, `make audit-running` the live process since
 phase 3, and `make audit-release` the built bundle since Sparkle landed. The last is
 cupertino's `audit-network.sh` model, by way of armada's: an `nm -u`/`otool -L` sweep over
