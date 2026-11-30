@@ -560,6 +560,31 @@ Results first; the questions as they were asked follow.
 - How the Mac's agent colours and project names travel (`hello` or the rows).
 - The Worker's internal layout and its SQLite schema.
 
+## Departures in the build (phase 1, 2026-11-30)
+
+- **The handshake** (§4.1): a challenge each side echoes, added because HPKE alone lets a relay
+  replay a recorded connection into a new one.
+- **The relay says `online`, `claimed` and `offline`** of its own: each side starts a fresh
+  channel when the other's socket opens, and a phone hears at once when the Mac goes or is not
+  there.
+- **`openWindow` at launch** is kept from the File menu's view body, which SwiftUI builds before
+  any window (risk 5, proven by a hosted test that fails without it); no hidden scene.
+- **`DrakarRender`** holds `Markdown`, `MarkdownSection`, `Syntax`, `Diff`, `ToolKind` and
+  `JSONValue`; `Presentation` and `ToolOutput` stay in DrakarKit. `DiffTests` and
+  `ToolKindTests` stay in DrakarKit's tests, which reach `ClaudeTools`.
+- **`DrakarRemote` depends on nothing**: the wire has its own tool kinds and diff lines, so it
+  does not link `DrakarRender`.
+- **MCP's `mode`** refuses `acceptEdits`, `auto` and `bypassPermissions` unless Let agents answer
+  permission prompts is on.
+- **No App Group and no App Lock yet**: the Keychain group is the only shared store, and App
+  Lock waits for phase 2, when the phone can act.
+- **The phone's device name** is what iOS gives an app, "iPhone", without the user-assigned-name
+  entitlement; renaming a phone on the Mac is a follow-up.
+- **The transcript is a plain stack**, not a lazy one: a lazy stack blanked when its last item
+  grew while scrolled to the end.
+- **No `DrakarMobileTests` yet**: the phone was checked on a device through the live relay
+  against a stand-in Mac; the model's item merging deserves a unit test in phase 2.
+
 ## Settled with the person
 
 - An iPhone companion reaching the Mac through a relay, end to end encrypted, rather than
