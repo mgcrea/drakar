@@ -146,6 +146,35 @@ struct AgentSessionStatusTests {
     #expect(shown(session) == "Hello there")
     #expect(session.displayedTranscript == session.transcript)
   }
+
+  /// Out of sight (a tab not shown, a covered window), nothing is drawn: not the text, not
+  /// a new entry, not the turn's end. Shown again, it catches up at once.
+  @Test func aSessionOutOfSightDrawsNothingUntilShown() async throws {
+    let session = AgentSession(folder: folder)
+    session.executableOverride = fake
+    session.accounts = { [] }
+    session.makeTransport = { AgentProcess($0) }
+    session.displayInterval = .milliseconds(10)
+    defer {
+      session.stop()
+      try? FileManager.default.removeItem(at: folder)
+    }
+    session.setComposerOnScreen(false)
+    session.send("hi")
+    try await waitFor { streamed(session) == "Hello" }
+    try Data().write(to: go)
+    try await waitFor { streamed(session) == "Hello there" }
+    try FileManager.default.removeItem(at: go)
+    try await waitFor { !session.status.isRunning }
+    // Long enough for the beat to have drawn it, had it been shown.
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(streamed(session) == "Hello there")
+    #expect(shown(session) == "")
+    #expect(!session.status.isRunning)
+
+    session.setComposerOnScreen(true)
+    #expect(session.displayedTranscript == session.transcript)
+  }
 }
 
 /// Set from an observation callback, which may not capture a variable.

@@ -97,6 +97,13 @@ final class AgentSession {
   @ObservationIgnored var displayInterval = Duration.milliseconds(50)
   @ObservationIgnored private var displayed = Transcript()
   @ObservationIgnored private var pendingDisplay: Task<Void, Never>?
+  /// `transcript` changed since `displayed` was taken, while the session was out of sight.
+  @ObservationIgnored private var isDisplayStale = false
+  /// Nothing is drawn while the session's pane is out of sight (`setComposerOnScreen`): a
+  /// view in a tab not shown, or in a covered window, is still updated and laid out at about
+  /// four fifths of what it costs on screen, only its drawing skipped. It catches up when
+  /// shown. Nil, as before a view said, draws.
+  private var isDisplayPaused: Bool { composerOnScreen == false }
 
   private func transcriptChanged() {
     let status = transcript.status
@@ -108,6 +115,12 @@ final class AgentSession {
     }
     if transcript.suggestedPrompt != suggestedPrompt {
       suggestedPrompt = transcript.suggestedPrompt
+    }
+    if isDisplayPaused {
+      pendingDisplay?.cancel()
+      pendingDisplay = nil
+      isDisplayStale = true
+      return
     }
     // Displaying keeps a second reference to the entries, so the next change copies them all:
     // at most every `displayInterval` while a log replays, a new entry on every line.
@@ -141,6 +154,7 @@ final class AgentSession {
   private func display() {
     pendingDisplay?.cancel()
     pendingDisplay = nil
+    isDisplayStale = false
     withMutation(keyPath: \.displayedTranscript) { displayed = transcript }
   }
   private(set) var phase: Phase = .idle
@@ -648,10 +662,12 @@ final class AgentSession {
 
   /// The window shows this session's composer, or stopped showing it: a hidden tab, a window
   /// covered or minimised. The agent guesses the next prompt only while it is shown, as the
-  /// extension's panel does.
+  /// extension's panel does, and the transcript is drawn only then (`isDisplayPaused`).
   func setComposerOnScreen(_ shown: Bool) {
     guard composerOnScreen != shown else { return }
     composerOnScreen = shown
+    // What streamed while it was out of sight, drawn as it comes back.
+    if shown, isDisplayStale { display() }
     syncSuggestionsPause()
   }
 

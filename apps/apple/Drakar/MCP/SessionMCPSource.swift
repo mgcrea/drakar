@@ -683,7 +683,8 @@ extension SessionMCPSource {
     case .window(_, let item, _):
       // A row not shown yet has not read its history: read as its tab would, once.
       if !item.session.hasLoadedHistory { await item.session.loadHistory() }
-      return .live(item.session.displayedTranscript)
+      // Not `displayedTranscript`: a session out of sight draws nothing until shown.
+      return .live(item.session.transcript)
     case .background(let background):
       let title = background.row.title ?? id
       if let runner = background.row.runner {
