@@ -8,6 +8,14 @@ Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.8.0`
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 
+## [Unreleased]
+
+### Added
+
+- **Drakar for iPhone answers.** From the Inbox, allow or deny a permission prompt (with the session-long rule it offers), answer a question, read and approve a plan or send it back with what to change, fill in an MCP server's form, and reply to a session that asked you something. In a session, a composer sends (queued while a turn runs), with Stop, Send Now and End. Start a session from the phone in a project of your Mac's or the runner's, with its agent and mode. A background session opens in its window on the Mac from the phone, and its questions become answerable. The phone sends what you chose; your Mac builds the answer, as its own window would, and refuses what the window refuses.
+- **Per-phone switches.** Settings › iPhone has, for each phone, Send work and Answer permission prompts, both on. Questions and forms are always answerable.
+- **App Lock on the phone.** Off by default: Face ID or your passcode when Drakar opens, and when it comes back after 5 minutes.
+
 ## [1.8.0] - 2026-11-30
 
 **Drakar for iPhone.** Pair an iPhone and follow your Mac's sessions from anywhere, live, through an end-to-end encrypted relay. Agents get more from Drakar's MCP server, and the History pane syncs your branch.

@@ -1,8 +1,9 @@
 # Drakar for iPhone
 
 Drakar for iPhone sees what the Mac's Drakar holds, from anywhere: what the sessions ask the
-person, every session, and a session's transcript as it streams. Phase 1 reads; answering,
-sending and notifications follow. The design is
+person, every session, and a session's transcript as it streams, and it answers and steers
+them: permission prompts, questions, plans, MCP forms, the composer, a new session. Notifications
+follow (phase 3). The design is
 `docs/superpowers/specs/2026-11-29-iphone-companion-design.md`; this is what was built.
 
 ## The pieces
@@ -65,6 +66,31 @@ connects and `offline` when it goes. Eight phones per Mac, 50 frames a second su
 under 512 KB), `earlier`, `unfollow`, `unpair`. The Mac also sends `sessionsChanged`,
 `attentionChanged` and `licence` when they move. Anything else is answered `refused`.
 
+Wire minor 1 adds the writes, each answered `ok`, `sent(queued:)`, `started(sessionID:)` or
+`refused` in the Mac's own sentence (`SessionError.message`, without MCP's `hint`, which names
+its tools): `send`, `stop`, `sendNow`, `takeIntoWindow`, `end` (the tab stays), `answerPermission`
+(verdict, suggestions by index, reason, interrupt), `answerQuestion` (each question's text to its
+answer), `answerForm` (action and typed values), `start`. Each attention item carries its
+request whole (`WirePending`: tool, target, diff, the session-long suggestions with the Mac's
+labels, the questions, the plan, the form's fields), so the Inbox and the session screen draw
+from one list. A phone talking to a minor-0 Mac hides what it can't send.
+
+**The phone sends intent, never a decision.** The Mac builds the reply from the request it
+holds, with the code MCP's tools use (`PermissionAnswer`, `QuestionAnswers`, `FormAnswer` in
+DrakarMCP): a phone can't send an `updatedInput` of its own. A deny without a reason says what
+the window's Deny says. Grok's folder trust and an MCP server's link are the Mac's to answer.
+
+**Each phone's switches** (Settings › iPhone, both on by default, kept in `devices.json`, a
+phase-1 list reading as both on): **Send work** (start, send, stop, send now, end) and **Answer
+permission prompts** (permissions and plans, and a start in Accept Edits, Auto or Bypass).
+Questions, forms and replies are never switched off. `RemoteLink` checks them before
+`SessionSource`, then the window's own call refuses what it refuses (licence, read-only,
+elsewhere). MCP's switches play no part.
+
+**App Lock** (the phone's Settings, off by default): Face ID or the passcode at launch and after
+5 minutes away; a cover hides the app while it is not in front, so the switcher's snapshot shows
+nothing.
+
 ## Signing the iPhone targets
 
 Both bundle ids are registered explicitly under the team's prefix `75QE9PRT3V`:
@@ -94,6 +120,8 @@ iPhone app's `MARKETING_VERSION` (1.0) is its own, apart from the Mac's.
 ## Trying it
 
 - The phone without a Mac: launch with `-DemoMode`, or Try Without a Mac on the pairing screen.
+  The sample Mac answers every write, so each card and the composer can be tried (App Review
+  uses it).
 - `make -C apps/apple build-mobile` builds the phone app for the Simulator; a device build signs
   automatically with the team's account.
 - The phone against the live relay without a second Drakar: the spike's stand-in Mac

@@ -585,6 +585,23 @@ Results first; the questions as they were asked follow.
 - **No `DrakarMobileTests` yet**: the phone was checked on a device through the live relay
   against a stand-in Mac; the model's item merging deserves a unit test in phase 2.
 
+## Departures in the build (phase 2, 2026-11-30)
+
+- **Intent, not decisions.** The phone sends the person's choice (`answerPermission` with
+  suggestion indices, `answerQuestion` with labels, `answerForm` with typed values); the Mac
+  builds the reply with the rules MCP uses, factored into DrakarMCP (`QuestionAnswers`,
+  `FormAnswer`) so both callers share them. §4.3's `answerForm(answer)` became typed values.
+- **A pending request rides on its attention item** (`WireAttention.pending`), so no `detail`
+  request; `requestID` is now the fingerprinted `RequestID` MCP gives out.
+- **`SessionError.hint`** keeps MCP's next step ("drakar_send_message resumes it.") apart from
+  the refusal, which the phone shows alone.
+- **The phone's logic tested in `DrakarRemote`** (`ItemList`, `QuestionDraft`, `FormDraft`), not
+  in a `DrakarMobileTests` target.
+- **The switches gate starting in a mode** that decides for the person behind Answer permission
+  prompts; questions, forms and replies are never switched off.
+- **End keeps the Mac's tab** (`closingTab: false`).
+- **Grok's folder trust and an MCP link** stay the Mac's, as for MCP.
+
 ## Settled with the person
 
 - An iPhone companion reaching the Mac through a relay, end to end encrypted, rather than
