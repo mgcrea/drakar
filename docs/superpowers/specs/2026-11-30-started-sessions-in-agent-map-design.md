@@ -41,7 +41,7 @@ server with a tool of that exact name would be misread. That risk is accepted.
 
 ### DrakarKit
 
-- `Transcript.startedSessions: [String: StartedSession]`, keyed by call id, kept as results
+- `Transcript.startedSessions: [StartedSession]`, in the order results landed, one per call id, kept as results
   land (both `.toolResult` and an ACP item placed with its result), never by scanning entries.
   `StartedSession`: `callID`, `sessionID`, `agent`, `readOnly`, `title` (from the result row,
   else the call's `prompt`, first 80 characters), `startedAt` (the call's time).
@@ -117,6 +117,24 @@ beyond the ask; strike it to keep the slice to MCP starts.
   `drakar_list_sessions`.** Both are possible later from the same link.
 - **An Open Session button on the `drakar_start_session` card.** It would be cheap, but it is a
   separate change.
+
+## Known gaps at landing (review, 2026-11-30)
+
+- **A child held by the session host with no tab reads Ended.** A child is Background only when
+  Claude Code's registry lists it live and an open window's Elsewhere shows it, so a Grok or
+  Antigravity child whose tab closed mid-turn, or a child in a folder with no window open,
+  reads Ended though it still works, and can't be opened from the map. The fix needs the app to
+  know what the host holds without asking it each redraw: an observable list of held session
+  ids, refreshed as the host's processes come and go (the host reports nothing of that today).
+- **A start made inside a Claude Code subagent is lost after a relaunch.** Live, a foreground
+  subagent's results arrive with `parent_tool_use_id` and link. On disk they are in
+  `subagents/agent-<id>.jsonl`, which the history does not read, so a relaunch or reattach
+  drops them. A background subagent's starts never link. The fix: read those files'
+  `drakar_start_session` results when the history loads.
+- **A Background child has no End Session**, only Stop: ending it would go through the host.
+- **The pill looks each child up in every window** (`OpenSessions.locate`), so a parent with
+  children redraws its pill when any window's session changes state (not per token). Cache
+  the lookups by child id if it shows in a profile.
 
 ## Tests
 
