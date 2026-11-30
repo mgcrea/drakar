@@ -254,6 +254,8 @@ jobs:
       # Release build does take them, and is the configuration that ships.
       - name: Build 🏗️
         run: make -C apps/apple build-release XCARGS="CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO"
+      - name: Build Drakar for iPhone 📱
+        run: make -C apps/apple build-mobile
 
       # The package suites, no app. DrakarKit's: the stream-json codec against
       # captured fixtures, process supervision, the session index, the IDE bridge's

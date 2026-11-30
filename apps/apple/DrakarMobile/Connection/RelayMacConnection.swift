@@ -1,0 +1,315 @@
+import CryptoKit
+import DrakarRemote
+import Foundation
+import UIKit
+import os
+
+/// The phone's end of the relay (spec §4, §6): one WebSocket to the Mac's Durable Object, an
+/// end to end channel inside it, opened by the Mac's hello. Reconnects by itself, with a
+/// backoff, and at once when the app comes back to the front.
+@MainActor final class RelayMacConnection: MacConnection {
+  private(set) var status = ConnectionStatus.connecting {
+    didSet { if status != oldValue { onStatus?(status) } }
+  }
+  var macName: String { pairing.macName }
+  var onStatus: ((ConnectionStatus) -> Void)?
+  var onEvent: ((Event) -> Void)?
+
+  private let pairing: PhonePairing
+  private let session = URLSession(configuration: .ephemeral)
+  private var task: URLSessionWebSocketTask?
+  private var channel: Channel?
+  private var handshake: Handshake?
+  private var generation = 0
+  private var backoff = Duration.seconds(1)
+  private var loops: [Task<Void, Never>] = []
+  private var pending: [UInt32: CheckedContinuation<ResponseResult, Error>] = [:]
+  private var nextID: UInt32 = 1
+  private var running = false
+  private var foreground: NSObjectProtocol?
+  private static let log = Logger(subsystem: "io.mgcrea.Drakar.mobile", category: "Relay")
+
+  init(pairing: PhonePairing) {
+    self.pairing = pairing
+  }
+
+  func start() {
+    guard !running else { return }
+    running = true
+    foreground = NotificationCenter.default.addObserver(
+      forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        // Back from the background with no connection up or on its way: try at once. Not
+        // while one is connecting, which a second would replace, crossing their hellos.
+        guard let self, self.task == nil || self.status != .open && self.status != .connecting
+        else { return }
+        self.backoff = .seconds(1)
+        self.connect()
+      }
+    }
+    connect()
+  }
+
+  func stop() {
+    running = false
+    disconnect(failing: ConnectionError(String(localized: "Disconnected.")))
+    if let foreground { NotificationCenter.default.removeObserver(foreground) }
+  }
+
+  func request(_ body: RequestBody) async throws -> ResponseResult {
+    guard status == .open else { throw ConnectionError(Self.sentence(for: status)) }
+    let id = nextID
+    nextID &+= 1
+    return try await withCheckedThrowingContinuation { continuation in
+      pending[id] = continuation
+      send(.request(Request(id: id, body: body)))
+      Task<Void, Never> { [weak self] in
+        try? await Task.sleep(for: .seconds(20))
+        self?.pending.removeValue(forKey: id)?.resume(
+          throwing: ConnectionError(String(localized: "The Mac didn't answer in time.")))
+      }
+    }
+  }
+
+  static func sentence(for status: ConnectionStatus) -> String {
+    switch status {
+    case .connecting: String(localized: "Connecting to your Mac…")
+    case .open: ""
+    case .macOffline: String(localized: "Your Mac is offline.")
+    case .relayUnreachable: String(localized: "Can't reach the relay.")
+    case .unpaired(let reason): reason
+    }
+  }
+
+  // MARK: - The socket
+
+  private func connect() {
+    disconnect(failing: ConnectionError(String(localized: "Reconnecting.")))
+    guard running else { return }
+    generation += 1
+    let generation = generation
+    var request = URLRequest(
+      url: URL(string: "wss://\(pairing.relayHost)/v1/device/\(pairing.macID)/\(pairing.deviceID)")!
+    )
+    request.setValue("Bearer \(pairing.deviceToken)", forHTTPHeaderField: "Authorization")
+    request.timeoutInterval = 20
+    let task = session.webSocketTask(with: request)
+    task.maximumMessageSize = Frame.maximumSize
+    self.task = task
+    resetChannel()
+    status = .connecting
+    task.resume()
+    loops.append(
+      Task<Void, Never> { [weak self] in
+        while !Task.isCancelled {
+          do {
+            guard let message = try await self?.task?.receive() else { return }
+            guard let self, generation == self.generation else { return }
+            if case .data(let data) = message { self.received(data) }
+          } catch {
+            self?.lost(generation, error)
+            return
+          }
+        }
+      })
+    loops.append(
+      Task<Void, Never> { [weak self] in
+        while !Task.isCancelled {
+          try? await Task.sleep(for: .seconds(25))
+          guard let self, generation == self.generation else { return }
+          self.task?.sendPing { _ in }
+        }
+      })
+  }
+
+  private func disconnect(failing error: Error) {
+    for loop in loops { loop.cancel() }
+    loops = []
+    task?.cancel(with: .goingAway, reason: nil)
+    task = nil
+    for continuation in pending.values { continuation.resume(throwing: error) }
+    pending = [:]
+  }
+
+  private func lost(_ generation: Int, _ error: Error) {
+    guard running, generation == self.generation else { return }
+    let code = (task?.response as? HTTPURLResponse)?.statusCode
+    if code == 401 || task?.closeCode.rawValue == 4001 {
+      status = .unpaired(String(localized: "Your Mac no longer knows this phone. Pair it again."))
+      disconnect(failing: error)
+      return
+    }
+    if case .macOffline = status {
+    } else {
+      status = .relayUnreachable(error.localizedDescription)
+    }
+    let delay = backoff
+    backoff = min(backoff * 2, .seconds(60))
+    disconnect(failing: error)
+    loops.append(
+      Task<Void, Never> { [weak self] in
+        try? await Task.sleep(for: delay)
+        guard !Task.isCancelled else { return }
+        self?.connect()
+      })
+  }
+
+  /// A new connection soon, for a channel that failed.
+  private func restart() {
+    let generation = generation
+    disconnect(failing: ConnectionError(String(localized: "Reconnecting.")))
+    loops.append(
+      Task<Void, Never> { [weak self] in
+        try? await Task.sleep(for: .milliseconds(500))
+        guard let self, !Task.isCancelled, generation == self.generation else { return }
+        self.connect()
+      })
+  }
+
+  /// A fresh channel and handshake: on each connection, and when the Mac's socket opens again.
+  private func resetChannel() {
+    guard let key = pairing.privateKey, let macKey = pairing.macKey else {
+      status = .unpaired(String(localized: "This phone's pairing is damaged. Pair it again."))
+      return
+    }
+    channel = try? Channel.device(
+      key, deviceID: pairing.deviceID, macID: pairing.macID, macPublicKey: macKey)
+    handshake = Handshake(role: .device, hello: Hello(appVersion: Self.appVersion))
+  }
+
+  private func received(_ data: Data) {
+    guard let frame = try? Frame(decoding: data) else { return }
+    switch frame.kind {
+    case .control:
+      switch try? JSONDecoder().decode(Control.self, from: frame.body) {
+      case .online(let peer) where peer == .mac:
+        resetChannel()
+        status = .connecting
+      case .offline(_, let since):
+        status = .macOffline(since: since)
+        for continuation in pending.values {
+          continuation.resume(throwing: ConnectionError(String(localized: "Your Mac is offline.")))
+        }
+        pending = [:]
+      default:
+        break
+      }
+    case .data:
+      guard var channel, var handshake else { return }
+      do {
+        let message = try channel.open(frame.body)
+        let wasOpen = handshake.isOpen
+        let (replies, deliver) = try handshake.accept(message)
+        self.channel = channel
+        self.handshake = handshake
+        for reply in replies { send(reply) }
+        if !wasOpen, handshake.isOpen {
+          backoff = .seconds(1)
+          status = .open
+        }
+        if deliver { handle(message) }
+      } catch let failure as Handshake.Failure {
+        Self.log.notice("handshake failed")
+        if case .incompatible(let sentence) = failure {
+          status = .unpaired(sentence)
+          return disconnect(failing: failure)
+        }
+        restart()
+      } catch {
+        // A hello from a connection this one replaced, or worse: a new socket brings a
+        // fresh hello.
+        Self.log.notice("a frame did not open")
+        restart()
+      }
+    case .notify:
+      break
+    }
+  }
+
+  private func handle(_ message: Message) {
+    switch message {
+    case .response(let response):
+      pending.removeValue(forKey: response.id)?.resume(returning: response.result)
+    case .event(let event):
+      onEvent?(event)
+    case .goodbye(let reason):
+      status = .unpaired(reason)
+    default:
+      break
+    }
+  }
+
+  private func send(_ message: Message) {
+    guard var channel, let task else { return }
+    do {
+      let sealed = try channel.seal(message)
+      self.channel = channel
+      let frame = try Frame(kind: .data, peer: .mac, body: sealed).encoded()
+      task.send(.data(frame)) { _ in }
+    } catch {
+      Self.log.notice("a message did not seal")
+    }
+  }
+
+  static var appVersion: String {
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+  }
+
+  // MARK: - Pairing
+
+  /// Claims the Mac's code at the relay, says who this phone is under the pair key, and
+  /// waits for the Mac's acceptance. Returns what to keep.
+  static func pair(with code: PairingCode, name: String) async throws -> PhonePairing {
+    let deviceID = RemoteID.random()
+    let key = StaticPrivateKey()
+    let token = Data((0..<32).map { _ in UInt8.random(in: .min ... .max) }).base64URL
+    var request = URLRequest(
+      url: URL(string: "wss://\(code.relayHost)/v1/claim/\(code.macID)/\(deviceID)")!)
+    request.setValue("Bearer \(code.claimToken.base64URL)", forHTTPHeaderField: "Authorization")
+    request.setValue(token, forHTTPHeaderField: "X-Drakar-Device-Token")
+    request.timeoutInterval = 20
+    let session = URLSession(configuration: .ephemeral)
+    let task = session.webSocketTask(with: request)
+    task.resume()
+    defer { task.cancel(with: .normalClosure, reason: nil) }
+
+    let sealed = try PairingSeal.seal(
+      PairRequest(deviceID: deviceID, devicePublicKey: key.publicKey, name: name),
+      with: code.pairKey, mac: code.macID, device: deviceID)
+    do {
+      try await task.send(.data(try Frame(kind: .data, peer: .mac, body: sealed).encoded()))
+    } catch {
+      if (task.response as? HTTPURLResponse)?.statusCode == 401 {
+        throw ConnectionError(
+          String(localized: "This code was used or has expired. Show a new one on your Mac."))
+      }
+      throw ConnectionError(
+        String(localized: "Can't reach the relay: \(error.localizedDescription)"))
+    }
+    let accepted = try await withThrowingTaskGroup(of: PairAccepted.self) { group in
+      group.addTask {
+        while true {
+          guard case .data(let data) = try await task.receive(),
+            let frame = try? Frame(decoding: data), frame.kind == .data,
+            let accepted = try? PairingSeal.open(
+              PairAccepted.self, from: frame.body, with: code.pairKey, mac: code.macID,
+              device: deviceID)
+          else { continue }
+          return accepted
+        }
+      }
+      group.addTask {
+        try await Task.sleep(for: .seconds(30))
+        throw ConnectionError(String(localized: "Your Mac didn't answer. Is Drakar open on it?"))
+      }
+      let first = try await group.next()!
+      group.cancelAll()
+      return first
+    }
+    return PhonePairing(
+      relayHost: code.relayHost, macID: code.macID,
+      macPublicKey: code.macPublicKey.rawRepresentation, macName: accepted.macName,
+      deviceID: deviceID, deviceToken: token, deviceKey: key.rawRepresentation)
+  }
+}

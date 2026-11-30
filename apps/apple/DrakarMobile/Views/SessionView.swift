@@ -1,0 +1,268 @@
+import DrakarRemote
+import DrakarRender
+import SwiftUI
+
+/// One session's transcript, live while it is open (spec §6.1). Phase 1 has no composer.
+struct SessionView: View {
+  let sessionID: String
+  @Environment(AppModel.self) private var model
+
+  private var session: WireSession? { model.sessions.first { $0.id == sessionID } }
+  private var transcript: AppModel.Transcript? { model.transcripts[sessionID] }
+
+  var body: some View {
+    ScrollViewReader { proxy in
+      ScrollView {
+        // Not lazy: a page holds 60 items at most, and a lazy stack blanks when an item it
+        // holds grows while scrolled to the end (seen on iOS 26 with a streaming text).
+        VStack(alignment: .leading, spacing: 12) {
+          ConnectionBanner()
+          if transcript?.hasEarlier == true {
+            Button("Load Earlier") { Task { await model.loadEarlier(sessionID) } }
+              .frame(maxWidth: .infinity)
+          }
+          if let error = transcript?.error {
+            Text(error).foregroundStyle(.secondary)
+          } else if transcript?.loaded != true {
+            ProgressView().frame(maxWidth: .infinity)
+          }
+          ForEach(transcript?.items ?? []) { item in
+            ItemView(item: item).id(item.id)
+          }
+          if transcript?.isRunning == true {
+            HStack {
+              ProgressView()
+              Text("Working…").foregroundStyle(.secondary)
+            }
+          }
+          Color.clear.frame(height: 1).id("end")
+        }
+        .padding()
+      }
+      .onChange(of: transcript?.items.last) { _, _ in
+        withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+      }
+      .onChange(of: transcript?.loaded) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+    }
+    .navigationTitle(session?.shownTitle ?? "")
+    .navigationBarTitleDisplayMode(.inline)
+    .safeAreaInset(edge: .bottom) {
+      if let session, let ask = session.waitingFor {
+        Text(ask)
+          .font(.footnote)
+          .padding(10)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(.orange.opacity(0.12), in: .rect(cornerRadius: 10))
+          .padding(.horizontal)
+      }
+    }
+    .task { await model.follow(sessionID) }
+    .onDisappear { model.unfollow(sessionID) }
+  }
+}
+
+/// One transcript entry as the phone draws it.
+struct ItemView: View {
+  let item: Item
+
+  var body: some View {
+    Group {
+      switch item.kind {
+      case .prompt, .queued:
+        Text(item.text ?? "")
+          .padding(10)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(
+            .tint.opacity(item.kind == .queued ? 0.06 : 0.12), in: .rect(cornerRadius: 12)
+          )
+          .overlay(alignment: .topTrailing) {
+            if item.kind == .queued {
+              Text("Queued").font(.caption2).foregroundStyle(.secondary).padding(6)
+            }
+          }
+      case .text:
+        MarkdownText(markdown: item.text ?? "")
+      case .thinking:
+        DisclosureGroup {
+          Text(item.text ?? "").font(.callout).foregroundStyle(.secondary)
+        } label: {
+          Label("Thinking", systemImage: "brain").font(.callout).foregroundStyle(.secondary)
+        }
+      case .tool:
+        if let tool = item.tool { ToolView(tool: tool) }
+      case .notice:
+        Text(item.text ?? "").font(.callout).foregroundStyle(.secondary)
+      case .failure:
+        Label(item.text ?? "", systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+      case .unknown:
+        EmptyView()
+      }
+    }
+    .padding(.leading, item.isSubagent ? 16 : 0)
+  }
+}
+
+/// A tool call, closed: what it did and how it went; open, its output or its diff.
+struct ToolView: View {
+  let tool: Tool
+
+  var body: some View {
+    DisclosureGroup {
+      VStack(alignment: .leading, spacing: 6) {
+        if let diff = tool.diff {
+          DiffView(lines: diff, more: tool.moreLines)
+        }
+        if let output = tool.output {
+          Text(output + (tool.outputTruncated ? "\n…" : ""))
+            .font(.caption.monospaced())
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+        }
+        if tool.diff == nil, tool.output == nil {
+          Text("Nothing to show.").font(.caption).foregroundStyle(.secondary)
+        }
+      }
+    } label: {
+      HStack(spacing: 8) {
+        Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 18)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(tool.name).font(.callout.bold())
+          if let target = tool.target {
+            Text(target).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2)
+          }
+        }
+        Spacer()
+        statusMark
+      }
+    }
+  }
+
+  @ViewBuilder private var statusMark: some View {
+    switch tool.status {
+    case .running: ProgressView().controlSize(.small)
+    case .done: Image(systemName: "checkmark").foregroundStyle(.green)
+    case .failed: Image(systemName: "xmark").foregroundStyle(.red)
+    case .denied: Image(systemName: "hand.raised").foregroundStyle(.orange)
+    case .unknown: EmptyView()
+    }
+  }
+
+  private var symbol: String {
+    switch tool.kind {
+    case .shell: "terminal"
+    case .read: "doc.text"
+    case .search: "magnifyingglass"
+    case .fileChange: "pencil"
+    case .web: "globe"
+    case .subagent: "person.2"
+    case .question: "questionmark.bubble"
+    case .planApproval: "list.bullet.clipboard"
+    case .todos: "checklist"
+    case .mcp: "point.3.connected.trianglepath.dotted"
+    case .other: "wrench.and.screwdriver"
+    }
+  }
+}
+
+struct DiffView: View {
+  let lines: [DrakarRemote.DiffLine]
+  let more: Int
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+        switch line.kind {
+        case .gap, .unknown:
+          Text("⋯").font(.caption.monospaced()).foregroundStyle(.secondary).padding(.vertical, 2)
+        default:
+          Text(prefix(line) + line.text)
+            .font(.caption.monospaced())
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(background(line))
+        }
+      }
+      if more > 0 {
+        Text("\(more) more lines on the Mac").font(.caption).foregroundStyle(.secondary).padding(
+          .top, 4)
+      }
+    }
+    .padding(6)
+    .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 8))
+  }
+
+  private func prefix(_ line: DrakarRemote.DiffLine) -> String {
+    switch line.kind {
+    case .added: "+ "
+    case .removed: "- "
+    default: "  "
+    }
+  }
+
+  private func background(_ line: DrakarRemote.DiffLine) -> Color {
+    switch line.kind {
+    case .added: .green.opacity(0.15)
+    case .removed: .red.opacity(0.15)
+    default: .clear
+    }
+  }
+}
+
+/// The agent's markdown, in blocks as the Mac reads it (`DrakarRender`), each drawn simply.
+struct MarkdownText: View {
+  let markdown: String
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      ForEach(Array(MarkdownBlock.parse(markdown).enumerated()), id: \.offset) { _, block in
+        view(for: block)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  @ViewBuilder private func view(for block: MarkdownBlock) -> some View {
+    switch block {
+    case .heading(let level, let text):
+      Text(inline(text)).font(level <= 2 ? .title3.bold() : .headline)
+    case .paragraph(let text):
+      Text(inline(text))
+    case .code(_, let text):
+      ScrollView(.horizontal) {
+        Text(text).font(.caption.monospaced()).textSelection(.enabled).padding(8)
+      }
+      .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+    case .listItem(let marker, let indent, let text):
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        Text(marker ?? "•").foregroundStyle(.secondary)
+        Text(inline(text))
+      }
+      .padding(.leading, CGFloat(indent) * 12)
+    case .quote(let text):
+      Text(inline(text))
+        .foregroundStyle(.secondary)
+        .padding(.leading, 10)
+        .overlay(alignment: .leading) { Rectangle().fill(.secondary).frame(width: 2) }
+    case .table(let header, _, let rows):
+      VStack(alignment: .leading, spacing: 4) {
+        Text(header.joined(separator: " · ")).font(.caption.bold())
+        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+          Text(row.joined(separator: " · ")).font(.caption)
+        }
+      }
+    case .rule:
+      Divider()
+    case .directive(let name, let attributes):
+      Text(MarkdownSection.directiveTitle(name: name, attributes: attributes)).font(.headline)
+    @unknown default:
+      EmptyView()
+    }
+  }
+
+  private func inline(_ text: String) -> AttributedString {
+    (try? AttributedString(
+      markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+      ?? AttributedString(text)
+  }
+}

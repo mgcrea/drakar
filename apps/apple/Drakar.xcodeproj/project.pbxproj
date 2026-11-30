@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		FDB69292D0EA8C8056DFCD6B /* DrakarRemote in Frameworks */ = {isa = PBXBuildFile; productRef = 01FEE970E8C4F2E47F2D1ABD /* DrakarRemote */; };
+		CD57090D9B5E1A4B59F6E11D /* DrakarRender in Frameworks */ = {isa = PBXBuildFile; productRef = 0AC48D8049E8BDB2CF1F4927 /* DrakarRender */; };
 		A510ED304D6F4B14A1000001 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = A510ED304D6F4B14A1000002 /* SwiftTerm */; };
 		3E80B7BA135636AC4B745378 /* DrakarKit in Frameworks */ = {isa = PBXBuildFile; productRef = 809EA92470DEDB18D477D24C /* DrakarKit */; };
 		F1C9B657C93050E3F977D0BD /* SupportKit in Frameworks */ = {isa = PBXBuildFile; productRef = C279DA30D7E3D3646465C3FF /* SupportKit */; };
@@ -76,6 +78,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		AD061D0474832BEDBCC2F1B9 /* DrakarMobile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DrakarMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		47660703AFB87958CFE6D8C8 /* Drakar.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Drakar.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		951157530562D85D92CD3B43 /* DrakarTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DrakarTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		79A4DE3982FADB7CFFEC5922 /* DrakarHost */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = DrakarHost; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -83,6 +86,11 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		15A90896B00F97EF8BDC23CA /* DrakarMobile */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DrakarMobile;
+			sourceTree = "<group>";
+		};
 		85C043532B3431B2DFA5992B /* Drakar */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Drakar;
@@ -101,6 +109,15 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		99C2B43C0E5CB0825780768D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FDB69292D0EA8C8056DFCD6B /* DrakarRemote in Frameworks */,
+				CD57090D9B5E1A4B59F6E11D /* DrakarRender in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		B4D6C6D4F9BB6D38D63CF9E2 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -153,6 +170,7 @@
 				85C043532B3431B2DFA5992B /* Drakar */,
 				B0DF679FF3CC2B9F8D85582F /* DrakarTests */,
 				BDD61564F71027E67C4D696C /* DrakarHost */,
+				15A90896B00F97EF8BDC23CA /* DrakarMobile */,
 				BD4EB3FB5CD8005DA7F62B21 /* Frameworks */,
 				ACC88B4F5A33BC51C9AB99EE /* Products */,
 			);
@@ -172,6 +190,7 @@
 				47660703AFB87958CFE6D8C8 /* Drakar.app */,
 				951157530562D85D92CD3B43 /* DrakarTests.xctest */,
 				79A4DE3982FADB7CFFEC5922 /* DrakarHost */,
+				AD061D0474832BEDBCC2F1B9 /* DrakarMobile.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -179,6 +198,30 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		C4A579BBC0AD47ACD46BCEEB /* DrakarMobile */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B7E05D528B6EED79D4C25DD4 /* Build configuration list for PBXNativeTarget "DrakarMobile" */;
+			buildPhases = (
+				E6882347D297B033AF9F3A36 /* Sources */,
+				99C2B43C0E5CB0825780768D /* Frameworks */,
+				66CB1B93675D4D85AF42067A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				15A90896B00F97EF8BDC23CA /* DrakarMobile */,
+			);
+			name = DrakarMobile;
+			packageProductDependencies = (
+				01FEE970E8C4F2E47F2D1ABD /* DrakarRemote */,
+				0AC48D8049E8BDB2CF1F4927 /* DrakarRender */,
+			);
+			productName = DrakarMobile;
+			productReference = AD061D0474832BEDBCC2F1B9 /* DrakarMobile.app */;
+			productType = "com.apple.product-type.application";
+		};
 		E26502CEA4017CADDA960B3E /* Drakar */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = EBA6280104D1D7A364E1149E /* Build configuration list for PBXNativeTarget "Drakar" */;
@@ -289,6 +332,9 @@
 					5891DD0AA7EBB914238D8EDB = {
 						CreatedOnToolsVersion = 26.6;
 					};
+					C4A579BBC0AD47ACD46BCEEB = {
+						CreatedOnToolsVersion = 27.2;
+					};
 				};
 			};
 			buildConfigurationList = 509524023D7741AAB2376FE8 /* Build configuration list for PBXProject "Drakar" */;
@@ -316,11 +362,19 @@
 				E26502CEA4017CADDA960B3E /* Drakar */,
 				CE8F0CF72C1DABFCF45EEDE9 /* DrakarTests */,
 				5891DD0AA7EBB914238D8EDB /* DrakarHost */,
+				C4A579BBC0AD47ACD46BCEEB /* DrakarMobile */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		66CB1B93675D4D85AF42067A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		AC4AC0C5308258E25AD22E5E /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -338,6 +392,13 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		E6882347D297B033AF9F3A36 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		61A55663A1EAB0C7D2F6A9D8 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -375,6 +436,78 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		2B5A70D660EC4C62DAFAE2F5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = DrakarMobile/DrakarMobile.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 75QE9PRT3V;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "DrakarMobile-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Drakar;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Drakar reads the pairing code your Mac shows.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.mgcrea.Drakar.mobile;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		6849AFEAF49770E6E1EC762D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = DrakarMobile/DrakarMobile.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 75QE9PRT3V;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "DrakarMobile-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Drakar;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Drakar reads the pairing code your Mac shows.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.mgcrea.Drakar.mobile;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 		569E15AA9D5B8D5CDAC21196 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -670,6 +803,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		B7E05D528B6EED79D4C25DD4 /* Build configuration list for PBXNativeTarget "DrakarMobile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2B5A70D660EC4C62DAFAE2F5 /* Debug */,
+				6849AFEAF49770E6E1EC762D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		509524023D7741AAB2376FE8 /* Build configuration list for PBXProject "Drakar" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -751,6 +893,14 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		01FEE970E8C4F2E47F2D1ABD /* DrakarRemote */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DrakarRemote;
+		};
+		0AC48D8049E8BDB2CF1F4927 /* DrakarRender */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DrakarRender;
+		};
 		A510ED304D6F4B14A1000002 /* SwiftTerm */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = A510ED304D6F4B14A1000003 /* XCRemoteSwiftPackageReference "SwiftTerm" */;

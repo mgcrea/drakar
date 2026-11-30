@@ -125,6 +125,13 @@ test-app: sparkle hosted-windows-check ## Run the app target's tests
 	xcodebuild test $(XCODE_PLUGIN_FLAGS) -project $(PROJECT) -scheme $(SCHEME) -destination 'platform=macOS' \
 		-derivedDataPath $(DERIVED_DATA) $(VERSION_ARGS) $(XCARGS)
 
+# Drakar for iPhone (DrakarMobile), for the Simulator, unsigned: what CI checks compiles.
+# A device build signs automatically with the team's account; see the spec's §10.
+build-mobile: ## Build Drakar for iPhone for the Simulator, unsigned
+	xcodebuild build $(XCODE_PLUGIN_FLAGS) -project $(PROJECT) -scheme DrakarMobile \
+		-destination 'generic/platform=iOS Simulator' -derivedDataPath $(DERIVED_DATA)/mobile \
+		CODE_SIGNING_ALLOWED=NO $(XCARGS)
+
 test-all: test test-app ## Every suite
 
 # Attaches to the Drakar already running, whichever build it is; for numbers worth comparing,
@@ -212,6 +219,7 @@ run: build quit ## Build and launch the app (ARGS='-drakar.settingsPane about')
 # rerun it when a package is added.
 SWIFT_SRC := \
 	Drakar \
+	DrakarMobile \
 	DrakarTests \
 	$(KIT)/Package.swift \
 	$(KIT)/Sources \
@@ -414,5 +422,5 @@ screenshots-clean: ## Remove generated captures and composites (keeps goldens)
 clean: ## Remove build products
 	rm -rf $(DERIVED_DATA) $(KIT)/.build $(MCP)/.build
 
-.PHONY: help sparkle build build-release test test-app hosted-windows-check test-all profile bench quit run \
+.PHONY: help sparkle build build-release build-mobile test test-app hosted-windows-check test-all profile bench quit run \
 	swift-format-version format-swift format-swift-check blame-setup icon clean

@@ -1,0 +1,25 @@
+import DrakarRemote
+import Foundation
+
+/// Where the phone stands with its Mac.
+enum ConnectionStatus: Equatable {
+  case connecting
+  /// The channel is open: the Mac answers.
+  case open
+  /// The relay answers, the Mac does not: asleep, or Drakar is not open.
+  case macOffline(since: Date?)
+  case relayUnreachable(String)
+  /// The Mac forgot this phone, or the phone the Mac.
+  case unpaired(String)
+}
+
+/// The phone's way to its Mac: the relay, or the demo Mac App Review and screenshots use.
+@MainActor protocol MacConnection: AnyObject {
+  var status: ConnectionStatus { get }
+  var macName: String { get }
+  var onStatus: ((ConnectionStatus) -> Void)? { get set }
+  var onEvent: ((Event) -> Void)? { get set }
+  func start()
+  func stop()
+  func request(_ body: RequestBody) async throws -> ResponseResult
+}
