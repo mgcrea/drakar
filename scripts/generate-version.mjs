@@ -66,10 +66,18 @@ const PBXPROJ = "apps/apple/Drakar.xcodeproj/project.pbxproj";
  * sitting on 9.9.9.
  *
  * The 24-hex object id is unique per block, so that is the key. The target name
- * is resolved separately, from the `XCConfigurationList` comments, purely so the
- * error can say *which* target disagreed rather than just naming a configuration
- * that now exists twice.
+ * is resolved separately, from the `XCConfigurationList` comments, so the error
+ * can say *which* target disagreed, and so the iPhone target can be left out.
+ *
+ * ## Why DrakarMobile is left out
+ *
+ * Drakar for iPhone is an app target too, but it ships through App Store review
+ * on its own schedule, with its own `MARKETING_VERSION` starting at 1.0 (the
+ * iPhone companion spec). The Mac release is `Drakar` and `DrakarHost`, the same
+ * four configurations CI's `Resolve version from tag` counts.
  */
+const RELEASE_TARGETS = new Set(["Drakar", "DrakarHost"]);
+
 const configurationOwners = (source) => {
   const owners = new Map();
   const lists = source.matchAll(
@@ -93,6 +101,7 @@ const marketingVersion = () => {
   for (const [, id, configuration, body] of blocks) {
     const bundleId = /PRODUCT_BUNDLE_IDENTIFIER = ([^;]+)/.exec(body)?.[1]?.trim();
     if (!bundleId || bundleId.endsWith("Tests")) continue;
+    if (!RELEASE_TARGETS.has(owners.get(id))) continue;
     const version = /MARKETING_VERSION = ([^;]+)/.exec(body)?.[1]?.trim();
     if (version) found.set(id, { label: `${owners.get(id) ?? id}/${configuration}`, version });
   }
