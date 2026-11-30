@@ -147,6 +147,9 @@ LICENSE_SWIFT := apps/apple/Drakar/Licence/License.swift
 # (docs/icloud-sync.md). The three keys are listed again in SIGNED_ENTITLEMENTS, sorted, for
 # the assertions after signing and in scripts/audit-network.sh.
 ENTITLEMENTS    := apps/apple/Drakar.entitlements
+# Drakar for iPhone's, which never reaches the Mac bundle; scripts/audit-network.sh holds its
+# keys exact.
+MOBILE_ENTITLEMENTS := apps/apple/DrakarMobile/DrakarMobile.entitlements
 SIGNING_PROFILE := apps/apple/Drakar.provisionprofile
 SIGNED_ENTITLEMENTS := com.apple.application-identifier com.apple.developer.team-identifier com.apple.developer.ubiquity-kvstore-identifier
 
@@ -208,7 +211,7 @@ sign: ## Sign the Release bundle inside out (Developer ID if present, else Apple
 	@test -d "$(RELEASE_APP)" || { echo "  no $(RELEASE_APP) — run 'make bundle'" >&2; exit 1; }
 	@test -d "$(RELEASE_SPARKLE)" || { echo "  no Sparkle.framework in $(RELEASE_APP) — the updater is missing" >&2; exit 1; }
 	@test -f "$(RELEASE_HOST)" || { echo "  no Contents/Helpers/DrakarHost in $(RELEASE_APP) — the session host is missing" >&2; exit 1; }
-	@found=$$(find apps/apple \( -name .build -o -name Vendor \) -prune -o -name '*.entitlements' -print | grep -vx '$(ENTITLEMENTS)'); \
+	@found=$$(find apps/apple \( -name .build -o -name Vendor \) -prune -o -name '*.entitlements' -print | grep -vx -e '$(ENTITLEMENTS)' -e '$(MOBILE_ENTITLEMENTS)'); \
 	[ -z "$$found" ] || { echo "  refusing to sign: Drakar ships $(ENTITLEMENTS) alone, but these exist:" >&2; \
 		printf '    %s\n' $$found >&2; exit 1; }
 	@keys=$$(plutil -convert json -o - "$(ENTITLEMENTS)" | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))'); \

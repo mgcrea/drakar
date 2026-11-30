@@ -72,7 +72,10 @@ case "$app" in "" | /*) ;; *) app="$PWD/$app" ;; esac
 cd "$(dirname "$0")/.."
 # DrakarMCP is Drakar's too: the MCP server's tools, which must open no socket either.
 # swift-mcp-kit, which holds the listener, is a dependency and is not listed.
-SOURCES="apps/apple/Drakar apps/apple/DrakarHost apps/apple/Packages/DrakarKit/Sources apps/apple/Packages/DrakarMCP/Sources"
+# The Mac's code. Drakar for iPhone (apps/apple/DrakarMobile) is left out by name: its socket
+# is the phone's, which the privacy page's iPhone section covers, not this Mac's claim.
+# DrakarRemote is in: the Mac links it, and it must open no socket of its own.
+SOURCES="apps/apple/Drakar apps/apple/DrakarHost apps/apple/Packages/DrakarKit/Sources apps/apple/Packages/DrakarMCP/Sources apps/apple/Packages/DrakarRemote/Sources"
 failures=0
 checked=0
 
@@ -81,6 +84,8 @@ fail() { checked=$((checked + 1)); failures=$((failures + 1)); printf '  FAIL  %
 # Swift lines only, comments dropped, so a rule quoted in a comment cannot satisfy it.
 code() { grep -rhE --include='*.swift' "$1" $SOURCES | grep -vE '^[[:space:]]*//'; }
 count() { code "$1" | wc -l | tr -d ' '; }
+# Matches in one file, comments dropped: every one, so two on one line count as two.
+count_in() { grep -vE '^[[:space:]]*//' "$2" 2>/dev/null | grep -oE "$1" | wc -l | tr -d ' '; }
 # The files whose code matches, comments dropped as in code(), one per line.
 where() {
   grep -rHE --include='*.swift' "$1" $SOURCES | grep -vE '^[^:]*:[[:space:]]*//' \
@@ -173,19 +178,50 @@ code 'LOCAL_PEERTOKEN' >/dev/null && code 'certificate leaf\[subject\.OU\]' >/de
   && pass "session host lets in only the user's own Drakar (uid, identifier, team)" \
   || fail "session host peer check missing"
 
-# Outgoing networking, in one place: Settings › Agents' version check (Services/
-# CLIUpdates.swift), which asks where each agent CLI's vendor publishes its newest
-# version. Everything below pins it to what the claim says: one GET, through one fetch,
-# only to the addresses CLIRelease names, asked for only by Settings › Agents.
+# Outgoing networking, in two places: Settings › Agents' version check (Services/
+# CLIUpdates.swift), which asks where each agent CLI's vendor publishes its newest version,
+# and Drakar for iPhone's relay connection (Remote/RelayConnection.swift). Everything below
+# pins each to what the claim says.
 OUTGOING='URLSession|NWConnection\((host|to):|NWBrowser|CFStreamCreatePairWithSocket|getaddrinfo'
 CLI_CHECK=apps/apple/Drakar/Services/CLIUpdates.swift
 CLI_RELEASE=apps/apple/Packages/DrakarKit/Sources/DrakarKit/CLIRelease.swift
+RELAY_CONNECTION=apps/apple/Drakar/Remote/RelayConnection.swift
+REMOTE_LINK=apps/apple/Drakar/Remote/RemoteLink.swift
 outgoing_in=$(where "$OUTGOING")
+outgoing_expected=$(printf '%s\n%s\n' "$CLI_CHECK" "$RELAY_CONNECTION" | LC_ALL=C sort)
 loads=$(count 'URLSession\.shared\.data\(for: request\)')
-[ "$outgoing_in" = "$CLI_CHECK" ] && [ "$loads" -eq 1 ] \
-  && [ "$(count "$OUTGOING")" -eq 1 ] \
-  && pass "outgoing networking only in the CLI version check: one URLSession load" \
-  || fail "outgoing networking expected once, in $CLI_CHECK; found in: $(echo ${outgoing_in:-nothing}) ($(count "$OUTGOING") line(s))"
+[ "$outgoing_in" = "$outgoing_expected" ] && [ "$loads" -eq 1 ] \
+  && [ "$(count_in "$OUTGOING" "$CLI_CHECK")" -eq 1 ] \
+  && pass "outgoing networking only in the CLI version check (one URLSession load) and the relay connection" \
+  || fail "outgoing networking expected in $CLI_CHECK (once) and $RELAY_CONNECTION; found in: $(echo ${outgoing_in:-nothing}) ($(count_in "$OUTGOING" "$CLI_CHECK") line(s) in the CLI check)"
+
+# The relay connection: one WebSocket, to the relay host it is given, and nothing else a
+# URL session can do. One request, built from `wss://<host>/v1/mac/<id>`; no data, upload or
+# download task; not the shared session.
+ws_tasks=$(count_in 'webSocketTask\(with:' "$RELAY_CONNECTION")
+other_tasks=$(count_in 'dataTask|downloadTask|uploadTask|data\(for:|data\(from:|bytes\(for:|URLSession\.shared' "$RELAY_CONNECTION")
+relay_requests=$(count_in 'URLRequest\(' "$RELAY_CONNECTION")
+relay_urls=$(count_in 'URL\(string: "wss://\\\(host\)/v1/mac/\\\(macID\)"\)' "$RELAY_CONNECTION")
+[ "$ws_tasks" -eq 1 ] && [ "$other_tasks" -eq 0 ] && [ "$relay_requests" -eq 1 ] && [ "$relay_urls" -eq 1 ] \
+  && pass "the relay connection is one WebSocket to wss://<relay>/v1/mac/<id>, nothing else" \
+  || fail "RelayConnection: webSocketTask $ws_tasks (1), other loads $other_tasks (0), URLRequests $relay_requests (1), relay URLs $relay_urls (1)"
+
+# It exists only while a phone is paired or being paired: made by RemoteLink alone, through
+# its one `connect()`, which only these two call: at launch when a phone is paired, and when
+# the person presses Pair iPhone.
+makers=$(where 'RelayConnection\(host:')
+guarded=$(count_in 'if !devices\.isEmpty \{ connect\(\) \}' "$REMOTE_LINK")
+connects=$(count_in '(^|[^A-Za-z.])connect\(\)' "$REMOTE_LINK")
+[ "$makers" = "$REMOTE_LINK" ] && [ "$guarded" -eq 1 ] && [ "$connects" -eq 3 ] \
+  && pass "the relay connection is made only by RemoteLink, at launch with a phone paired or when pairing" \
+  || fail "RelayConnection made in: $(echo ${makers:-nothing}); guarded launch: $guarded (1); connect() lines: $connects (3: the definition, launch, Pair iPhone)"
+
+# The relay it reaches: Drakar's, or the one the person names in Settings › iPhone. One
+# default, in one place.
+relay_hosts=$(where 'relay\.drakar\.mgcrea\.io')
+[ "$relay_hosts" = "$REMOTE_LINK" ] && [ "$(count_in 'relay\.drakar\.mgcrea\.io' "$REMOTE_LINK")" -eq 1 ] \
+  && pass "the default relay is named once, in RemoteLink" \
+  || fail "relay.drakar.mgcrea.io expected once, in $REMOTE_LINK; found in: $(echo ${relay_hosts:-nothing})"
 
 # The addresses it may read: exactly these three, in CLIRelease and nowhere else in the
 # code a fetch can see. Adding a host is changing the claim, and this list with it.
@@ -216,24 +252,42 @@ callers=$(where 'updates\.check\(|CLIUpdates\.shared\.check\(')
 # Exactly three entitlements, from one file `make sign` applies to the app alone: its
 # identity, its team and the iCloud key-value store settings sync needs (docs/icloud-sync.md;
 # Bastion's precedent). No sandbox, no keychain group, no iCloud Drive, nothing that opens a
-# connection: the store is synced by macOS, not by Drakar. The project names no file, so
-# Xcode's own builds carry none. A file that cannot be read has not been checked, so it fails.
+# connection: the store is synced by macOS, not by Drakar. The project names no file for the
+# Mac, so Xcode's own builds of it carry none. A file that cannot be read has not been
+# checked, so it fails.
+#
+# Drakar for iPhone's target names its own file, which never reaches the Mac bundle: only
+# that target's configurations may name it, and it holds exactly the Keychain group the app
+# shares with its notification extension.
 SIGNED_ENTITLEMENTS='com.apple.application-identifier=75QE9PRT3V.io.mgcrea.Drakar com.apple.developer.team-identifier=75QE9PRT3V com.apple.developer.ubiquity-kvstore-identifier=75QE9PRT3V.io.mgcrea.Drakar'
-SIGNED_KEYS='com.apple.application-identifier com.apple.developer.team-identifier com.apple.developer.ubiquity-kvstore-identifier'
+MOBILE_ENTITLEMENTS_HELD="keychain-access-groups=['\$(AppIdentifierPrefix)io.mgcrea.Drakar.mobile.shared']"
 project=apps/apple/Drakar.xcodeproj/project.pbxproj
 entitlements=apps/apple/Drakar.entitlements
-others=$(find apps/apple \( -name .build -o -name Vendor \) -prune -o -name '*.entitlements' -print | grep -vx "$entitlements")
+mobile_entitlements=apps/apple/DrakarMobile/DrakarMobile.entitlements
+others=$(find apps/apple \( -name .build -o -name Vendor \) -prune -o -name '*.entitlements' -print | grep -vx -e "$entitlements" -e "$mobile_entitlements")
+# Every configuration naming an entitlements file: the file, the bundle id and the SDK.
+named=$(python3 -c 'import re,sys
+text=open(sys.argv[1]).read()
+for block in re.findall(r"isa = XCBuildConfiguration;\s*buildSettings = \{(.*?)\n\t\t\t\};", text, re.S):
+    m=re.search(r"CODE_SIGN_ENTITLEMENTS = ([^;]+);", block)
+    if not m: continue
+    bid=re.search(r"PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);", block)
+    sdk=re.search(r"SDKROOT = ([^;]+);", block)
+    print(m.group(1), bid.group(1) if bid else "-", sdk.group(1) if sdk else "-")' "$project" 2>/dev/null | LC_ALL=C sort -u)
 if [ ! -f "$project" ]; then
   fail "no $project to read"
-elif grep -q CODE_SIGN_ENTITLEMENTS "$project" || [ -n "$others" ]; then
-  fail "an entitlements file is named in the project or present beside $entitlements: $(grep -o 'CODE_SIGN_ENTITLEMENTS = [^;]*' "$project" | sort -u) $others"
+elif [ -n "$others" ] || [ "$named" != "DrakarMobile/DrakarMobile.entitlements io.mgcrea.Drakar.mobile iphoneos" ]; then
+  fail "entitlements beyond the Mac's file and the iPhone app's: named '${named:-none}' (expected only DrakarMobile/DrakarMobile.entitlements on io.mgcrea.Drakar.mobile, iphoneos) $others"
 else
   held=$(python3 -c 'import plistlib,sys
 d=plistlib.load(open(sys.argv[1],"rb"))
 print(" ".join(f"{k}={d[k]}" for k in sorted(d)))' "$entitlements" 2>/dev/null)
-  [ "$held" = "$SIGNED_ENTITLEMENTS" ] \
-    && pass "one entitlements file, exactly the three settings sync needs; none named in the project" \
-    || fail "$entitlements holds '${held:-nothing readable}', not exactly '$SIGNED_ENTITLEMENTS'"
+  mobile_held=$(python3 -c 'import plistlib,sys
+d=plistlib.load(open(sys.argv[1],"rb"))
+print(" ".join(f"{k}={d[k]}" for k in sorted(d)))' "$mobile_entitlements" 2>/dev/null)
+  [ "$held" = "$SIGNED_ENTITLEMENTS" ] && [ "$mobile_held" = "$MOBILE_ENTITLEMENTS_HELD" ] \
+    && pass "the Mac's three entitlements, none named for it in the project; the iPhone app's one Keychain group" \
+    || fail "$entitlements holds '${held:-nothing readable}', $mobile_entitlements '${mobile_held:-nothing readable}'"
 fi
 
 # ─── Bundle ──────────────────────────────────────────────────────────────────
@@ -327,16 +381,30 @@ SPARKLE_EXPECTED="${SPARKLE_EXPECTED:-1}"
 # NSURLSession's class. CI's older Swift could mangle one differently: then release-app
 # fails at "Verify the artifact", before anything is uploaded, and this row is measured
 # again there.
+#
+# Drakar for iPhone's relay connection (Remote/RelayConnection.swift, which "Sources" pins
+# to one WebSocket) added, measured 2026-11-30 the same way: its request's header setter,
+# metadata descriptor and bridge to NSURLRequest, the WebSocket task's send and receive and
+# its Message type, and NSURLSessionConfiguration's class (`.ephemeral`).
 DRAKAR_BIN='Contents/MacOS/Drakar'
 DRAKAR_ALLOWED=$(
   cat <<'SYMBOLS'
 /System/Library/Frameworks/Network.framework/Versions/A/Network
 _$s10Foundation10URLRequestV15timeoutIntervalSdvs
+_$s10Foundation10URLRequestV19_bridgeToObjectiveCSo12NSURLRequestCyF
 _$s10Foundation10URLRequestV3url11cachePolicy15timeoutIntervalAcA3URLV_So017NSURLRequestCacheE0VSdtcfC
+_$s10Foundation10URLRequestV8setValue_18forHTTPHeaderFieldySSSg_SStF
 _$s10Foundation10URLRequestVMa
+_$s10Foundation10URLRequestVMn
 _$sSo12NSURLSessionC10FoundationE4data3for8delegateAC4DataV_So13NSURLResponseCtAC10URLRequestV_So0A12TaskDelegate_pSgtYaKF
 _$sSo12NSURLSessionC10FoundationE4data3for8delegateAC4DataV_So13NSURLResponseCtAC10URLRequestV_So0A12TaskDelegate_pSgtYaKFTu
+_$sSo25NSURLSessionWebSocketTaskC10FoundationE4send_17completionHandleryAbCE7MessageO_ys5Error_pSgctF
+_$sSo25NSURLSessionWebSocketTaskC10FoundationE7MessageO4datayAeC4DataVcAEmFWC
+_$sSo25NSURLSessionWebSocketTaskC10FoundationE7MessageOMa
+_$sSo25NSURLSessionWebSocketTaskC10FoundationE7MessageOMn
+_$sSo25NSURLSessionWebSocketTaskC10FoundationE7receive17completionHandleryys6ResultOyAbCE7MessageOs5Error_pGc_tF
 _OBJC_CLASS_$_NSURLSession
+_OBJC_CLASS_$_NSURLSessionConfiguration
 SYMBOLS
 )
 
