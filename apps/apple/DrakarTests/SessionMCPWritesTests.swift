@@ -40,7 +40,8 @@ struct SessionMCPWritesTests {
   }
 
   /// A stand-in `claude` that says these lines once started, then keeps what it is sent in
-  /// `<itself>.stdin`.
+  /// `<itself>.stdin`. Its `/bin/sh` `echo` turns a `\n` inside a line into a real newline,
+  /// which splits the JSON: keep each line's strings free of escaped newlines.
   private func fake(_ lines: [String]) throws -> URL {
     let fake = try folder().appending(path: "claude")
     let script =
