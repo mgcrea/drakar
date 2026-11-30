@@ -110,9 +110,11 @@ and steers what that Mac's Drakar holds, with notifications when a session wants
 
 **Identities.** The Mac has one static X25519 key pair for remote use, made the first time
 Settings › iPhone pairs, kept in the login Keychain (`io.mgcrea.Drakar.remote`), and a
-random 128-bit `macID`. Each phone has its own static X25519 pair, in the Keychain under the
-App Group `group.io.mgcrea.Drakar.mobile` with `kSecAttrAccessibleAfterFirstUnlock`
-(the extension must read it while the phone is locked), and a random 128-bit `deviceID`.
+random 128-bit `macID`. Each phone has its own static X25519 pair, in the Keychain access group
+`75QE9PRT3V.io.mgcrea.Drakar.mobile.shared`, which the app and its extension share, with
+`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (the extension must read it while the
+phone is locked), and a random 128-bit `deviceID`. No App Group: the spike showed the
+shared Keychain group is all the extension needs.
 
 **Relay tokens.** Each side authenticates to the relay with a random 256-bit bearer token of
 its own: one for the Mac, one per device. The Durable Object stores their SHA-256 only. A
@@ -373,8 +375,8 @@ cannot be reached: "Can't reach the relay."
 3. The relay sends APNs an alert with a placeholder ("Drakar", "A session needs you"),
    `mutable-content: 1`, the collapse id, and the ciphertext in a custom key. APNs payloads
    are at most 4 KB, which bounds the body.
-4. `DrakarNotifications` opens the ciphertext with the phone's key from the App Group
-   Keychain and rewrites title ("drakar · Fix the build"), body ("Bash: `rm -rf .build` —
+4. `DrakarNotifications` opens the ciphertext with the phone's key from the shared
+   Keychain group and rewrites title ("drakar · Fix the build"), body ("Bash: `rm -rf .build` —
    Allow?"), `categoryIdentifier` and `threadIdentifier`. If it cannot (no key, a payload it
    does not know), the placeholder stays.
 5. Categories: **Permission** (Allow, Deny; Allow is `authenticationRequired`, so it asks to
@@ -432,9 +434,10 @@ Entitlements:
   target, fails.
 - The `*.entitlements` files under `apps/apple` are exactly those two and
   `Drakar.entitlements`, each with its exact keys: the Mac's three as now; the app's
-  `aps-environment`, `com.apple.security.application-groups =
-  [group.io.mgcrea.Drakar.mobile]`, `keychain-access-groups` (that group); the extension's the
-  same without `aps-environment`. `Makefile:210`'s check follows.
+  `aps-environment` and `keychain-access-groups =
+  [$(AppIdentifierPrefix)io.mgcrea.Drakar.mobile.shared]`; the extension's
+  `keychain-access-groups` alone. `Makefile:210`'s check follows. Phase 1 has the app's file
+  only; the extension's row arrives with it in phase 3.
 
 Bundle: the symbol sweep re-measures Drakar's executable against a Release bundle with the
 relay built in and writes its exact new row (the `URLSessionWebSocketTask` symbols); nothing
@@ -450,6 +453,18 @@ there.
   their own schedule. The wire's major and minor, not the app versions, decide whether a
   phone and a Mac talk.
 - App Store copy and the website say plainly that it needs Drakar on a Mac.
+- **A demo mode for App Review** (guideline 2.1(a)): launched with `-DemoMode`, or chosen
+  from the pairing screen's "Try without a Mac", the app runs against an in-process fake
+  Mac with a fixed set of sessions, read and answered locally. It is the same fake the view
+  models are tested and previewed with, and the one screenshots use. The review notes
+  explain the Mac host and why 4.2.7 (remote desktop over a LAN) does not apply: nothing
+  is mirrored, the phone shows Drakar's own data.
+- **Both bundle ids are registered explicitly** under the prefix `75QE9PRT3V`
+  (`io.mgcrea.Drakar.mobile`, NAUX2KQL7T, push on; `io.mgcrea.Drakar.mobile.notifications`,
+  QY8TSF8QXS). The team also has a legacy App ID prefix, `CDV6DT8QF2`: left to automatic
+  signing, an extension with no capability of its own is signed with the old
+  "iOS Team Provisioning Profile: *" under that prefix, and lands in another Keychain group
+  (`errSecMissingEntitlement`, -34018, in the spike).
 - The Mac release that first carries Settings › iPhone and the relay ships with the claim
   commit (§9) and the relay deployed before it.
 
@@ -497,7 +512,19 @@ A phase is usable on its own: after phase 1 the phone already answers "what is m
 - By hand, with the person's phone, once per phase: pair, read, answer, notify on the lock
   screen, revoke.
 
-## Risks to check first (spike, before phase 1's plan is final)
+## Risks to check first (spike, 2026-11-30)
+
+Results first; the questions as they were asked follow.
+
+| Risk | Result |
+| --- | --- |
+| 1. APNs from a Worker | **Passed.** A Worker's `fetch` reaches `api.sandbox.push.apple.com` over HTTP/2; an ES256 JWT signed with WebCrypto (`importKey("pkcs8")`, P-256, raw signature) is accepted; 200 in 0.5 to 1 s. No Container needed. |
+| 2. The Mac's socket overnight | Running at the time of writing (`.claude/spikes/iphone/mac/probe.log`). Sets `RelayConnection`'s backoff, nothing else. |
+| 3. Background action time | **Passed.** Lock-screen Allow (`authenticationRequired`) launched the app in the background, which connected, sent and got the echo in 111 ms; a tap opening the app, 162 ms. |
+| 4. Extension and Keychain while locked | **Passed.** With the phone locked, the extension read an after-first-unlock item in the shared Keychain group in about 1 ms, its report reaching the relay about 130 ms after the push left it. |
+| 5. Launch-time `openWindow` | Not run: it needs a Drakar launched with no window, which the person's live one forbids. A hosted test in phase 1, Task 3. |
+| 6. App Review | Read 2026-11-30. No rule names this case; 4.2.3(i) ("work on its own") is the main risk, answered by the demo mode (§10); no price, purchase or licence UI (3.1.1, 3.1.3). |
+
 
 1. **APNs from a Worker.** APNs speaks HTTP/2 only; whether a Worker's `fetch` reaches
    `api.push.apple.com` is not settled by documentation (a community package,
