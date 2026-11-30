@@ -22,6 +22,10 @@ public struct Transcript: Sendable, Equatable {
     /// landing. Nil for thinking that landed whole, which history always does: nothing says
     /// when it began.
     public var thinkingDuration: TimeInterval?
+    /// On a prompt or an item of the agent's, when it was written: its arrival live, its
+    /// line's own time in a history. Nil where a history says none (Antigravity's, a line
+    /// without a timestamp), never guessed.
+    public var at: Date?
 
     /// On a prompt, its first line with text: what a glance at it needs.
     public var headline: String? {
@@ -228,6 +232,9 @@ public struct Transcript: Sendable, Equatable {
   public private(set) var retry: APIRetry?
   /// From a `compacting` status until the compaction lands or the turn ends.
   public private(set) var isCompacting = false
+  /// While a history is read (`HistoryMeta.written` came), when the line being applied was
+  /// written, which dates what it adds instead of its arrival: nil for a line saying none.
+  private var historyDate: Date??
   /// Bumped by every change, so a view can react to "something changed" without
   /// comparing the whole history.
   public private(set) var revision = 0
@@ -291,6 +298,7 @@ public struct Transcript: Sendable, Equatable {
     promptCount += 1
     let id = "prompt#\(promptCount)"
     var entry = Entry(id: id, kind: .prompt(text), context: context)
+    entry.at = date(time)
     entry.attachments = attachments
     entry.messageID = uuid
     upsert(entry)
@@ -412,6 +420,7 @@ public struct Transcript: Sendable, Equatable {
   /// whatever the last line said.
   public mutating func processExited() {
     revision += 1
+    historyDate = nil
     isRunning = false
     pendingPermissions.removeAll()
     pendingElicitations.removeAll()
@@ -440,6 +449,7 @@ public struct Transcript: Sendable, Equatable {
     switch event {
     case .sessionStarted(let info):
       session = info
+      historyDate = nil
     case .prompt(let prompt, let running):
       addPrompt(
         prompt.text, context: prompt.context, attachments: prompt.attachments, uuid: prompt.uuid,
@@ -555,6 +565,8 @@ public struct Transcript: Sendable, Equatable {
       customTitle = title
     case .title(.ai(let title)):
       aiTitle = title
+    case .historyMeta(.written(let date)):
+      historyDate = .some(date)
     case .historyMeta(.writerVersion(let version)):
       writerVersion = version
     case .historyMeta(.permissionMode(let mode)):
@@ -602,6 +614,7 @@ public struct Transcript: Sendable, Equatable {
       }
     } else {
       var entry = Entry(id: item.id, kind: kind, parentToolUseID: item.parent)
+      entry.at = date(time)
       if !replacing, case .thinking = kind {
         entry.thinkingSince = time
         thinkingIDs.insert(item.id)
@@ -685,6 +698,31 @@ public struct Transcript: Sendable, Equatable {
     case .prompt, .tool, .notice, .failure: false
     }
   }
+
+  /// What an entry added at `time` is dated: the history line's time while one is read.
+  private func date(_ time: Date) -> Date? {
+    if let historyDate { historyDate } else { time }
+  }
+
+  /// The prompts of `entries` that open a calendar day: the first dated one, and each on a
+  /// later day than the dated prompt before it. `previous` carries the last prompt's date from
+  /// one part of a conversation to the next.
+  public static func dayStarts(
+    in entries: [Entry], after previous: inout Date?, calendar: Calendar = .current
+  ) -> Set<String> {
+    var starts: Set<String> = []
+    for entry in entries {
+      guard case .prompt = entry.kind, let at = entry.at else { continue }
+      if previous.map({ !calendar.isDate($0, inSameDayAs: at) }) ?? true {
+        starts.insert(entry.id)
+      }
+      previous = at
+    }
+    return starts
+  }
+
+  /// A history has been read: what comes next is live, dated by its arrival.
+  public mutating func endHistory() { historyDate = nil }
 
   private mutating func upsert(_ entry: Entry) {
     if let index = indexByID[entry.id] {

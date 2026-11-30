@@ -137,6 +137,9 @@ enum PreferenceKey {
   static let pinsLastPrompt = "drakar.pinsLastPrompt"
   /// Whether the transcript shows its timeline rail; on unless turned off.
   static let showsTimeline = "drakar.showsTimeline"
+  /// Whether a prompt shows the time it was sent, and the day it starts above it; on unless
+  /// turned off.
+  static let showsMessageTimes = "drakar.showsMessageTimes"
   /// The context share, in percent, from which the gauges turn amber; unset for
   /// `ContextGauge.defaultHighlight`.
   static let contextHighlight = "drakar.contextHighlight"
@@ -576,6 +579,7 @@ struct AppearancePane: View {
   @AppStorage(PreferenceKey.editorLeads) private var editorLeads = false
   @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
   @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
+  @AppStorage(PreferenceKey.showsMessageTimes) private var showsTimes = true
   @AppStorage(PreferenceKey.contextHighlight) private var contextHighlight =
     ContextGauge.defaultHighlight
 
@@ -626,6 +630,14 @@ struct AppearancePane: View {
       } footer: {
         Text(
           "Pinned at the top of the transcript; click it to scroll back to the message. When off, it shows only once the message has scrolled out of view."
+        )
+      }
+      Section {
+        Toggle("Show message times", isOn: $showsTimes)
+          .accessibilityIdentifier("settings.showsMessageTimes")
+      } footer: {
+        Text(
+          "The time under each of your messages, and the day above the first message of each day. The timeline names a turn's time on hover either way."
         )
       }
       Section {

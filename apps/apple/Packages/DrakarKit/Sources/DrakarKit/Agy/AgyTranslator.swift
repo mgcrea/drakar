@@ -176,7 +176,8 @@ public struct AgyTranslator: Sendable {
   public static func history(_ updates: [JSONValue]) -> [AgentEvent] {
     var translator = AgyTranslator()
     translator.reportsTasks = false
-    var events: [AgentEvent] = []
+    // `session/load` replays updates that say nothing of when they were written.
+    var events: [AgentEvent] = [.historyMeta(.written(nil))]
     var pendingUserBlocks: [JSONValue] = []
     var hasTurn = false
 

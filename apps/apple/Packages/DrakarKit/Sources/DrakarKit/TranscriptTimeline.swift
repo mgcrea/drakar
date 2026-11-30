@@ -40,6 +40,13 @@ public struct TranscriptTimeline: Sendable, Equatable {
     /// How much of `weight` is the prompt.
     public var promptWeight: Double
     public var marks: [Mark] = []
+    /// When its prompt, or its first dated row, was written; nil when none says.
+    public var startedAt: Date?
+    /// When its last dated row was written.
+    public var lastAt: Date?
+    /// It opens a calendar day: the first dated turn, or one on a later day than the dated
+    /// turn before it. What the rail draws a line above.
+    public var startsDay = false
     public var tools = 0
     public var edits = 0
     public var state = State.done
@@ -48,6 +55,10 @@ public struct TranscriptTimeline: Sendable, Equatable {
   }
 
   public private(set) var turns: [Turn] = []
+  /// The calendar `startsDay` is reckoned in.
+  public var calendar = Calendar.current
+  /// When the newest dated turn so far started, across parts.
+  private var lastStart: Date?
   /// Every listed row, by the turn it belongs to, so that what is on screen names turns.
   private var turnByRow: [String: Int] = [:]
 
@@ -78,6 +89,14 @@ public struct TranscriptTimeline: Sendable, Equatable {
       let index = turns.count - 1
       turnByRow[row] = index
       add(entry, to: index)
+      if let at = entry.at {
+        if turns[index].startedAt == nil {
+          turns[index].startedAt = at
+          turns[index].startsDay = lastStart.map { !calendar.isDate($0, inSameDayAs: at) } ?? true
+          lastStart = at
+        }
+        turns[index].lastAt = at
+      }
     }
   }
 

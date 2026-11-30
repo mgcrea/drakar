@@ -163,6 +163,9 @@ public enum AgentEvent: Sendable, Equatable {
 
   /// What a transcript file says of the session another process runs.
   public enum HistoryMeta: Sendable, Equatable {
+    /// When the stored lines that follow were written, up to the next of these: what dates
+    /// the entries they add (`Transcript.Entry.at`). Nil for lines that say nothing.
+    case written(Date?)
     case writerVersion(String)
     case permissionMode(String)
     /// Nil when the newest reply names none (a model without effort).

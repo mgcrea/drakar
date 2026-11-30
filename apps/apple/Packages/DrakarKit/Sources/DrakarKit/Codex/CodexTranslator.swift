@@ -106,7 +106,8 @@ public struct CodexTranslator: Sendable {
 
   /// A thread's stored items (`thread/items/list` entries, `{turnId, item, …}`), oldest
   /// first, as a finished conversation: each turn opened by its prompt and closed as
-  /// completed. Codex keeps no declined command, which a notice says once.
+  /// completed, each item dated by its `startedAtMs`. Codex keeps no declined command, which
+  /// a notice says once.
   public static func history(_ entries: [JSONValue]) -> [AgentEvent] {
     guard !entries.isEmpty else { return [] }
     var translator = CodexTranslator()
@@ -119,6 +120,10 @@ public struct CodexTranslator: Sendable {
       if let turn, id != turn { events.append(.turnOutcome(.completed)) }
       turn = id
       guard let item = entry["item"] else { continue }
+      events.append(
+        .historyMeta(
+          .written(
+            entry["startedAtMs"]?.numberValue.map { Date(timeIntervalSince1970: $0 / 1000) })))
       if item["type"] == .string("userMessage") {
         events.append(.prompt(prompt(item["content"]?.arrayValue ?? []), running: false))
       } else {

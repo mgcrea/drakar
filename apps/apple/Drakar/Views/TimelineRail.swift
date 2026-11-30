@@ -3,8 +3,9 @@ import SwiftUI
 
 /// The conversation at a glance, down the transcript's trailing edge: each prompt a tick in
 /// the accent, what the agent did about it a bar as long as its rows, marks where files
-/// changed, a failure landed or a question was put, and a bracket over what is on screen.
-/// Hovering names a turn; clicking or dragging scrolls to it.
+/// changed, a failure landed or a question was put, a line where a new day starts, and a
+/// bracket over what is on screen. Hovering names a turn and when it was; clicking or dragging
+/// scrolls to it.
 ///
 /// `Equatable` on what it draws, so the transcript's deltas redraw it only when a turn grew
 /// or the scroll moved to other turns.
@@ -175,6 +176,11 @@ struct TimelineRail: View, Equatable {
       if turn.state == .failed, bottom - 2 > span.lowerBound {
         layer.fill(rect(bottom - 2, bottom), with: .color(.red))
       }
+      // Where a new day starts, as the transcript's day divider says.
+      if turn.startsDay, index > 0 {
+        let line = Path(CGRect(x: 0, y: span.lowerBound - 0.5, width: size.width, height: 1))
+        context.fill(line, with: .color(.primary.opacity(0.35)))
+      }
       // Where the session moved on from another provider, as the transcript's divider says.
       if turn.isEarlier, index + 1 < timeline.turns.count, !timeline.turns[index + 1].isEarlier {
         let line = Path(CGRect(x: 0, y: span.upperBound - 0.5, width: size.width, height: 1))
@@ -223,6 +229,14 @@ private struct TurnLabel: View {
   private var detail: String? {
     func inflected(_ text: AttributedString) -> String { String(text.characters) }
     var parts: [String] = []
+    if let start = turn.startedAt {
+      parts.append(MessageTime.stamp(start))
+      if let last = turn.lastAt, turn.state == .done || turn.state == .failed,
+        let span = MessageTime.span(last.timeIntervalSince(start))
+      {
+        parts.append(span)
+      }
+    }
     if turn.tools > 0 {
       parts.append(inflected(AttributedString(localized: "^[\(turn.tools) tool](inflect: true)")))
     }

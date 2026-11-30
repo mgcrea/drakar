@@ -1278,6 +1278,7 @@ final class AgentSession {
     codexTurns = loaded.turnsEnded
     var transcript = Transcript()
     for event in loaded { transcript.apply(event) }
+    transcript.endHistory()
     if let problem {
       transcript.apply(
         .note(
@@ -1320,6 +1321,7 @@ final class AgentSession {
     agyTurns = loaded.turnsEnded
     var transcript = Transcript()
     for event in loaded { transcript.apply(event) }
+    transcript.endHistory()
     if let problem {
       transcript.apply(
         .note(

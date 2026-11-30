@@ -60,6 +60,7 @@ struct TranscriptView: View {
   /// The bar stays up even while the prompt is in view, instead of only once it scrolled away.
   @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
   @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
+  @AppStorage(PreferenceKey.showsMessageTimes) private var showsTimes = true
   /// `revision` when following stopped, so the follow button can tell output that arrived
   /// since from a transcript that is merely scrolled up.
   @State private var revisionWhenLeft: Int?
@@ -80,6 +81,7 @@ struct TranscriptView: View {
   var body: some View {
     let groups = transcript.grouped()
     let timeline = showsTimeline ? makeTimeline(groups.top) : nil
+    let days = showsTimes ? dayStarts(groups.top) : [:]
     // Read on a click only, so assigning it here costs nothing and redraws nothing.
     let _ = thinkingDisclosure.setOrder { [transcript, earlier] in
       Self.thinkingOrder(earlier: earlier, transcript: transcript)
@@ -92,7 +94,8 @@ struct TranscriptView: View {
       LazyVStack(alignment: .leading, spacing: 14) {
         ForEach(earlier.indices, id: \.self) { index in
           let next = index + 1 < earlier.count ? earlier[index + 1].agent : agent
-          earlierRows(earlier[index], movedTo: next)
+          earlierRows(
+            earlier[index], movedTo: next, dayStarts: days["earlier:\(earlier[index].id)"])
         }
         let asked = Set(transcript.pendingPermissions.compactMap(\.request.toolUseID))
         ForEach(groups.top) { entry in
@@ -100,7 +103,8 @@ struct TranscriptView: View {
           EntryView(
             entry: entry, children: children, task: transcript.agentTasks[entry.id],
             childTasks: EntryView.tasks(of: children, in: transcript.agentTasks),
-            isAsked: asked.contains(entry.id)
+            isAsked: asked.contains(entry.id), showsTime: showsTimes,
+            startsDay: days[""]?.contains(entry.id) == true
           )
           .equatable()
           // Inside the row, so a jump to the prompt stops short of its bubble.
@@ -269,7 +273,9 @@ struct TranscriptView: View {
   /// Another provider's conversation, as it stood when the session moved on: its rows without
   /// rewind, forks or task controls, which would act on this session, under ids of their own
   /// so that they never meet this session's.
-  @ViewBuilder private func earlierRows(_ part: EarlierPart, movedTo next: AgentKind) -> some View {
+  @ViewBuilder private func earlierRows(
+    _ part: EarlierPart, movedTo next: AgentKind, dayStarts: Set<String>?
+  ) -> some View {
     let key = "earlier:\(part.id)"
     Label {
       Text("With \(part.agent.name)")
@@ -282,13 +288,16 @@ struct TranscriptView: View {
     if let earlier = part.transcript {
       let groups = earlier.grouped()
       ForEach(groups.top.filter { $0.id != Transcript.coldCacheNoteID }) { entry in
-        EntryView(entry: entry, children: groups.children[entry.id] ?? [])
-          .equatable()
-          .padding(.top, entry.isPrompt ? 12 : 0)
-          .environment(\.rewindAction, nil)
-          .environment(\.taskControls, nil)
-          .environment(\.askedQuestion, nil)
-          .id("\(key):\(entry.id)")
+        EntryView(
+          entry: entry, children: groups.children[entry.id] ?? [], showsTime: showsTimes,
+          startsDay: dayStarts?.contains(entry.id) == true
+        )
+        .equatable()
+        .padding(.top, entry.isPrompt ? 12 : 0)
+        .environment(\.rewindAction, nil)
+        .environment(\.taskControls, nil)
+        .environment(\.askedQuestion, nil)
+        .id("\(key):\(entry.id)")
       }
     } else if part.isMissing {
       Label(
@@ -306,6 +315,20 @@ struct TranscriptView: View {
     }
     MovedDivider(from: part.agent, to: next)
       .id("\(key):moved")
+  }
+
+  /// The prompts that open a calendar day, by part: each earlier part's under
+  /// `earlier:<id>`, this session's under "". One walk over the rows the view lists anyway.
+  private func dayStarts(_ top: [Transcript.Entry]) -> [String: Set<String>] {
+    var previous: Date?
+    var starts: [String: Set<String>] = [:]
+    for part in earlier {
+      guard let earlier = part.transcript else { continue }
+      starts["earlier:\(part.id)"] = Transcript.dayStarts(
+        in: earlier.grouped().top, after: &previous)
+    }
+    starts[""] = Transcript.dayStarts(in: top, after: &previous)
+    return starts
   }
 
   /// The rail's turns: the earlier parts', under the ids their rows have, then this session's.
@@ -501,6 +524,10 @@ struct EntryView: View, Equatable {
   var childTasks: [String: AgentTask] = [:]
   /// On a call, that a request about it waits on the person now.
   var isAsked = false
+  /// On a prompt, that it shows when it was sent (Settings › Appearance).
+  var showsTime = false
+  /// On a prompt, that it is the first of its day: a divider naming the day goes above it.
+  var startsDay = false
 
   /// The tasks `children`'s calls run as, out of a transcript's: only theirs, so a task
   /// elsewhere changing leaves the row as it is.
@@ -517,28 +544,44 @@ struct EntryView: View, Equatable {
     Group {
       switch entry.kind {
       case .prompt(let text):
+        // The day and the time outside the bubble's hover: the copy button and the rewind
+        // arrow stay beside the bubble, not out at the divider's end.
         VStack(alignment: .leading, spacing: 4) {
-          if let context = entry.context {
-            Label(context, systemImage: "doc.text")
-              .font(.caption)
-              .foregroundStyle(.secondary)
+          if startsDay, let at = entry.at {
+            DayDivider(date: at).padding(.bottom, 8)
           }
-          if !entry.attachments.isEmpty { AttachmentRow(previews: entry.attachments) }
-          if !text.isEmpty {
-            FindableText(text, key: "prompt")
-              .textSelection(.enabled)
-              .padding(.horizontal, 12)
-              .padding(.vertical, 8)
-              .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+          VStack(alignment: .leading, spacing: 4) {
+            if let context = entry.context {
+              Label(context, systemImage: "doc.text")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            if !entry.attachments.isEmpty { AttachmentRow(previews: entry.attachments) }
+            if !text.isEmpty {
+              FindableText(text, key: "prompt")
+                .textSelection(.enabled)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+            }
+          }
+          // Beside the bubble, not on it: a prompt is often one line, and a corner button
+          // would cover it. The rewind arrow, when there is one, sits further along.
+          .copyOnHover(CopyText.of(text), placement: .beside, identifier: "copy.prompt")
+          // A subagent's prompt is not one of the session's own: nothing to fork or rewind to.
+          .rewindMenu(
+            entryID: entry.id, messageID: entry.parentToolUseID == nil ? entry.messageID : nil,
+            text: text)
+          if showsTime, let at = entry.at {
+            Text(at, format: .dateTime.hour().minute())
+              .font(.caption2)
+              .foregroundStyle(.tertiary)
+              .padding(.leading, 12)
+              .help(at.formatted(date: .complete, time: .standard))
+              .accessibilityLabel(Text("Sent \(MessageTime.stamp(at))"))
+              .accessibilityIdentifier("prompt.time")
           }
         }
-        // Beside the bubble, not on it: a prompt is often one line, and a corner button
-        // would cover it. The rewind arrow, when there is one, sits further along.
-        .copyOnHover(CopyText.of(text), placement: .beside, identifier: "copy.prompt")
-        // A subagent's prompt is not one of the session's own: nothing to fork or rewind to.
-        .rewindMenu(
-          entryID: entry.id, messageID: entry.parentToolUseID == nil ? entry.messageID : nil,
-          text: text)
       case .text(let text):
         // Beside the reply, on hover. The extension calls this "Copy response" and keeps
         // the icon off the words: a corner button would cover a one-line reply.
@@ -1233,6 +1276,30 @@ private struct MovedDivider: View {
     .padding(.vertical, 8)
     .accessibilityElement(children: .combine)
     .accessibilityLabel(Text("Moved from \(from.name) to \(to.name)"))
+  }
+
+  private var line: some View {
+    Rectangle().fill(.separator).frame(height: 1)
+  }
+}
+
+/// Above the first message of a day: the day, between two rules, as `MovedDivider` is drawn.
+private struct DayDivider: View {
+  let date: Date
+
+  var body: some View {
+    HStack(spacing: 8) {
+      line
+      Text(MessageTime.day(date))
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize()
+      line
+    }
+    .padding(.vertical, 4)
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(.isHeader)
+    .accessibilityIdentifier("transcript.day")
   }
 
   private var line: some View {

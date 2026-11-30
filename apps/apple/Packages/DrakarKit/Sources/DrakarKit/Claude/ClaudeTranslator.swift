@@ -230,10 +230,11 @@ extension ClaudeTranslator {
   public mutating func history(_ json: JSONValue) -> [AgentEvent] {
     guard includesSidechains || json["isSidechain"]?.boolValue != true else { return [] }
     var events: [AgentEvent] = []
+    let time = Self.timestamp(of: json)
+    events.append(.historyMeta(.written(time)))
     if let version = json["version"]?.stringValue, !version.isEmpty {
       events.append(.historyMeta(.writerVersion(version)))
     }
-    let time = Self.timestamp(of: json)
     switch json["type"]?.stringValue {
     case "ai-title":
       if let title = json["aiTitle"]?.stringValue, !title.isEmpty {
