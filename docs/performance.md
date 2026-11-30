@@ -24,6 +24,12 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
   `scripts/profile.py --pid <pid> --seconds 12 --keep`, about 15 s after the process under
   `.build/bench/Build/Products/Release/Drakar.app` appears. `--keep` leaves the trace for
   `xcrun xctrace export`.
+- **The running app, even notarized, can be sampled in place**: `sample <pid> 5` attaches
+  without a relaunch, and `log show --signpost --predicate 'subsystem == "io.mgcrea.Drakar"'`
+  gives the tab-switch and history-load intervals the person's own clicks took (the log keeps
+  them about an hour). On 2026-11-30, 1.7.0 with ten windows and four agents working: the main
+  thread was busy in 98% of samples, and a tab switch took 430 to 760 ms, nearly all of it
+  waiting for the main thread before the deck even ran.
 - **The live app under real agents is not a benchmark.** Its load is whatever the agents are
   doing: the same build measured 47% busy with several streaming and 1.5% with one.
 - **The SwiftUI Instruments template's timings are wrong.** It records a backtrace on every
@@ -58,6 +64,22 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
 - **Nothing O(n) in a `ForEach` row.** Home read a computed `stats` that walked every
   transcript folder once per row: 13 rows × 42 ms a redraw. Compute once above the list and
   let the rows read the result.
+
+- **Observe per folder, never all transcripts.** `SessionMonitor.byFile` changes on every
+  line any agent on the Mac writes. A body reading it (through `summaries(under:)`, or the
+  Edit menu's Mention item) was redrawn, and every window regrouped all ~1,100 transcripts,
+  on each of those writes. `summaries(under:)` and `generation(under:)` read one folder's
+  `FolderSummaries`, kept up to date as summaries change.
+- **Menu commands are the app's graph.** A command view redrawing updates every window's
+  root and rebuilds its toolbar (`ToolbarBridge.makeStorage`). A command reading state that
+  streams goes in a view of its own, as `AnswerCommands` does, and reads one folder at most.
+- **Not in a body what only needs writing.** `Project.stored` is worked out by
+  `StoredProjectTracker`, away from SwiftUI's updates and at most every 250 ms.
+- **Accessibility costs once anything has read the app.** A throwaway SwiftUI app redrawing
+  60 times a second spent about 2.5% of its main thread's busy time on accessibility before
+  any accessibility client read it, and about 7% once one read it, still so 45 s later. In the
+  live sample it was about 6%. Cupertino, window managers and assistive apps all count as
+  clients. Drakar cannot turn it off without breaking them; fewer updates is the lever.
 
 ## What was tried and did not help
 
