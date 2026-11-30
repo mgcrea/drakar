@@ -122,6 +122,18 @@ export class MacRelay extends DurableObject {
     pair[1].serializeAttachment(attachment);
     this.touch(attachment);
     console.log(`open ${attachment.role}`);
+    // Each side starts a fresh channel when the other's socket opens (the handshake's hello
+    // comes from the Mac): the Mac hears of each phone, each phone of the Mac.
+    if (attachment.role === "device") {
+      this.sendToMac(control(parseID(attachment.id)!, { type: "online", peer: attachment.id }));
+    } else {
+      for (const socket of this.ctx.getWebSockets()) {
+        const other = socket.deserializeAttachment() as Attachment | null;
+        if (other?.role !== "device") continue;
+        pair[1].send(control(parseID(other.id)!, { type: "online", peer: other.id }));
+        socket.send(control(MAC, { type: "online", peer: toBase64URL(MAC) }));
+      }
+    }
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 

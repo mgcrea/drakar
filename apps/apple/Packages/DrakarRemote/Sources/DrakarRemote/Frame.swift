@@ -71,6 +71,9 @@ public enum Control: Equatable, Sendable {
   case limited(reason: String)
   /// From the relay to the Mac: a device paired through a claim and is connected.
   case claimed(device: RemoteID)
+  /// From the relay: `peer`'s socket opened. The Mac starts a fresh channel with that phone,
+  /// a phone expects the Mac's fresh hello.
+  case online(peer: RemoteID)
   /// A word this side does not know: ignored.
   case unknown(String)
 }
@@ -101,6 +104,7 @@ extension Control: Codable {
         })
     case "limited": self = .limited(reason: try c.decode(String.self, forKey: .reason))
     case "claimed": self = .claimed(device: try c.decode(RemoteID.self, forKey: .device))
+    case "online": self = .online(peer: try c.decode(RemoteID.self, forKey: .peer))
     default: self = .unknown(type)
     }
   }
@@ -131,6 +135,9 @@ extension Control: Codable {
     case .claimed(let device):
       try c.encode("claimed", forKey: .type)
       try c.encode(device, forKey: .device)
+    case .online(let peer):
+      try c.encode("online", forKey: .type)
+      try c.encode(peer, forKey: .peer)
     case .unknown(let type):
       try c.encode(type, forKey: .type)
     }

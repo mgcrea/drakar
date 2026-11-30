@@ -91,8 +91,10 @@ const pairedMac = async () => {
       "x-drakar-device-token": deviceToken,
     }),
   );
-  const claimed = controlBody(await mac.next());
-  expect(claimed).toEqual({ type: "claimed", device });
+  // The phone's socket opened (online), and it came through a claim (claimed).
+  const told = [controlBody(await mac.next()), controlBody(await mac.next())];
+  expect(told).toContainEqual({ type: "claimed", device });
+  expect(told).toContainEqual({ type: "online", peer: device });
   return { macID, macToken, mac, device, deviceBytes, deviceToken, phone };
 };
 
@@ -257,6 +259,17 @@ describe("routing", () => {
     const { mac, deviceBytes } = await pairedMac();
     mac.ws.send(encodeFrame({ kind: Kind.notify, peer: deviceBytes, body: new Uint8Array([1]) }));
     expect(controlBody(await mac.next()).type).toBe("limited");
+  });
+});
+
+describe("online", () => {
+  it("tells the Mac of a phone's socket, and a phone of the Mac's", async () => {
+    const { macID, macToken, mac, phone, device } = await pairedMac();
+    mac.ws.close(1000, "bye");
+    await settle();
+    const again = peer(await connect(`/v1/mac/${macID}`, macToken));
+    expect(controlBody(await again.next())).toEqual({ type: "online", peer: device });
+    expect(controlBody(await phone.next())).toEqual({ type: "online", peer: toBase64URL(MAC) });
   });
 });
 
