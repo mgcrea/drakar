@@ -115,5 +115,11 @@ certificate, named "Drakar Developer ID". Download it over `apps/apple/Drakar.pr
   again every second, so two Debug copies with the same file sync. Debug and Release share a
   bundle id, so a Debug copy reads and writes the installed Drakar's own settings: point it at a
   scratch user, not at the Mac you work on.
-- The signed build on two Macs on one iCloud account, the only check of the real store, its
-  notifications and the profile.
+- Whether a signed build launches with its profile, without starting a second Drakar beside
+  the one in use: `Drakar.app/Contents/MacOS/Drakar --relay --defaults-suite <an unused name>`.
+  The relay branches off before AppKit, finds the empty suite does not take sessions, prints
+  so and exits 64; the system validates the restricted entitlements at exec, so a profile it
+  rejects kills the process (137) before that line. Delete
+  `~/Library/Preferences/<name>.plist` after. Passed on the first signed build, 2026-11-28.
+- The signed build on two Macs on one iCloud account, the only check of the real store and
+  its notifications. Not done yet (2026-11-28).

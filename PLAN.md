@@ -212,11 +212,14 @@ The fourth Developer ID app in the fleet, after armada, bastion and cupertino. I
   windowed app with a Dock icon, menus and a real `Settings` scene. So the agent-app
   shape (`HostedWindow`, `DockPresence`, the popover) does not apply, and
   `survey.sh drakar` will say so; that is a difference, not drift.
-- **Not sandboxed, no entitlements file.** It spawns your `claude`, which runs your tools
+- **Not sandboxed, three entitlements.** It spawns your `claude`, which runs your tools
   over your files and reads your `~/.claude`; under App Sandbox every child inherits the
-  container and none of that works. Bastion's precedent: no `CODE_SIGN_ENTITLEMENTS` at
-  all, asserted by the audit (in the project, and with `--app` in every signature), rather
-  than an empty file. Hardened runtime on.
+  container and none of that works. Drakar shipped with none until settings sync
+  (2026-11-28); the app now carries exactly its identifier, its team and its iCloud
+  key-value store, from `apps/apple/Drakar.entitlements` applied by `make sign` alone, with
+  an embedded Developer ID profile; no `CODE_SIGN_ENTITLEMENTS` in the project, and the
+  session host carries none. The audit asserts that exact set (docs/icloud-sync.md).
+  Hardened runtime on.
 - **Out of the store for good.** Guideline 2.5.2 (executing code the app does not ship)
   and the sandbox both rule the Mac App Store out, which is why Zed, Cursor, VS Code and
   Nova are all distributed directly.
