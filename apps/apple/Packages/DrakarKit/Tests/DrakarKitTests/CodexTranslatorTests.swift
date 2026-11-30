@@ -344,5 +344,6 @@ struct CodexTranslatorTests {
     #expect(prompt.context == "a.swift")
     #expect(prompt.attachments.map(\.kind) == [.image, .text])
     #expect(prompt.attachments.last?.name == "notes.txt")
+    #expect(prompt.attachments.last?.text == "hi")
   }
 }

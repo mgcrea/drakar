@@ -137,6 +137,7 @@ struct AgyTranslatorTests {
     #expect(transcript.entries[0].kind == .prompt("First question"))
     #expect(transcript.entries[0].context == "a.swift:1")
     #expect(transcript.entries[0].attachments.map(\.name) == ["notes.txt"])
+    #expect(transcript.entries[0].attachments.map(\.text) == ["abc"])
     #expect(transcript.entries[1].kind == .text("First answer"))
     #expect(transcript.entries[2].kind == .prompt("Second question"))
     #expect(transcript.entries[3].kind == .text("Second answer"))

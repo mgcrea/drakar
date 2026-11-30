@@ -109,7 +109,7 @@ public struct Attachment: Codable, Sendable, Equatable, Identifiable {
           "type": .string("text"), "media_type": .string("text/plain"), "data": .string(text),
         ]),
       ]),
-      preview: AttachmentPreview(kind: .text, name: name, thumbnail: nil))
+      preview: AttachmentPreview(kind: .text, name: name, thumbnail: nil, text: text))
   }
 
   private static func isText(_ data: Data) -> Bool {
@@ -180,17 +180,33 @@ public struct Attachment: Codable, Sendable, Equatable, Identifiable {
 }
 
 /// What is shown of an attachment, in the composer and on its prompt: a small PNG of an
-/// image, a document's name.
+/// image, a document's name, and a text document's text to read it by.
 public struct AttachmentPreview: Codable, Sendable, Equatable, Hashable {
   public var kind: Attachment.Kind
   public var name: String?
   /// At most 256 pixels on the long edge; nil for a document.
   public var thumbnail: Data?
+  /// A text document's text, nil when the prompt it came back from did not keep it.
+  public var text: String?
 
-  public init(kind: Attachment.Kind, name: String?, thumbnail: Data?) {
+  public init(kind: Attachment.Kind, name: String?, thumbnail: Data?, text: String? = nil) {
     self.kind = kind
     self.name = name
     self.thumbnail = thumbnail
+    self.text = text
+  }
+
+  /// A text attachment as Codex and Antigravity get one, inline in a prompt's text
+  /// (`<attachment name="…">` then the text and `</attachment>`), or nil for other text.
+  public init?(inline text: String) {
+    let opening = "<attachment name=\""
+    guard text.hasPrefix(opening) else { return nil }
+    let rest = text.dropFirst(opening.count)
+    let name = rest.prefix { $0 != "\"" }
+    var body = rest.dropFirst(name.count)
+    body = body.drop { $0 != "\n" }.dropFirst()
+    if body.hasSuffix("\n</attachment>") { body = body.dropLast("\n</attachment>".count) }
+    self.init(kind: .text, name: String(name), thumbnail: nil, text: String(body))
   }
 
   /// A prompt's `image` or `document` block, as a transcript file keeps it.
@@ -204,7 +220,8 @@ public struct AttachmentPreview: Codable, Sendable, Equatable, Hashable {
     case "document":
       let isPDF = source?["media_type"]?.stringValue == "application/pdf"
       self.init(
-        kind: isPDF ? .pdf : .text, name: block["title"]?.stringValue, thumbnail: nil)
+        kind: isPDF ? .pdf : .text, name: block["title"]?.stringValue, thumbnail: nil,
+        text: isPDF ? nil : source?["data"]?.stringValue)
     default: return nil
     }
   }

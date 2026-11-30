@@ -216,9 +216,8 @@ public struct AgyTranslator: Sendable {
         let text = block["text"]?.stringValue ?? ""
         if let label = EditorSelection.label(context: text) {
           labels.append(label)
-        } else if text.hasPrefix("<attachment name=\"") {
-          let name = text.dropFirst("<attachment name=\"".count).prefix { $0 != "\"" }
-          attachments.append(AttachmentPreview(kind: .text, name: String(name), thumbnail: nil))
+        } else if let attachment = AttachmentPreview(inline: text) {
+          attachments.append(attachment)
         } else if !text.isEmpty {
           texts.append(text)
         }

@@ -133,6 +133,7 @@ struct AttachmentTests {
     let attachment = try Attachment.file(at: url)
     #expect(attachment.kind == .text)
     #expect(attachment.preview.name == "notes.txt")
+    #expect(attachment.preview.text == "The secret word is ptarmigan.")
     #expect(
       attachment.block
         == .object([
@@ -191,6 +192,16 @@ struct AttachmentTests {
       bare.json["message"]?["content"]?.arrayValue?.map { $0["type"]?.stringValue } == ["image"])
   }
 
+  /// Codex and Antigravity get a text file inline; its text comes back without the tags,
+  /// and other text is not an attachment.
+  @Test func anInlineAttachmentReadsBack() {
+    let preview = AttachmentPreview(
+      inline: "<attachment name=\"review.md\">\n# Verdict\n\nsound\n</attachment>")
+    #expect(preview?.name == "review.md")
+    #expect(preview?.text == "# Verdict\n\nsound")
+    #expect(AttachmentPreview(inline: "Look at this") == nil)
+  }
+
   /// The captured transcript line: an image, a text document, then the prompt.
   @Test func historyShowsAPromptsAttachments() throws {
     let transcript = Transcript.history(lines: try Fixture.historyWithAttachments.lines)
@@ -198,6 +209,7 @@ struct AttachmentTests {
     #expect(prompt.attachments.map(\.kind) == [.image, .text])
     #expect(prompt.attachments.first?.thumbnail != nil)
     #expect(prompt.attachments.last?.name == "notes.txt")
+    #expect(prompt.attachments.last?.text == "The secret word is ptarmigan.")
   }
 
   @Test func aLivePromptKeepsItsPreviews() throws {
