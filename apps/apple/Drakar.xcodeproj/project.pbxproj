@@ -18,6 +18,8 @@
 		A67751313FD68891A2295F85 /* SupportKitSettings in Frameworks */ = {isa = PBXBuildFile; productRef = 4FE77CC5D1BB07D94B933CEF /* SupportKitSettings */; };
 		94D48F1EBCF8BBE9AB5FB3FF /* DrakarKit in Frameworks */ = {isa = PBXBuildFile; productRef = F178B41C2C2E859D9D6CA057 /* DrakarKit */; };
 		5B78266CDE749C6924B00318 /* DrakarMCP in Frameworks */ = {isa = PBXBuildFile; productRef = AA2A0436CCC6549F07E5AFF0 /* DrakarMCP */; };
+		145F8515814BDB53DF7C16D3 /* DrakarRemote in Frameworks */ = {isa = PBXBuildFile; productRef = 42EAB795CAC6178592F6F5E5 /* DrakarRemote */; };
+		00CBC7D630B360E3A87CE9E0 /* DrakarRemote in Frameworks */ = {isa = PBXBuildFile; productRef = 47AB75ADF84BF864ADB10D56 /* DrakarRemote */; };
 		9DF4A1EA800A713D3CC3DECB /* MCPKit in Frameworks */ = {isa = PBXBuildFile; productRef = 59DFAC694ADF704DD1AD01D4 /* MCPKit */; };
 		3CF5BD10756EB1168E596033 /* MCPKitLoopback in Frameworks */ = {isa = PBXBuildFile; productRef = BD36209925E9D6874D97317F /* MCPKitLoopback */; };
 		3E7A506480F5BC25237028C0 /* MCPKitUI in Frameworks */ = {isa = PBXBuildFile; productRef = 875EF516850CB6A529011EF7 /* MCPKitUI */; };
@@ -108,6 +110,7 @@
 				64C74DC5A1E47ABDC1D6D619 /* SupportKitUI in Frameworks */,
 				C12D79D19C8932BB5DDA1C56 /* SupportKitSettings in Frameworks */,
 				5B78266CDE749C6924B00318 /* DrakarMCP in Frameworks */,
+				145F8515814BDB53DF7C16D3 /* DrakarRemote in Frameworks */,
 				9DF4A1EA800A713D3CC3DECB /* MCPKit in Frameworks */,
 				3CF5BD10756EB1168E596033 /* MCPKitLoopback in Frameworks */,
 				3E7A506480F5BC25237028C0 /* MCPKitUI in Frameworks */,
@@ -127,6 +130,7 @@
 				DD5BC15626DF390ABC899053 /* SupportKitUI in Frameworks */,
 				A67751313FD68891A2295F85 /* SupportKitSettings in Frameworks */,
 				027B04455585F9150E0CF816 /* DrakarMCP in Frameworks */,
+				00CBC7D630B360E3A87CE9E0 /* DrakarRemote in Frameworks */,
 				9FF49684F0D32CD825334569 /* MCPKit in Frameworks */,
 				9A2A8571220B1AE16A73E9D0 /* SupportKitTestHost in Frameworks */,
 			);
@@ -201,6 +205,7 @@
 				24E6378434F4CE00BE121D77 /* SupportKitUI */,
 				20A2A3B33FD206E5D7B00920 /* SupportKitSettings */,
 				AA2A0436CCC6549F07E5AFF0 /* DrakarMCP */,
+				42EAB795CAC6178592F6F5E5 /* DrakarRemote */,
 				59DFAC694ADF704DD1AD01D4 /* MCPKit */,
 				BD36209925E9D6874D97317F /* MCPKitLoopback */,
 				875EF516850CB6A529011EF7 /* MCPKitUI */,
@@ -234,6 +239,7 @@
 				B334DF48ECFE129A1A02AE0D /* SupportKitUI */,
 				4FE77CC5D1BB07D94B933CEF /* SupportKitSettings */,
 				721AABF622D18594BB653D7B /* DrakarMCP */,
+				47AB75ADF84BF864ADB10D56 /* DrakarRemote */,
 				A8F8FA0C1633ECA5C4F7AE61 /* MCPKit */,
 				D228C0D57AB4623CEBFC8AC0 /* SupportKitTestHost */,
 			);
@@ -299,6 +305,7 @@
 				BF91AAA2345F1653B274ABF8 /* XCLocalSwiftPackageReference "Packages/DrakarKit" */,
 				DDA411622527A1114A78C853 /* XCRemoteSwiftPackageReference "swift-support-kit" */,
 				E7FA8B692D030A1310CC916A /* XCLocalSwiftPackageReference "Packages/DrakarMCP" */,
+				FBA44AC7B617D0ED63E781B7 /* XCLocalSwiftPackageReference "Packages/DrakarRemote" */,
 				3ED43B2421854EB5C52BFD70 /* XCRemoteSwiftPackageReference "swift-mcp-kit" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -710,6 +717,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/DrakarMCP;
 		};
+		FBA44AC7B617D0ED63E781B7 /* XCLocalSwiftPackageReference "Packages/DrakarRemote" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/DrakarRemote;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -790,6 +801,14 @@
 		AA2A0436CCC6549F07E5AFF0 /* DrakarMCP */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = DrakarMCP;
+		};
+		42EAB795CAC6178592F6F5E5 /* DrakarRemote */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DrakarRemote;
+		};
+		47AB75ADF84BF864ADB10D56 /* DrakarRemote */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DrakarRemote;
 		};
 		59DFAC694ADF704DD1AD01D4 /* MCPKit */ = {
 			isa = XCSwiftPackageProductDependency;

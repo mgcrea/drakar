@@ -1,0 +1,478 @@
+import CryptoKit
+import DrakarKit
+import DrakarMCP
+import DrakarRemote
+import Foundation
+import os
+
+/// Drakar for iPhone on the Mac (spec §5.2): pairs phones through the relay, keeps one end
+/// to end channel per phone, and answers what they ask from the same `SessionSource` the MCP
+/// server reads, so the phone sees what an agent sees. Phase 1 reads only.
+@MainActor @Observable final class RemoteLink {
+  static let shared = RemoteLink(source: SessionMCPSource())
+
+  enum Status: Equatable {
+    /// No phone is paired and none is being paired: no connection at all.
+    case off
+    case connecting
+    case connected
+    case waiting(String)
+  }
+
+  /// A pairing shown as a QR code until it is used or `expires`.
+  struct Pairing: Equatable {
+    var code: PairingCode
+    var expires: Date
+  }
+
+  private(set) var status = Status.off
+  private(set) var devices: [PairedDevice] = []
+  private(set) var pairing: Pairing?
+  /// The phones whose channel is open now.
+  private(set) var connected: Set<RemoteID> = []
+  /// The last thing that went wrong, for the pane.
+  private(set) var problem: String?
+
+  @ObservationIgnored let store: RemoteStore
+  @ObservationIgnored let source: any SessionSource
+  @ObservationIgnored let defaults: UserDefaults
+  /// How the relay is reached; tests give a stand-in.
+  @ObservationIgnored var makeTransport: (RemoteIdentity, String) -> RelayTransport = {
+    RelayConnection(host: $1, macID: $0.macID, token: $0.token)
+  }
+  @ObservationIgnored private var transport: RelayTransport?
+  @ObservationIgnored private var identity: RemoteIdentity?
+  @ObservationIgnored private var peers: [RemoteID: Peer] = [:]
+  @ObservationIgnored private var pairingExpiry: Task<Void, Never>?
+
+  static let pairingLifetime: TimeInterval = 10 * 60
+  static let relayHostKey = "drakar.remote.relayHost"
+  static let defaultRelayHost = "relay.drakar.mgcrea.io"
+  private static let log = Logger(subsystem: "io.mgcrea.Drakar", category: "Remote")
+
+  init(
+    source: any SessionSource, store: RemoteStore = .shared, defaults: UserDefaults = .standard
+  ) {
+    self.source = source
+    self.store = store
+    self.defaults = defaults
+    devices = store.devices()
+  }
+
+  var relayHost: String {
+    get {
+      defaults.string(forKey: Self.relayHostKey).flatMap { $0.isEmpty ? nil : $0 }
+        ?? Self.defaultRelayHost
+    }
+    set {
+      defaults.set(newValue == Self.defaultRelayHost ? nil : newValue, forKey: Self.relayHostKey)
+    }
+  }
+
+  // MARK: - Starting and stopping
+
+  /// At launch: connects when a phone is paired, never otherwise (spec §9).
+  func startIfPaired() {
+    devices = store.devices()
+    if !devices.isEmpty { connect() }
+  }
+
+  private func connect() {
+    guard transport == nil else { return }
+    do {
+      let identity = try store.identity()
+      self.identity = identity
+      let transport = makeTransport(identity, relayHost)
+      transport.onFrame = { [weak self] in self?.received($0) }
+      transport.onStatus = { [weak self] in self?.relayStatus($0) }
+      self.transport = transport
+      status = .connecting
+      transport.start()
+    } catch {
+      problem = error.localizedDescription
+    }
+  }
+
+  /// Nothing paired and nothing pairing: the connection goes.
+  private func disconnectIfIdle() {
+    guard devices.isEmpty, pairing == nil else { return }
+    for id in Array(peers.keys) { dropPeer(id) }
+    transport?.stop()
+    transport = nil
+    status = .off
+  }
+
+  private func relayStatus(_ relay: RelayStatus) {
+    switch relay {
+    case .connecting: status = .connecting
+    case .connected:
+      status = .connected
+      problem = nil
+      if let pairing { expect(pairing) }
+    case .waiting(let reason, _):
+      status = .waiting(reason)
+      for id in Array(peers.keys) { dropPeer(id) }
+    }
+  }
+
+  // MARK: - Pairing
+
+  /// Shows a QR code good for ten minutes; connects for it.
+  func beginPairing() {
+    connect()
+    guard let identity else { return }
+    let code = PairingCode(
+      relayHost: relayHost, macID: identity.macID, macPublicKey: identity.privateKey.publicKey)
+    let pairing = Pairing(code: code, expires: Date().addingTimeInterval(Self.pairingLifetime))
+    self.pairing = pairing
+    if status == .connected { expect(pairing) }
+    pairingExpiry?.cancel()
+    pairingExpiry = Task<Void, Never> { [weak self] in
+      try? await Task.sleep(for: .seconds(Self.pairingLifetime))
+      guard !Task.isCancelled, self?.pairing == pairing else { return }
+      self?.cancelPairing()
+    }
+  }
+
+  func cancelPairing() {
+    pairing = nil
+    pairingExpiry?.cancel()
+    disconnectIfIdle()
+  }
+
+  private func expect(_ pairing: Pairing) {
+    sendControl(.expect(claimHash: pairing.code.claimHash, expires: pairing.expires))
+  }
+
+  /// A phone's sealed request under the pairing's key: kept, answered, and its channel opened.
+  private func paired(_ sealed: Data, from device: RemoteID) {
+    guard let pairing, let identity else { return }
+    guard
+      let request = try? PairingSeal.open(
+        PairRequest.self, from: sealed, with: pairing.code.pairKey, mac: identity.macID,
+        device: device),
+      request.deviceID == device, request.publicKey != nil
+    else {
+      Self.log.notice("a pairing request did not open")
+      return
+    }
+    let name = String(request.name.prefix(80))
+    devices.removeAll { $0.id == device }
+    devices.append(
+      PairedDevice(id: device, publicKey: request.devicePublicKey, name: name, paired: Date()))
+    save()
+    self.pairing = nil
+    pairingExpiry?.cancel()
+    Self.log.notice("paired a phone")
+    if let answer = try? PairingSeal.seal(
+      PairAccepted(macName: ThisMac.name), with: pairing.code.pairKey, mac: identity.macID,
+      device: device)
+    {
+      transport?.send(Frame(kind: .data, peer: device, body: answer))
+    }
+    startPeer(device)
+  }
+
+  /// Forgets `device` here and at the relay, which closes its socket.
+  func revoke(_ device: RemoteID) {
+    sendControl(.revoke(device: device))
+    dropPeer(device)
+    devices.removeAll { $0.id == device }
+    save()
+    disconnectIfIdle()
+  }
+
+  /// Every phone forgotten, and this Mac's identity with them.
+  func forgetAll() {
+    for device in devices { sendControl(.revoke(device: device.id)) }
+    for id in Array(peers.keys) { dropPeer(id) }
+    devices = []
+    save()
+    pairing = nil
+    transport?.stop()
+    transport = nil
+    status = .off
+    store.forgetIdentity()
+    identity = nil
+  }
+
+  private func save() {
+    do {
+      try store.save(devices)
+    } catch {
+      problem = error.localizedDescription
+    }
+  }
+
+  // MARK: - Frames
+
+  private func received(_ frame: Frame) {
+    switch frame.kind {
+    case .control:
+      guard let control = try? JSONDecoder().decode(Control.self, from: frame.body) else { return }
+      switch control {
+      case .online(let peer) where devices.contains(where: { $0.id == peer }):
+        startPeer(peer)
+      case .offline(let peer, _):
+        dropPeer(peer)
+      case .limited(let reason):
+        Self.log.notice("relay: \(reason, privacy: .public)")
+      default:
+        break
+      }
+    case .data:
+      if let peer = peers[frame.peer] {
+        peer.received(frame.body)
+      } else if pairing != nil, !devices.contains(where: { $0.id == frame.peer }) {
+        paired(frame.body, from: frame.peer)
+      }
+    case .notify:
+      break
+    }
+  }
+
+  private func sendControl(_ control: Control) {
+    guard let body = try? JSONEncoder().encode(control) else { return }
+    transport?.send(Frame(kind: .control, peer: .mac, body: body))
+  }
+
+  // MARK: - Peers
+
+  /// A fresh channel with `device`, opened by this Mac's hello.
+  private func startPeer(_ device: RemoteID) {
+    dropPeer(device)
+    guard let identity, let paired = devices.first(where: { $0.id == device }),
+      let key = paired.key,
+      let channel = try? Channel.mac(
+        identity.privateKey, macID: identity.macID, device: device, devicePublicKey: key)
+    else { return }
+    let hello = Hello(
+      appVersion: Self.appVersion, macName: ThisMac.name, agentColors: Self.agentColors)
+    let peer = Peer(device: device, channel: channel, hello: hello, link: self)
+    peers[device] = peer
+    peer.send(.hello(hello))
+  }
+
+  private func dropPeer(_ device: RemoteID) {
+    peers.removeValue(forKey: device)?.close()
+    connected.remove(device)
+  }
+
+  fileprivate func send(_ body: Data, to device: RemoteID) {
+    transport?.send(Frame(kind: .data, peer: device, body: body))
+  }
+
+  fileprivate func opened(_ device: RemoteID) {
+    connected.insert(device)
+    Self.log.notice("a phone's channel opened")
+  }
+
+  fileprivate func failed(_ device: RemoteID, _ error: Error) {
+    Self.log.notice("a phone's channel closed: \(String(describing: error), privacy: .public)")
+    dropPeer(device)
+  }
+
+  fileprivate func unpaired(_ device: RemoteID) {
+    revoke(device)
+  }
+
+  static var appVersion: String {
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+  }
+
+  static var agentColors: [String: String] {
+    var colors: [String: String] = [:]
+    for agent in AgentKind.allCases {
+      if let value = UserDefaults.standard.string(forKey: PreferenceKey.agentColor(agent)),
+        !value.isEmpty
+      {
+        colors[agent.rawValue] = value
+      }
+    }
+    return colors
+  }
+}
+
+/// One phone's open channel: its handshake, its requests, what it follows, and the events it
+/// is sent.
+@MainActor private final class Peer {
+  let device: RemoteID
+  private var channel: Channel
+  private var handshake: Handshake
+  private weak var link: RemoteLink?
+  private var events: Task<Void, Never>?
+  private var follows: [String: Task<Void, Never>] = [:]
+  private var followed: [String: [Item]] = [:]
+  private var closed = false
+
+  /// The most items one event carries, encoded: well under a frame's 1 MiB.
+  static let eventBudget = 512 * 1024
+  static let firstPage = 60
+
+  init(device: RemoteID, channel: Channel, hello: Hello, link: RemoteLink) {
+    self.device = device
+    self.channel = channel
+    handshake = Handshake(role: .mac, hello: hello)
+    self.link = link
+  }
+
+  func close() {
+    closed = true
+    events?.cancel()
+    for task in follows.values { task.cancel() }
+    follows = [:]
+  }
+
+  func send(_ message: Message) {
+    guard !closed, let link else { return }
+    do {
+      link.send(try channel.seal(message), to: device)
+    } catch {
+      link.failed(device, error)
+    }
+  }
+
+  func received(_ sealed: Data) {
+    guard !closed, let link else { return }
+    do {
+      let message = try channel.open(sealed)
+      let wasOpen = handshake.isOpen
+      let (replies, deliver) = try handshake.accept(message)
+      for reply in replies { send(reply) }
+      if !wasOpen, handshake.isOpen {
+        link.opened(device)
+        startEvents()
+      }
+      if deliver, case .request(let request) = message { handle(request) }
+    } catch let failure as Handshake.Failure {
+      if case .incompatible(let sentence) = failure { send(.goodbye(reason: sentence)) }
+      link.failed(device, failure)
+    } catch {
+      link.failed(device, error)
+    }
+  }
+
+  // MARK: - Requests
+
+  private func handle(_ request: Request) {
+    guard let link else { return }
+    let source = link.source
+    let respond: (ResponseResult) -> Void = { [weak self] result in
+      self?.send(.response(Response(id: request.id, result: result)))
+    }
+    switch request.body {
+    case .sessions(let includeEnded):
+      Task<Void, Never> {
+        let rows = await source.sessions(includeEnded: includeEnded, endedLimit: 50)
+        respond(.sessions(rows.map(RemoteMapping.session)))
+      }
+    case .attention:
+      Task<Void, Never> {
+        let items = await source.attention(includeBackground: true)
+        respond(.attention(items.map(RemoteMapping.attention)))
+      }
+    case .projects:
+      Task<Void, Never> {
+        async let projects = source.projects()
+        async let runner = source.runner()
+        let (rows, status) = await (projects, runner)
+        respond(
+          .projects(
+            rows.map { WireProject(folder: $0.folder, runner: $0.runner, isOpen: $0.isOpen) },
+            runner: status.map { WireRunner(name: $0.name, isConnected: $0.isConnected) }))
+      }
+    case .follow(let sessionID, let last):
+      follow(sessionID, last: last, respond: respond)
+    case .earlier(let sessionID, let before, let count):
+      guard let items = followed[sessionID] else {
+        return respond(.refused(String(localized: "Open that session first.")))
+      }
+      respond(.page(Page.ending(before: before, count: count, of: items)))
+    case .unfollow(let sessionID):
+      follows.removeValue(forKey: sessionID)?.cancel()
+      followed[sessionID] = nil
+      respond(.ok)
+    case .unpair:
+      respond(.ok)
+      link.unpaired(device)
+    case .unknown:
+      respond(.refused(String(localized: "This Drakar on the Mac can't do that yet: update it.")))
+    }
+  }
+
+  private func follow(_ id: String, last: Int, respond: @escaping (ResponseResult) -> Void) {
+    follows[id]?.cancel()
+    guard let source = link?.source else { return }
+    let count = min(max(last, 1), 500)
+    follows[id] = Task<Void, Never> { [weak self] in
+      var answered = false
+      do {
+        for try await transcript in source.follow(id) {
+          guard let self, !Task.isCancelled else { return }
+          let items = RemoteMapping.items(of: transcript)
+          if !answered {
+            answered = true
+            respond(.page(Page.ending(count: count, of: items, isRunning: transcript.isRunning)))
+          } else {
+            self.sendChanges(
+              id, from: self.followed[id] ?? [], to: items, running: transcript.isRunning)
+          }
+          self.followed[id] = items
+        }
+      } catch {
+        if !answered { respond(.refused(error.localizedDescription)) }
+      }
+    }
+  }
+
+  /// The items that moved, in events each under `eventBudget`.
+  private func sendChanges(_ id: String, from old: [Item], to new: [Item], running: Bool) {
+    let (upserted, removed) = RemoteMapping.changes(from: old, to: new)
+    guard !upserted.isEmpty || !removed.isEmpty else { return }
+    var batch: [Item] = []
+    var weight = 0
+    for item in upserted {
+      let size = (try? JSONEncoder.wire.encode(item).count) ?? 0
+      if !batch.isEmpty, weight + size > Self.eventBudget {
+        send(.event(.items(sessionID: id, upserted: batch, removed: [], isRunning: running)))
+        batch = []
+        weight = 0
+      }
+      batch.append(item)
+      weight += size
+    }
+    send(.event(.items(sessionID: id, upserted: batch, removed: removed, isRunning: running)))
+  }
+
+  // MARK: - Events
+
+  private func startEvents() {
+    guard let source = link?.source else { return }
+    events?.cancel()
+    events = Task<Void, Never> { [weak self] in
+      var lastSessions: [WireSession]?
+      var lastAttention: [WireAttention]?
+      var lastRefusal: String??
+      // A look now, then at each change, and every 30 s for a host's background sessions,
+      // which nothing observes.
+      let ticks = Tools.ticks(
+        on: source.changes(), every: .seconds(30),
+        until: ContinuousClock().now.advanced(by: .seconds(366 * 86_400)))
+      var iterator = ticks.makeAsyncIterator()
+      repeat {
+        guard let self, !Task.isCancelled else { return }
+        let sessions = await source.sessions(includeEnded: false, endedLimit: 0).map(
+          RemoteMapping.session)
+        let attention = await source.attention(includeBackground: true).map(
+          RemoteMapping.attention)
+        let refusal = await source.workRefusal()
+        if sessions != lastSessions { self.send(.event(.sessionsChanged(sessions))) }
+        if attention != lastAttention { self.send(.event(.attentionChanged(attention))) }
+        if lastRefusal.map({ $0 != refusal }) ?? true {
+          self.send(.event(.licence(refusal: refusal)))
+        }
+        (lastSessions, lastAttention, lastRefusal) = (sessions, attention, .some(refusal))
+      } while await iterator.next() != nil
+    }
+  }
+}

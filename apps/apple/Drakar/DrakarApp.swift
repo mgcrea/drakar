@@ -413,6 +413,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       UpdateController.shared.startIfConsented()
       // A test's sessions take no assertion, and mark nothing with a test's host.
       KeepAwake.shared.start()
+      // Drakar for iPhone: connects to the relay only when a phone is paired (spec §9).
+      RemoteLink.shared.startIfPaired()
       // Settings from iCloud, when sync was left on; never from a test run, whose host runs
       // under the app's bundle id and would sync the owner's own settings.
       SettingsSync.shared.start()

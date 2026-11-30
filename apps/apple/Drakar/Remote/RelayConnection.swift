@@ -1,0 +1,172 @@
+import AppKit
+import DrakarRemote
+import Foundation
+import Network
+
+/// How `RemoteLink` reaches the relay: the real socket, or a test's stand-in.
+@MainActor protocol RelayTransport: AnyObject {
+  var onFrame: ((Frame) -> Void)? { get set }
+  var onStatus: ((RelayStatus) -> Void)? { get set }
+  func start()
+  func stop()
+  func send(_ frame: Frame)
+}
+
+enum RelayStatus: Equatable, Sendable {
+  case connecting
+  case connected
+  /// Lost or refused; the next try in `retryIn`.
+  case waiting(reason: String, retryIn: Duration)
+}
+
+/// Drakar's one connection to its relay (spec §5.2, §9), and the only network code outside
+/// the CLI version check: one WebSocket, to the host Settings › iPhone names, made only while
+/// a phone is paired or being paired. `scripts/audit-network.sh` holds it to that.
+@MainActor final class RelayConnection: RelayTransport {
+  var onFrame: ((Frame) -> Void)?
+  var onStatus: ((RelayStatus) -> Void)?
+
+  private let request: URLRequest
+  private let session = URLSession(configuration: .ephemeral)
+  private var task: URLSessionWebSocketTask?
+  /// Each connection's number: what a callback from an older one is told apart by.
+  private var generation = 0
+  private var backoff = Duration.seconds(1)
+  private var retry: Task<Void, Never>?
+  private var pings: Task<Void, Never>?
+  private let path = NWPathMonitor()
+  private var wake: NSObjectProtocol?
+  private var running = false
+
+  static let maximumBackoff = Duration.seconds(60)
+  static let pingInterval = Duration.seconds(30)
+
+  init(host: String, macID: RemoteID, token: String) {
+    var request = URLRequest(url: URL(string: "wss://\(host)/v1/mac/\(macID)")!)
+    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    request.timeoutInterval = 20
+    self.request = request
+  }
+
+  func start() {
+    guard !running else { return }
+    running = true
+    path.pathUpdateHandler = { [weak self] _ in
+      Task { @MainActor in self?.retryNow() }
+    }
+    path.start(queue: .main)
+    wake = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.retryNow() }
+    }
+    connect()
+  }
+
+  func stop() {
+    running = false
+    generation += 1
+    retry?.cancel()
+    pings?.cancel()
+    task?.cancel(with: .goingAway, reason: nil)
+    task = nil
+    path.cancel()
+    if let wake { NSWorkspace.shared.notificationCenter.removeObserver(wake) }
+    wake = nil
+  }
+
+  func send(_ frame: Frame) {
+    guard let task, let data = try? frame.encoded() else { return }
+    let generation = generation
+    task.send(.data(data)) { [weak self] error in
+      guard let error else { return }
+      Task { @MainActor in self?.lost(generation, error.localizedDescription) }
+    }
+  }
+
+  private func connect() {
+    generation += 1
+    let generation = generation
+    onStatus?(.connecting)
+    let task = session.webSocketTask(with: request)
+    task.maximumMessageSize = Frame.maximumSize
+    self.task = task
+    task.resume()
+    // The first ping's answer is the connection's proof.
+    task.sendPing { [weak self] error in
+      Task { @MainActor in
+        guard let self, generation == self.generation else { return }
+        if let error { return self.lost(generation, error.localizedDescription) }
+        self.backoff = .seconds(1)
+        self.onStatus?(.connected)
+        self.receive(generation)
+        self.keepAlive(generation)
+      }
+    }
+  }
+
+  private func receive(_ generation: Int) {
+    task?.receive { [weak self] result in
+      Task { @MainActor in
+        guard let self, generation == self.generation else { return }
+        switch result {
+        case .success(.data(let data)):
+          if let frame = try? Frame(decoding: data) { self.onFrame?(frame) }
+        case .success:
+          break
+        case .failure(let error):
+          return self.lost(generation, error.localizedDescription)
+        }
+        self.receive(generation)
+      }
+    }
+  }
+
+  private func keepAlive(_ generation: Int) {
+    pings?.cancel()
+    pings = Task<Void, Never> { [weak self] in
+      while !Task.isCancelled {
+        try? await Task.sleep(for: Self.pingInterval)
+        guard let self, generation == self.generation, let task = self.task else { return }
+        task.sendPing { error in
+          guard let error else { return }
+          Task { @MainActor in self.lost(generation, error.localizedDescription) }
+        }
+      }
+    }
+  }
+
+  private func lost(_ generation: Int, _ reason: String) {
+    guard running, generation == self.generation else { return }
+    self.generation += 1
+    pings?.cancel()
+    task?.cancel(with: .goingAway, reason: nil)
+    task = nil
+    let delay = backoff
+    backoff = min(backoff * 2, Self.maximumBackoff)
+    onStatus?(.waiting(reason: reason, retryIn: delay))
+    retry?.cancel()
+    retry = Task<Void, Never> { [weak self] in
+      try? await Task.sleep(for: delay)
+      guard !Task.isCancelled else { return }
+      self?.connect()
+    }
+  }
+
+  /// A wake or a new network path: try at once rather than wait out the backoff, and check
+  /// a connection that looks up.
+  private func retryNow() {
+    guard running else { return }
+    if task == nil {
+      retry?.cancel()
+      backoff = .seconds(1)
+      connect()
+    } else {
+      let generation = generation
+      task?.sendPing { [weak self] error in
+        guard let error else { return }
+        Task { @MainActor in self?.lost(generation, error.localizedDescription) }
+      }
+    }
+  }
+}

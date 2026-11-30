@@ -347,7 +347,7 @@ public enum Tools {
   /// `interval` in case the source missed one, and once at `deadline`, after which the
   /// stream ends. It ends early when the caller is cancelled. One reader of `changes` for the
   /// whole wait: cancelling a reader ends a source's stream for good.
-  static func ticks(
+  public static func ticks(
     on changes: AsyncStream<SourceChange>, every interval: Duration,
     until deadline: ContinuousClock.Instant
   ) -> AsyncStream<Void> {

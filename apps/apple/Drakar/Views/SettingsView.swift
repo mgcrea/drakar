@@ -34,6 +34,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
   case terminal
   case runner
   case mcp
+  case iphone
   case whatsNew
   case updates
   case about
@@ -49,6 +50,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
     case .attention: "Attention"
     case .runner: "Runner"
     case .mcp: "MCP Server"
+    case .iphone: "iPhone"
     case .updates: "Updates"
     case .licence: "Licence"
     case .whatsNew: "What's New"
@@ -66,6 +68,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
     case .attention: "bell.badge"
     case .runner: "desktopcomputer.and.macbook"
     case .mcp: "point.3.connected.trianglepath.dotted"
+    case .iphone: "iphone"
     case .updates: "arrow.triangle.2.circlepath"
     case .licence: "key"
     case .whatsNew: "sparkles"
@@ -75,7 +78,8 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
 
   var group: SettingsPaneGroup {
     switch self {
-    case .general, .agents, .shortcuts, .attention, .appearance, .terminal, .runner, .mcp:
+    case .general, .agents, .shortcuts, .attention, .appearance, .terminal, .runner, .mcp,
+      .iphone:
       .configuration
     case .whatsNew, .updates, .about: .information
     case .licence: .entitlement
@@ -510,6 +514,7 @@ struct SettingsView: View {
       case .terminal: TerminalSettingsPane()
       case .runner: RunnerSettingsPane()
       case .mcp: MCPSettingsPane()
+      case .iphone: PhoneSettingsPane()
       case .updates: UpdatesPane()
       case .licence: LicensePane()
       case .whatsNew: WhatsNewPane()
