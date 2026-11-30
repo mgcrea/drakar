@@ -319,6 +319,13 @@ struct SessionFooter: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.orange.opacity(0.12), in: .rect(cornerRadius: 10))
       }
+      // Open on Mac, from here or the menu: its progress and its refusal.
+      if model.inFlight.contains("\(sessionID)/open") {
+        ProgressView().frame(maxWidth: .infinity, alignment: .leading)
+      }
+      if let refusal = model.refusals["\(sessionID)/open"] {
+        Text(refusal).font(.footnote).foregroundStyle(.red)
+      }
       if let session {
         if let reason = Self.noComposer(session) {
           Text(reason).font(.footnote).foregroundStyle(.secondary)

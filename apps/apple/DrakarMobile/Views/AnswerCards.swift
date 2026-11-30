@@ -363,9 +363,11 @@ struct FieldControl: View {
   var body: some View {
     switch field.kind {
     case .text, .number, .integer, .unknown:
+      let numeric = field.kind == .number || field.kind == .integer
       let text = Binding(
         get: { if case .text(let text)? = value { text } else { "" } },
-        set: { value = .text($0) })
+        // A comma-decimal keyboard types "1,5": the Mac reads numbers with a point.
+        set: { value = .text(numeric ? $0.replacingOccurrences(of: ",", with: ".") : $0) })
       Group {
         if field.isSecret {
           SecureField(field.title, text: text)
@@ -373,9 +375,8 @@ struct FieldControl: View {
           TextField(field.title, text: text)
         }
       }
-      .keyboardType(
-        field.kind == .number ? .decimalPad : field.kind == .integer ? .numberPad : .default
-      )
+      // With a minus sign, which the number pads lack.
+      .keyboardType(numeric ? .numbersAndPunctuation : .default)
       .textInputAutocapitalization(.never)
       .autocorrectionDisabled()
     case .flag:
@@ -438,6 +439,8 @@ struct ReplyField: View {
       }
       .labelStyle(.iconOnly)
       .font(.title2)
+      // In a List row, only the button sends, not a tap beside the field.
+      .buttonStyle(.borderless)
       .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
   }

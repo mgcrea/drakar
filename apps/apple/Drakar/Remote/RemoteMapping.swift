@@ -33,6 +33,36 @@ nonisolated enum RemoteMapping {
       pending: item.pending.map(pending))
   }
 
+  /// The Inbox as one message carries it: each item's request whole, cut to fit `budget`
+  /// bytes. Past it, the diffs go first, then the plans' text (the plan says where it is).
+  static func attention(_ items: [AttentionItem], budget: Int) -> [WireAttention] {
+    var list = items.map(attention)
+    func size() -> Int { (try? JSONEncoder.wire.encode(list).count) ?? 0 }
+    guard size() > budget else { return list }
+    for index in list.indices.reversed() {
+      guard case .permission(var permission)? = list[index].pending, permission.diff != nil else {
+        continue
+      }
+      permission.diffLinesLeft = (permission.diffLinesLeft ?? 0) + (permission.diff?.count ?? 0)
+      permission.diff = nil
+      list[index].pending = .permission(permission)
+      if size() <= budget { return list }
+    }
+    for index in list.indices.reversed() {
+      guard case .permission(var permission)? = list[index].pending, permission.plan != nil else {
+        continue
+      }
+      permission.plan = String(
+        localized: "This plan is too long to send with the others: read it on your Mac.")
+      list[index].pending = .permission(permission)
+      if size() <= budget { return list }
+    }
+    return list
+  }
+
+  /// A plan's text in an Inbox item: enough to read and approve, not a whole document.
+  static let planLimit = 16 * 1024
+
   // MARK: - Pending requests
 
   /// A pending request whole enough for the phone to answer it, from what MCP's
@@ -58,7 +88,13 @@ nonisolated enum RemoteMapping {
           WirePermission.Suggestion(id: $0.id, label: PermissionSheet.title($0, for: request))
         },
         isPlan: request.isPlan, isFolderTrust: request.isFolderTrust)
-      if request.isPlan { permission.plan = PlanApproval.plan(request.input).map(cut) }
+      if request.isPlan {
+        permission.plan = PlanApproval.plan(request.input).map { plan in
+          plan.utf8.count > planLimit
+            ? utf8Prefix(plan, planLimit - 64) + "\n\n… the rest of the plan is on your Mac."
+            : plan
+        }
+      }
       if case .fileChange(let path, let edits) = request.kind {
         (permission.diff, permission.diffLinesLeft) = diff(path: path, edits: edits)
         if permission.target == nil { permission.target = path }

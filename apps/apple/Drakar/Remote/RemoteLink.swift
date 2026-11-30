@@ -401,23 +401,30 @@ import os
   /// What a frame may carry once sealed, with room for the header and HPKE's overhead.
   static let plaintextBudget = Frame.maximumSize - 4096
 
-  func send(_ message: Message) {
-    guard !closed, let link else { return }
+  /// Whether it left: false for a message too big to send, which is dropped, or a frame the
+  /// socket refused.
+  @discardableResult func send(_ message: Message) -> Bool {
+    guard !closed, let link else { return false }
     do {
       // Weighed before sealing: a message sealed and then dropped leaves the phone's channel
       // a frame behind, and every later one would fail.
       var message = message
       if try JSONEncoder.wire.encode(message).count > Self.plaintextBudget {
-        guard case .response(let response) = message else { return }
+        guard case .response(let response) = message else { return false }
         message = .response(
           Response(
             id: response.id,
             result: .refused(String(localized: "That's too big to send to the phone."))))
       }
       let sealed = try channel.seal(message)
-      if !link.send(sealed, to: device) { link.restartPeer(device) }
+      guard link.send(sealed, to: device) else {
+        link.restartPeer(device)
+        return false
+      }
+      return true
     } catch {
       link.failed(device, error)
+      return false
     }
   }
 
@@ -458,7 +465,7 @@ import os
     case .attention:
       Task<Void, Never> {
         let items = await source.attention(includeBackground: true)
-        respond(.attention(items.map(RemoteMapping.attention)))
+        respond(.attention(RemoteMapping.attention(items, budget: Self.eventBudget)))
       }
     case .projects:
       Task<Void, Never> {
@@ -665,15 +672,20 @@ import os
         guard let self, !Task.isCancelled else { return }
         let sessions = await source.sessions(includeEnded: false, endedLimit: 0).map(
           RemoteMapping.session)
-        let attention = await source.attention(includeBackground: true).map(
-          RemoteMapping.attention)
+        let attention = RemoteMapping.attention(
+          await source.attention(includeBackground: true), budget: Self.eventBudget)
         let refusal = await source.workRefusal()
-        if sessions != lastSessions { self.send(.event(.sessionsChanged(sessions))) }
-        if attention != lastAttention { self.send(.event(.attentionChanged(attention))) }
-        if lastRefusal.map({ $0 != refusal }) ?? true {
-          self.send(.event(.licence(refusal: refusal)))
+        // Remembered only once it left, so a list that could not go is tried again.
+        if sessions != lastSessions, self.send(.event(.sessionsChanged(sessions))) {
+          lastSessions = sessions
         }
-        (lastSessions, lastAttention, lastRefusal) = (sessions, attention, .some(refusal))
+        if attention != lastAttention, self.send(.event(.attentionChanged(attention))) {
+          lastAttention = attention
+        }
+        if lastRefusal.map({ $0 != refusal }) ?? true, self.send(.event(.licence(refusal: refusal)))
+        {
+          lastRefusal = .some(refusal)
+        }
       } while await iterator.next() != nil
     }
   }

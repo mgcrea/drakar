@@ -13,8 +13,10 @@ struct NewSessionView: View {
   @State private var runner: WireRunner?
   @State private var loaded = false
   @State private var folder = ""
-  @State private var agent = WireAgent.claude
-  @State private var mode = WireStart.Mode.ask
+  /// Nil: what Drakar's Settings pick, and the project's own mode, as the Mac's New Session.
+  @State private var agent: WireAgent?
+  @State private var mode: WireStart.Mode?
+  @State private var cancelled = false
   @State private var prompt = ""
 
   private static let key = "new-session"
@@ -34,7 +36,7 @@ struct NewSessionView: View {
             Text("Open a project in Drakar on your Mac first.").foregroundStyle(.secondary)
           } else {
             Picker("Project", selection: $folder) {
-              ForEach(projects, id: \.folder) { project in
+              ForEach(projects, id: \.choiceID) { project in
                 Text(label(project)).tag(id(project))
               }
             }
@@ -42,23 +44,28 @@ struct NewSessionView: View {
           }
         }
         Section {
-          Picker("Agent", selection: $agent) {
-            Text("Claude Code").tag(WireAgent.claude)
-            Text("Codex").tag(WireAgent.codex)
-            Text("Grok").tag(WireAgent.grok)
-            Text("Antigravity").tag(WireAgent.agy)
+          // The runner runs Claude Code only.
+          if chosen?.runner == nil {
+            Picker("Agent", selection: $agent) {
+              Text("Default").tag(WireAgent?.none)
+              Text("Claude Code").tag(WireAgent?.some(.claude))
+              Text("Codex").tag(WireAgent?.some(.codex))
+              Text("Grok").tag(WireAgent?.some(.grok))
+              Text("Antigravity").tag(WireAgent?.some(.agy))
+            }
           }
           Picker("Mode", selection: $mode) {
-            Text("Ask before edits").tag(WireStart.Mode.ask)
-            Text("Plan").tag(WireStart.Mode.plan)
-            Text("Accept edits").tag(WireStart.Mode.acceptEdits)
-            Text("Auto").tag(WireStart.Mode.auto)
-            Text("Bypass permissions").tag(WireStart.Mode.bypass)
+            Text("The project's").tag(WireStart.Mode?.none)
+            Text("Ask before edits").tag(WireStart.Mode?.some(.ask))
+            Text("Plan").tag(WireStart.Mode?.some(.plan))
+            Text("Accept edits").tag(WireStart.Mode?.some(.acceptEdits))
+            Text("Auto").tag(WireStart.Mode?.some(.auto))
+            Text("Bypass permissions").tag(WireStart.Mode?.some(.bypass))
           }
         } header: {
           Text("Agent")
         } footer: {
-          if mode.decidesForThePerson {
+          if mode?.decidesForThePerson == true {
             Text("In this mode the session does without asking what it would otherwise ask you.")
           }
         }
@@ -74,7 +81,12 @@ struct NewSessionView: View {
       .navigationTitle("New Session")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cancel") {
+            cancelled = true
+            dismiss()
+          }
+        }
         ToolbarItem(placement: .confirmationAction) {
           Button("Start") { start() }
             .disabled(
@@ -82,13 +94,14 @@ struct NewSessionView: View {
                 || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
       }
-      .task { await load() }
+      .task {
+        model.clearRefusal(Self.key)
+        await load()
+      }
     }
   }
 
-  private func id(_ project: WireProject) -> String {
-    project.runner.map { "\($0):\(project.folder)" } ?? project.folder
-  }
+  private func id(_ project: WireProject) -> String { project.choiceID }
 
   private func label(_ project: WireProject) -> String {
     let name = URL(filePath: project.folder).lastPathComponent
@@ -113,13 +126,21 @@ struct NewSessionView: View {
   private func start() {
     guard let project = chosen else { return }
     let request = WireStart(
-      folder: project.folder, runner: project.runner, agent: agent, mode: mode, prompt: prompt)
+      folder: project.folder, runner: project.runner,
+      agent: project.runner == nil ? agent : nil, mode: mode, prompt: prompt)
     Task {
       if case .started(let id)? = await model.perform(.start(request), key: Self.key) {
         lastFolder = self.id(project)
+        // Cancelled while it started: it runs on the Mac, and the phone stays where it is.
+        guard !cancelled else { return }
         dismiss()
         started(id)
       }
     }
   }
+}
+
+extension WireProject {
+  /// A project's identity in the picker: a runner's folder apart from this Mac's same path.
+  var choiceID: String { runner.map { "\($0):\(folder)" } ?? folder }
 }

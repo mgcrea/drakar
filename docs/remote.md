@@ -73,7 +73,9 @@ its tools): `send`, `stop`, `sendNow`, `takeIntoWindow`, `end` (the tab stays), 
 answer), `answerForm` (action and typed values), `start`. Each attention item carries its
 request whole (`WirePending`: tool, target, diff, the session-long suggestions with the Mac's
 labels, the questions, the plan, the form's fields), so the Inbox and the session screen draw
-from one list. A phone talking to a minor-0 Mac hides what it can't send.
+from one list, cut to fit one event (512 KB): past it, the diffs go first, then the plans'
+text; a plan is cut at 16 KB in any case. A phone talking to a minor-0 Mac hides what it can't
+send.
 
 **The phone sends intent, never a decision.** The Mac builds the reply from the request it
 holds, with the code MCP's tools use (`PermissionAnswer`, `QuestionAnswers`, `FormAnswer` in
@@ -83,7 +85,7 @@ the window's Deny says. Grok's folder trust and an MCP server's link are the Mac
 **Each phone's switches** (Settings › iPhone, both on by default, kept in `devices.json`, a
 phase-1 list reading as both on): **Send work** (start, send, stop, send now, end) and **Answer
 permission prompts** (permissions and plans, and a start in Accept Edits, Auto or Bypass).
-Questions, forms and replies are never switched off. `RemoteLink` checks them before
+Questions and forms are never switched off; a reply to an ask is a message, so it is work. `RemoteLink` checks them before
 `SessionSource`, then the window's own call refuses what it refuses (licence, read-only,
 elsewhere). MCP's switches play no part.
 

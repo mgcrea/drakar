@@ -13,9 +13,8 @@ struct DrakarMobileApp: App {
   var body: some Scene {
     WindowGroup {
       RootView()
-        .overlay {
-          if lock.isLocked || lock.isCovered { LockCover() }
-        }
+        // Until the cover's own window exists, at launch.
+        .overlay { if lock.isLocked { LockCover() } }
         .environment(model)
         .environment(lock)
         .onChange(of: phase, initial: true) { _, phase in lock.phaseChanged(to: phase) }

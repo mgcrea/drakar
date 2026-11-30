@@ -21,6 +21,13 @@ import Foundation
   private var attention = DemoMacConnection.attention
   private var transcripts: [String: [Item]] = [:]
   private var counter = 0
+  private var running: Set<String> = ["demo-docs"]
+
+  private func set(_ id: String, state: WireState) {
+    guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+    sessions[index].state = state
+    changed()
+  }
 
   private func items(_ id: String) -> [Item] { transcripts[id] ?? Self.transcript(id) }
 
@@ -35,10 +42,20 @@ import Foundation
           WireProject(folder: "/Users/demo/Projects/beacon", isOpen: true),
         ], runner: nil)
     case .follow(let id, let last):
-      return .page(Page.ending(count: last, of: items(id), isRunning: id == "demo-docs"))
+      return .page(Page.ending(count: last, of: items(id), isRunning: running.contains(id)))
     case .earlier(let id, let before, let count):
       return .page(Page.ending(before: before, count: count, of: items(id)))
-    case .unfollow, .unpair, .stop, .sendNow, .end: return .ok
+    case .unfollow, .unpair: return .ok
+    case .stop(let id), .sendNow(let id):
+      running.remove(id)
+      set(id, state: .idle)
+      append([Item(id: next(), kind: .notice, text: "Stopped.")], to: id)
+      return .ok
+    case .end(let id):
+      running.remove(id)
+      set(id, state: .ended)
+      append([Item(id: next(), kind: .notice, text: "Session ended.")], to: id)
+      return .ok
     case .takeIntoWindow(let id):
       if let index = sessions.firstIndex(where: { $0.id == id }) { sessions[index].place = .window }
       attention = attention.map { item in
@@ -102,7 +119,7 @@ import Foundation
 
   private func append(_ new: [Item], to id: String) {
     transcripts[id] = items(id) + new
-    onEvent?(.items(sessionID: id, upserted: new, removed: [], isRunning: false))
+    onEvent?(.items(sessionID: id, upserted: new, removed: [], isRunning: running.contains(id)))
   }
 
   private func changed() {

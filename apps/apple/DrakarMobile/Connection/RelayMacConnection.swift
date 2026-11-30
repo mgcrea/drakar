@@ -65,8 +65,11 @@ import os
     return try await withCheckedThrowingContinuation { continuation in
       pending[id] = continuation
       send(.request(Request(id: id, body: body)))
+      // A start opens a window and waits for the agent's id, up to 30 s on the Mac, longer
+      // on the runner: given time, so a second tap does not start it twice.
+      let wait: Duration = if case .start = body { .seconds(75) } else { .seconds(20) }
       Task<Void, Never> { [weak self] in
-        try? await Task.sleep(for: .seconds(20))
+        try? await Task.sleep(for: wait)
         self?.pending.removeValue(forKey: id)?.resume(
           throwing: ConnectionError(String(localized: "The Mac didn't answer in time.")))
       }

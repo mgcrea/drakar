@@ -598,7 +598,8 @@ Results first; the questions as they were asked follow.
 - **The phone's logic tested in `DrakarRemote`** (`ItemList`, `QuestionDraft`, `FormDraft`), not
   in a `DrakarMobileTests` target.
 - **The switches gate starting in a mode** that decides for the person behind Answer permission
-  prompts; questions, forms and replies are never switched off.
+  prompts; questions and forms are never switched off, and a reply to an ask, being a message,
+  is work.
 - **End keeps the Mac's tab** (`closingTab: false`).
 - **Grok's folder trust and an MCP link** stay the Mac's, as for MCP.
 

@@ -366,6 +366,36 @@ struct RemoteLinkTests {
     #expect(!form.canAccept)
   }
 
+  /// An Inbox too big for one event loses its diffs first, and says how many lines it left.
+  @Test func anInboxTooBigLosesItsDiffsFirst() {
+    let content = (0..<300).map { "line \($0) of a long new file" }.joined(separator: "\n")
+    let input: DrakarKit.JSONValue = .object([
+      "file_path": .string("/w/a.txt"), "content": .string(content),
+    ])
+    let write = PermissionRequest(
+      toolName: "Write", input: input, toolUseID: "toolu_6",
+      kind: ClaudeTools.kind(name: "Write", input: input))
+    let row = SessionRow(id: "s-1", agent: .claude, folder: "/w", state: .waiting, place: .window)
+    let items = [
+      AttentionItem(
+        session: row, kind: .permission, pending: .permission(requestID: "w1", request: write))
+    ]
+    guard
+      case .permission(let whole)? = RemoteMapping.attention(items, budget: 1 << 20).first?.pending
+    else {
+      Issue.record("not a permission")
+      return
+    }
+    #expect((whole.diff?.count ?? 0) > 100)
+    guard case .permission(let cut)? = RemoteMapping.attention(items, budget: 2_000).first?.pending
+    else {
+      Issue.record("not a permission")
+      return
+    }
+    #expect(cut.diff == nil)
+    #expect((cut.diffLinesLeft ?? 0) >= whole.diff?.count ?? 0)
+  }
+
   @Test func aPhaseOneDeviceListReadsWithBothSwitchesOn() throws {
     let old = Data(
       #"[{"id":"AAAAAAAAAAAAAAAAAAAAAA","publicKey":"AAAA","name":"iPhone","paired":0}]"#.utf8)
