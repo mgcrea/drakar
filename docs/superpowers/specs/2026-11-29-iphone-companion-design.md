@@ -202,8 +202,16 @@ Each connection, on each side, makes a fresh HPKE context in authenticated mode
 `Curve25519_SHA256_ChachaPoly`, `info = "drakar-remote/1" ‖ macID ‖ deviceID`): the Mac to
 each device, each device to the Mac. The first data frame each way carries the encapsulated
 key; every later one is `seal` on that context, whose nonce counts, so frames cannot be
-reordered, replayed or dropped silently inside a connection, and nothing from an earlier
-connection opens in a new one. A frame that does not open closes the connection.
+reordered, replayed or dropped silently inside a connection. A frame that does not open
+closes the connection.
+
+A context, though, starts from whatever encapsulated key its first frame brings: a relay
+that recorded a whole connection could replay it into a new one, and it would open. So each
+hello carries a fresh challenge the other side must echo (`Handshake` in `DrakarRemote`):
+the Mac says `hello(challenge: m)`; the phone, which says nothing before it, answers
+`hello(challenge: p, echo: m)`; the Mac answers `ready(echo: p)`. Neither side takes
+anything else before its peer's echo, and a replayed connection carries an old one. (Found
+while building Task 5, 2026-11-30.)
 
 ### §4.2 Versions
 

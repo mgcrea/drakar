@@ -6,6 +6,7 @@ BUNDLE_ID = io.mgcrea.Drakar
 # `clean` and SWIFT_SRC as they arrive.
 KIT = Packages/DrakarKit
 MCP = Packages/DrakarMCP
+REMOTE = Packages/DrakarRemote
 
 # Mac only: a Developer ID app, never on the store, so there is no iOS destination and no
 # `build-ios` (fleet-direct-conventions). DESTINATION stays a variable for an arm64/x86_64 pin.
@@ -98,9 +99,10 @@ build-release: sparkle ## Build the app in Release (the root's build-release is 
 # swift-mcp-kit from GitHub, the one network fetch of the suite; once resolved, it runs
 # offline too. `test-app` is the hosted suite, which needs Xcode and launches the app.
 
-test: ## Run the DrakarKit and DrakarMCP tests (offline, no Xcode)
+test: ## Run the DrakarKit, DrakarMCP and DrakarRemote tests (offline, no Xcode)
 	swift test --package-path $(KIT)
 	swift test --package-path $(MCP)
+	swift test --package-path $(REMOTE)
 
 # The hosted suite runs on the Mac someone is working at, so a test window is a `HostedWindow`,
 # off every screen, and a document is shown through `HostedWindow.show`: a plain `NSWindow(`,
@@ -216,7 +218,10 @@ SWIFT_SRC := \
 	$(KIT)/Tests \
 	$(MCP)/Package.swift \
 	$(MCP)/Sources \
-	$(MCP)/Tests
+	$(MCP)/Tests \
+	$(REMOTE)/Package.swift \
+	$(REMOTE)/Sources \
+	$(REMOTE)/Tests
 
 # swift-format's version follows whichever Xcode is selected, so a toolchain bump can
 # reformat the whole tree with no change to `.swift-format` and turn the gate red on code
