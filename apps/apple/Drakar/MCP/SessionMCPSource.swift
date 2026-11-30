@@ -59,7 +59,7 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
     switch await transcriptSource(of: id) {
     case .live(let transcript): return transcript
     case .file(let file): return try await Self.history(of: file)
-    case .refused(let message): throw SessionError(message)
+    case .refused(let error): throw error
     }
   }
 
@@ -117,6 +117,10 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
 
   func answer(_ id: String, requestID: RequestID, with answer: ElicitationAnswer) async throws {
     try await answerOnMain(id, requestID: requestID, with: answer)
+  }
+
+  func takeIntoWindow(_ id: String) async throws {
+    _ = try await target(of: id, resumingEnded: false)
   }
 }
 
@@ -243,8 +247,8 @@ extension SessionMCPSource {
       }
     }
     throw SessionError(
-      "Started in \(folder), but it has no session id yet. drakar_list_sessions will show it "
-        + "once it does.")
+      "Started in \(folder), but it has no session id yet.",
+      hint: "drakar_list_sessions will show it once it does.")
   }
 
   /// Sent as the composer sends: now when the session can take a prompt, queued behind a
@@ -380,11 +384,11 @@ extension SessionMCPSource {
           "\(title) runs in \(row.heldBy ?? "another app"); Drakar only follows it.")
       }
       guard resumingEnded else {
-        throw SessionError("\(title) has ended. drakar_send_message resumes it.")
+        throw SessionError("\(title) has ended.", hint: "drakar_send_message resumes it.")
       }
       return try await resume(summary, row: row)
     case nil:
-      throw SessionError("No session \(id). drakar_list_sessions lists them.")
+      throw SessionError("No session \(id).", hint: "drakar_list_sessions lists them.")
     }
   }
 
@@ -710,7 +714,7 @@ extension SessionMCPSource {
   enum TranscriptSource: Sendable {
     case live(Transcript)
     case file(URL)
-    case refused(String)
+    case refused(SessionError)
   }
 
   /// Where `id`'s transcript is read: its window's own, live; else its file, as Home's
@@ -726,25 +730,30 @@ extension SessionMCPSource {
     case .background(let background):
       let title = background.row.title ?? id
       if let runner = background.row.runner {
-        return .refused("Open \(title) in Drakar first: its transcript is on \(runner).")
+        return .refused(
+          SessionError("Open \(title) in Drakar first: its transcript is on \(runner)."))
       }
       if background.row.agent == .codex {
         return .refused(
-          "Open \(title) in Drakar first: a Codex session's history is read in its window.")
+          SessionError(
+            "Open \(title) in Drakar first: a Codex session's history is read in its window."))
       }
       if background.row.agent == .grok {
-        return .refused("Open \(title) in Drakar to read its Grok history.")
+        return .refused(SessionError("Open \(title) in Drakar to read its Grok history."))
       }
       if background.row.agent == .agy {
         return .refused(
-          "Open \(title) in Drakar first: an Antigravity session's history is read in its window.")
+          SessionError(
+            "Open \(title) in Drakar first: an Antigravity session's history is read in its window."
+          ))
       }
       if let file = summariesByID()[id]?.file ?? background.transcriptFile { return .file(file) }
-      return .refused("Open \(title) in Drakar first: its transcript was not found on this Mac.")
+      return .refused(
+        SessionError("Open \(title) in Drakar first: its transcript was not found on this Mac."))
     case .monitored(let summary, _):
       return .file(summary.file)
     case nil:
-      return .refused("No session \(id). drakar_list_sessions lists them.")
+      return .refused(SessionError("No session \(id).", hint: "drakar_list_sessions lists them."))
     }
   }
 

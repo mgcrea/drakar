@@ -228,13 +228,18 @@ public enum SendOutcome: String, Sendable {
 
 /// A refusal whose sentence is meant for the caller.
 public struct SessionError: LocalizedError, Sendable, Equatable {
+  /// The refusal itself, in words any caller can show: the phone shows this alone.
   public var message: String
+  /// What an MCP agent can do next, naming its tools ("drakar_send_message resumes it.").
+  public var hint: String?
 
-  public init(_ message: String) {
+  public init(_ message: String, hint: String? = nil) {
     self.message = message
+    self.hint = hint
   }
 
-  public var errorDescription: String? { message }
+  /// What MCP answers: the refusal, then its hint.
+  public var errorDescription: String? { hint.map { "\(message) \($0)" } ?? message }
 
   /// A request answered since it was listed, or whose turn ended: the one sentence for it,
   /// whether the tool or the app finds it gone.
@@ -285,6 +290,11 @@ public protocol SessionSource: Sendable {
   func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision)
     async throws
   func answer(_ id: String, requestID: RequestID, with answer: ElicitationAnswer) async throws
+  /// A background session reattached in its project's window, behind the others, as a write
+  /// to it would be, with nothing sent: its real pending requests become answerable. A
+  /// window's session is left as it is; one elsewhere, ended or on an unreachable runner is
+  /// refused.
+  func takeIntoWindow(_ id: String) async throws
 
   /// One element each time something a caller lists may have moved, coalesced: look again on
   /// each. Buffers the newest one, so a change while the caller was busy is not lost. Ends

@@ -131,8 +131,8 @@ nonisolated enum TranscriptFollow {
       return
     }
     switch await source.transcriptSource(of: id) {
-    case .refused(let message):
-      throw SessionError(message)
+    case .refused(let error):
+      throw error
     case .live(let transcript):
       out.yield(transcript)
     case .file(let file):

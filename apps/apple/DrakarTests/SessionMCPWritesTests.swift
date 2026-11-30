@@ -287,6 +287,31 @@ struct SessionMCPWritesTests {
     }
   }
 
+  /// Taking a session into its window refuses what a write to it refuses: here, a runner
+  /// that can't be reached.
+  @Test func takeIntoWindowRefusesAnUnreachableRunner() async throws {
+    var meta = SessionMeta(
+      start: AgentStart(
+        folder: URL(filePath: "/w/drakar"), environment: [:], executableOverride: nil,
+        allowsBypass: false),
+      windowFolder: "/w/drakar", history: .none)
+    meta.sessionID = "s-runner"
+    meta.owner = ThisMac.name
+    let held = HeldProcess(
+      id: "h1", meta: try JSONEncoder().encode(meta), running: true, logLength: 0)
+    let source = source(OpenSessions())
+    source.listHosts = {
+      HostListings(
+        local: [], runner: .init(id: "r1", name: "eva", held: [held], isConnected: false))
+    }
+
+    await #expect(
+      throws: SessionError("s-runner is on eva, which can't be reached: it isn't connected.")
+    ) {
+      try await source.takeIntoWindow("s-runner")
+    }
+  }
+
   /// The window a background session would be taken back into closes while the write asks
   /// the host for it: refused, rather than reopening the process into a window no one has.
   @Test func sendRefusedWhenTheWindowClosesDuringTakeBack() async throws {
@@ -350,10 +375,12 @@ struct SessionMCPWritesTests {
     }
     let source = source(OpenSessions(), monitor: monitor)
 
-    await #expect(throws: SessionError("s-old has ended. drakar_send_message resumes it.")) {
+    await #expect(throws: SessionError("s-old has ended.", hint: "drakar_send_message resumes it."))
+    {
       try await source.interrupt("s-old")
     }
-    await #expect(throws: SessionError("s-old has ended. drakar_send_message resumes it.")) {
+    await #expect(throws: SessionError("s-old has ended.", hint: "drakar_send_message resumes it."))
+    {
       try await source.end("s-old", closingTab: false)
     }
     await #expect(throws: SessionError("Open a Drakar window once, then try again.")) {

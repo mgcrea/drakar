@@ -71,3 +71,67 @@ public enum PermissionAnswer {
     }
   }
 }
+
+/// A question's answers checked as the question panel checks them, whoever gives them: the MCP
+/// tool and the phone both come through here.
+public enum QuestionAnswers {
+  /// The questions `request` asks, quoted and joined, for a refusal.
+  static func asked(_ request: PermissionRequest) -> String {
+    UserQuestion.list(request.input).map { "\"\($0.question)\"" }.joined(separator: ", ")
+  }
+
+  /// `answers` (each question's text to its answer), refused unless it answers every
+  /// question `request` asks and nothing else, so a typo is not sent as an unanswered
+  /// question.
+  public static func validated(_ answers: [String: String], for request: PermissionRequest)
+    throws -> [String: String]
+  {
+    let questions = UserQuestion.list(request.input).map(\.question)
+    for question in answers.keys.sorted() where !questions.contains(question) {
+      throw SessionError("The request does not ask \"\(question)\". It asks \(asked(request)).")
+    }
+    let unanswered = questions.filter { (answers[$0] ?? "").isEmpty }
+    guard unanswered.isEmpty else {
+      throw SessionError(
+        "Answer every question: "
+          + unanswered.map { "\"\($0)\"" }.joined(separator: ", ") + " has no answer.")
+    }
+    return answers
+  }
+
+  /// The decision that answers `request` with `answers`: the request's own input with the
+  /// answers added, never an input the caller gives.
+  public static func decision(_ answers: [String: String], for request: PermissionRequest) throws
+    -> PermissionDecision
+  {
+    guard request.isChoice else {
+      throw SessionError("This request is a permission prompt, not a question.")
+    }
+    let answers = try validated(answers, for: request)
+    return .allow(updatedInput: UserQuestion.answering(request.input, with: answers))
+  }
+}
+
+/// An MCP server's form answered with typed values, checked as its card checks them.
+public enum FormAnswer {
+  /// Accepting `elicitation` with `inputs`, refused with the first field's problem; only a form
+  /// can be accepted.
+  public static func accept(_ inputs: [String: ElicitationInput], for elicitation: Elicitation)
+    throws -> ElicitationAnswer
+  {
+    switch elicitation.content {
+    case .form(let form):
+      let problems = form.problems(in: inputs)
+      if let field = form.fields.first(where: { problems[$0.key] != nil }),
+        let problem = problems[field.key]
+      {
+        throw SessionError("\(field.title): \(problem)")
+      }
+      return .accept(form.content(from: inputs))
+    case .url, .nonWebLink:
+      throw SessionError("This asks you to open a link, which only the Mac can do.")
+    case .unsupported:
+      throw SessionError("Drakar can't show this form, so it can be declined or cancelled.")
+    }
+  }
+}

@@ -257,6 +257,10 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
     }
   }
 
+  func takeIntoWindow(_ id: String) async throws {
+    try record("take \(id)") {}
+  }
+
   /// Logs the call and keeps what it was handed, under the lock, then throws `writeError`
   /// if a test set one.
   private func record<T>(_ call: String, _ keep: () -> T) throws -> T {

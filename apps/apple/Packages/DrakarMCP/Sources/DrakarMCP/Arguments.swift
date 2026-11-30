@@ -124,6 +124,6 @@ enum SessionIDs {
 
   /// The refusal for an id no session has, which also serves a session gone between calls.
   static func unknown(_ given: String) -> SessionError {
-    SessionError("No session \(given). drakar_list_sessions lists them.")
+    SessionError("No session \(given).", hint: "drakar_list_sessions lists them.")
   }
 }

@@ -271,31 +271,20 @@ extension Tools {
   static func questionAnswers(_ value: MCPKit.JSONValue?, to request: PermissionRequest) throws
     -> [String: String]
   {
-    let asked = UserQuestion.list(request.input).map(\.question)
-    let list = asked.map { "\"\($0)\"" }.joined(separator: ", ")
     guard let value, !value.isNull else {
-      throw SessionError("Give answers: each question's text to its answer. It asks \(list).")
+      throw SessionError(
+        "Give answers: each question's text to its answer. It asks "
+          + "\(QuestionAnswers.asked(request)).")
     }
     guard let fields = value.objectValue else {
       throw SessionError("answers must be an object of each question's text to its answer.")
     }
     var answers: [String: String] = [:]
-    for (question, answer) in fields.sorted(by: { $0.key < $1.key }) {
-      guard asked.contains(question) else {
-        throw SessionError("The request does not ask \"\(question)\". It asks \(list).")
-      }
-      guard let text = try Arguments.string(answer, name: "Each answer") else {
-        throw SessionError("The answer to \"\(question)\" is empty.")
-      }
-      answers[question] = text
+    for (question, answer) in fields {
+      // An empty answer reads as none, and is refused as unanswered below.
+      if let text = try Arguments.string(answer, name: "Each answer") { answers[question] = text }
     }
-    let unanswered = asked.filter { answers[$0] == nil }
-    guard unanswered.isEmpty else {
-      throw SessionError(
-        "Answer every question: "
-          + unanswered.map { "\"\($0)\"" }.joined(separator: ", ") + " has no answer.")
-    }
-    return answers
+    return try QuestionAnswers.validated(answers, for: request)
   }
 
   /// The request `requestID` (a `RequestID` as the tools give it out) that session `id`

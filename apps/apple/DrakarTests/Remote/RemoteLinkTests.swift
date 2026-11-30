@@ -344,6 +344,7 @@ final class StubSource: SessionSource, @unchecked Sendable {
   func end(_ id: String, closingTab: Bool) async throws {}
   func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision) async throws {}
   func answer(_ id: String, requestID: RequestID, with answer: ElicitationAnswer) async throws {}
+  func takeIntoWindow(_ id: String) async throws {}
   func changes() -> AsyncStream<SourceChange> { AsyncStream { _ in } }
   func follow(_ id: String) -> AsyncThrowingStream<Transcript, Error> {
     AsyncThrowingStream { continuation in
