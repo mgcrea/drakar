@@ -10,8 +10,7 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
 - **`make -C apps/apple profile`** attaches Time Profiler to the running Drakar and prints
   the main thread's busy share, its heaviest app functions (inclusive) and its heaviest leaves.
   Profile a Release build made here (`make build-release`): Debug inflates the app's own
-  frames. A notarized build should refuse the attach (hardened runtime, no `get-task-allow`);
-  not tried.
+  frames. Whether Time Profiler attaches to a notarized build is untried; `sample` does (below).
 - **`make -C apps/apple bench`** runs `DrakarTests/SessionStreamingBench`: a stand-in
   `claude` writes 60 replies, then streams 1,000 tokens at about 60 a second into a
   `SessionView` on screen, and the test prints the main thread's CPU per token
@@ -19,7 +18,9 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
   rewrites a Release app that is running, and it is skipped unless `DRAKAR_BENCH` is set.
   Run-to-run noise is about ±1 ms a token: run it three times before believing a small
   change. Its idle control (the test host doing nothing for 12 s) costs 7–16% of a core by
-  itself, inside the streaming figure too.
+  itself, inside the streaming figure too. With the Mac loaded (agents building, the live
+  Drakar busy) the idle control swung from 1.5 to 3.8 s across runs on 2026-11-30, and even
+  `deck neverShown` moved tenfold: read no figure from a run whose idle control is that high.
 - **To see where the bench's time goes**, profile its test host while it streams:
   `scripts/profile.py --pid <pid> --seconds 12 --keep`, about 15 s after the process under
   `.build/bench/Build/Products/Release/Drakar.app` appears. `--keep` leaves the trace for
@@ -30,6 +31,11 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
   them about an hour). On 2026-11-30, 1.7.0 with ten windows and four agents working: the main
   thread was busy in 98% of samples, and a tab switch took 430 to 760 ms, nearly all of it
   waiting for the main thread before the deck even ran.
+- **Measure the main thread's own CPU, not the process's.** `top` showed the whole app at
+  40–60% while the main thread was pegged. `ps -M -p <pid>` lists threads, the main one first;
+  the change in its STIME + UTIME over 10 s is its share of a core (99% on 2026-11-30, 16:35).
+  `sample` alone cannot tell idle from busy here: every sample of a saturated main thread is
+  in work, and an idle one waits in `mach_msg2_trap`.
 - **The live app under real agents is not a benchmark.** Its load is whatever the agents are
   doing: the same build measured 47% busy with several streaming and 1.5% with one.
 - **The SwiftUI Instruments template's timings are wrong.** It records a backtrace on every
