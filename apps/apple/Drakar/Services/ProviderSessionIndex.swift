@@ -153,6 +153,12 @@ nonisolated enum ProviderSessionIndex {
       (metadata["generated_title"] as? String).flatMap(nonEmpty)
       ?? metadata["session_summary"] as? String
     if requireValidCwd {
+      // Never prompted, such as the one Drakar closes when a folder is trusted as it opens:
+      // `num_messages` is 0, or 1 once closed, and one prompt makes it 2 even mid-turn
+      // (grok 1.0.92).
+      if title.flatMap(nonEmpty) == nil, let count = metadata["num_messages"] as? Int, count <= 1 {
+        return nil
+      }
       return summary(
         id: id, cwd: cwd, title: title, home: home, file: file, modified: modified, provider: "grok"
       )

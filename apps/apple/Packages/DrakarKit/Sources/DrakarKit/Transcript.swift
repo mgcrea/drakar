@@ -456,8 +456,9 @@ public struct Transcript: Sendable, Equatable {
       isRunning = false
       isCompacting = false
       if let failure = summary.failureText, !endsSaying(failure) { addNote(.failure(failure)) }
-      // A turn that ended cannot still be asking, nor thinking.
-      pendingPermissions.removeAll()
+      // A turn that ended cannot still be asking, nor thinking. Grok's question whether to
+      // trust the folder belongs to the session, not the turn, and still waits.
+      pendingPermissions.removeAll { !$0.request.isFolderTrust }
       pendingElicitations.removeAll()
       stopThinking()
       // Nor still running a task in the foreground, whose closing line may never come (an

@@ -785,6 +785,17 @@ nonisolated enum Changelog {
               "The ring in the composer, the sidebar's gauge and the inspector's bar used to wait for 75 %. Pick 50, 60, 70, 75 or 80 % in Settings › Appearance; red still starts at 90 %.",
             ]),
         ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 9,
+            headline: "Grok Build sessions load the project's AGENTS.md and skills.",
+            body: [
+              "Grok ignores a folder's AGENTS.md, skills, hooks and MCP servers until you trust it, and it never asked Drakar, so a repository's own skills were missing from every Grok session there. Grok now asks the first time it opens a session in a folder you have not trusted, and Drakar shows the question as a sheet, even in Bypass. Trust it and the session starts again with the folder's instructions and skills; Grok remembers the answer. Agents driving Drakar over MCP cannot answer it for you.",
+            ]),
+        ]),
     ])
 
   // swift-format-ignore

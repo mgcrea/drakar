@@ -120,3 +120,56 @@ agy acp
     or decline with `{"action": "decline"}` (or `"cancel"`).
   - On answer, `agy acp` completes the `ask_question` tool call (`status: "completed"`) without
     echoing `rawOutput`; Drakar records the answers on the transcript entry itself.
+
+## Grok folder trust (verified)
+
+Probed 2026-11-29 against `grok 1.0.92` (`grok agent stdio`). Grok loads a folder's AGENTS.md,
+its project skills and commands (`.grok/`, `.agents/`, `.claude/`, `.cursor/`), its hooks, MCP
+and LSP servers and permission rules only once the folder is trusted
+(`~/.grok/trusted_folders.toml`, which `grok --trust` and the TUI's question write). Over ACP
+it asks only a client that says it can answer; otherwise it asks nothing and the folder stays
+untrusted, `grok inspect` reporting `projectTrusted: false`.
+
+- **Opt in** with `clientCapabilities._meta["x.ai/folderTrust"] = {"interactive": true}` in
+  `initialize` (`true` alone, or the key under `initialize`'s own `_meta`, is not enough).
+- **The question** comes while `session/new` (and `session/resume`) sets up, before its answer,
+  and does not hold it back:
+
+  ```jsonc
+  << {"jsonrpc":"2.0","id":"…","method":"_x.ai/folder_trust/request","params":{
+       "sessionId":"…","cwd":"/tmp/p","workspace":"/private/tmp/p",
+       "configKinds":["instructions","skills","home_hooks"]}}
+  >> {"jsonrpc":"2.0","id":"…","result":{"outcome":"trust"}}
+  ```
+
+  `trust` trusts the folder and saves it, as `grok --trust` does. Any other outcome
+  (`decline`, `deny`, …) declines; a result without `outcome` is undecodable, which also leaves
+  the folder untrusted. A decline is not saved: the next session asks again.
+- **A grant reaches only sessions opened after it.** The session that asked keeps no AGENTS.md
+  and no project skills, though Grok reloads its hooks and servers. A second `session/new` in
+  the same process has both. A session resumed later in a fresh process gets the skills but not
+  AGENTS.md, which a session keeps as it was created.
+
+Drakar therefore holds the first prompt of a new Grok session while the question is open: on
+Trust it closes that session (`session/close`) and opens a new one for the prompt; on Don't
+Trust, or Stop, it declines and goes on in the session already open. The question is always
+the person's, even in Bypass, and `drakar_answer_permission` refuses it; a reviewer declines it
+unasked. A resumed session is not held: trusting there says the next new session loads it,
+and the question outlives the turn (`Transcript` keeps it when a turn ends). A question asked
+again replaces the earlier one, declined, and a session that fails to open declines its own.
+
+Grok's `x.ai/` extensions are mostly undocumented (its user guide, in `~/.grok/docs/user-guide/`,
+names few). What found these, 2026-11-29:
+
+- `grok inspect --json` in a folder says `projectTrusted` and lists the skills that load there.
+- `strings` on the binary (`~/.grok/downloads/grok-<version>-macos-aarch64`) gives the method
+  and capability names (`x.ai/folder_trust/request`, `x.ai/folderTrust`).
+- `grok agent --no-leader --debug-file /tmp/d.log stdio` logs why an answer was refused, naming
+  the missing field (`undecodable trust response … missing field outcome`), and what an
+  accepted one did.
+- Probes leave sessions under `~/.grok/sessions/<url-encoded cwd>/` and grants in
+  `~/.grok/trusted_folders.toml`: delete both afterwards.
+
+The closed session stays in `~/.grok/sessions` with no title and `num_messages` at 1 (0 before
+`session/close`; one prompt makes it 2 even mid-turn), so `ProviderSessionIndex` leaves out
+untitled Grok sessions of at most one message.

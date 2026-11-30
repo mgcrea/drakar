@@ -472,6 +472,26 @@ public struct PermissionRequest: Sendable, Equatable {
     self.kind = kind
   }
 
+  /// The tool name of Grok's question whether to trust a folder (`_x.ai/folder_trust/request`),
+  /// shown as a permission only the person answers: Allow trusts, Deny declines.
+  public static let folderTrustTool = "FolderTrust"
+
+  /// Grok asking to trust `folder`: until it is trusted, Grok loads none of its AGENTS.md,
+  /// skills, hooks or MCP servers.
+  public static func folderTrust(folder: String) -> PermissionRequest {
+    var request = PermissionRequest(
+      toolName: folderTrustTool, displayName: String(localized: "Folder trust"),
+      input: .object(["folder": .string(folder)]), toolUseID: nil, kind: .other)
+    request.requiresUserInteraction = true
+    return request
+  }
+
+  /// Grok's question whether to trust a folder, which no agent may answer for the person.
+  public var isFolderTrust: Bool { toolName == Self.folderTrustTool }
+
+  /// The folder a folder-trust question asks about.
+  public var trustedFolder: String? { isFolderTrust ? input["folder"]?.stringValue : nil }
+
   init?(_ request: JSONValue) {
     guard let toolName = request["tool_name"]?.stringValue else { return nil }
     self.toolName = toolName

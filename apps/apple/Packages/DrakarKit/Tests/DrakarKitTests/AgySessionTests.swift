@@ -629,4 +629,194 @@ struct AgySessionTests {
         .compaction(.finished(note: "Conversation compacted (auto, 200K tokens before)", at: nil))
       ])
   }
+
+  // MARK: - Grok folder trust
+
+  private func trustRequest(_ id: String = "t1") throws -> JSONValue {
+    try json(
+      #"{"jsonrpc":"2.0","id":"\#(id)","method":"_x.ai/folder_trust/request","params":{"sessionId":"grok-1","cwd":"/p","workspace":"/private/p","configKinds":["instructions","skills","home_hooks"]}}"#
+    )
+  }
+
+  private func trustAnswer(_ id: String = "t1", trusts: Bool) -> JSONValue {
+    AgyRPC.answer(.string(id), result: .object(["outcome": .string(trusts ? "trust" : "decline")]))
+  }
+
+  /// A Grok session through `initialize`, its first prompt waiting, `session/new` written.
+  private func grokOpening(mode: PermissionMode? = nil, readsOnly: Bool = false) throws -> (
+    AgySession, JSONValue
+  ) {
+    var session = AgySession(
+      cwd: "/p", resuming: nil, mode: mode, model: nil, effort: nil, version: "1.4.0",
+      isGrok: true, readsOnly: readsOnly)
+    let start = session.start()
+    _ = session.send(.prompt(input: input("Hi"), uuid: "u-1"))
+    let afterInit = try answer(&session, start.writes[0], initResult)
+    let open = try #require(afterInit.writes.first)
+    #expect(open["method"] == .string("session/new"))
+    return (session, open)
+  }
+
+  @Test func onlyGrokSaysItAnswersFolderTrust() {
+    var grok = AgySession(
+      cwd: "/p", resuming: nil, mode: nil, model: nil, effort: nil, version: "1.4.0",
+      isGrok: true)
+    #expect(
+      grok.start().writes.first?["params"]?["clientCapabilities"]?["_meta"]?["x.ai/folderTrust"]
+        == .object(["interactive": .bool(true)]))
+    var agy = AgySession(
+      cwd: "/p", resuming: nil, mode: nil, model: nil, effort: nil, version: "1.4.0")
+    #expect(agy.start().writes.first?["params"]?["clientCapabilities"]?["_meta"] == nil)
+  }
+
+  @Test func trustingTheFolderReplacesTheNewSessionBeforeThePromptIsSent() throws {
+    // Bypass lets tools through, never the folder.
+    var (session, open) = try grokOpening(mode: .bypass)
+    let asked = session.receive(try trustRequest(), at: .now)
+    #expect(asked.writes.isEmpty)
+    guard case .permissionRequested(let pending) = try #require(asked.events.first) else {
+      Issue.record("expected the folder-trust question, got \(asked.events)")
+      return
+    }
+    #expect(asked.events.count == 1)
+    #expect(pending.requestID == "t1")
+    #expect(pending.request.isFolderTrust)
+    #expect(pending.request.trustedFolder == "/private/p")
+    #expect(pending.request.requiresUserInteraction)
+
+    // The session opened meanwhile waits, its prompt with it.
+    let held = try answer(&session, open, #"{"sessionId":"grok-1","configOptions":[]}"#)
+    #expect(held.writes.isEmpty)
+    #expect(held.events.isEmpty)
+
+    let trusted = session.send(.answer(requestID: "t1", decision: .allow(updatedInput: .null)))
+    #expect(trusted.writes.count == 3)
+    #expect(trusted.writes[0] == trustAnswer(trusts: true))
+    #expect(trusted.writes[1]["method"] == .string("session/close"))
+    #expect(trusted.writes[1]["params"]?["sessionId"] == .string("grok-1"))
+    #expect(trusted.writes[2]["method"] == .string("session/new"))
+
+    let reopened = try answer(
+      &session, trusted.writes[2], #"{"sessionId":"grok-2","configOptions":[]}"#)
+    #expect(reopened.signals.contains(.session(id: "grok-2")))
+    let prompt = try #require(reopened.writes.last)
+    #expect(prompt["method"] == .string("session/prompt"))
+    #expect(prompt["params"]?["sessionId"] == .string("grok-2"))
+    // The close's answer is not read.
+    #expect(try answer(&session, trusted.writes[1], #"{}"#).writes.isEmpty)
+  }
+
+  @Test func decliningTheFolderSendsThePromptInTheSessionAlreadyOpen() throws {
+    var (session, open) = try grokOpening()
+    _ = session.receive(try trustRequest(), at: .now)
+    _ = try answer(&session, open, #"{"sessionId":"grok-1","configOptions":[]}"#)
+
+    let declined = session.send(
+      .answer(requestID: "t1", decision: .deny(message: "no", interrupt: false)))
+    #expect(declined.writes.first == trustAnswer(trusts: false))
+    #expect(declined.writes.last?["method"] == .string("session/prompt"))
+    #expect(declined.writes.last?["params"]?["sessionId"] == .string("grok-1"))
+    #expect(declined.signals.contains(.session(id: "grok-1")))
+  }
+
+  @Test func trustingBeforeTheSessionOpensReplacesItOnceOpen() throws {
+    var (session, open) = try grokOpening()
+    _ = session.receive(try trustRequest(), at: .now)
+    let trusted = session.send(.answer(requestID: "t1", decision: .allow(updatedInput: .null)))
+    #expect(trusted.writes == [trustAnswer(trusts: true)])
+
+    let opened = try answer(&session, open, #"{"sessionId":"grok-1","configOptions":[]}"#)
+    #expect(
+      opened.writes.map { $0["method"] } == [.string("session/close"), .string("session/new")])
+    #expect(opened.events.isEmpty)
+    let reopened = try answer(
+      &session, opened.writes[1], #"{"sessionId":"grok-2","configOptions":[]}"#)
+    #expect(reopened.writes.last?["params"]?["sessionId"] == .string("grok-2"))
+  }
+
+  @Test func trustingAResumedSessionsFolderSaysTheNextSessionLoadsIt() throws {
+    var session = AgySession(
+      cwd: "/p", resuming: "grok-0", mode: nil, model: nil, effort: nil, version: "1.4.0",
+      isGrok: true)
+    let start = session.start()
+    _ = session.send(.prompt(input: input("Again"), uuid: "u-1"))
+    let afterInit = try answer(&session, start.writes[0], initResult)
+    _ = session.receive(try trustRequest(), at: .now)
+    // A resumed session is not held: trust cannot reach it.
+    let resumed = try answer(&session, afterInit.writes[0], #"{"configOptions":[]}"#)
+    #expect(resumed.writes.last?["method"] == .string("session/prompt"))
+
+    let trusted = session.send(.answer(requestID: "t1", decision: .allow(updatedInput: .null)))
+    #expect(trusted.writes == [trustAnswer(trusts: true)])
+    #expect(trusted.events.count == 1)
+    guard case .note = trusted.events.first else {
+      Issue.record("expected a note, got \(trusted.events)")
+      return
+    }
+  }
+
+  @Test func stopDeclinesTheFolderAndEndsTheHeldPrompt() throws {
+    var (session, open) = try grokOpening()
+    _ = session.receive(try trustRequest(), at: .now)
+    _ = try answer(&session, open, #"{"sessionId":"grok-1","configOptions":[]}"#)
+
+    let stopped = session.send(.interrupt(cancelQueued: true))
+    #expect(stopped.writes.first == trustAnswer(trusts: false))
+    #expect(!stopped.writes.contains { $0["method"] == .string("session/prompt") })
+    #expect(stopped.events.contains(.permissionWithdrawn(requestID: "t1")))
+    #expect(stopped.events.contains(.turnEnded(TurnSummary(outcome: .interrupted))))
+  }
+
+  @Test func aReviewerDeclinesTheFolderUnasked() throws {
+    var (session, _) = try grokOpening(mode: .plan, readsOnly: true)
+    let asked = session.receive(try trustRequest(), at: .now)
+    #expect(asked.events.isEmpty)
+    #expect(asked.writes == [trustAnswer(trusts: false)])
+  }
+
+  @Test func theFolderQuestionOutlivesTheTurnOfAResumedSession() throws {
+    var session = AgySession(
+      cwd: "/p", resuming: "grok-0", mode: nil, model: nil, effort: nil, version: "1.4.0",
+      isGrok: true)
+    var transcript = Transcript()
+    let start = session.start()
+    _ = session.send(.prompt(input: input("Again"), uuid: "u-1"))
+    let afterInit = try answer(&session, start.writes[0], initResult)
+    for event in session.receive(try trustRequest(), at: .now).events { transcript.apply(event) }
+    let resumed = try answer(&session, afterInit.writes[0], #"{"configOptions":[]}"#)
+    let prompt = try #require(resumed.writes.last)
+    for event in try answer(&session, prompt, #"{"stopReason":"end_turn"}"#).events {
+      transcript.apply(event)
+    }
+    #expect(transcript.pendingPermissions.map(\.requestID) == ["t1"])
+    // Still answerable.
+    let trusted = session.send(.answer(requestID: "t1", decision: .allow(updatedInput: .null)))
+    #expect(trusted.writes == [trustAnswer(trusts: true)])
+  }
+
+  @Test func aSessionThatFailsToOpenDeclinesItsFolderQuestion() throws {
+    var (session, open) = try grokOpening()
+    _ = session.receive(try trustRequest(), at: .now)
+    let failed = try fail(&session, open, "boom")
+    #expect(failed.writes == [trustAnswer(trusts: false)])
+    #expect(failed.events.contains(.permissionWithdrawn(requestID: "t1")))
+
+    // The next session is not held by the question that went.
+    let reopen = try #require(
+      session.send(.prompt(input: input("Again"), uuid: "u-2")).writes.first)
+    #expect(reopen["method"] == .string("session/new"))
+    let opened = try answer(&session, reopen, #"{"sessionId":"grok-3","configOptions":[]}"#)
+    #expect(opened.writes.last?["method"] == .string("session/prompt"))
+    #expect(opened.writes.last?["params"]?["sessionId"] == .string("grok-3"))
+  }
+
+  @Test func aFolderQuestionAskedAgainDeclinesTheOneBefore() throws {
+    var (session, _) = try grokOpening()
+    _ = session.receive(try trustRequest("t1"), at: .now)
+    let again = session.receive(try trustRequest("t2"), at: .now)
+    #expect(again.writes == [trustAnswer("t1", trusts: false)])
+    #expect(again.events.first == .permissionWithdrawn(requestID: "t1"))
+    let trusted = session.send(.answer(requestID: "t2", decision: .allow(updatedInput: .null)))
+    #expect(trusted.writes == [trustAnswer("t2", trusts: true)])
+  }
 }

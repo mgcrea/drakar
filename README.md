@@ -8,7 +8,7 @@ A session can run Codex instead, Drakar's second agent, through its `app-server`
 [docs/codex-app-server.md](docs/codex-app-server.md), or Antigravity (`agy`) through its
 ACP stdio server, mapped in [docs/agy-acp.md](docs/agy-acp.md). To use xAI’s Grok Build,
 sign in with `grok` in a terminal, then choose Grok in the project’s agent picker. Drakar
-launches `grok agent stdio` in the session’s folder.
+launches `grok agent stdio` in the session’s folder; its ACP extensions are in the same doc.
 
 Open source under the [MIT licence](LICENSE), on GitHub at
 [mgcrea/drakar](https://github.com/mgcrea/drakar). Distributed directly (Developer ID,

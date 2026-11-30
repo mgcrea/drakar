@@ -19,6 +19,40 @@ struct PermissionSheet: View {
   private var isEdit: Bool { !changes.isEmpty }
 
   var body: some View {
+    if let folder = request.trustedFolder {
+      folderTrust(folder)
+    } else {
+      toolPermission
+    }
+  }
+
+  /// Grok asking to trust the session's folder, which it remembers for every later session.
+  private func folderTrust(_ folder: String) -> some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text("Trust \(URL(filePath: folder).lastPathComponent) for Grok?")
+        .font(.title3.weight(.semibold))
+      Text(
+        "Grok loads this folder's AGENTS.md, skills, hooks and MCP servers only once you trust it. Hooks and MCP servers run commands, so trust only a folder whose files you know. Grok remembers the trust for later sessions."
+      )
+      .fixedSize(horizontal: false, vertical: true)
+      Label(folder, systemImage: "folder")
+        .font(.callout)
+        .foregroundStyle(.secondary)
+      HStack {
+        Spacer()
+        Button("Don’t Trust") { answer(.deny(message: "The user did not trust this folder.")) }
+          .keyboardShortcut(.cancelAction)
+          .accessibilityIdentifier("permission.deny")
+        Button("Trust") { answer(.allow(updatedInput: request.input)) }
+          .accessibilityIdentifier("permission.allow")
+      }
+    }
+    .padding(20)
+    .frame(width: 460)
+    .interactiveDismissDisabled()
+  }
+
+  private var toolPermission: some View {
     VStack(alignment: .leading, spacing: 14) {
       Text(
         isEdit

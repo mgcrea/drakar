@@ -98,6 +98,17 @@ struct PermissionToolTests {
     #expect(tool.annotations.destructiveHint == false)
   }
 
+  @Test("Grok's folder-trust question is the person's alone")
+  func refusesFolderTrust() async {
+    live(pending: [.permission(requestID: "t1", request: .folderTrust(folder: "/Users/me/app"))])
+    let result = await call([
+      "session": .string(Self.id), "request_id": requestID("t1"), "decision": "allow",
+    ])
+    #expect(result.isError)
+    #expect(result.text.contains("asks the person to trust a folder for Grok"))
+    #expect(source.calls.isEmpty)
+  }
+
   // MARK: - Allow and deny
 
   @Test("An allow runs the request's own input; an input from the caller is ignored")

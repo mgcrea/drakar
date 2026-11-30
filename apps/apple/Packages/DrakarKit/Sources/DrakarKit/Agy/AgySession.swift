@@ -44,14 +44,23 @@ public struct AgySession: Sendable {
     public init() {}
   }
 
-  public static func initializeParams(version: String) -> JSONValue {
-    .object([
+  /// `asksFolderTrust` tells Grok that Drakar answers `_x.ai/folder_trust/request`; without
+  /// it Grok asks nothing and an untrusted folder's AGENTS.md, skills, hooks and MCP servers
+  /// stay unloaded (docs/agy-acp.md, "Grok folder trust").
+  public static func initializeParams(version: String, asksFolderTrust: Bool = false) -> JSONValue {
+    var capabilities: [String: JSONValue] = [
+      "fs": .object(["readTextFile": .bool(false), "writeTextFile": .bool(false)]),
+      "terminal": .bool(false),
+      "elicitation": .object(["form": .object([:])]),
+    ]
+    if asksFolderTrust {
+      capabilities["_meta"] = .object([
+        "x.ai/folderTrust": .object(["interactive": .bool(true)])
+      ])
+    }
+    return .object([
       "protocolVersion": .number(1),
-      "clientCapabilities": .object([
-        "fs": .object(["readTextFile": .bool(false), "writeTextFile": .bool(false)]),
-        "terminal": .bool(false),
-        "elicitation": .object(["form": .object([:])]),
-      ]),
+      "clientCapabilities": .object(capabilities),
       "clientInfo": .object([
         "name": .string("drakar"),
         "version": .string(version),
@@ -70,6 +79,18 @@ public struct AgySession: Sendable {
     case setMode(PermissionMode)
     case setConfig
     case initialConfig
+    /// Closing the session opened before the folder was trusted; its answer is not read.
+    case closeSession
+  }
+
+  /// Grok's question whether to trust the folder, and what waits on it.
+  private struct TrustQuestion: Sendable {
+    var id: AgyRPC.ID
+    var folder: String
+    /// The `session/new` answer that arrived while the question was open, held with the
+    /// prompts behind it: once the folder is trusted, a new session replaces it, since Grok
+    /// loads AGENTS.md and skills only when a session opens.
+    var heldOpen: JSONValue?
   }
 
   private struct Waiting: Sendable {
@@ -111,6 +132,11 @@ public struct AgySession: Sendable {
   private var questionPrompts: [String: AgyQuestionPrompt] = [:]
   /// Pending generic MCP `elicitation/create` requests, by their text id.
   private var elicitations: [String: AgyRPC.ID] = [:]
+  private var trustQuestion: TrustQuestion?
+  /// The session being opened is a new one, not a resumed one.
+  private var opensNew = false
+  /// The folder was trusted while a new session was opening: it is replaced once open.
+  private var replacesOpening = false
   private var mode: PermissionMode
   private var explicitMode: Bool
   /// A reviewer's: kept in plan mode, and its writes refused unasked.
@@ -159,7 +185,8 @@ public struct AgySession: Sendable {
   public mutating func start() -> Step {
     var step = Step()
     let (_, msg) = calls.make(
-      "initialize", Self.initializeParams(version: version), for: .initialize)
+      "initialize", Self.initializeParams(version: version, asksFolderTrust: isGrok),
+      for: .initialize)
     step.writes.append(msg)
     return step
   }
@@ -173,7 +200,9 @@ public struct AgySession: Sendable {
       take(Waiting(input: input, uuid: uuid, compacts: true), into: &step)
 
     case .answer(let requestID, let decision):
-      if let prompt = questionPrompts.removeValue(forKey: requestID) {
+      if let question = trustQuestion, question.id.text == requestID {
+        if case .allow = decision { trust(into: &step) } else { declineTrust(into: &step) }
+      } else if let prompt = questionPrompts.removeValue(forKey: requestID) {
         let (write, outcome) = prompt.response(for: decision)
         if let callID = prompt.toolCallID {
           translator.recordQuestionOutcome(callID: callID, outcome: outcome)
@@ -230,6 +259,11 @@ public struct AgySession: Sendable {
           AgyRPC.notification("session/cancel", params: .object(["sessionId": .string(sid)])))
       } else if !beforeSession.isEmpty {
         cancelsWhenStarted = true
+      }
+      // Stop declines the folder: the held session then opens and ends the prompt stopped.
+      if let question = trustQuestion {
+        step.events.append(.permissionWithdrawn(requestID: question.id.text))
+        declineTrust(into: &step)
       }
 
     case .cancelQueued(let uuid):
@@ -333,6 +367,24 @@ public struct AgySession: Sendable {
           approvals[id.text] = Approval(id: id, options: options)
           step.events += translator.permission(id: id, params: params)
         }
+      } else if Self.isFolderTrustRequest(method) {
+        let folder = params["workspace"]?.stringValue ?? params["cwd"]?.stringValue ?? cwd
+        if readsOnly {
+          // A reviewer only reads: it is not the one to let the folder run hooks and servers.
+          step.writes.append(AgyRPC.answer(id, result: Self.trustOutcome(false)))
+        } else {
+          // Always the person's to answer, even in Bypass: trust lets the folder's hooks and
+          // MCP servers run. One asked again replaces the one before, declined.
+          if let earlier = trustQuestion {
+            step.writes.append(AgyRPC.answer(earlier.id, result: Self.trustOutcome(false)))
+            step.events.append(.permissionWithdrawn(requestID: earlier.id.text))
+          }
+          trustQuestion = TrustQuestion(
+            id: id, folder: folder, heldOpen: trustQuestion?.heldOpen)
+          step.events.append(
+            .permissionRequested(
+              .init(requestID: id.text, request: .folderTrust(folder: folder))))
+        }
       } else if method == "elicitation/create" {
         // Questions and elicitations always ask the person, even when Bypass is active.
         if let (event, prompt) = translator.questionElicitation(id: id, params: params) {
@@ -386,77 +438,21 @@ public struct AgySession: Sendable {
       if !beforeSession.isEmpty, !isOpeningSession { step.writes.append(openSession()) }
 
     case .openSession:
-      isOpeningSession = false
-      guard let sid = result["sessionId"]?.stringValue ?? sessionID, !sid.isEmpty else {
-        failOpen(isGrok ? "Grok opened no session. Send again." : Self.noSession, into: &step)
+      // A new session opened while Grok asks to trust the folder waits for the answer.
+      if opensNew, trustQuestion != nil, trustQuestion?.heldOpen == nil {
+        trustQuestion?.heldOpen = result
         return
       }
-      sessionID = sid
-      isSessionReady = true
-
-      let snap = AgyModels.snapshot(from: result)
-      if !snap.models.isEmpty {
-        knownModels = snap.models
-        step.signals.append(.models(snap.models))
-      }
-
-      let adoptedMode: PermissionMode = explicitMode ? mode : (snap.currentMode ?? mode)
-      mode = adoptedMode
-      let activeModel = model ?? snap.currentModel
-      let activeEffort = effort ?? snap.currentEffort
-
-      step.events.append(
-        .sessionStarted(
-          SessionInfo(
-            sessionID: sid, cwd: cwd, model: activeModel,
-            permissionMode: adoptedMode.rawValue, agentVersion: agentVersion)))
-      step.signals += [
-        .session(id: sid),
-        .modeAdopted(adoptedMode.rawValue),
-        .settingsApplied(effort: activeEffort, model: activeModel),
-      ]
-
-      // Apply any picks chosen before the session opened if they differ from what the server set.
-      if let pickedModel = model, pickedModel != snap.currentModel {
-        let (_, msg) = calls.make(
-          "session/set_config_option",
-          .object([
-            "sessionId": .string(sid), "configId": .string("model"),
-            "value": .string(pickedModel),
-          ]),
-          for: .initialConfig)
-        step.writes.append(msg)
-      }
-      if let pickedEffort = effort, pickedEffort != snap.currentEffort {
-        let (_, msg) = calls.make(
-          "session/set_config_option",
-          .object([
-            "sessionId": .string(sid),
-            "configId": .string(isGrok ? "reasoning_effort" : "thought_level"),
-            "value": .string(pickedEffort),
-          ]),
-          for: .initialConfig)
-        step.writes.append(msg)
-      }
-      if explicitMode, modeID(adoptedMode) != snap.currentMode.map(modeID) {
-        let (_, msg) = calls.make(
-          "session/set_mode",
-          .object(["sessionId": .string(sid), "modeId": .string(modeID(adoptedMode))]),
-          for: .initialConfig)
-        step.writes.append(msg)
-      }
-
-      let waiting = beforeSession
-      beforeSession = []
-      guard let first = waiting.first else { return }
-      queued += waiting.dropFirst()
-      if cancelsWhenStarted {
-        cancelsWhenStarted = false
-        step.events.append(.turnEnded(TurnSummary(outcome: .interrupted)))
-        drainNextQueued(into: &step)
+      // Trusted before it opened: it opened without what trust loads, so a new one replaces it.
+      if replacesOpening {
+        replacesOpening = false
+        reopen(replacing: result, into: &step)
         return
       }
-      startPrompt(first, into: &step)
+      opened(result, into: &step)
+
+    case .closeSession:
+      break
 
     case .prompt:
       isTurnRunning = false
@@ -495,6 +491,81 @@ public struct AgySession: Sendable {
     }
   }
 
+  /// The session is open: adopt what it reports and send what waited for it.
+  private mutating func opened(_ result: JSONValue, into step: inout Step) {
+    isOpeningSession = false
+    guard let sid = result["sessionId"]?.stringValue ?? sessionID, !sid.isEmpty else {
+      failOpen(isGrok ? "Grok opened no session. Send again." : Self.noSession, into: &step)
+      return
+    }
+    sessionID = sid
+    isSessionReady = true
+
+    let snap = AgyModels.snapshot(from: result)
+    if !snap.models.isEmpty {
+      knownModels = snap.models
+      step.signals.append(.models(snap.models))
+    }
+
+    let adoptedMode: PermissionMode = explicitMode ? mode : (snap.currentMode ?? mode)
+    mode = adoptedMode
+    let activeModel = model ?? snap.currentModel
+    let activeEffort = effort ?? snap.currentEffort
+
+    step.events.append(
+      .sessionStarted(
+        SessionInfo(
+          sessionID: sid, cwd: cwd, model: activeModel,
+          permissionMode: adoptedMode.rawValue, agentVersion: agentVersion)))
+    step.signals += [
+      .session(id: sid),
+      .modeAdopted(adoptedMode.rawValue),
+      .settingsApplied(effort: activeEffort, model: activeModel),
+    ]
+
+    // Apply any picks chosen before the session opened if they differ from what the server set.
+    if let pickedModel = model, pickedModel != snap.currentModel {
+      let (_, msg) = calls.make(
+        "session/set_config_option",
+        .object([
+          "sessionId": .string(sid), "configId": .string("model"),
+          "value": .string(pickedModel),
+        ]),
+        for: .initialConfig)
+      step.writes.append(msg)
+    }
+    if let pickedEffort = effort, pickedEffort != snap.currentEffort {
+      let (_, msg) = calls.make(
+        "session/set_config_option",
+        .object([
+          "sessionId": .string(sid),
+          "configId": .string(isGrok ? "reasoning_effort" : "thought_level"),
+          "value": .string(pickedEffort),
+        ]),
+        for: .initialConfig)
+      step.writes.append(msg)
+    }
+    if explicitMode, modeID(adoptedMode) != snap.currentMode.map(modeID) {
+      let (_, msg) = calls.make(
+        "session/set_mode",
+        .object(["sessionId": .string(sid), "modeId": .string(modeID(adoptedMode))]),
+        for: .initialConfig)
+      step.writes.append(msg)
+    }
+
+    let waiting = beforeSession
+    beforeSession = []
+    guard let first = waiting.first else { return }
+    queued += waiting.dropFirst()
+    if cancelsWhenStarted {
+      cancelsWhenStarted = false
+      step.events.append(.turnEnded(TurnSummary(outcome: .interrupted)))
+      drainNextQueued(into: &step)
+      return
+    }
+    startPrompt(first, into: &step)
+  }
+
   private mutating func failed(
     _ call: Call, id requestID: String, message: String, into step: inout Step
   ) {
@@ -513,6 +584,8 @@ public struct AgySession: Sendable {
       endCompaction(completed: false, into: &step)
       step.events.append(.turnEnded(TurnSummary(outcome: .failed, failureText: text)))
       drainNextQueued(into: &step)
+    case .closeSession:
+      break
     case .setMode, .setConfig:
       let refusal = message.isEmpty ? String(localized: "\(name) refused the change.") : message
       step.signals.append(.changeAnswered(requestID: requestID, refusal: refusal))
@@ -524,6 +597,13 @@ public struct AgySession: Sendable {
   private mutating func failOpen(_ message: String, into step: inout Step) {
     isOpeningSession = false
     cancelsWhenStarted = false
+    // The session that asked to trust the folder never opened: its question goes with it.
+    replacesOpening = false
+    if let question = trustQuestion {
+      trustQuestion = nil
+      step.writes.append(AgyRPC.answer(question.id, result: Self.trustOutcome(false)))
+      step.events.append(.permissionWithdrawn(requestID: question.id.text))
+    }
     let lower = message.lowercased()
     if lower.contains("auth") || lower.contains("sign in") || lower.contains("login")
       || lower.contains("unauthorized")
@@ -609,6 +689,7 @@ public struct AgySession: Sendable {
 
   private mutating func openSession() -> JSONValue {
     isOpeningSession = true
+    opensNew = sessionID == nil
     if let sid = sessionID {
       let (_, msg) = calls.make(
         "session/resume",
@@ -628,6 +709,57 @@ public struct AgySession: Sendable {
       ]),
       for: .openSession)
     return msg
+  }
+
+  static func isFolderTrustRequest(_ method: String) -> Bool {
+    method == "_x.ai/folder_trust/request" || method == "x.ai/folder_trust/request"
+  }
+
+  /// Grok's answer shape (verified 2026-11-29 with grok 1.0.92): `trust` trusts the folder
+  /// and saves it in `~/.grok/trusted_folders.toml`, as `grok --trust` does; any other
+  /// outcome declines.
+  static func trustOutcome(_ trusts: Bool) -> JSONValue {
+    .object(["outcome": .string(trusts ? "trust" : "decline")])
+  }
+
+  /// The person trusted the folder. Grok loads AGENTS.md and skills only when a session opens,
+  /// so a new session opening now replaces itself; one already open says the next will.
+  private mutating func trust(into step: inout Step) {
+    guard let question = trustQuestion else { return }
+    trustQuestion = nil
+    step.writes.append(AgyRPC.answer(question.id, result: Self.trustOutcome(true)))
+    if let held = question.heldOpen {
+      reopen(replacing: held, into: &step)
+    } else if isOpeningSession, opensNew {
+      replacesOpening = true
+    } else {
+      let folder = URL(filePath: question.folder).lastPathComponent
+      step.events.append(
+        .note(
+          .init(
+            text: String(
+              localized:
+                "Grok now trusts \(folder). Its AGENTS.md, skills, hooks and MCP servers load from the next new Grok session."
+            ))))
+    }
+  }
+
+  /// The person declined the folder: the session opened without it goes on.
+  private mutating func declineTrust(into step: inout Step) {
+    guard let question = trustQuestion else { return }
+    trustQuestion = nil
+    step.writes.append(AgyRPC.answer(question.id, result: Self.trustOutcome(false)))
+    if let held = question.heldOpen { opened(held, into: &step) }
+  }
+
+  /// Closes the session `result` opened and opens a new one in its place, the prompts
+  /// waiting for it still waiting.
+  private mutating func reopen(replacing result: JSONValue, into step: inout Step) {
+    if let sid = result["sessionId"]?.stringValue {
+      step.writes.append(
+        calls.make("session/close", .object(["sessionId": .string(sid)]), for: .closeSession).1)
+    }
+    step.writes.append(openSession())
   }
 
   /// Grok's own word that it compacted (verified 2026-11-28 with `grok agent stdio`):

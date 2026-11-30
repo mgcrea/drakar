@@ -136,8 +136,15 @@ final class Attention: NSObject, UNUserNotificationCenterDelegate {
     // A server's question says itself; only a tool is something it wants to use.
     let asksQuestion =
       item.pendingElicitation != nil && item.session.status.pendingPermissions.isEmpty
+    let trusting = item.session.status.pendingPermissions.first?.request.trustedFolder
     let body =
-      level == .choice || asksQuestion ? wants : String(localized: "Wants to use \(wants)")
+      if let trusting {
+        String(localized: "Asks you to trust \(URL(filePath: trusting).lastPathComponent)")
+      } else if level == .choice || asksQuestion {
+        wants
+      } else {
+        String(localized: "Wants to use \(wants)")
+      }
     post(title: item.displayTitle, body: body, item: item, wantsAnswer: true)
   }
 
