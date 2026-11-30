@@ -2,7 +2,8 @@ import DrakarRemote
 import DrakarRender
 import SwiftUI
 
-/// One session's transcript, live while it is open (spec §6.1). Phase 1 has no composer.
+/// One session's transcript, live while it is open, with what it waits on and the composer
+/// (spec §6.1).
 struct SessionView: View {
   let sessionID: String
   @Environment(AppModel.self) private var model
@@ -46,15 +47,11 @@ struct SessionView: View {
     }
     .navigationTitle(session?.shownTitle ?? "")
     .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      if let session { SessionMenu(session: session) }
+    }
     .safeAreaInset(edge: .bottom) {
-      if let session, let ask = session.waitingFor {
-        Text(ask)
-          .font(.footnote)
-          .padding(10)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .background(.orange.opacity(0.12), in: .rect(cornerRadius: 10))
-          .padding(.horizontal)
-      }
+      SessionFooter(sessionID: sessionID, session: session, transcript: transcript)
     }
     .task { await model.follow(sessionID) }
     .onDisappear { model.unfollow(sessionID) }
@@ -293,5 +290,154 @@ struct MarkdownText: View {
     (try? AttributedString(
       markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
       ?? AttributedString(text)
+  }
+}
+
+/// Under the transcript: what the session waits on, answerable here, then the composer, or
+/// the sentence saying why there is none.
+struct SessionFooter: View {
+  let sessionID: String
+  let session: WireSession?
+  let transcript: AppModel.Transcript?
+  @Environment(AppModel.self) private var model
+
+  private var asks: [WireAttention] { model.attention(for: sessionID) }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      ForEach(asks, id: \.key) { item in
+        VStack(alignment: .leading, spacing: 6) {
+          if let text = item.text {
+            Text(text).font(.footnote).lineLimit(4)
+          }
+          // A reply to an ask is the composer's work here.
+          if item.pending != nil || item.session.place == .background {
+            AnswerControls(item: item)
+          }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.orange.opacity(0.12), in: .rect(cornerRadius: 10))
+      }
+      if let session {
+        if let reason = Self.noComposer(session) {
+          Text(reason).font(.footnote).foregroundStyle(.secondary)
+          if session.place == .background, asks.isEmpty {
+            Button("Open on Mac", systemImage: "macwindow") {
+              Task {
+                await model.perform(.takeIntoWindow(sessionID: sessionID), key: "\(sessionID)/open")
+              }
+            }
+            .buttonStyle(.bordered)
+          }
+        } else {
+          Composer(sessionID: sessionID, transcript: transcript)
+        }
+      }
+    }
+    .padding(.horizontal)
+    .padding(.vertical, 8)
+    .background(.bar)
+  }
+
+  /// Why `session` takes no message from here, as the Mac would say it; nil when it does.
+  static func noComposer(_ session: WireSession) -> String? {
+    if session.followedOnly || session.place == .elsewhere {
+      return String(localized: "Runs in \(session.heldBy ?? "another app"). Write to it there.")
+    }
+    if session.place == .background {
+      return String(localized: "In the background on your Mac: open it in its window to write.")
+    }
+    return nil
+  }
+}
+
+/// The composer (spec §6.1): Send, which queues behind a running turn; Stop while it runs;
+/// Send Now when a prompt is queued. The text clears only once the Mac has it.
+struct Composer: View {
+  let sessionID: String
+  let transcript: AppModel.Transcript?
+  @Environment(AppModel.self) private var model
+  @State private var text = ""
+  @FocusState private var focused: Bool
+
+  private var key: String { "\(sessionID)/composer" }
+  private var running: Bool { transcript?.isRunning == true }
+  private var queued: [Item] { transcript?.list.queued ?? [] }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      if let refusal = model.workRefusal {
+        Text(refusal).font(.footnote).foregroundStyle(.secondary)
+      }
+      if let refusal = model.refusals[key] {
+        Text(refusal).font(.footnote).foregroundStyle(.red)
+      }
+      HStack(alignment: .bottom, spacing: 8) {
+        TextField(running ? "Queue a message" : "Message", text: $text, axis: .vertical)
+          .textFieldStyle(.roundedBorder)
+          .lineLimit(1...6)
+          .focused($focused)
+        if running {
+          Button("Stop", systemImage: "stop.circle.fill") {
+            Task { await model.perform(.stop(sessionID: sessionID), key: key) }
+          }
+          .labelStyle(.iconOnly)
+          .font(.title2)
+          .tint(.red)
+        }
+        Button("Send", systemImage: "arrow.up.circle.fill") { send() }
+          .labelStyle(.iconOnly)
+          .font(.title2)
+          .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+      }
+      if running, !queued.isEmpty {
+        Button("Send Now", systemImage: "forward.end") {
+          Task { await model.perform(.sendNow(sessionID: sessionID), key: key) }
+        }
+        .font(.footnote)
+      }
+    }
+    .disabled(model.workRefusal != nil || model.inFlight.contains(key))
+  }
+
+  private func send() {
+    let sent = text
+    Task {
+      if case .sent? = await model.perform(.send(sessionID: sessionID, text: sent), key: key) {
+        if text == sent { text = "" }
+      }
+    }
+  }
+}
+
+/// The session's menu: Open on Mac for a background one, End Session behind a confirmation.
+struct SessionMenu: View {
+  let session: WireSession
+  @Environment(AppModel.self) private var model
+  @State private var ending = false
+
+  var body: some View {
+    Menu("More", systemImage: "ellipsis.circle") {
+      if session.place == .background {
+        Button("Open on Mac", systemImage: "macwindow") {
+          Task {
+            await model.perform(.takeIntoWindow(sessionID: session.id), key: "\(session.id)/open")
+          }
+        }
+      }
+      if session.place != .elsewhere, !session.followedOnly {
+        Button("End Session…", systemImage: "xmark.circle", role: .destructive) { ending = true }
+      }
+    }
+    .confirmationDialog(
+      "End \(session.shownTitle)?", isPresented: $ending, titleVisibility: .visible
+    ) {
+      Button("End Session", role: .destructive) {
+        Task { await model.perform(.end(sessionID: session.id), key: "\(session.id)/composer") }
+      }
+    } message: {
+      Text("Its agent stops. Its tab stays open on your Mac.")
+    }
   }
 }
