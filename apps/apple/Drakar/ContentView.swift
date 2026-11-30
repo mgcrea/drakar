@@ -153,7 +153,9 @@ struct ContentView: View {
     .onChange(of: appearsActive, initial: true) { _, active in
       if active { workspace.becameActive() }
     }
-    .background(StoredProjectWriter(project: project) { remember($0, of: project) })
+    .background(
+      StoredProjectWriter(project: project) { remember($0, of: project) }
+        .id(ObjectIdentifier(project)))
   }
 
   /// The project's window, once it has one.
@@ -171,6 +173,9 @@ struct ContentView: View {
   }
 
   private func remember(_ stored: StoredProject, of project: Project) {
+    // A write the tracker had waiting when the window left the project: the window may show
+    // Home or another project now, which must not restore this one's sessions.
+    guard self.project === project else { return }
     storedProject =
       (try? String(decoding: JSONEncoder().encode(stored), as: UTF8.self)) ?? ""
     ProjectMemory.remember(stored, for: project.folder, runner: project.runner)
@@ -570,15 +575,88 @@ struct SelectedSessionPane: View {
   }
 }
 
-/// Hands over what the window keeps of its project each time it changes. The selection is
-/// part of it, so it is watched here rather than in `ContentView`, for the same reason as
-/// `SelectedSessionPane`.
+/// Hands over what the window keeps of its project each time it changes, as
+/// `StoredProjectTracker` works it out.
 private struct StoredProjectWriter: View {
   let project: Project
   let write: (StoredProject) -> Void
+  @State private var tracker: StoredProjectTracker?
 
   var body: some View {
-    Color.clear.onChange(of: project.stored, initial: true) { _, stored in write(stored) }
+    Color.clear
+      .onAppear {
+        guard tracker == nil else { return }
+        tracker = StoredProjectTracker(project: project, write: write)
+      }
+      // A change not yet written goes with the window, as one made while it closed did.
+      .onDisappear {
+        tracker?.stop()
+        tracker = nil
+      }
+  }
+}
+
+/// `Project.stored`, worked out away from SwiftUI's updates and written at most every
+/// `delay`: it reads every row of the window, and what it reads changes as the sessions
+/// stream. A body reading it worked it out again on each of those changes, in every window.
+@MainActor final class StoredProjectTracker {
+  static let delay: Duration = .milliseconds(250)
+
+  private let project: Project
+  private let write: (StoredProject) -> Void
+  private var written: StoredProject?
+  private var pending: Task<Void, Never>?
+  private var isStopped = false
+  /// Every window's, for `flushAll`.
+  private static var all: [ObjectIdentifier: StoredProjectTracker] = [:]
+
+  init(project: Project, write: @escaping (StoredProject) -> Void) {
+    self.project = project
+    self.write = write
+    follow()
+    Self.all[ObjectIdentifier(self)] = self
+  }
+
+  /// Quitting writes what the delay still held, before the sessions stop.
+  static func flushAll() {
+    for tracker in all.values { tracker.flush() }
+  }
+
+  /// Works `stored` out, written if it changed, and asks to hear of the next change.
+  private func follow() {
+    guard !isStopped else { return }
+    let stored = withObservationTracking {
+      project.stored
+    } onChange: { [weak self] in
+      Task { @MainActor in self?.schedule() }
+    }
+    guard stored != written else { return }
+    written = stored
+    write(stored)
+  }
+
+  private func schedule() {
+    guard pending == nil, !isStopped else { return }
+    pending = Task { [weak self] in
+      try? await Task.sleep(for: Self.delay)
+      guard !Task.isCancelled else { return }
+      self?.flush()
+    }
+  }
+
+  /// What changed, written now rather than at the end of the delay.
+  func flush() {
+    guard pending != nil else { return }
+    pending?.cancel()
+    pending = nil
+    follow()
+  }
+
+  func stop() {
+    isStopped = true
+    pending?.cancel()
+    pending = nil
+    Self.all[ObjectIdentifier(self)] = nil
   }
 }
 
