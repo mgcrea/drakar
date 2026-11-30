@@ -294,13 +294,7 @@ extension Tools {
   static func pending(_ requestID: String, of id: String, in source: some SessionSource)
     async throws -> (PendingItem, RequestID)
   {
-    guard let detail = await source.detail(of: id) else { throw SessionIDs.unknown(id) }
-    guard let request = RequestID(parsing: requestID),
-      let pending = detail.pending.first(where: request.names)
-    else {
-      throw SessionError.noLongerWaiting(requestID)
-    }
-    return (pending, request)
+    try await source.pending(requestID, of: id)
   }
 
   /// An elicitation's answer from `action` and, on accept, `content` (the form's values). Only
@@ -433,7 +427,7 @@ extension Tools {
 extension PermissionMode {
   /// A mode in which the session does, unasked, what a permission prompt would otherwise put
   /// to the person: an agent may start one only while it may answer those prompts itself.
-  var decidesForThePerson: Bool {
+  public var decidesForThePerson: Bool {
     switch self {
     case .ask, .plan: false
     case .acceptEdits, .auto, .bypass: true

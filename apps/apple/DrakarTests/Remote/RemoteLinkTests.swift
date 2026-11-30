@@ -58,6 +58,8 @@ struct RemoteLinkTests {
     _ = try phone.receive(ready)
     #expect(phone.isOpen)
     #expect(link.connected.contains(phone.id))
+    // What follows is read by `messages(in:)`, which opens every frame from here.
+    relay.clear()
     return phone
   }
 
@@ -143,6 +145,233 @@ struct RemoteLinkTests {
     let items = try await phone.event(in: relay) { if case .items = $0 { true } else { false } }
     guard case .items(_, let upserted, _, _) = items else { return }
     #expect(upserted.contains { $0.text == "Done." })
+  }
+
+  // MARK: - Writes
+
+  /// Sends `body` from `phone` and waits for the Mac's answer.
+  private func ask(_ body: RequestBody, from phone: PhoneStandIn, id: UInt32) async throws
+    -> ResponseResult
+  {
+    relay.deliver(
+      Frame(
+        kind: .data, peer: phone.id, body: try phone.send(.request(Request(id: id, body: body)))))
+    return try await phone.response(id, in: relay)
+  }
+
+  static func bash(suggestions: [DrakarKit.JSONValue] = []) -> PermissionRequest {
+    let input: DrakarKit.JSONValue = .object(["command": .string("make test")])
+    var request = PermissionRequest(
+      toolName: "Bash", input: input, toolUseID: "toolu_1",
+      kind: ClaudeTools.kind(name: "Bash", input: input))
+    request.suggestions = suggestions
+    return request
+  }
+
+  static let sessionRule: DrakarKit.JSONValue = .object([
+    "type": .string("addRules"), "destination": .string("session"),
+    "rules": .array([.object(["toolName": .string("Bash"), "ruleContent": .string("make:*")])]),
+  ])
+
+  @Test func allowsWithTheSuggestionThePhoneChose() async throws {
+    let item = PendingItem.permission(
+      requestID: "r1", request: Self.bash(suggestions: [Self.sessionRule]))
+    source.pending["s-1"] = [item]
+    let phone = try await pairedPhone()
+    let requestID = RequestID(item).description
+    let result = try await ask(
+      .answerPermission(
+        sessionID: "s-1", requestID: requestID, verdict: .allow, always: [0], message: nil,
+        interrupt: false), from: phone, id: 20)
+    #expect(result == .ok)
+    #expect(source.calls == ["answer s-1 r1"])
+    guard case .allow(let input, let permissions) = source.decisions.first else {
+      Issue.record("not allowed")
+      return
+    }
+    #expect(input["command"]?.stringValue == "make test")
+    #expect(permissions == [Self.sessionRule])
+
+    // The pending request the phone sent is mapped whole enough to answer.
+    let wire = RemoteMapping.pending(item)
+    guard case .permission(let permission) = wire else {
+      Issue.record("not a permission")
+      return
+    }
+    #expect(permission.suggestions.map(\.id) == [0])
+    #expect(permission.target == "make test")
+  }
+
+  @Test func aDenyWithoutAReasonSaysWhatTheWindowSays() async throws {
+    let item = PendingItem.permission(requestID: "r1", request: Self.bash())
+    source.pending["s-1"] = [item]
+    let phone = try await pairedPhone()
+    _ = try await ask(
+      .answerPermission(
+        sessionID: "s-1", requestID: RequestID(item).description, verdict: .deny, always: [],
+        message: nil, interrupt: true), from: phone, id: 21)
+    #expect(source.decisions == [.deny(message: "The user denied this.", interrupt: true)])
+  }
+
+  @Test func answersAQuestionAndAForm() async throws {
+    let input: DrakarKit.JSONValue = .object([
+      "questions": .array([
+        .object([
+          "question": .string("Which?"),
+          "options": .array([.object(["label": .string("A")])]),
+        ])
+      ])
+    ])
+    let question = PendingItem.permission(
+      requestID: "q1",
+      request: PermissionRequest(
+        toolName: "AskUserQuestion", input: input, toolUseID: "toolu_2",
+        kind: ClaudeTools.kind(name: "AskUserQuestion", input: input)))
+    let elicitation = try #require(
+      Elicitation(
+        claudeRequest: .object([
+          "mcp_server_name": .string("github"), "message": .string("Pick"),
+          "requested_schema": .object([
+            "type": .string("object"),
+            "properties": .object(["repo": .object(["type": .string("string")])]),
+          ]),
+        ])))
+    let form = PendingItem.elicitation(requestID: "f1", elicitation: elicitation)
+    source.pending["s-1"] = [question, form]
+    let phone = try await pairedPhone()
+
+    #expect(
+      try await ask(
+        .answerQuestion(
+          sessionID: "s-1", requestID: RequestID(question).description, answers: ["Which?": "A"]),
+        from: phone, id: 22) == .ok)
+    #expect(
+      try await ask(
+        .answerForm(
+          sessionID: "s-1", requestID: RequestID(form).description, action: .accept,
+          values: ["repo": .text("drakar")]), from: phone, id: 23) == .ok)
+    #expect(source.formAnswers == [.accept(["repo": .string("drakar")])])
+  }
+
+  @Test func eachSwitchOffRefusesWithItsSentence() async throws {
+    let item = PendingItem.permission(requestID: "r1", request: Self.bash())
+    source.pending["s-1"] = [item]
+    let phone = try await pairedPhone()
+    link.set(phone.id, sendsWork: false, answersPermissions: false)
+
+    #expect(
+      try await ask(.send(sessionID: "s-1", text: "Hi"), from: phone, id: 30)
+        == .refused(RemoteLink.workOff))
+    #expect(
+      try await ask(
+        .answerPermission(
+          sessionID: "s-1", requestID: RequestID(item).description, verdict: .allow, always: [],
+          message: nil, interrupt: false), from: phone, id: 31)
+        == .refused(RemoteLink.permissionsOff))
+    #expect(source.calls.isEmpty)
+
+    link.set(phone.id, sendsWork: true)
+    #expect(
+      try await ask(
+        .start(WireStart(folder: "/w", mode: .bypass, prompt: "Go")), from: phone, id: 32)
+        == .refused(RemoteLink.permissionsOff))
+    #expect(
+      try await ask(.start(WireStart(folder: "/w", mode: .plan, prompt: "Go")), from: phone, id: 33)
+        == .started(sessionID: "s-new"))
+    #expect(source.started.map(\.mode) == [.plan])
+  }
+
+  @Test func refusesInTheMacsSentenceWithoutMCPsHint() async throws {
+    let phone = try await pairedPhone()
+    source.refusal = SessionError("Fix it has ended.", hint: "drakar_send_message resumes it.")
+    #expect(
+      try await ask(.stop(sessionID: "s-1"), from: phone, id: 40)
+        == .refused("Fix it has ended."))
+    source.refusal = nil
+    source.sendOutcome = .queued
+    #expect(
+      try await ask(.send(sessionID: "s-1", text: "Next"), from: phone, id: 41)
+        == .sent(queued: true))
+    #expect(try await ask(.takeIntoWindow(sessionID: "s-1"), from: phone, id: 42) == .ok)
+    #expect(try await ask(.end(sessionID: "s-1"), from: phone, id: 43) == .ok)
+    #expect(source.calls == ["send s-1 Next", "take s-1", "end s-1 false"])
+  }
+
+  @Test func folderTrustStaysOnTheMac() async throws {
+    let item = PendingItem.permission(
+      requestID: "t1", request: PermissionRequest.folderTrust(folder: "/w"))
+    source.pending["s-1"] = [item]
+    let phone = try await pairedPhone()
+    #expect(
+      try await ask(
+        .answerPermission(
+          sessionID: "s-1", requestID: RequestID(item).description, verdict: .allow, always: [],
+          message: nil, interrupt: false), from: phone, id: 50)
+        == .refused(RemoteLink.folderTrust))
+    #expect(source.calls.isEmpty)
+  }
+
+  @Test func mapsAPlanAQuestionAndALinkWholeEnoughToAnswer() throws {
+    let planInput: DrakarKit.JSONValue = .object(["plan": .string("# Fix\n1. Build")])
+    let plan = RemoteMapping.pending(
+      .permission(
+        requestID: "p1",
+        request: PermissionRequest(
+          toolName: "ExitPlanMode", input: planInput, toolUseID: "toolu_4",
+          kind: ClaudeTools.kind(name: "ExitPlanMode", input: planInput))))
+    guard case .permission(let permission) = plan else {
+      Issue.record("not a permission")
+      return
+    }
+    #expect(permission.isPlan)
+    #expect(permission.plan == "# Fix\n1. Build")
+
+    let questionInput: DrakarKit.JSONValue = .object([
+      "questions": .array([
+        .object([
+          "question": .string("Which?"), "header": .string("Pick"), "multiSelect": .bool(true),
+          "options": .array([
+            .object(["label": .string("A"), "description": .string("first")])
+          ]),
+        ])
+      ])
+    ])
+    let question = RemoteMapping.pending(
+      .permission(
+        requestID: "q1",
+        request: PermissionRequest(
+          toolName: "AskUserQuestion", input: questionInput, toolUseID: "toolu_5",
+          kind: ClaudeTools.kind(name: "AskUserQuestion", input: questionInput))))
+    #expect(
+      question
+        == .question([
+          WireQuestion(
+            question: "Which?", header: "Pick", options: [.init(label: "A", description: "first")],
+            multiSelect: true)
+        ]))
+
+    let link = try #require(
+      Elicitation(
+        claudeRequest: .object([
+          "mcp_server_name": .string("auth"), "message": .string("Sign in"),
+          "mode": .string("url"), "url": .string("https://example.com/auth"),
+        ])))
+    guard
+      case .form(let form) = RemoteMapping.pending(.elicitation(requestID: "f1", elicitation: link))
+    else {
+      Issue.record("not a form")
+      return
+    }
+    #expect(form.link == "https://example.com/auth")
+    #expect(!form.canAccept)
+  }
+
+  @Test func aPhaseOneDeviceListReadsWithBothSwitchesOn() throws {
+    let old = Data(
+      #"[{"id":"AAAAAAAAAAAAAAAAAAAAAA","publicKey":"AAAA","name":"iPhone","paired":0}]"#.utf8)
+    let devices = try JSONDecoder().decode([PairedDevice].self, from: old)
+    #expect(devices.first?.sendsWork == true)
+    #expect(devices.first?.answersPermissions == true)
   }
 
   @Test func revokeDropsThePhone() async throws {
@@ -315,10 +544,23 @@ struct RemoteLinkTests {
   }
 }
 
-/// A `SessionSource` in memory, for the link's reads.
+/// A `SessionSource` in memory, for the link's reads and writes.
 final class StubSource: SessionSource, @unchecked Sendable {
   var rows: [SessionRow] = []
   var transcripts: [String: Transcript] = [:]
+  var pending: [String: [PendingItem]] = [:]
+  /// What the next write throws, as the window's call would refuse.
+  var refusal: SessionError?
+  var sendOutcome = SendOutcome.sent
+  private(set) var calls: [String] = []
+  private(set) var decisions: [PermissionDecision] = []
+  private(set) var formAnswers: [ElicitationAnswer] = []
+  private(set) var started: [StartRequest] = []
+
+  private func record(_ call: String) throws {
+    if let refusal { throw refusal }
+    calls.append(call)
+  }
   private var followers: [String: [AsyncThrowingStream<Transcript, Error>.Continuation]] = [:]
 
   func push(_ id: String, _ transcript: Transcript) {
@@ -327,7 +569,12 @@ final class StubSource: SessionSource, @unchecked Sendable {
   }
 
   func sessions(includeEnded: Bool, endedLimit: Int) async -> [SessionRow] { rows }
-  func detail(of id: String) async -> SessionDetail? { nil }
+  func detail(of id: String) async -> SessionDetail? {
+    let row =
+      rows.first { $0.id == id }
+      ?? SessionRow(id: id, agent: .claude, folder: "/w", state: .waiting, place: .window)
+    return SessionDetail(row: row, pending: pending[id] ?? [])
+  }
   func attention(includeBackground: Bool) async -> [AttentionItem] { [] }
   func transcript(of id: String) async throws -> Transcript {
     guard let transcript = transcripts[id] else { throw SessionError("none") }
@@ -337,14 +584,27 @@ final class StubSource: SessionSource, @unchecked Sendable {
   func runner() async -> RunnerStatus? { nil }
   func workRefusal() async -> String? { nil }
   func permissionsAllowed() async -> Bool { false }
-  func start(_ request: StartRequest) async throws -> String { "" }
-  func send(to id: String, text: String) async throws -> SendOutcome { .sent }
-  func interrupt(_ id: String) async throws {}
-  func stop(_ id: String) async throws {}
-  func end(_ id: String, closingTab: Bool) async throws {}
-  func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision) async throws {}
-  func answer(_ id: String, requestID: RequestID, with answer: ElicitationAnswer) async throws {}
-  func takeIntoWindow(_ id: String) async throws {}
+  func start(_ request: StartRequest) async throws -> String {
+    try record("start")
+    started.append(request)
+    return "s-new"
+  }
+  func send(to id: String, text: String) async throws -> SendOutcome {
+    try record("send \(id) \(text)")
+    return sendOutcome
+  }
+  func interrupt(_ id: String) async throws { try record("interrupt \(id)") }
+  func stop(_ id: String) async throws { try record("stop \(id)") }
+  func end(_ id: String, closingTab: Bool) async throws { try record("end \(id) \(closingTab)") }
+  func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision) async throws {
+    try record("answer \(id) \(requestID.raw)")
+    decisions.append(decision)
+  }
+  func answer(_ id: String, requestID: RequestID, with answer: ElicitationAnswer) async throws {
+    try record("form \(id) \(requestID.raw)")
+    formAnswers.append(answer)
+  }
+  func takeIntoWindow(_ id: String) async throws { try record("take \(id)") }
   func changes() -> AsyncStream<SourceChange> { AsyncStream { _ in } }
   func follow(_ id: String) -> AsyncThrowingStream<Transcript, Error> {
     AsyncThrowingStream { continuation in

@@ -23,14 +23,41 @@ nonisolated struct RemoteIdentity: Codable, Sendable, Equatable {
   }
 }
 
-/// A phone paired with this Mac: its id on the relay, its public key and the name it gave.
+/// A phone paired with this Mac: its id on the relay, its public key, the name it gave, and
+/// what the person lets it do (spec §8), both on by default: a paired phone is the person.
 nonisolated struct PairedDevice: Codable, Sendable, Equatable, Identifiable {
   var id: RemoteID
   var publicKey: Data
   var name: String
   var paired: Date
+  /// Start, send, stop, send now, end.
+  var sendsWork = true
+  /// Permission prompts and plans, and a start in a mode that decides for the person.
+  var answersPermissions = true
 
   var key: StaticPublicKey? { try? StaticPublicKey(rawRepresentation: publicKey) }
+
+  init(id: RemoteID, publicKey: Data, name: String, paired: Date) {
+    self.id = id
+    self.publicKey = publicKey
+    self.name = name
+    self.paired = paired
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id, publicKey, name, paired, sendsWork, answersPermissions
+  }
+
+  /// A phase-1 list has no switches: both read as on.
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    id = try c.decode(RemoteID.self, forKey: .id)
+    publicKey = try c.decode(Data.self, forKey: .publicKey)
+    name = try c.decode(String.self, forKey: .name)
+    paired = try c.decode(Date.self, forKey: .paired)
+    sendsWork = try c.decodeIfPresent(Bool.self, forKey: .sendsWork) ?? true
+    answersPermissions = try c.decodeIfPresent(Bool.self, forKey: .answersPermissions) ?? true
+  }
 }
 
 /// Where the identity and the paired phones are kept. The phones' list holds public keys

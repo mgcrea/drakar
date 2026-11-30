@@ -308,4 +308,20 @@ public protocol SessionSource: Sendable {
 extension SessionSource {
   /// What Home and the Dock count: no background sessions.
   public func attention() async -> [AttentionItem] { await attention(includeBackground: false) }
+
+  /// The request `requestID` (a `RequestID` as the tools and the phone give it out) that
+  /// session `id` waits on, or a refusal saying it is not waiting any more: none by that raw
+  /// id, or one asking something else than the request the caller read, as a Codex id reused
+  /// by a later process does. An id without its fingerprint is refused the same way.
+  public func pending(_ requestID: String, of id: String) async throws -> (
+    PendingItem, RequestID
+  ) {
+    guard let detail = await detail(of: id) else { throw SessionIDs.unknown(id) }
+    guard let request = RequestID(parsing: requestID),
+      let pending = detail.pending.first(where: request.names)
+    else {
+      throw SessionError.noLongerWaiting(requestID)
+    }
+    return (pending, request)
+  }
 }

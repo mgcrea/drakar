@@ -220,6 +220,17 @@ import os
     identity = nil
   }
 
+  /// Turns a device's switch on or off; it holds from the device's next request.
+  func set(_ device: RemoteID, sendsWork: Bool? = nil, answersPermissions: Bool? = nil) {
+    guard let index = devices.firstIndex(where: { $0.id == device }) else { return }
+    if let sendsWork { devices[index].sendsWork = sendsWork }
+    if let answersPermissions { devices[index].answersPermissions = answersPermissions }
+    save()
+  }
+
+  /// What `device` may do now, read at each request.
+  fileprivate func device(_ id: RemoteID) -> PairedDevice? { devices.first { $0.id == id } }
+
   private func save() {
     do {
       try store.save(devices)
@@ -324,6 +335,21 @@ import os
   fileprivate func unpaired(_ device: RemoteID) {
     revoke(device)
   }
+
+  // MARK: - Refusals
+
+  nonisolated static let updateMac = String(
+    localized: "This Drakar on the Mac can't do that yet: update it.")
+  nonisolated static let notPaired = String(
+    localized: "This iPhone isn't paired with this Mac any more.")
+  nonisolated static let workOff = String(
+    localized:
+      "Sending work from this iPhone is off. Turn it on in Drakar's Settings › iPhone on the Mac.")
+  nonisolated static let permissionsOff = String(
+    localized:
+      "Answering permission prompts from this iPhone is off. Turn it on in Drakar's Settings › iPhone on the Mac."
+  )
+  nonisolated static let folderTrust = String(localized: "Trust this folder on the Mac.")
 
   static var appVersion: String {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -458,8 +484,121 @@ import os
     case .unpair:
       respond(.ok)
       link.unpaired(device)
+    case .send, .stop, .sendNow, .takeIntoWindow, .end, .answerPermission, .answerQuestion,
+      .answerForm, .start:
+      write(request.body, respond: respond)
     case .unknown:
-      respond(.refused(String(localized: "This Drakar on the Mac can't do that yet: update it.")))
+      respond(.refused(RemoteLink.updateMac))
+    }
+  }
+
+  // MARK: - Writes
+
+  /// A write, behind this device's switches, made through `SessionSource` as the window's own
+  /// control makes it. A refusal answers in the Mac's sentence, without MCP's hints.
+  private func write(_ body: RequestBody, respond: @escaping (ResponseResult) -> Void) {
+    guard let link, let paired = link.device(device) else {
+      return respond(.refused(RemoteLink.notPaired))
+    }
+    if body.sendsWork, !paired.sendsWork { return respond(.refused(RemoteLink.workOff)) }
+    let source = link.source
+    let answersPermissions = paired.answersPermissions
+    Task<Void, Never> {
+      do {
+        respond(try await Self.perform(body, on: source, answersPermissions: answersPermissions))
+      } catch let error as SessionError {
+        respond(.refused(error.message))
+      } catch {
+        respond(.refused(error.localizedDescription))
+      }
+    }
+  }
+
+  nonisolated static func perform(
+    _ body: RequestBody, on source: any SessionSource, answersPermissions: Bool
+  ) async throws -> ResponseResult {
+    switch body {
+    case .send(let id, let text):
+      return .sent(queued: try await source.send(to: id, text: text) == .queued)
+    case .stop(let id):
+      try await source.stop(id)
+    case .sendNow(let id):
+      try await source.interrupt(id)
+    case .takeIntoWindow(let id):
+      try await source.takeIntoWindow(id)
+    case .end(let id):
+      try await source.end(id, closingTab: false)
+    case .answerPermission(
+      let id, let requestID, let verdict, let always, let message, let interrupt):
+      guard answersPermissions else { throw SessionError(RemoteLink.permissionsOff) }
+      let (item, named) = try await source.pending(requestID, of: id)
+      guard case .permission(_, let request) = item, !request.isChoice else {
+        throw SessionError(String(localized: "That request isn't a permission prompt."))
+      }
+      guard !request.isFolderTrust else { throw SessionError(RemoteLink.folderTrust) }
+      let decided: PermissionAnswer.Verdict
+      switch verdict {
+      case .allow: decided = .allow
+      case .deny: decided = .deny
+      case .unknown: throw SessionError(RemoteLink.updateMac)
+      }
+      // The window's own words when the person gives none; a plan keeps planning on none.
+      let reason = message ?? (request.isPlan ? nil : "The user denied this.")
+      let decision = try PermissionAnswer.decision(
+        for: request, verdict: decided, message: reason, interrupt: interrupt && !request.isPlan,
+        always: always)
+      try await source.answer(id, requestID: named, with: decision)
+    case .answerQuestion(let id, let requestID, let answers):
+      let (item, named) = try await source.pending(requestID, of: id)
+      guard case .permission(_, let request) = item else {
+        throw SessionError(String(localized: "That request is a form, not a question."))
+      }
+      try await source.answer(
+        id, requestID: named, with: try QuestionAnswers.decision(answers, for: request))
+    case .answerForm(let id, let requestID, let action, let values):
+      let (item, named) = try await source.pending(requestID, of: id)
+      guard case .elicitation(_, let elicitation) = item else {
+        throw SessionError(String(localized: "That request isn't an MCP server's form."))
+      }
+      let answer: ElicitationAnswer
+      switch action {
+      case .accept:
+        answer = try FormAnswer.accept(values.mapValues(RemoteMapping.input), for: elicitation)
+      case .decline: answer = .decline
+      case .cancel: answer = .cancel
+      case .unknown: throw SessionError(RemoteLink.updateMac)
+      }
+      try await source.answer(id, requestID: named, with: answer)
+    case .start(let start):
+      let mode = try start.mode.map(permissionMode)
+      if mode?.decidesForThePerson == true, !answersPermissions {
+        throw SessionError(RemoteLink.permissionsOff)
+      }
+      let agent = try start.agent.map { wire in
+        guard let agent = Agent(rawValue: wire.rawValue) else {
+          throw SessionError(RemoteLink.updateMac)
+        }
+        return agent
+      }
+      let id = try await source.start(
+        StartRequest(
+          folder: start.folder, runner: start.runner, prompt: start.prompt, agent: agent,
+          mode: mode))
+      return .started(sessionID: id)
+    default:
+      return .refused(RemoteLink.updateMac)
+    }
+    return .ok
+  }
+
+  nonisolated static func permissionMode(_ mode: WireStart.Mode) throws -> PermissionMode {
+    switch mode {
+    case .ask: .ask
+    case .plan: .plan
+    case .acceptEdits: .acceptEdits
+    case .auto: .auto
+    case .bypass: .bypass
+    case .unknown: throw SessionError(RemoteLink.updateMac)
     }
   }
 

@@ -144,7 +144,9 @@ struct PermissionSheet: View {
   }
 
   /// A suggestion's button label. Codex's own wording names what its session-long yes covers.
-  static func title(_ suggestion: PermissionSuggestion, for request: PermissionRequest) -> String {
+  nonisolated static func title(_ suggestion: PermissionSuggestion, for request: PermissionRequest)
+    -> String
+  {
     let scope =
       suggestion.isPersistent
       ? String(localized: "from now on") : String(localized: "for this session")

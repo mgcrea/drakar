@@ -29,7 +29,103 @@ nonisolated enum RemoteMapping {
       }
     return WireAttention(
       session: session(item.session), kind: kind, text: item.text ?? item.pending.map(text(of:)),
-      requestID: item.pending?.requestID, answerable: item.answerable)
+      requestID: item.pending.map { RequestID($0).description }, answerable: item.answerable,
+      pending: item.pending.map(pending))
+  }
+
+  // MARK: - Pending requests
+
+  /// A pending request whole enough for the phone to answer it, from what MCP's
+  /// `drakar_get_session` reads of it.
+  static func pending(_ item: PendingItem) -> WirePending {
+    switch item {
+    case .permission(_, let request):
+      if request.isChoice {
+        return .question(
+          UserQuestion.list(request.input).map { question in
+            WireQuestion(
+              question: question.question, header: question.header,
+              options: question.options.map {
+                WireQuestion.Option(label: $0.label, description: $0.description)
+              },
+              multiSelect: question.multiSelect)
+          })
+      }
+      var permission = WirePermission(
+        tool: request.displayName ?? request.toolName,
+        target: String(ToolKind.other.summary(input: request.input).prefix(500)).nilIfEmpty,
+        suggestions: AlwaysOffer.offered(request).map {
+          WirePermission.Suggestion(id: $0.id, label: PermissionSheet.title($0, for: request))
+        },
+        isPlan: request.isPlan, isFolderTrust: request.isFolderTrust)
+      if request.isPlan { permission.plan = PlanApproval.plan(request.input).map(cut) }
+      if case .fileChange(let path, let edits) = request.kind {
+        (permission.diff, permission.diffLinesLeft) = diff(path: path, edits: edits)
+        if permission.target == nil { permission.target = path }
+      }
+      return .permission(permission)
+    case .elicitation(_, let elicitation):
+      return .form(form(elicitation))
+    }
+  }
+
+  static func form(_ elicitation: Elicitation) -> WireForm {
+    let server = elicitation.serverLabel
+    let message = utf8Prefix(elicitation.message, 4096)
+    switch elicitation.content {
+    case .form(let form):
+      let initial = form.initialInputs
+      return WireForm(
+        server: server, message: message,
+        fields: form.fields.map { field($0, initial: initial[$0.key]) })
+    case .url(let url):
+      return WireForm(server: server, message: message, link: url.absoluteString)
+    case .nonWebLink(let link):
+      return WireForm(server: server, message: message, link: link)
+    case .unsupported:
+      return WireForm(server: server, message: message, unsupported: true)
+    }
+  }
+
+  static func field(_ field: ElicitationField, initial: ElicitationInput?) -> WireFormField {
+    let kind: WireFormField.Kind
+    var options: [ElicitationField.Option] = []
+    switch field.kind {
+    case .text: kind = .text
+    case .number(let isInteger, _, _): kind = isInteger ? .integer : .number
+    case .flag: kind = .flag
+    case .choice(let choices):
+      kind = .choice
+      options = choices
+    case .choices(let choices, _, _):
+      kind = .choices
+      options = choices
+    }
+    return WireFormField(
+      key: field.key, title: field.title, description: field.description, kind: kind,
+      options: options.map { WireFormField.Option(value: $0.value, title: $0.title) },
+      isRequired: field.isRequired, isSecret: field.isSecret,
+      initial: initial.map { value($0, among: options) })
+  }
+
+  /// An input as the wire carries it: picks in the options' order.
+  static func value(_ input: ElicitationInput, among options: [ElicitationField.Option])
+    -> FormValue
+  {
+    switch input {
+    case .text(let text): .text(text)
+    case .flag(let flag): .flag(flag)
+    case .picks(let picks): .picks(options.map(\.value).filter(picks.contains))
+    }
+  }
+
+  /// A wire value as the Mac's form card holds it.
+  static func input(_ value: FormValue) -> ElicitationInput {
+    switch value {
+    case .text(let text): .text(text)
+    case .flag(let flag): .flag(flag)
+    case .picks(let picks): .picks(Set(picks))
+    }
   }
 
   /// One line for a request: the tool and what it would act on, or the server's message.
@@ -85,14 +181,8 @@ nonisolated enum RemoteMapping {
     let output = preview.map { utf8Prefix($0.text, Tool.outputLimit) }
     var diff: [DrakarRemote.DiffLine]?
     var more = 0
-    if case .fileChange(let path, let edits) = call.kind,
-      let change = FileChange(path: path, edits: edits)
-    {
-      let all = change.diffs.enumerated().flatMap { index, hunk in
-        (index > 0 ? [DrakarRemote.DiffLine(kind: .gap, text: "")] : []) + hunk.map(line)
-      }
-      diff = Array(all.prefix(Tool.diffLineLimit))
-      more = max(0, all.count - Tool.diffLineLimit)
+    if case .fileChange(let path, let edits) = call.kind {
+      (diff, more) = self.diff(path: path, edits: edits)
     }
     return Tool(
       kind: kind(call.kind), name: call.name,
@@ -101,6 +191,15 @@ nonisolated enum RemoteMapping {
       outputTruncated: (preview?.isClipped ?? false)
         || (output?.utf8.count ?? 0) < (preview?.text.utf8.count ?? 0),
       diff: diff, moreLines: more)
+  }
+
+  /// An edit's lines, capped at `Tool.diffLineLimit`, and how many the cap left out.
+  static func diff(path: String, edits: [FileEdit]) -> ([DrakarRemote.DiffLine]?, Int) {
+    guard let change = FileChange(path: path, edits: edits) else { return (nil, 0) }
+    let all = change.diffs.enumerated().flatMap { index, hunk in
+      (index > 0 ? [DrakarRemote.DiffLine(kind: .gap, text: "")] : []) + hunk.map(line)
+    }
+    return (Array(all.prefix(Tool.diffLineLimit)), max(0, all.count - Tool.diffLineLimit))
   }
 
   static func kind(_ kind: ToolKind) -> Tool.Kind {
