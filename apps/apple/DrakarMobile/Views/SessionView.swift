@@ -88,6 +88,7 @@ struct ItemView: View {
         } label: {
           Label("Thinking", systemImage: "brain").font(.callout).foregroundStyle(.secondary)
         }
+        .disclosureGroupStyle(.transcriptRow)
       case .tool:
         if let tool = item.tool { ToolView(tool: tool) }
       case .notice:
@@ -137,6 +138,7 @@ struct ToolView: View {
         statusMark
       }
     }
+    .disclosureGroupStyle(.transcriptRow)
   }
 
   @ViewBuilder private var statusMark: some View {
@@ -164,6 +166,33 @@ struct ToolView: View {
     case .other: "wrench.and.screwdriver"
     }
   }
+}
+
+/// A disclosure row drawn in the label colours rather than the accent: iOS tints a stock
+/// `DisclosureGroup` label, and the purple accent under `.secondary` is near black in dark mode.
+struct TranscriptRowDisclosureStyle: DisclosureGroupStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Button {
+        withAnimation(.snappy) { configuration.isExpanded.toggle() }
+      } label: {
+        HStack(spacing: 8) {
+          configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+          Image(systemName: "chevron.right")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+        }
+        .contentShape(.rect)
+      }
+      .buttonStyle(.plain)
+      if configuration.isExpanded { configuration.content }
+    }
+  }
+}
+
+extension DisclosureGroupStyle where Self == TranscriptRowDisclosureStyle {
+  static var transcriptRow: TranscriptRowDisclosureStyle { .init() }
 }
 
 struct DiffView: View {
