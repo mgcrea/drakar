@@ -76,6 +76,8 @@ struct RemoteLinkTests {
     let phone = try await pairedPhone()
     #expect(link.devices.map(\.id) == [phone.id])
     #expect(link.pairing == nil)
+    // The relay hears that the claim was accepted, so the phone takes a slot.
+    #expect(store.devices().count == 1)
     #expect(store.devices().map(\.name) == ["Test Phone"])
   }
 
@@ -150,7 +152,71 @@ struct RemoteLinkTests {
     #expect(relay.controls().contains(.revoke(device: phone.id)))
     #expect(link.devices.isEmpty)
     #expect(!link.connected.contains(phone.id))
+    #expect(store.pendingRevokes().isEmpty)
+    // The connection stays a moment for the revoke to leave, then goes.
+    try await Task.sleep(for: .seconds(2.5))
     #expect(link.status == .off)
+  }
+
+  @Test func confirmsAPairingAndWithdrawsACancelledOne() async throws {
+    link.beginPairing()
+    relay.onStatus?(.connected)
+    let pairing = try #require(link.pairing)
+    let phone = PhoneStandIn(code: pairing.code)
+    relay.deliver(Frame(kind: .data, peer: phone.id, body: try phone.pairRequest()))
+    #expect(relay.controls().contains(.confirm(device: phone.id)))
+
+    link.beginPairing()
+    relay.clear()
+    link.cancelPairing()
+    #expect(relay.controls().contains(.withdraw))
+  }
+
+  @Test func aRevokeWhileTheRelayIsDownIsSentWhenItIsBack() async throws {
+    let phone = try await pairedPhone()
+    relay.onStatus?(.waiting(reason: "offline", retryIn: .seconds(1)))
+    relay.accepts = false
+    relay.clear()
+    link.revoke(phone.id)
+    #expect(store.pendingRevokes() == [phone.id])
+    #expect(link.status != .off)
+
+    relay.accepts = true
+    relay.onStatus?(.connected)
+    #expect(relay.controls().contains(.revoke(device: phone.id)))
+    #expect(store.pendingRevokes().isEmpty)
+  }
+
+  @Test func aFrameTheSocketRefusesStartsTheChannelAgain() async throws {
+    let phone = try await pairedPhone()
+    relay.accepts = false
+    relay.deliver(
+      Frame(
+        kind: .data, peer: phone.id,
+        body: try phone.send(.request(Request(id: 3, body: .attention)))))
+    try await Task.sleep(for: .milliseconds(200))
+    relay.accepts = true
+    relay.clear()
+    // The answer and the first fresh hello could not leave: a second hello follows once the
+    // throttle's second is up.
+    try await Task.sleep(for: .seconds(1.3))
+    let fresh = PhoneStandIn(code: phone.code, id: phone.id, key: phone.key)
+    let hello = try #require(relay.data(to: phone.id).first)
+    #expect(try fresh.receive(hello).count == 1)
+  }
+
+  @Test func aFrameTheRelayDroppedStartsTheChannelAgain() async throws {
+    let phone = try await pairedPhone()
+    try await Task.sleep(for: .seconds(1.1))
+    // Only what follows the relay's word: the old channel's events came before.
+    relay.clear()
+    relay.deliver(
+      Frame(
+        kind: .control, peer: .mac, body: try JSONEncoder().encode(Control.limited(reason: "rate")))
+    )
+    let fresh = PhoneStandIn(code: phone.code, id: phone.id, key: phone.key)
+    let hello = try #require(relay.data(to: phone.id).first)
+    #expect(try fresh.receive(hello).count == 1)
   }
 }
 
@@ -164,7 +230,12 @@ struct RemoteLinkTests {
 
   func start() { started = true }
   func stop() { started = false }
-  func send(_ frame: Frame) { sent.append(frame) }
+  var accepts = true
+  @discardableResult func send(_ frame: Frame) -> Bool {
+    guard accepts else { return false }
+    sent.append(frame)
+    return true
+  }
   func clear() { sent = [] }
   func deliver(_ frame: Frame) { onFrame?(frame) }
 
@@ -181,15 +252,17 @@ struct RemoteLinkTests {
 
 /// A phone, as Drakar for iPhone will be: its key, its pairing, its end of the channel.
 @MainActor final class PhoneStandIn {
-  let id = RemoteID.random()
-  let key = StaticPrivateKey()
+  let id: RemoteID
+  let key: StaticPrivateKey
   let code: PairingCode
   private var channel: Channel
   private var handshake = Handshake(role: .device, hello: Hello(appVersion: "test"))
   private var read = 0
 
-  init(code: PairingCode) {
+  init(code: PairingCode, id: RemoteID = .random(), key: StaticPrivateKey = StaticPrivateKey()) {
     self.code = code
+    self.id = id
+    self.key = key
     channel = try! Channel.device(
       key, deviceID: id, macID: code.macID, macPublicKey: code.macPublicKey)
   }

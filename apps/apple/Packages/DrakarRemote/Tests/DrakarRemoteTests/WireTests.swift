@@ -108,6 +108,8 @@ struct WireTests {
       .limited(reason: "rate"),
       .claimed(device: .random()),
       .online(peer: .mac),
+      .confirm(device: .random()),
+      .withdraw,
     ]
     for control in controls {
       #expect(try roundTrip(control) == control)

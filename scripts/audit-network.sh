@@ -202,19 +202,27 @@ ws_tasks=$(count_in 'webSocketTask\(with:' "$RELAY_CONNECTION")
 other_tasks=$(count_in 'dataTask|downloadTask|uploadTask|data\(for:|data\(from:|bytes\(for:|URLSession\.shared' "$RELAY_CONNECTION")
 relay_requests=$(count_in 'URLRequest\(' "$RELAY_CONNECTION")
 relay_urls=$(count_in 'URL\(string: "wss://\\\(host\)/v1/mac/\\\(macID\)"\)' "$RELAY_CONNECTION")
+# And tied together: the one URL the file makes is the relay's, the one request is made of
+# it, and the one WebSocket of that request.
+any_urls=$(count_in 'URL\(string:|URL\(fileURLWithPath:|URLComponents' "$RELAY_CONNECTION")
+from_url=$(count_in 'URLRequest\(url: url\)' "$RELAY_CONNECTION")
+from_request=$(count_in 'webSocketTask\(with: request\)' "$RELAY_CONNECTION")
 [ "$ws_tasks" -eq 1 ] && [ "$other_tasks" -eq 0 ] && [ "$relay_requests" -eq 1 ] && [ "$relay_urls" -eq 1 ] \
-  && pass "the relay connection is one WebSocket to wss://<relay>/v1/mac/<id>, nothing else" \
-  || fail "RelayConnection: webSocketTask $ws_tasks (1), other loads $other_tasks (0), URLRequests $relay_requests (1), relay URLs $relay_urls (1)"
+  && [ "$any_urls" -eq 1 ] && [ "$from_url" -eq 1 ] && [ "$from_request" -eq 1 ] \
+  && pass "the relay connection is one WebSocket, of the one request, to wss://<relay>/v1/mac/<id>, nothing else" \
+  || fail "RelayConnection: webSocketTask $ws_tasks (1), of the request $from_request (1), other loads $other_tasks (0), URLRequests $relay_requests (1) of the relay URL $from_url (1), URLs $any_urls (1), relay URLs $relay_urls (1)"
 
-# It exists only while a phone is paired or being paired: made by RemoteLink alone, through
-# its one `connect()`, which only these two call: at launch when a phone is paired, and when
-# the person presses Pair iPhone.
+# It exists only while a phone is paired or being paired, or a revoke is owed to the relay:
+# made by RemoteLink alone, through its one `connect()`, which only these three call: at
+# launch when a phone is paired or a revoke is owed, when the person presses Pair iPhone, and
+# when they revoke a phone while the relay is out of reach.
 makers=$(where 'RelayConnection\(host:')
-guarded=$(count_in 'if !devices\.isEmpty \{ connect\(\) \}' "$REMOTE_LINK")
+guarded=$(count_in 'if !devices\.isEmpty \|\| !store\.pendingRevokes\(\)\.isEmpty \{ connect\(\) \}' "$REMOTE_LINK")
+revoking=$(count_in 'if status == \.connected \{ flushRevokes\(\) \} else \{ connect\(\) \}' "$REMOTE_LINK")
 connects=$(count_in '(^|[^A-Za-z.])connect\(\)' "$REMOTE_LINK")
-[ "$makers" = "$REMOTE_LINK" ] && [ "$guarded" -eq 1 ] && [ "$connects" -eq 3 ] \
-  && pass "the relay connection is made only by RemoteLink, at launch with a phone paired or when pairing" \
-  || fail "RelayConnection made in: $(echo ${makers:-nothing}); guarded launch: $guarded (1); connect() lines: $connects (3: the definition, launch, Pair iPhone)"
+[ "$makers" = "$REMOTE_LINK" ] && [ "$guarded" -eq 1 ] && [ "$revoking" -eq 1 ] && [ "$connects" -eq 4 ] \
+  && pass "the relay connection is made only by RemoteLink: with a phone paired, when pairing, or to deliver a revoke" \
+  || fail "RelayConnection made in: $(echo ${makers:-nothing}); guarded launch: $guarded (1); revoke: $revoking (1); connect() calls: $connects (4: the definition, launch, Pair iPhone, a revoke)"
 
 # The relay it reaches: Drakar's, or the one the person names in Settings › iPhone. One
 # default, in one place.

@@ -95,6 +95,9 @@ const pairedMac = async () => {
   const told = [controlBody(await mac.next()), controlBody(await mac.next())];
   expect(told).toContainEqual({ type: "claimed", device });
   expect(told).toContainEqual({ type: "online", peer: device });
+  // The Mac accepted the phone's sealed request.
+  mac.ws.send(control(MAC, { type: "confirm", device }));
+  await settle();
   return { macID, macToken, mac, device, deviceBytes, deviceToken, phone };
 };
 
@@ -177,6 +180,65 @@ describe("tokens", () => {
     expect((await connect(claimPath(), toBase64URL(claim), headers)).status).toBe(401);
   });
 
+  it("lets a claim the Mac never confirmed use no slot, and drops it with the next pairing", async () => {
+    const { macID, mac } = await pairedMac();
+    const claimOnce = async () => {
+      const claim = crypto.getRandomValues(new Uint8Array(32));
+      mac.ws.send(
+        control(MAC, {
+          type: "expect",
+          claimHash: await sha256Bytes(claim),
+          expires: Date.now() + 60_000,
+        }),
+      );
+      await settle();
+      const id = toBase64URL(randomID());
+      const token = randomToken();
+      const response = await connect(`/v1/claim/${macID}/${id}`, toBase64URL(claim), {
+        "x-drakar-device-token": token,
+      });
+      return {
+        status: response.status,
+        id,
+        token,
+        socket: response.status === 101 ? peer(response) : null,
+      };
+    };
+    let last = await claimOnce();
+    for (let i = 0; i < 12; i++) {
+      last = await claimOnce();
+      expect(last.status, `claim ${i}`).toBe(101);
+    }
+    // The next pairing dropped the one before: its socket closed, its token refused.
+    await claimOnce();
+    await settle();
+    expect(last.socket!.closed?.code).toBe(CLOSE_REVOKED);
+    expect((await connect(`/v1/device/${macID}/${last.id}`, last.token)).status).toBe(401);
+  });
+
+  it("drops a pending phone and the claim on withdraw", async () => {
+    const { macID, mac } = await pairedMac();
+    const claim = crypto.getRandomValues(new Uint8Array(32));
+    mac.ws.send(
+      control(MAC, {
+        type: "expect",
+        claimHash: await sha256Bytes(claim),
+        expires: Date.now() + 60_000,
+      }),
+    );
+    await settle();
+    mac.ws.send(control(MAC, { type: "withdraw" }));
+    await settle();
+    const response = await connect(
+      `/v1/claim/${macID}/${toBase64URL(randomID())}`,
+      toBase64URL(claim),
+      {
+        "x-drakar-device-token": randomToken(),
+      },
+    );
+    expect(response.status).toBe(401);
+  });
+
   it("refuses a phone past the eighth", async () => {
     const { macID, mac } = await pairedMac();
     for (let count = 1; count <= MAX_DEVICES; count++) {
@@ -195,6 +257,14 @@ describe("tokens", () => {
         })
       ).status;
       expect(status, `device ${count + 1}`).toBe(count < MAX_DEVICES ? 101 : 403);
+      // The Mac confirms each, so they take their slots.
+      let claimed;
+      for (let i = 0; i < 50 && status === 101 && !claimed; i++) {
+        claimed = mac.frames.map(controlBody).find((body) => body.type === "claimed");
+        if (!claimed) await new Promise((r) => setTimeout(r, 10));
+      }
+      if (claimed) mac.ws.send(control(MAC, { type: "confirm", device: claimed.device }));
+      await settle();
       mac.frames.length = 0;
     }
   });

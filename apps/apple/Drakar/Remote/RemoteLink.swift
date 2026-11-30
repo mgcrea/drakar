@@ -59,13 +59,17 @@ import os
     devices = store.devices()
   }
 
+  /// Drakar's relay, or the one named in Settings › iPhone; a name that is no host is not kept.
   var relayHost: String {
     get {
-      defaults.string(forKey: Self.relayHostKey).flatMap { $0.isEmpty ? nil : $0 }
-        ?? Self.defaultRelayHost
+      defaults.string(forKey: Self.relayHostKey).flatMap {
+        PairingCode.isValidRelayHost($0) ? $0 : nil
+      } ?? Self.defaultRelayHost
     }
     set {
-      defaults.set(newValue == Self.defaultRelayHost ? nil : newValue, forKey: Self.relayHostKey)
+      let kept = newValue.isEmpty || newValue == Self.defaultRelayHost ? nil : newValue
+      if let kept, !PairingCode.isValidRelayHost(kept) { return }
+      defaults.set(kept, forKey: Self.relayHostKey)
     }
   }
 
@@ -74,7 +78,7 @@ import os
   /// At launch: connects when a phone is paired, never otherwise (spec §9).
   func startIfPaired() {
     devices = store.devices()
-    if !devices.isEmpty { connect() }
+    if !devices.isEmpty || !store.pendingRevokes().isEmpty { connect() }
   }
 
   private func connect() {
@@ -95,7 +99,7 @@ import os
 
   /// Nothing paired and nothing pairing: the connection goes.
   private func disconnectIfIdle() {
-    guard devices.isEmpty, pairing == nil else { return }
+    guard devices.isEmpty, pairing == nil, store.pendingRevokes().isEmpty else { return }
     for id in Array(peers.keys) { dropPeer(id) }
     transport?.stop()
     transport = nil
@@ -108,6 +112,7 @@ import os
     case .connected:
       status = .connected
       problem = nil
+      flushRevokes()
       if let pairing { expect(pairing) }
     case .waiting(let reason, _):
       status = .waiting(reason)
@@ -135,6 +140,8 @@ import os
   }
 
   func cancelPairing() {
+    // The claim goes at the relay too, with any phone that claimed and was not accepted.
+    sendControl(.withdraw)
     pairing = nil
     pairingExpiry?.cancel()
     disconnectIfIdle()
@@ -163,6 +170,7 @@ import os
     save()
     self.pairing = nil
     pairingExpiry?.cancel()
+    sendControl(.confirm(device: device))
     Self.log.notice("paired a phone")
     if let answer = try? PairingSeal.seal(
       PairAccepted(macName: ThisMac.name), with: pairing.code.pairKey, mac: identity.macID,
@@ -173,18 +181,34 @@ import os
     startPeer(device)
   }
 
-  /// Forgets `device` here and at the relay, which closes its socket.
+  /// Forgets `device` here and at the relay, which closes its socket. Kept until the relay
+  /// has it: a revoke made while the relay is out of reach goes at the next connection.
   func revoke(_ device: RemoteID) {
-    sendControl(.revoke(device: device))
+    store.savePendingRevokes(Array(Set(store.pendingRevokes() + [device])))
     dropPeer(device)
     devices.removeAll { $0.id == device }
     save()
-    disconnectIfIdle()
+    if status == .connected { flushRevokes() } else { connect() }
+  }
+
+  /// Sends every revoke still owed, then lets the connection go if nothing else needs it. The
+  /// socket's send is not acknowledged: a revoke counts as told once handed to an open socket,
+  /// and the connection stays a moment so it leaves before the socket closes.
+  private func flushRevokes() {
+    let owed = store.pendingRevokes()
+    guard !owed.isEmpty else { return }
+    let told = owed.filter { sendControl(.revoke(device: $0)) }
+    store.savePendingRevokes(owed.filter { !told.contains($0) })
+    Task<Void, Never> { [weak self] in
+      try? await Task.sleep(for: .seconds(2))
+      self?.disconnectIfIdle()
+    }
   }
 
   /// Every phone forgotten, and this Mac's identity with them.
   func forgetAll() {
     for device in devices { sendControl(.revoke(device: device.id)) }
+    store.savePendingRevokes([])
     for id in Array(peers.keys) { dropPeer(id) }
     devices = []
     save()
@@ -216,7 +240,10 @@ import os
       case .offline(let peer, _):
         dropPeer(peer)
       case .limited(let reason):
+        // A frame of ours was dropped, sealed already: each channel may be a frame short, and
+        // would fail at the next. Each starts again with a fresh hello.
         Self.log.notice("relay: \(reason, privacy: .public)")
+        for id in Array(peers.keys) { restartPeer(id) }
       default:
         break
       }
@@ -231,9 +258,9 @@ import os
     }
   }
 
-  private func sendControl(_ control: Control) {
-    guard let body = try? JSONEncoder().encode(control) else { return }
-    transport?.send(Frame(kind: .control, peer: .mac, body: body))
+  @discardableResult private func sendControl(_ control: Control) -> Bool {
+    guard let body = try? JSONEncoder().encode(control) else { return false }
+    return transport?.send(Frame(kind: .control, peer: .mac, body: body)) ?? false
   }
 
   // MARK: - Peers
@@ -253,13 +280,35 @@ import os
     peer.send(.hello(hello))
   }
 
+  @ObservationIgnored private var restarts: [RemoteID: Date] = [:]
+
+  /// A channel that lost a frame, started again with a fresh hello; at most once a second per
+  /// phone, so a frame that keeps failing cannot spin.
+  fileprivate func restartPeer(_ device: RemoteID) {
+    dropPeer(device)
+    guard status == .connected, devices.contains(where: { $0.id == device }) else { return }
+    if let last = restarts[device], Date().timeIntervalSince(last) < 1 {
+      // Too soon: once the second is up, unless something started it meanwhile.
+      let wait = 1 - Date().timeIntervalSince(last)
+      Task<Void, Never> { [weak self] in
+        try? await Task.sleep(for: .seconds(wait))
+        guard let self, self.peers[device] == nil else { return }
+        self.restartPeer(device)
+      }
+      return
+    }
+    restarts[device] = Date()
+    startPeer(device)
+  }
+
   private func dropPeer(_ device: RemoteID) {
     peers.removeValue(forKey: device)?.close()
     connected.remove(device)
   }
 
-  fileprivate func send(_ body: Data, to device: RemoteID) {
-    transport?.send(Frame(kind: .data, peer: device, body: body))
+  /// False when the frame never reached the socket: the channel is then a frame short.
+  fileprivate func send(_ body: Data, to device: RemoteID) -> Bool {
+    transport?.send(Frame(kind: .data, peer: device, body: body)) ?? false
   }
 
   fileprivate func opened(_ device: RemoteID) {
@@ -323,10 +372,24 @@ import os
     follows = [:]
   }
 
+  /// What a frame may carry once sealed, with room for the header and HPKE's overhead.
+  static let plaintextBudget = Frame.maximumSize - 4096
+
   func send(_ message: Message) {
     guard !closed, let link else { return }
     do {
-      link.send(try channel.seal(message), to: device)
+      // Weighed before sealing: a message sealed and then dropped leaves the phone's channel
+      // a frame behind, and every later one would fail.
+      var message = message
+      if try JSONEncoder.wire.encode(message).count > Self.plaintextBudget {
+        guard case .response(let response) = message else { return }
+        message = .response(
+          Response(
+            id: response.id,
+            result: .refused(String(localized: "That's too big to send to the phone."))))
+      }
+      let sealed = try channel.seal(message)
+      if !link.send(sealed, to: device) { link.restartPeer(device) }
     } catch {
       link.failed(device, error)
     }

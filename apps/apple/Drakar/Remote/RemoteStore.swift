@@ -64,6 +64,23 @@ nonisolated struct PairedDevice: Codable, Sendable, Equatable, Identifiable {
   }
 
   private var devicesFile: URL { directory.appending(path: "devices.json") }
+  private var revokesFile: URL { directory.appending(path: "revokes.json") }
+
+  /// Phones revoked here that the relay has not heard of yet: sent at the next connection.
+  func pendingRevokes() -> [RemoteID] {
+    guard let data = try? Data(contentsOf: revokesFile) else { return [] }
+    return (try? JSONDecoder().decode([RemoteID].self, from: data)) ?? []
+  }
+
+  func savePendingRevokes(_ ids: [RemoteID]) {
+    guard !ids.isEmpty else {
+      try? FileManager.default.removeItem(at: revokesFile)
+      return
+    }
+    try? FileManager.default.createDirectory(
+      at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    try? JSONEncoder().encode(ids).write(to: revokesFile, options: [.atomic])
+  }
 
   // MARK: - Identity
 

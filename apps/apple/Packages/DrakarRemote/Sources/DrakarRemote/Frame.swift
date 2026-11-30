@@ -63,6 +63,11 @@ public enum Control: Equatable, Sendable {
   case expect(claimHash: String, expires: Date)
   /// From the Mac: forget this device and close its socket.
   case revoke(device: RemoteID)
+  /// From the Mac: the device that claimed is accepted; until then it is pending, counts
+  /// toward no limit, and goes with the next `expect` or `withdraw`.
+  case confirm(device: RemoteID)
+  /// From the Mac: the pairing shown is cancelled; its claim and any device pending go.
+  case withdraw
   /// From a phone: where its notifications go (phase 3).
   case register(apnsToken: String, environment: String)
   /// From the relay: the frame's addressee is not connected, and was last seen then.
@@ -92,6 +97,8 @@ extension Control: Codable {
         claimHash: try c.decode(String.self, forKey: .claimHash),
         expires: Date(timeIntervalSince1970: try c.decode(Double.self, forKey: .expires) / 1000))
     case "revoke": self = .revoke(device: try c.decode(RemoteID.self, forKey: .device))
+    case "confirm": self = .confirm(device: try c.decode(RemoteID.self, forKey: .device))
+    case "withdraw": self = .withdraw
     case "register":
       self = .register(
         apnsToken: try c.decode(String.self, forKey: .apnsToken),
@@ -120,6 +127,11 @@ extension Control: Codable {
     case .revoke(let device):
       try c.encode("revoke", forKey: .type)
       try c.encode(device, forKey: .device)
+    case .confirm(let device):
+      try c.encode("confirm", forKey: .type)
+      try c.encode(device, forKey: .device)
+    case .withdraw:
+      try c.encode("withdraw", forKey: .type)
     case .register(let apnsToken, let environment):
       try c.encode("register", forKey: .type)
       try c.encode(apnsToken, forKey: .apnsToken)

@@ -47,6 +47,16 @@ export class MacRelay extends DurableObject {
     ctx.storage.sql.exec(
       `CREATE TABLE IF NOT EXISTS claim (hash TEXT NOT NULL, expires INTEGER NOT NULL)`,
     );
+    // A phone that claimed is pending (0) until the Mac confirms it (1): only confirmed phones
+    // count toward MAX_DEVICES, and pending ones go with the next pairing. Rows from before
+    // the column existed were accepted pairings, so it defaults to 1 for them.
+    const columns = ctx.storage.sql
+      .exec(`PRAGMA table_info(device)`)
+      .toArray()
+      .map((row) => row.name);
+    if (!columns.includes("confirmed")) {
+      ctx.storage.sql.exec(`ALTER TABLE device ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 1`);
+    }
     // Answered by the runtime without waking the object: the apps' keepalive.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -95,14 +105,16 @@ export class MacRelay extends DurableObject {
     if (!claim || !sameText(claim.hash as string, await sha256Bytes(claimBytes))) {
       return new Response("no", { status: 401 });
     }
-    const count = this.ctx.storage.sql.exec(`SELECT COUNT(*) AS n FROM device`).one().n as number;
+    const count = this.ctx.storage.sql
+      .exec(`SELECT COUNT(*) AS n FROM device WHERE confirmed = 1`)
+      .one().n as number;
     const known =
       this.ctx.storage.sql.exec(`SELECT 1 FROM device WHERE id = ?`, device).toArray().length > 0;
     if (known) return new Response("that device is already paired", { status: 409 });
     if (count >= MAX_DEVICES) return new Response("too many devices", { status: 403 });
     this.ctx.storage.sql.exec(`DELETE FROM claim`);
     this.ctx.storage.sql.exec(
-      `INSERT INTO device (id, token_hash, created, last_seen) VALUES (?, ?, ?, ?)`,
+      `INSERT INTO device (id, token_hash, created, last_seen, confirmed) VALUES (?, ?, ?, ?, 0)`,
       device,
       await sha256(deviceToken),
       now,
@@ -198,7 +210,15 @@ export class MacRelay extends DurableObject {
         typeof value.expires === "number" ? Math.min(value.expires, Date.now() + 15 * 60_000) : 0;
       if (!hash || expires <= Date.now()) return;
       this.ctx.storage.sql.exec(`DELETE FROM claim`);
+      this.dropPending();
       this.ctx.storage.sql.exec(`INSERT INTO claim (hash, expires) VALUES (?, ?)`, hash, expires);
+    } else if (from.role === "mac" && value.type === "confirm") {
+      const device =
+        typeof value.device === "string" && parseID(value.device) ? value.device : null;
+      if (device) this.ctx.storage.sql.exec(`UPDATE device SET confirmed = 1 WHERE id = ?`, device);
+    } else if (from.role === "mac" && value.type === "withdraw") {
+      this.ctx.storage.sql.exec(`DELETE FROM claim`);
+      this.dropPending();
     } else if (from.role === "mac" && value.type === "revoke") {
       const device =
         typeof value.device === "string" && parseID(value.device) ? value.device : null;
@@ -248,6 +268,19 @@ export class MacRelay extends DurableObject {
   override async webSocketError(ws: WebSocket): Promise<void> {
     const from = ws.deserializeAttachment() as Attachment | null;
     console.log(`error ${from?.role ?? "?"}`);
+  }
+
+  /** Phones that claimed and were never confirmed: forgotten, their sockets closed. */
+  private dropPending(): void {
+    const pending = this.ctx.storage.sql
+      .exec(`SELECT id FROM device WHERE confirmed = 0`)
+      .toArray();
+    for (const row of pending) {
+      for (const socket of this.ctx.getWebSockets(`device:${row.id as string}`)) {
+        socket.close(CLOSE_REVOKED, "not paired");
+      }
+    }
+    this.ctx.storage.sql.exec(`DELETE FROM device WHERE confirmed = 0`);
   }
 
   private sendToMac(frame: Uint8Array): void {

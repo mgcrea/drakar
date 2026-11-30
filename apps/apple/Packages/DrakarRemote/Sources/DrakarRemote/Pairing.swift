@@ -43,7 +43,7 @@ public struct PairingCode: Equatable, Sendable {
     let values = Dictionary(
       (components.queryItems ?? []).compactMap { item in item.value.map { (item.name, $0) } },
       uniquingKeysWith: { first, _ in first })
-    guard let relay = values["relay"], !relay.isEmpty,
+    guard let relay = values["relay"], Self.isValidRelayHost(relay),
       let mac = values["mac"].flatMap(RemoteID.init),
       let key = values["key"].flatMap({ Data(base64URL: $0) }),
       let macPublicKey = try? StaticPublicKey(rawRepresentation: key),
@@ -52,6 +52,16 @@ public struct PairingCode: Equatable, Sendable {
     self.init(
       relayHost: relay, macID: mac, macPublicKey: macPublicKey,
       secret: SymmetricKey(data: secret))
+  }
+
+  /// A host name, with a port at most: letters, digits, dots, hyphens, a colon. What goes
+  /// into `wss://<host>/…`, so nothing a URL would refuse or read as a path or a user.
+  public static func isValidRelayHost(_ host: String) -> Bool {
+    guard !host.isEmpty, host.count <= 253,
+      host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || ".-:".contains($0)) }),
+      !host.hasPrefix("."), !host.hasPrefix("-"), !host.hasPrefix(":")
+    else { return false }
+    return URL(string: "wss://\(host)/v1") != nil
   }
 
   /// What the phone shows the relay to claim the pairing: derived from the secret, which the

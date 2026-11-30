@@ -37,10 +37,10 @@ public enum Tools {
     """
 
   /// - Parameter recheckInterval: how long `drakar_wait` waits on the source's `changes()`
-  ///   before looking again anyway, so that a change the source failed to tell cannot hang
-  ///   it. A test shortens it.
+  ///   before looking again anyway: the hosts' background sessions (the runner's, Codex,
+  ///   Grok) are listed by asking, and nothing observes them. A test shortens it.
   public static func table(
-    source: some SessionSource, recheckInterval: Duration = .seconds(30)
+    source: some SessionSource, recheckInterval: Duration = .seconds(5)
   )
     -> ToolTable
   {

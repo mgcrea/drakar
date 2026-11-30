@@ -121,11 +121,18 @@ nonisolated enum RemoteMapping {
 
   static func line(_ line: DrakarRender.DiffLine) -> DrakarRemote.DiffLine {
     switch line.kind {
-    case .context: DrakarRemote.DiffLine(kind: .context, text: line.text)
-    case .added: DrakarRemote.DiffLine(kind: .added, text: line.text)
-    case .removed: DrakarRemote.DiffLine(kind: .removed, text: line.text)
+    case .context: DrakarRemote.DiffLine(kind: .context, text: shortLine(line.text))
+    case .added: DrakarRemote.DiffLine(kind: .added, text: shortLine(line.text))
+    case .removed: DrakarRemote.DiffLine(kind: .removed, text: shortLine(line.text))
     case .gap(let count): DrakarRemote.DiffLine(kind: .gap, text: "\(count)")
     }
+  }
+
+  /// How much of one diff line an item carries: a minified file is one line of megabytes.
+  static let diffLineLimit = 500
+
+  static func shortLine(_ text: String) -> String {
+    text.utf8.count > diffLineLimit ? utf8Prefix(text, diffLineLimit - 3) + "…" : text
   }
 
   static func cut(_ text: String) -> String {

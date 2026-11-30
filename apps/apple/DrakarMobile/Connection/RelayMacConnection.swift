@@ -89,9 +89,14 @@ import os
     guard running else { return }
     generation += 1
     let generation = generation
-    var request = URLRequest(
-      url: URL(string: "wss://\(pairing.relayHost)/v1/device/\(pairing.macID)/\(pairing.deviceID)")!
-    )
+    guard
+      let url = URL(
+        string: "wss://\(pairing.relayHost)/v1/device/\(pairing.macID)/\(pairing.deviceID)")
+    else {
+      status = .unpaired(String(localized: "This phone's pairing is damaged. Pair it again."))
+      return
+    }
+    var request = URLRequest(url: url)
     request.setValue("Bearer \(pairing.deviceToken)", forHTTPHeaderField: "Authorization")
     request.timeoutInterval = 20
     let task = session.webSocketTask(with: request)
@@ -158,10 +163,13 @@ import os
   /// A new connection soon, for a channel that failed.
   private func restart() {
     let generation = generation
+    // Backs off as a lost connection does: a frame that keeps failing cannot spin.
+    let delay = backoff
+    backoff = min(backoff * 2, .seconds(60))
     disconnect(failing: ConnectionError(String(localized: "Reconnecting.")))
     loops.append(
       Task<Void, Never> { [weak self] in
-        try? await Task.sleep(for: .milliseconds(500))
+        try? await Task.sleep(for: delay)
         guard let self, !Task.isCancelled, generation == self.generation else { return }
         self.connect()
       })
@@ -264,8 +272,10 @@ import os
     let deviceID = RemoteID.random()
     let key = StaticPrivateKey()
     let token = Data((0..<32).map { _ in UInt8.random(in: .min ... .max) }).base64URL
-    var request = URLRequest(
-      url: URL(string: "wss://\(code.relayHost)/v1/claim/\(code.macID)/\(deviceID)")!)
+    // `PairingCode` only holds a host a URL can be made of.
+    guard let url = URL(string: "wss://\(code.relayHost)/v1/claim/\(code.macID)/\(deviceID)")
+    else { throw ConnectionError(String(localized: "That isn't a Drakar pairing code.")) }
+    var request = URLRequest(url: url)
     request.setValue("Bearer \(code.claimToken.base64URL)", forHTTPHeaderField: "Authorization")
     request.setValue(token, forHTTPHeaderField: "X-Drakar-Device-Token")
     request.timeoutInterval = 20
@@ -280,9 +290,17 @@ import os
     do {
       try await task.send(.data(try Frame(kind: .data, peer: .mac, body: sealed).encoded()))
     } catch {
-      if (task.response as? HTTPURLResponse)?.statusCode == 401 {
+      switch (task.response as? HTTPURLResponse)?.statusCode {
+      case 401:
         throw ConnectionError(
           String(localized: "This code was used or has expired. Show a new one on your Mac."))
+      case 403:
+        throw ConnectionError(
+          String(
+            localized:
+              "That Mac has as many phones paired as it can. Revoke one in its Settings › iPhone."))
+      default:
+        break
       }
       throw ConnectionError(
         String(localized: "Can't reach the relay: \(error.localizedDescription)"))

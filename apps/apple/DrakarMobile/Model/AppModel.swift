@@ -23,6 +23,8 @@ import UIKit
   private(set) var licenceRefusal: String?
   private(set) var transcripts: [String: Transcript] = [:]
   private(set) var pairingError: String?
+  /// A pairing link from outside, waiting for the person to accept it.
+  private(set) var offeredPairing: PairingCode?
   private(set) var isPairing = false
   /// When the last list came: what "offline since" falls back to.
   private(set) var updated: Date?
@@ -44,11 +46,33 @@ import UIKit
 
   // MARK: - Pairing
 
+  /// A `drakar://pair` link opened from outside the app: shown for the person to accept.
+  func offer(_ url: URL) {
+    guard let code = PairingCode(url: url) else {
+      pairingError = String(localized: "That isn't a Drakar pairing code.")
+      return
+    }
+    offeredPairing = code
+  }
+
+  func acceptOffer() {
+    guard let code = offeredPairing else { return }
+    offeredPairing = nil
+    Task { await pair(with: code) }
+  }
+
+  func declineOffer() { offeredPairing = nil }
+
+  /// A code the person scanned in the app: theirs to pair with.
   func pair(with url: URL) async {
     guard let code = PairingCode(url: url) else {
       pairingError = String(localized: "That isn't a Drakar pairing code.")
       return
     }
+    await pair(with: code)
+  }
+
+  private func pair(with code: PairingCode) async {
     isPairing = true
     pairingError = nil
     defer { isPairing = false }

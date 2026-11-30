@@ -9,7 +9,8 @@ import Network
   var onStatus: ((RelayStatus) -> Void)? { get set }
   func start()
   func stop()
-  func send(_ frame: Frame)
+  /// False when it could not even be handed to the socket: no connection, or too big.
+  @discardableResult func send(_ frame: Frame) -> Bool
 }
 
 enum RelayStatus: Equatable, Sendable {
@@ -26,7 +27,8 @@ enum RelayStatus: Equatable, Sendable {
   var onFrame: ((Frame) -> Void)?
   var onStatus: ((RelayStatus) -> Void)?
 
-  private let request: URLRequest
+  /// Nil for a host no URL can be made of: the connection then says so and never opens.
+  private let request: URLRequest?
   private let session = URLSession(configuration: .ephemeral)
   private var task: URLSessionWebSocketTask?
   /// Each connection's number: what a callback from an older one is told apart by.
@@ -42,7 +44,11 @@ enum RelayStatus: Equatable, Sendable {
   static let pingInterval = Duration.seconds(30)
 
   init(host: String, macID: RemoteID, token: String) {
-    var request = URLRequest(url: URL(string: "wss://\(host)/v1/mac/\(macID)")!)
+    guard let url = URL(string: "wss://\(host)/v1/mac/\(macID)") else {
+      request = nil
+      return
+    }
+    var request = URLRequest(url: url)
     request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
     request.timeoutInterval = 20
     self.request = request
@@ -75,18 +81,26 @@ enum RelayStatus: Equatable, Sendable {
     wake = nil
   }
 
-  func send(_ frame: Frame) {
-    guard let task, let data = try? frame.encoded() else { return }
+  @discardableResult func send(_ frame: Frame) -> Bool {
+    guard let task, let data = try? frame.encoded() else { return false }
     let generation = generation
     task.send(.data(data)) { [weak self] error in
       guard let error else { return }
       Task { @MainActor in self?.lost(generation, error.localizedDescription) }
     }
+    return true
   }
 
   private func connect() {
     generation += 1
     let generation = generation
+    guard let request else {
+      onStatus?(
+        .waiting(
+          reason: String(localized: "The relay's address in Settings › iPhone isn't valid."),
+          retryIn: Self.maximumBackoff))
+      return
+    }
     onStatus?(.connecting)
     let task = session.webSocketTask(with: request)
     task.maximumMessageSize = Frame.maximumSize

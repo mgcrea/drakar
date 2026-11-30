@@ -110,6 +110,15 @@ struct ChannelTests {
     }
     #expect(PairingCode(url: damaged.url!) == nil)
     #expect(PairingCode(url: URL(string: "https://example.com/pair")!) == nil)
+    // A relay a URL would refuse, or read as something else, is no pairing code.
+    for relay in ["a%20b", "%5Bx", "evil.com%2F..", "user%40host", ""] {
+      var bad = URLComponents(url: code.url, resolvingAgainstBaseURL: false)!
+      bad.percentEncodedQueryItems = bad.percentEncodedQueryItems?.map {
+        $0.name == "relay" ? URLQueryItem(name: "relay", value: relay) : $0
+      }
+      #expect(PairingCode(url: bad.url!) == nil, "\(relay)")
+    }
+    #expect(PairingCode.isValidRelayHost("relay.example.com:8443"))
   }
 
   @Test("The claim token reveals nothing that seals: the relay cannot forge a request")
