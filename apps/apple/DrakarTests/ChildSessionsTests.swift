@@ -94,12 +94,18 @@ struct ChildSessionsTests {
       await item.session.loadHistory()
       await reviewer.session.loadHistory()
       reviewer.reviewOf = item.id
+      item.review = ReviewLink(reviewerID: reviewer.id, agent: .claude, subject: .work)
 
       let children = project.children(of: item, in: OpenSessions())
       #expect(children.map(\.id) == ["r1"])
       #expect(children.first?.origin == .review)
       #expect(children.first?.readOnly == true)
       #expect(project.children(of: reviewer, in: OpenSessions()).isEmpty)
+
+      // An earlier reviewer kept open (a draft in it) still says `reviewOf`: not listed.
+      let earlier = project.attach(try finished("r0", prompt: "Review it"), showing: false)
+      earlier.reviewOf = item.id
+      #expect(project.children(of: item, in: OpenSessions()).map(\.id) == ["r1"])
     }
   }
 
