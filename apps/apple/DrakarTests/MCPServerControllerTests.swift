@@ -73,7 +73,7 @@ import Testing
 private nonisolated struct NoSessions: SessionSource {
   func sessions(includeEnded: Bool, endedLimit: Int) async -> [SessionRow] { [] }
   func detail(of id: String) async -> SessionDetail? { nil }
-  func attention() async -> [AttentionItem] { [] }
+  func attention(includeBackground: Bool) async -> [AttentionItem] { [] }
   func transcript(of id: String) async throws -> Transcript { Transcript() }
   func projects() async -> [DrakarMCP.ProjectRow] { [] }
   func runner() async -> RunnerStatus? { nil }
@@ -82,6 +82,11 @@ private nonisolated struct NoSessions: SessionSource {
   func start(_ request: StartRequest) async throws -> String { "" }
   func send(to id: String, text: String) async throws -> SendOutcome { .sent }
   func interrupt(_ id: String) async throws {}
+  func stop(_ id: String) async throws {}
+  func changes() -> AsyncStream<SourceChange> { AsyncStream { _ in } }
+  func follow(_ id: String) -> AsyncThrowingStream<Transcript, Error> {
+    AsyncThrowingStream { $0.finish() }
+  }
   func end(_ id: String, closingTab: Bool) async throws {}
   func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision) async throws {}
   func answer(_ id: String, requestID: RequestID, with answer: ElicitationAnswer) async throws {}

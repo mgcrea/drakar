@@ -8,7 +8,7 @@ import Testing
 @Suite("Read tools")
 struct ReadToolsTests {
   let source = FakeSessionSource()
-  var table: ToolTable { Tools.table(source: source, pollInterval: .milliseconds(5)) }
+  var table: ToolTable { Tools.table(source: source, recheckInterval: .milliseconds(5)) }
 
   private func call(_ name: String, _ arguments: MCPKit.JSONValue = [:]) async -> ToolResult {
     await table.call(name: name, arguments: arguments, allowWrites: false)

@@ -22,6 +22,10 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
   private var _allowsPermissions = false
   private var _liveThen: [[SessionRow]] = []
   private var _attentionThen: [[AttentionItem]] = []
+  private var _backgroundAttention: [AttentionItem] = []
+  private var _changeListeners: [UUID: AsyncStream<SourceChange>.Continuation] = [:]
+  private var _followers:
+    [UUID: (id: String, continuation: AsyncThrowingStream<Transcript, Error>.Continuation)] = [:]
 
   /// Live sessions, served first.
   var sessions: [SessionRow] {
@@ -77,6 +81,38 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
     set { lock.withLock { _attentionThen = newValue } }
   }
 
+  /// Background sessions waiting on the person: listed only by `attention(includeBackground:
+  /// true)`, after the others.
+  var backgroundAttention: [AttentionItem] {
+    get { lock.withLock { _backgroundAttention } }
+    set { lock.withLock { _backgroundAttention = newValue } }
+  }
+
+  /// How many `changes()` streams are being read now.
+  var changeListenerCount: Int { lock.withLock { _changeListeners.count } }
+
+  /// Tells every `changes()` reader that `change` happened.
+  func emit(_ change: SourceChange) {
+    for continuation in lock.withLock({ Array(_changeListeners.values) }) {
+      continuation.yield(change)
+    }
+  }
+
+  /// Stores `transcript` as `id`'s and hands it to whoever follows `id`.
+  func update(_ id: String, to transcript: Transcript) {
+    let followers = lock.withLock {
+      _transcripts[id] = transcript
+      return _followers.values.filter { $0.id == id }.map(\.continuation)
+    }
+    for follower in followers { follower.yield(transcript) }
+  }
+
+  /// Ends every follow of `id` with `error`, as a session whose transcript went would.
+  func endFollowing(_ id: String, throwing error: Error? = nil) {
+    let followers = lock.withLock { _followers.values.filter { $0.id == id }.map(\.continuation) }
+    for follower in followers { follower.finish(throwing: error) }
+  }
+
   // MARK: Writes, settable per test
 
   private var _startedID = "new-session"
@@ -107,7 +143,7 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
   private var _answered: RequestID?
 
   /// Each write, in order: `"start <folder> <prompt>"`, `"send <id> <text>"`,
-  /// `"interrupt <id>"`, `"end <id>"`, `"permission <id> <raw requestID>"`,
+  /// `"interrupt <id>"`, `"stop <id>"`, `"end <id>"`, `"permission <id> <raw requestID>"`,
   /// `"elicitation <id> <raw requestID>"`.
   var calls: [String] { lock.withLock { _calls } }
   /// The last request `start` received.
@@ -133,9 +169,9 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
 
   func detail(of id: String) async -> SessionDetail? { lock.withLock { _details[id] } }
 
-  func attention() async -> [AttentionItem] {
+  func attention(includeBackground: Bool) async -> [AttentionItem] {
     lock.withLock {
-      let answer = _attention
+      let answer = _attention + (includeBackground ? _backgroundAttention : [])
       if !_attentionThen.isEmpty { _attention = _attentionThen.removeFirst() }
       return answer
     }
@@ -166,6 +202,39 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
 
   func interrupt(_ id: String) async throws {
     try record("interrupt \(id)") {}
+  }
+
+  func stop(_ id: String) async throws {
+    try record("stop \(id)") {}
+  }
+
+  func changes() -> AsyncStream<SourceChange> {
+    let (stream, continuation) = AsyncStream.makeStream(
+      of: SourceChange.self, bufferingPolicy: .bufferingNewest(1))
+    let key = UUID()
+    lock.withLock { _changeListeners[key] = continuation }
+    continuation.onTermination = { [weak self] _ in
+      self?.lock.withLock { _ = self?._changeListeners.removeValue(forKey: key) }
+    }
+    return stream
+  }
+
+  func follow(_ id: String) -> AsyncThrowingStream<Transcript, Error> {
+    let (stream, continuation) = AsyncThrowingStream.makeStream(of: Transcript.self)
+    let key = UUID()
+    let current = lock.withLock {
+      _followers[key] = (id, continuation)
+      return _transcripts[id]
+    }
+    continuation.onTermination = { [weak self] _ in
+      self?.lock.withLock { _ = self?._followers.removeValue(forKey: key) }
+    }
+    if let current {
+      continuation.yield(current)
+    } else {
+      continuation.finish(throwing: Self.transcriptMissing)
+    }
+    return stream
   }
 
   func end(_ id: String, closingTab: Bool) async throws {

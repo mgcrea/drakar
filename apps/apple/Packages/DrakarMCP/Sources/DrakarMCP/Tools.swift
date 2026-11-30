@@ -36,8 +36,12 @@ public enum Tools {
     person asking.
     """
 
-  /// - Parameter pollInterval: how often `drakar_wait` looks again. A test shortens it.
-  public static func table(source: some SessionSource, pollInterval: Duration = .seconds(1))
+  /// - Parameter recheckInterval: how long `drakar_wait` waits on the source's `changes()`
+  ///   before looking again anyway, so that a change the source failed to tell cannot hang
+  ///   it. A test shortens it.
+  public static func table(
+    source: some SessionSource, recheckInterval: Duration = .seconds(30)
+  )
     -> ToolTable
   {
     var table = ToolTable()
@@ -45,7 +49,7 @@ public enum Tools {
     addNeedsAttention(to: &table, source: source)
     addGetSession(to: &table, source: source)
     addReadTranscript(to: &table, source: source)
-    addWait(to: &table, source: source, pollInterval: pollInterval)
+    addWait(to: &table, source: source, recheckInterval: recheckInterval)
     addListProjects(to: &table, source: source)
     addWriteTools(to: &table, source: source)
     return table
@@ -271,7 +275,7 @@ public enum Tools {
   static let waitMaximum = 120
 
   private static func addWait(
-    to table: inout ToolTable, source: some SessionSource, pollInterval: Duration
+    to table: inout ToolTable, source: some SessionSource, recheckInterval: Duration
   ) {
     table.add(
       MCPTool(
@@ -316,9 +320,10 @@ public enum Tools {
 
       let clock = ContinuousClock()
       let deadline = clock.now.advanced(by: .seconds(timeout))
+      // Taken before the first look, so a change between that look and the wait is kept.
+      let changes = source.changes()
       var before = await snapshot(of: source)
-      while clock.now < deadline {
-        try await clock.sleep(for: min(pollInterval, deadline - clock.now))
+      for await _ in ticks(on: changes, every: recheckInterval, until: deadline) {
         let now = await snapshot(of: source)
         let moved = Waiting.moved(
           from: before.rows, attention: before.attention, to: now.rows, attention: now.attention,
@@ -333,8 +338,40 @@ public enum Tools {
         }
         before = now
       }
+      try Task.checkCancellation()
       return .answer("Nothing moved in \(timeout) s.", ["moved": [], "timedOut": true])
     }
+  }
+
+  /// When `drakar_wait` looks again: at each of `changes`' elements, at least every
+  /// `interval` in case the source missed one, and once at `deadline`, after which the
+  /// stream ends. It ends early when the caller is cancelled. One reader of `changes` for the
+  /// whole wait: cancelling a reader ends a source's stream for good.
+  static func ticks(
+    on changes: AsyncStream<SourceChange>, every interval: Duration,
+    until deadline: ContinuousClock.Instant
+  ) -> AsyncStream<Void> {
+    let (ticks, tick) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    let relay = Task<Void, Never> {
+      for await _ in changes { tick.yield() }
+    }
+    let timer = Task<Void, Never> {
+      let clock = ContinuousClock()
+      while clock.now < deadline {
+        do {
+          try await clock.sleep(for: min(interval, deadline - clock.now))
+        } catch {
+          break
+        }
+        tick.yield()
+      }
+      tick.finish()
+    }
+    tick.onTermination = { _ in
+      relay.cancel()
+      timer.cancel()
+    }
+    return ticks
   }
 
   /// `row` with what its turn said last, `reply`, for `drakar_wait`'s turn_end.

@@ -8,7 +8,7 @@ import Testing
 @Suite("drakar_answer_permission")
 struct PermissionToolTests {
   let source = FakeSessionSource()
-  var table: ToolTable { Tools.table(source: source, pollInterval: .milliseconds(5)) }
+  var table: ToolTable { Tools.table(source: source, recheckInterval: .milliseconds(5)) }
 
   static let id = "aaaaaaaa-1111"
   static let name = "drakar_answer_permission"

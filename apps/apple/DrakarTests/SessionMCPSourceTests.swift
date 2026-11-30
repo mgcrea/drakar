@@ -451,4 +451,36 @@ struct SessionMCPSourceTests {
     #expect(rows.map(\.id) == ["s-mine"])
     #expect(rows.first?.runner == "eva")
   }
+
+  // MARK: - Background sessions in the Inbox (Drakar for iPhone)
+
+  /// A background session its registry says waits on a permission is listed by the phone's
+  /// Inbox, not answerable where it is; Home's count, and MCP's, still leave it out.
+  @Test func aWaitingBackgroundSessionIsListedOnlyWhenAskedFor() async throws {
+    let (home, account) = try account(
+      transcripts: ["s-bg"], live: [("s-bg", getpid(), "waiting")])
+    defer { try? FileManager.default.removeItem(at: home) }
+    let monitor = try await started(account, live: 1)
+    defer { monitor.stop() }
+    let process = try held("a", session: "s-bg")
+    let source = source(OpenSessions(), monitor: monitor)
+    source.listHosts = { HostListings(local: [process], runner: nil) }
+
+    #expect(await source.attention().isEmpty)
+    let items = await source.attention(includeBackground: true)
+    #expect(items.map(\.session.id) == ["s-bg"])
+    #expect(items.first?.session.place == .background)
+    #expect(items.first?.kind == .permission)
+    #expect(items.first?.answerable == false)
+  }
+
+  /// A runner's background session has no registry here: listed only when it says it waits.
+  @Test func anIdleRunnerBackgroundSessionIsNotListed() async throws {
+    let mine = try held("b", session: "s-runner", owner: ThisMac.name)
+    let source = source(OpenSessions())
+    source.listHosts = {
+      HostListings(local: [], runner: .init(id: "r1", name: "eva", held: [mine]))
+    }
+    #expect(await source.attention(includeBackground: true).isEmpty)
+  }
 }

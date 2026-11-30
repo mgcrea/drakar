@@ -10,7 +10,7 @@ import Testing
 @Suite("drakar_wait")
 struct WaitToolTests {
   let source = FakeSessionSource()
-  var table: ToolTable { Tools.table(source: source, pollInterval: .milliseconds(10)) }
+  var table: ToolTable { Tools.table(source: source, recheckInterval: .milliseconds(10)) }
 
   static let a = "aaaaaaaa-1111"
   static let b = "bbbbbbbb-2222"

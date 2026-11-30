@@ -42,13 +42,21 @@ public struct SessionRow: Sendable, Equatable {
   /// It reads and writes nothing in its folder: a reviewer, or a session started read-only.
   public var readOnly: Bool
   public var heldBy: String?
+  /// What the conversation has cost so far, in US dollars, as the sidebar shows it; nil when
+  /// the agent does not say.
+  public var costUSD: Double?
+  /// The first line of the last thing the agent wrote, cut at `lastLineLimit` characters.
+  public var lastLine: String?
+
+  /// How much of the agent's last line a row carries.
+  public static let lastLineLimit = 140
 
   public init(
     id: String, title: String? = nil, agent: Agent, folder: String, runner: String? = nil,
     state: SessionState, waitingFor: String? = nil, model: String? = nil,
     contextUsed: Int? = nil, contextLimit: Int? = nil, lastActivity: Date? = nil,
     place: SessionPlace, followedOnly: Bool = false, readOnly: Bool = false,
-    heldBy: String? = nil
+    heldBy: String? = nil, costUSD: Double? = nil, lastLine: String? = nil
   ) {
     self.id = id
     self.title = title
@@ -65,6 +73,18 @@ public struct SessionRow: Sendable, Equatable {
     self.followedOnly = followedOnly
     self.readOnly = readOnly
     self.heldBy = heldBy
+    self.costUSD = costUSD
+    self.lastLine = lastLine
+  }
+
+  /// `text`'s first non-empty line, trimmed and cut at `lastLineLimit` characters with an
+  /// ellipsis: what `lastLine` holds.
+  public static func lastLine(of text: String) -> String? {
+    let line = text.split(whereSeparator: \.isNewline)
+      .lazy.map { $0.trimmingCharacters(in: .whitespaces) }
+      .first { !$0.isEmpty }
+    guard let line else { return nil }
+    return line.count > lastLineLimit ? String(line.prefix(lastLineLimit - 1)) + "…" : line
   }
 }
 
@@ -96,6 +116,11 @@ public struct AttentionItem: Sendable, Equatable {
   public var pending: PendingItem?
   /// The ask's text, for the in-text kinds.
   public var text: String?
+
+  /// Whether it can be answered where it is listed: a window's session, which Drakar drives.
+  /// A session elsewhere is only followed; a background one has no window to answer in until
+  /// it is taken into one.
+  public var answerable: Bool { session.place == .window && !session.followedOnly }
 
   public init(
     session: SessionRow, kind: AttentionKind, pending: PendingItem? = nil, text: String? = nil
@@ -173,6 +198,8 @@ public struct StartRequest: Sendable, Equatable {
   public var model: String?
   /// It reads and writes nothing in the folder, as a reviewer does.
   public var readOnly: Bool
+  /// The permission mode to start in, set before the first prompt; nil for the project's.
+  public var mode: PermissionMode?
   /// A read-only session's reads go unasked, as a reviewer's from a session in Bypass do:
   /// set by the tool only while agents may answer permission prompts, which could allow them
   /// anyway. Ignored unless `readOnly`.
@@ -180,7 +207,8 @@ public struct StartRequest: Sendable, Equatable {
 
   public init(
     folder: String, runner: String? = nil, prompt: String, agent: Agent? = nil,
-    model: String? = nil, readOnly: Bool = false, readsUnasked: Bool = false
+    model: String? = nil, readOnly: Bool = false, readsUnasked: Bool = false,
+    mode: PermissionMode? = nil
   ) {
     self.folder = folder
     self.runner = runner
@@ -189,6 +217,7 @@ public struct StartRequest: Sendable, Equatable {
     self.model = model
     self.readOnly = readOnly
     self.readsUnasked = readsUnasked
+    self.mode = mode
   }
 }
 
@@ -215,6 +244,14 @@ public struct SessionError: LocalizedError, Sendable, Equatable {
   }
 }
 
+/// What moved in a source, as `changes()` tells it: a hint to look again, not the news itself.
+public enum SourceChange: Sendable, Equatable {
+  /// A session appeared, went, or changed state, title, cost or last line.
+  case sessions
+  /// What wants the person changed.
+  case attention
+}
+
 /// Everything the tools read and do, answered by the app with the calls its own controls make.
 public protocol SessionSource: Sendable {
   /// Live sessions (window, background, elsewhere), then, when `includeEnded`, up to
@@ -222,7 +259,9 @@ public protocol SessionSource: Sendable {
   func sessions(includeEnded: Bool, endedLimit: Int) async -> [SessionRow]
   func detail(of id: String) async -> SessionDetail?
   /// Most urgent first, Drakar's `Urgency` order (permission, choice, question, offer).
-  func attention() async -> [AttentionItem]
+  /// `includeBackground` adds the host's background sessions that wait on the person, which
+  /// Home and the Dock leave out and which are not `answerable` where they are.
+  func attention(includeBackground: Bool) async -> [AttentionItem]
   func transcript(of id: String) async throws -> Transcript
   func projects() async -> [ProjectRow]
   func runner() async -> RunnerStatus?
@@ -233,7 +272,10 @@ public protocol SessionSource: Sendable {
   /// Returns the new session's id.
   func start(_ request: StartRequest) async throws -> String
   func send(to id: String, text: String) async throws -> SendOutcome
+  /// Ends the running turn as Escape does: what was queued behind it runs next.
   func interrupt(_ id: String) async throws
+  /// Ends the running turn as the Stop button does, and drops what was queued behind it.
+  func stop(_ id: String) async throws
   /// `closingTab`: its tab closes too, as Close Tab closes it, so the session is listed as
   /// ended rather than staying open in its window. Refused, nothing ended, for a tab holding
   /// a message typed and not sent.
@@ -243,4 +285,17 @@ public protocol SessionSource: Sendable {
   func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision)
     async throws
   func answer(_ id: String, requestID: RequestID, with answer: ElicitationAnswer) async throws
+
+  /// One element each time something a caller lists may have moved, coalesced: look again on
+  /// each. Buffers the newest one, so a change while the caller was busy is not lost. Ends
+  /// when the caller stops iterating.
+  func changes() -> AsyncStream<SourceChange>
+  /// `id`'s transcript now, then again each time it changes, until the session's transcript
+  /// can no longer be read or the caller stops. Throws what `transcript(of:)` would refuse.
+  func follow(_ id: String) -> AsyncThrowingStream<Transcript, Error>
+}
+
+extension SessionSource {
+  /// What Home and the Dock count: no background sessions.
+  public func attention() async -> [AttentionItem] { await attention(includeBackground: false) }
 }

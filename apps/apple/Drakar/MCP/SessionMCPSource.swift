@@ -51,8 +51,8 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
     await detailOnMain(of: id)
   }
 
-  func attention() async -> [AttentionItem] {
-    await attentionOnMain()
+  func attention(includeBackground: Bool) async -> [AttentionItem] {
+    await attentionOnMain(includeBackground: includeBackground)
   }
 
   func transcript(of id: String) async throws -> Transcript {
@@ -90,7 +90,19 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
   }
 
   func interrupt(_ id: String) async throws {
-    try await interruptOnMain(id)
+    try await interruptOnMain(id, keepingQueued: true)
+  }
+
+  func stop(_ id: String) async throws {
+    try await interruptOnMain(id, keepingQueued: false)
+  }
+
+  func changes() -> AsyncStream<SourceChange> {
+    SourceChanges.stream(of: self)
+  }
+
+  func follow(_ id: String) -> AsyncThrowingStream<Transcript, Error> {
+    TranscriptFollow.stream(of: id, in: self)
   }
 
   func end(_ id: String, closingTab: Bool) async throws {
@@ -143,8 +155,20 @@ extension SessionMCPSource {
       blank.flatMap { agent == nil || $0.session.agent == agent ? $0 : nil }
       ?? project.newSession(agent: agent, select: false)
     guard item.session.canSend else { throw SessionError(sendRefusal(item, in: project)) }
+    if let mode = request.mode {
+      let offered = SessionPills.offeredModes(item.session, models: nil)
+      guard offered.contains(mode) else {
+        // A row made for this start goes with it; the blank one stays as it was.
+        if item !== blank { project.remove(item) }
+        throw SessionError(
+          "\(item.session.agent.name) doesn't offer \(mode.rawValue) here; it offers "
+            + offered.map(\.rawValue).joined(separator: ", ") + ".")
+      }
+    }
     if request.readOnly { item.session.startsReadOnly(readsUnasked: request.readsUnasked) }
     if let model = request.model { item.session.setModel(model) }
+    // As the composer's mode picker sets it before a first prompt: kept for the start.
+    if let mode = request.mode { item.session.setMode(mode) }
     project.forAgent { item.session.send(request.prompt) }
     return try await sessionID(
       of: item, in: project,
@@ -255,7 +279,9 @@ extension SessionMCPSource {
   }
 
   /// Escape: the running turn ends, and what was queued behind it runs next.
-  @MainActor private func interruptOnMain(_ id: String) async throws {
+  /// The running turn's end: Escape's, which keeps what was queued (`keepingQueued`), or the
+  /// Stop button's, which drops it.
+  @MainActor private func interruptOnMain(_ id: String, keepingQueued: Bool) async throws {
     // A background process this Mac's registry says is idle is not taken back for nothing.
     let (project, item) = try await target(of: id, resumingEnded: false) { row in
       if row.runner == nil, row.state == .idle {
@@ -270,7 +296,7 @@ extension SessionMCPSource {
     guard session.status.isRunning, session.isProcessRunning else {
       throw SessionError("\(title) has no turn running.")
     }
-    session.interrupt(keepingQueued: true)
+    session.interrupt(keepingQueued: keepingQueued)
   }
 
   /// End Session: the process stops, the row stays unless `closingTab`.
@@ -546,7 +572,7 @@ extension SessionMCPSource {
 
   /// The one session `id` names, live, else ended however long ago.
   /// A window's row is found without asking a host, which a window takes precedence over.
-  @MainActor private func find(_ id: String) async -> Found? {
+  @MainActor func find(_ id: String) async -> Found? {
     if let window = windowEntries(summaries: summariesByID()).first(where: { $0.row.id == id }) {
       return .window(window.project, window.item, window.row)
     }
@@ -561,7 +587,7 @@ extension SessionMCPSource {
   /// Each open window's rows that have an id, once each: a row the window holds before one it
   /// only watches. Windows by folder, then their tabs in order, so the list reads the same
   /// from one call to the next.
-  @MainActor private func windowEntries(
+  @MainActor func windowEntries(
     summaries: [String: SessionSummary]
   ) -> [(project: Project, item: ProjectSession, row: SessionRow)] {
     let projects = openSessions.projects.values.sorted {
@@ -641,8 +667,10 @@ extension SessionMCPSource {
   /// Every session Drakar's `Urgency` gives a level, most urgent first: a window's pending
   /// requests, one item each, and its turn's closing ask; a session elsewhere at the level
   /// its registry and transcript give it. A host's background processes have no window to
-  /// ask in, and are not counted, as Home and the Dock do not count them.
-  @MainActor private func attentionOnMain() async -> [AttentionItem] {
+  /// ask in, and are counted only with `includeBackground`, as Home and the Dock do not count
+  /// them: at the level their transcript gives, or, with none read here (the runner's, Codex,
+  /// Grok, Antigravity), as waiting on the person when their registry says so.
+  @MainActor private func attentionOnMain(includeBackground: Bool) async -> [AttentionItem] {
     let all = await found(includeEnded: false, endedLimit: 0)
     let summaries = summariesByID()
     let dismissed = dismissedElsewhere()
@@ -660,8 +688,18 @@ extension SessionMCPSource {
       case .monitored(let summary, let row):
         let level = level(of: summary, dismissed: dismissed[row.id])
         items += Self.elsewhereItem(summary, level: level, row: row).map { [$0] } ?? []
-      case .background:
-        break
+      case .background(let background):
+        guard includeBackground else { break }
+        let row = background.row
+        if row.runner == nil, let summary = summaries[row.id] {
+          let level = level(of: summary, dismissed: dismissed[row.id])
+          items += Self.elsewhereItem(summary, level: level, row: row).map { [$0] } ?? []
+        } else if row.state == .waiting {
+          let kind: AttentionKind =
+            row.waitingFor?.localizedCaseInsensitiveContains("permission") == true
+            ? .permission : .question
+          items.append(AttentionItem(session: row, kind: kind, text: row.waitingFor))
+        }
       }
     }
     return Self.mostUrgentFirst(items)
@@ -678,7 +716,7 @@ extension SessionMCPSource {
   /// Where `id`'s transcript is read: its window's own, live; else its file, as Home's
   /// preview reads one. A runner's session with no window has no file here, and a Codex
   /// session's history is read only by a window.
-  @MainActor private func transcriptSource(of id: String) async -> TranscriptSource {
+  @MainActor func transcriptSource(of id: String) async -> TranscriptSource {
     switch await find(id) {
     case .window(_, let item, _):
       // A row not shown yet has not read its history: read as its tab would, once.
@@ -711,7 +749,7 @@ extension SessionMCPSource {
   }
 
   /// A transcript file, read off the main actor: one runs to megabytes.
-  @concurrent private static func history(of file: URL) async throws -> Transcript {
+  @concurrent static func history(of file: URL) async throws -> Transcript {
     do {
       return try Transcript.history(contentsOf: file)
     } catch {

@@ -48,7 +48,9 @@ enum Arguments {
     _ value: MCPKit.JSONValue?, name: String, as _: E.Type
   ) throws -> E? where E.RawValue == String {
     guard let text = try string(value, name: name) else { return nil }
-    guard let found = E(rawValue: text.lowercased()) else {
+    // Case-insensitive both ways: a raw value may be camelCase (`acceptEdits`).
+    guard let found = E.allCases.first(where: { $0.rawValue.lowercased() == text.lowercased() })
+    else {
       let allowed = E.allCases.map(\.rawValue).joined(separator: ", ")
       throw SessionError("\(name) must be one of: \(allowed).")
     }

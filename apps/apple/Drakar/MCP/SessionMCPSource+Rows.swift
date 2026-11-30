@@ -28,7 +28,8 @@ extension SessionMCPSource {
       model: session.runningModel ?? item.preview?.modelID, contextUsed: gauge?.used,
       contextLimit: gauge?.window.limit, lastActivity: item.lastActivity, place: .window,
       followedOnly: session.isReadOnly || session.heldElsewhere != nil,
-      readOnly: session.readsOnly)
+      readOnly: session.readsOnly, costUSD: session.status.costUSD,
+      lastLine: Self.lastLine(of: session.displayedTranscript))
     if session.heldElsewhere != nil {
       row.heldBy = session.belongsTo ?? "another Drakar window"
     } else if session.isReadOnly {
@@ -41,6 +42,17 @@ extension SessionMCPSource {
       row.waitingFor = level(of: followed, dismissed: dismissed)?.wants(of: followed)
     }
     return row
+  }
+
+  /// The first line of the last text the agent wrote in the main conversation, not a
+  /// subagent's: what a row shows under its title.
+  static func lastLine(of transcript: Transcript) -> String? {
+    for entry in transcript.entries.reversed() where entry.parentToolUseID == nil {
+      if case .text(let text) = entry.kind, let line = SessionRow.lastLine(of: text) {
+        return line
+      }
+    }
+    return nil
   }
 
   static func mcpAgent(_ kind: AgentKind) -> Agent {
@@ -164,7 +176,8 @@ extension SessionMCPSource {
         model: meta.modelPick ?? summary?.modelID, contextUsed: gauge?.used,
         contextLimit: gauge?.window.limit,
         lastActivity: live?.updatedAt ?? summary?.modified, place: .background,
-        readOnly: meta.start.readsOnly == true)
+        readOnly: meta.start.readsOnly == true,
+        lastLine: summary?.closingAsk.flatMap { SessionRow.lastLine(of: $0.text) })
       rows.append(Background(row: row, meta: meta, hostID: process.id))
     }
     return rows
@@ -192,7 +205,8 @@ extension SessionMCPSource {
       id: summary.sessionID, title: Self.title(of: summary), agent: .claude,
       folder: summary.cwd.map { openSessions.ownerFolder(forCwd: $0) } ?? "", state: .ended,
       model: summary.modelID ?? summary.context?.modelID, contextUsed: gauge?.used,
-      contextLimit: gauge?.window.limit, lastActivity: summary.modified, place: .elsewhere)
+      contextLimit: gauge?.window.limit, lastActivity: summary.modified, place: .elsewhere,
+      lastLine: summary.closingAsk.flatMap { SessionRow.lastLine(of: $0.text) })
   }
 
   /// How much a session elsewhere wants the person, as its window's sidebar and the Dock say.

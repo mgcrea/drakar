@@ -37,6 +37,12 @@ extension Tools {
     + "then ask nothing; Grok Build and Antigravity still ask before running a command. "
     + "Left out, it may edit files and asks as the agent's mode says. Not on the runner."
 
+  /// `drakar_start_session`'s `mode`.
+  private static let modeHelp =
+    "The permission mode to start in, as the composer's mode picker sets it; left out, the "
+    + "project's. acceptEdits, auto and bypassPermissions let the session do what a prompt "
+    + "would ask about, so they need Let agents answer permission prompts on. Not with read_only."
+
   private static func addStartSession(to table: inout ToolTable, source: some SessionSource) {
     table.add(
       MCPTool(
@@ -71,6 +77,11 @@ extension Tools {
             "type": "string", "description": "The model to run; left out, the agent's default.",
           ],
           "read_only": ["type": "boolean", "description": .string(readOnlyHelp)],
+          "mode": [
+            "type": "string",
+            "enum": .array(PermissionMode.allCases.map { .string($0.rawValue) }),
+            "description": .string(modeHelp),
+          ],
         ],
         required: ["folder", "prompt"],
         gate: .requiresWrites,
@@ -94,6 +105,16 @@ extension Tools {
       if runner != nil, readOnly {
         throw SessionError("A runner's session can't be read-only: leave read_only out.")
       }
+      let mode = try Arguments.choice(arguments["mode"], name: "mode", as: PermissionMode.self)
+      if mode != nil, readOnly {
+        throw SessionError("A read-only session has its own mode: leave mode out.")
+      }
+      if let mode, mode.decidesForThePerson, await !source.permissionsAllowed() {
+        throw SessionError(
+          "mode \(mode.rawValue) lets the session do what a permission prompt would ask about, "
+            + "which needs Let agents answer permission prompts in Drakar's Settings › MCP "
+            + "Server. Leave mode out, or pass default or plan.")
+      }
       if let refusal = await source.workRefusal() { throw SessionError(refusal) }
 
       // Unasked reads give a caller nothing it could not take by answering the prompts.
@@ -101,7 +122,7 @@ extension Tools {
       let id = try await source.start(
         StartRequest(
           folder: folder, runner: runner, prompt: prompt, agent: agent, model: model,
-          readOnly: readOnly, readsUnasked: readsUnasked))
+          readOnly: readOnly, readsUnasked: readsUnasked, mode: mode))
       // Started and gone again before it could be read: the id is still the answer.
       let session = await source.detail(of: id).map { Encoding.row($0.row) } ?? ["id": .string(id)]
       return .answer(StartedSession.lede(sessionID: id, folder: folder), ["session": session])
@@ -416,6 +437,17 @@ extension Tools {
         throw SessionError("\(name) must be a list of suggestion indices.")
       }
       return index
+    }
+  }
+}
+
+extension PermissionMode {
+  /// A mode in which the session does, unasked, what a permission prompt would otherwise put
+  /// to the person: an agent may start one only while it may answer those prompts itself.
+  var decidesForThePerson: Bool {
+    switch self {
+    case .ask, .plan: false
+    case .acceptEdits, .auto, .bypass: true
     }
   }
 }

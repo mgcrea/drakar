@@ -44,6 +44,8 @@ enum Encoding {
     if row.contextUsed != nil || row.contextLimit != nil {
       fields["context"] = ["used": int(row.contextUsed), "limit": int(row.contextLimit)]
     }
+    if let cost = row.costUSD { fields["costUSD"] = .double(cost) }
+    if let line = row.lastLine { fields["lastLine"] = .string(line) }
     return .object(fields)
   }
 
@@ -65,7 +67,9 @@ enum Encoding {
     case .permission, .question, .plan, .elicitation:
       wants = item.pending.map(pending) ?? .null
     }
-    return row(item.session).merging(["kind": .string(item.kind.rawValue), "wants": wants])
+    return row(item.session).merging([
+      "kind": .string(item.kind.rawValue), "wants": wants, "answerable": .bool(item.answerable),
+    ])
   }
 
   // MARK: - Pending requests

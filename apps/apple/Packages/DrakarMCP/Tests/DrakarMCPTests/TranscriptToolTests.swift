@@ -8,7 +8,7 @@ import Testing
 @Suite("drakar_read_transcript")
 struct TranscriptToolTests {
   let source = FakeSessionSource()
-  var table: ToolTable { Tools.table(source: source, pollInterval: .milliseconds(5)) }
+  var table: ToolTable { Tools.table(source: source, recheckInterval: .milliseconds(5)) }
 
   static let id = "e3c56568-636a-4c34-ab80-dba1392d6034"
 

@@ -557,4 +557,170 @@ struct SessionMCPWritesTests {
     #expect(project.sessions.contains { $0 === item })
     #expect(item.session.isProcessRunning)
   }
+
+  // MARK: - Drakar for iPhone: stop, start mode, row fields, changes, follow
+
+  /// Stop is the Stop button's: the turn ends and what was queued goes with it.
+  @Test func stopDropsTheQueue() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let (_, stdin) = try await session("s-halt", [], in: project) { $0.status.isRunning }
+
+    try await source(open).stop("s-halt")
+
+    var sent = ""
+    for _ in 0..<50 where !sent.contains(#""subtype":"interrupt""#) {
+      try await Task.sleep(for: .milliseconds(100))
+      sent = (try? String(contentsOf: stdin, encoding: .utf8)) ?? ""
+    }
+    let line = sent.split(separator: "\n").first { $0.contains(#""subtype":"interrupt""#) }
+    #expect(line?.contains("cancel") == true)
+  }
+
+  /// A start mode is set as the composer's mode picker sets it, before the first prompt.
+  @Test func startInPlanMode() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    // A stand-in that keeps the arguments it was started with beside itself.
+    let fake = try folder().appending(path: "claude")
+    let script =
+      "#!/bin/sh\necho \"$@\" > \"$0.args\"\necho '\(Self.initLine("s-plan"))'\ncat > /dev/null\n"
+    try Data(script.utf8).write(to: fake)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+    project.executableOverride = fake
+
+    _ = try await source(open).start(
+      StartRequest(
+        folder: project.folder.path(percentEncoded: false), prompt: "Plan it", agent: .claude,
+        mode: .plan))
+
+    let arguments = try String(
+      contentsOf: fake.appendingPathExtension("args"), encoding: .utf8)
+    #expect(arguments.contains("--permission-mode plan"))
+  }
+
+  /// A mode the agent does not offer here is refused, and the row made for it goes.
+  @Test func startInAModeNotOfferedLeavesNoRow() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let shown = project.newSession(agent: .claude)
+    shown.draft = "Keep me"
+    let before = project.sessions.count
+
+    await #expect(throws: SessionError.self) {
+      // Auto needs a model that takes it, which a session not started yet has not reported.
+      _ = try await source(open).start(
+        StartRequest(
+          folder: project.folder.path(percentEncoded: false), prompt: "Go", agent: .claude,
+          mode: .auto))
+    }
+    #expect(project.sessions.count == before)
+  }
+
+  /// A window's row carries the conversation's cost and the agent's last line.
+  @Test func aRowCarriesCostAndLastLine() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    // One line of text: the stand-in's `echo` would turn a `\n` in its JSON into a newline.
+    let lines = [
+      #"{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"All green, details follow."}]}}"#,
+      #"{"type":"result","subtype":"success","is_error":false,"result":"All green.","total_cost_usd":0.42}"#,
+    ]
+    _ = try await session("s-cost", lines, in: project) { $0.status.costUSD != nil }
+
+    // The transcript a window shows is published on a beat: read the row once it has it.
+    let source = source(open)
+    var found: SessionRow?
+    for _ in 0..<50 {
+      found = await source.sessions(includeEnded: false, endedLimit: 0).first { $0.id == "s-cost" }
+      if found?.lastLine != nil { break }
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    let row = try #require(found)
+    #expect(row.costUSD == 0.42)
+    #expect(row.lastLine == "All green, details follow.")
+  }
+
+  /// `changes()` tells of a session's turn moving, once its burst settles.
+  @Test func changesTellOfATurn() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let source = source(open)
+    let changes = source.changes()
+    // The stream reads now; a session started after it is a change.
+    try await Task.sleep(for: .milliseconds(100))
+    _ = try await session("s-moves", Self.done, in: project)
+
+    let told = await withTaskGroup(of: Bool.self) { group in
+      group.addTask {
+        for await _ in changes { return true }
+        return false
+      }
+      group.addTask {
+        try? await Task.sleep(for: .seconds(10))
+        return false
+      }
+      let first = await group.next() ?? false
+      group.cancelAll()
+      return first
+    }
+    #expect(told)
+  }
+
+  /// `follow` gives the transcript now, then again as the turn writes more.
+  @Test func followGivesTheTranscriptAsItGrows() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    // Says its init, waits, then answers: the answer lands after the follow began.
+    let item = project.newSession(agent: .claude)
+    let fake = try folder().appending(path: "claude")
+    let script =
+      "#!/bin/sh\necho '\(Self.initLine("s-grows"))'\nsleep 1\n"
+      + Self.done.map { "echo '\($0)'" }.joined(separator: "\n") + "\ncat > /dev/null\n"
+    try Data(script.utf8).write(to: fake)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+    item.session.executableOverride = fake
+    item.session.send("Build it")
+    for _ in 0..<100 where item.sessionID == nil { try await Task.sleep(for: .milliseconds(20)) }
+
+    var seen: [Int] = []
+    var said = false
+    for try await transcript in source(open).follow("s-grows") {
+      seen.append(transcript.entries.count)
+      if transcript.entries.contains(where: { $0.kind == .text("Done.") }) {
+        said = true
+        break
+      }
+      if seen.count > 20 { break }
+    }
+    #expect(said)
+    #expect(seen.count >= 2)
+  }
+
+  /// `follow` refuses what `transcript(of:)` refuses.
+  @Test func followAnUnknownSessionThrows() async throws {
+    let (_, open, window) = try window()
+    defer { open.unregister(window: window) }
+    await #expect(throws: SessionError.self) {
+      for try await _ in source(open).follow("s-nobody") {}
+    }
+  }
 }
