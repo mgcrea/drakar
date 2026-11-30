@@ -187,3 +187,13 @@ public struct FileChange: Sendable, Equatable {
     diffs.joined().filter { $0.kind == kind }.count
   }
 }
+
+extension FileChange {
+  /// A whole-file change, from what is on disk to what is proposed: what the IDE protocol's
+  /// `openDiff` asks.
+  public init(path: String, old: String?, new: String) {
+    self.path = path
+    diffs = [LineDiff.hunks(old: old ?? "", new: new, context: 3)]
+    isNewFile = old == nil
+  }
+}

@@ -355,12 +355,3 @@ public enum IDEReply {
       ]))
   }
 }
-
-extension FileChange {
-  /// A whole-file change, from what is on disk to what is proposed: what `openDiff` asks.
-  public init(path: String, old: String?, new: String) {
-    self.path = path
-    diffs = [LineDiff.hunks(old: old ?? "", new: new, context: 3)]
-    isNewFile = old == nil
-  }
-}

@@ -1,3 +1,4 @@
+@_exported import DrakarRender
 /// The core package: Claude Code's stream-json protocol and the transcript folded out of
 /// it. Everything that can be argued about in a unit test lives here, tested against
 /// output captured from the real CLI (`docs/claude-stream-json.md`), never against output

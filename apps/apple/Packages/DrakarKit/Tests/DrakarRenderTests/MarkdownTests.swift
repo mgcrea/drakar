@@ -1,4 +1,4 @@
-import DrakarKit
+import DrakarRender
 import Testing
 
 @Suite("Splitting Markdown into blocks")
