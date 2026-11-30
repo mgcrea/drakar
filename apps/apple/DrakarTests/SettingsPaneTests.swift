@@ -24,7 +24,7 @@ struct SettingsPaneTests {
     #expect(
       SettingsPane.allCases.map(\.rawValue) == [
         "general", "models", "composerShortcuts", "attention", "theme", "terminal", "runner",
-        "mcp",
+        "mcp", "iphone",
         "whatsNew",
         "updates", "about", "licence",
       ])
@@ -37,7 +37,8 @@ struct SettingsPaneTests {
       (.general, .configuration), (.agents, .configuration), (.shortcuts, .configuration),
       (.attention, .configuration), (.appearance, .configuration), (.terminal, .configuration),
       (.runner, .configuration),
-      (.mcp, .configuration), (.whatsNew, .information), (.updates, .information),
+      (.mcp, .configuration), (.iphone, .configuration), (.whatsNew, .information),
+      (.updates, .information),
       (.about, .information), (.licence, .entitlement),
     ]
     #expect(SettingsPane.allCases.map(\.group) == groups.map(\.1))
