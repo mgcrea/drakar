@@ -150,7 +150,7 @@ import Foundation
           ], multiSelect: false)
       ])),
     WireAttention(
-      session: sessions[1], kind: .plan, text: "ExitPlanMode", requestID: "r3", answerable: true,
+      session: sessions[1], kind: .plan, text: "Migration guide", requestID: "r3", answerable: true,
       pending: .permission(
         WirePermission(
           tool: "ExitPlanMode", isPlan: true,

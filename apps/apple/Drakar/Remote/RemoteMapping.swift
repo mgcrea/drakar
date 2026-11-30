@@ -131,6 +131,12 @@ nonisolated enum RemoteMapping {
   /// One line for a request: the tool and what it would act on, or the server's message.
   static func text(of pending: PendingItem) -> String {
     switch pending {
+    case .permission(_, let request) where request.isPlan:
+      // The plan's first line, its title in Claude's plans.
+      let first = PlanApproval.plan(request.input)?.split(separator: "\n").first.map {
+        $0.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+      }
+      return first.map { String($0.prefix(200)) } ?? String(localized: "A plan to approve")
     case .permission(_, let request):
       let name = request.displayName ?? request.toolName
       let target = ToolKind.other.summary(input: request.input)

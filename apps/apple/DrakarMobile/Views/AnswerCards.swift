@@ -305,7 +305,10 @@ struct FormSheet: View {
             Section {
               FieldControl(field: field, value: $draft.values[field.key])
             } header: {
-              Text(field.isRequired ? "\(field.title) *" : field.title)
+              // A switch and a picker carry the title already; a field needs it above.
+              if field.kind != .flag, field.kind != .choice {
+                Text(field.isRequired ? "\(field.title) *" : field.title)
+              }
             } footer: {
               if let description = field.description { Text(description) }
             }
