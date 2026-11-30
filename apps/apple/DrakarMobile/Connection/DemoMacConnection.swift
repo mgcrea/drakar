@@ -17,20 +17,97 @@ import Foundation
 
   func stop() {}
 
+  private var sessions = DemoMacConnection.sessions
+  private var attention = DemoMacConnection.attention
+  private var transcripts: [String: [Item]] = [:]
+  private var counter = 0
+
+  private func items(_ id: String) -> [Item] { transcripts[id] ?? Self.transcript(id) }
+
   func request(_ body: RequestBody) async throws -> ResponseResult {
     switch body {
-    case .sessions: return .sessions(Self.sessions)
-    case .attention: return .attention(Self.attention)
+    case .sessions: return .sessions(sessions)
+    case .attention: return .attention(attention)
     case .projects:
       return .projects(
-        Self.sessions.map { WireProject(folder: $0.folder, isOpen: true) }, runner: nil)
+        [
+          WireProject(folder: "/Users/demo/Projects/atlas", isOpen: true),
+          WireProject(folder: "/Users/demo/Projects/beacon", isOpen: true),
+        ], runner: nil)
     case .follow(let id, let last):
-      return .page(Page.ending(count: last, of: Self.transcript(id), isRunning: id == "demo-build"))
+      return .page(Page.ending(count: last, of: items(id), isRunning: id == "demo-docs"))
     case .earlier(let id, let before, let count):
-      return .page(Page.ending(before: before, count: count, of: Self.transcript(id)))
-    case .unfollow, .unpair: return .ok
-    default: return .refused("Not in the demo.")
+      return .page(Page.ending(before: before, count: count, of: items(id)))
+    case .unfollow, .unpair, .stop, .sendNow, .end: return .ok
+    case .takeIntoWindow(let id):
+      if let index = sessions.firstIndex(where: { $0.id == id }) { sessions[index].place = .window }
+      attention = attention.map { item in
+        var item = item
+        if item.session.id == id {
+          item.session.place = .window
+          item.answerable = true
+        }
+        return item
+      }
+      changed()
+      return .ok
+    case .answerPermission(let id, let requestID, let verdict, _, _, _):
+      answered(requestID, in: id, saying: verdict == .allow ? "Allowed." : "Denied.")
+      return .ok
+    case .answerQuestion(let id, let requestID, let answers):
+      answered(requestID, in: id, saying: answers.values.sorted().joined(separator: "; "))
+      return .ok
+    case .answerForm(let id, let requestID, let action, _):
+      answered(requestID, in: id, saying: action == .accept ? "Form sent." : "Form declined.")
+      return .ok
+    case .send(let id, let text):
+      append(
+        [
+          Item(id: next(), kind: .prompt, text: text),
+          Item(
+            id: next(), kind: .text,
+            text: "This is the sample Mac: on yours, the session would answer here."),
+        ],
+        to: id)
+      attention.removeAll { $0.session.id == id && $0.requestID == nil }
+      changed()
+      return .sent(queued: false)
+    case .start(let start):
+      let id = next()
+      sessions.insert(
+        WireSession(
+          id: id, title: String(start.prompt.prefix(40)), agent: start.agent ?? .claude,
+          folder: start.folder, state: .working, lastActivity: .now, place: .window), at: 0)
+      transcripts[id] = [Item(id: next(), kind: .prompt, text: start.prompt)]
+      changed()
+      return .started(sessionID: id)
+    case .unknown: return .refused("Not in the demo.")
     }
+  }
+
+  private func next() -> String {
+    counter += 1
+    return "demo-item-\(counter)"
+  }
+
+  /// A request answered: gone from the Inbox a moment later, as the Mac's list moves.
+  private func answered(_ requestID: String, in id: String, saying text: String) {
+    Task { @MainActor in
+      try? await Task.sleep(for: .milliseconds(600))
+      attention.removeAll { $0.requestID == requestID }
+      append([Item(id: next(), kind: .notice, text: text)], to: id)
+      changed()
+    }
+  }
+
+  private func append(_ new: [Item], to id: String) {
+    transcripts[id] = items(id) + new
+    onEvent?(.items(sessionID: id, upserted: new, removed: [], isRunning: false))
+  }
+
+  private func changed() {
+    onEvent?(.attentionChanged(attention))
+    onEvent?(.sessionsChanged(sessions))
   }
 
   static let sessions: [WireSession] = [
@@ -56,7 +133,47 @@ import Foundation
   static let attention: [WireAttention] = [
     WireAttention(
       session: sessions[0], kind: .permission, text: "Bash: make test", requestID: "r1",
-      answerable: true),
+      answerable: true,
+      pending: .permission(
+        WirePermission(
+          tool: "Bash", target: "make test",
+          suggestions: [.init(id: 0, label: "Always allow Bash(make test) for this session")]))),
+    WireAttention(
+      session: sessions[1], kind: .question, text: "Which format should the guide use?",
+      requestID: "r2", answerable: true,
+      pending: .question([
+        WireQuestion(
+          question: "Which format should the guide use?",
+          options: [
+            .init(label: "One page", description: "Every change on a single page"),
+            .init(label: "By version", description: "A section per release"),
+          ], multiSelect: false)
+      ])),
+    WireAttention(
+      session: sessions[1], kind: .plan, text: "ExitPlanMode", requestID: "r3", answerable: true,
+      pending: .permission(
+        WirePermission(
+          tool: "ExitPlanMode", isPlan: true,
+          plan:
+            "# Migration guide\n\n1. List the breaking changes.\n2. Write a section for each.\n3. Add a checklist at the end."
+        ))),
+    WireAttention(
+      session: sessions[0], kind: .elicitation, text: "github: Pick the repository",
+      requestID: "r4", answerable: true,
+      pending: .form(
+        WireForm(
+          server: "github", message: "Pick the repository to open the pull request in.",
+          fields: [
+            WireFormField(
+              key: "repo", title: "Repository", kind: .choice,
+              options: [
+                .init(value: "atlas", title: "demo/atlas"),
+                .init(value: "beacon", title: "demo/beacon"),
+              ],
+              isRequired: true, initial: .picks(["atlas"])),
+            WireFormField(
+              key: "draft", title: "Open as a draft", kind: .flag, initial: .flag(true)),
+          ]))),
     WireAttention(
       session: sessions[2], kind: .askedInText, text: "Shall I open a pull request?",
       answerable: false),
