@@ -215,15 +215,7 @@ private struct SessionCommands: View {
     }
     ForkSessionCommand(project: project)
     OpenPlanCommand(project: project)
-    // Claude Code's alone: the other agents have no rules to list.
-    Button("Permission Rules…") { project?.permissionRulesSession = project?.selected }
-      .disabled(project?.selected?.session.agent != .claude)
-    Button("Run Skill in Subfolders…") { project?.fanOutRequest = FanOutRequest() }
-      .disabled(project?.offersFanOut != true)
-    Button("Rename Session…") {
-      if let selected = project?.selected { RenameSessionPrompt.run(for: selected) }
-    }
-    .disabled(project?.canRenameSelected != true)
+    SelectedSessionCommands(project: project)
     TabCommands(project: project)
     // From anywhere in the window, the composer included, which keeps the arrow keys.
     Button("Previous Session") { project?.step(-1, wrapping: true) }
@@ -232,11 +224,7 @@ private struct SessionCommands: View {
     Button("Next Session") { project?.step(1, wrapping: true) }
       .keyboardShortcut(.downArrow, modifiers: [.command, .option])
       .disabled(project == nil)
-    Button("Next Session Needing You") {
-      if let project, let next = project.nextNeedingAttention() { project.show(next) }
-    }
-    .keyboardShortcut(.downArrow, modifiers: [.command, .option, .shift])
-    .disabled(project?.nextNeedingAttention() == nil)
+    NextNeedingYouCommand(project: project)
     // A reply to the shown session goes on to the next one wanting the person.
     Toggle(
       "Next After Replying",
@@ -250,9 +238,7 @@ private struct SessionCommands: View {
     Button("Mark All Sessions") { project?.markAll() }
       .keyboardShortcut("a", modifiers: [.command, .option])
       .disabled(project == nil)
-    Button("Dismiss") { project?.dismissSelected() }
-      .keyboardShortcut("d", modifiers: [.command, .option, .shift])
-      .disabled(project?.canDismissSelected != true)
+    DismissCommand(project: project)
     AnswerCommands(project: project)
     HandoffCommand(project: project)
   }
@@ -299,6 +285,50 @@ private struct TabCommands: View {
       .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
       .disabled(count == 0)
     Divider()
+  }
+}
+
+/// The Session menu's items about the shown session, apart so that only they redraw as it
+/// changes. Commands are part of the app's own graph: one of them redrawing updates every
+/// window's toolbar.
+private struct SelectedSessionCommands: View {
+  let project: Project?
+
+  var body: some View {
+    // Claude Code's alone: the other agents have no rules to list.
+    Button("Permission Rules…") { project?.permissionRulesSession = project?.selected }
+      .disabled(project?.selected?.session.agent != .claude)
+    Button("Run Skill in Subfolders…") { project?.fanOutRequest = FanOutRequest() }
+      .disabled(project?.offersFanOut != true)
+    Button("Rename Session…") {
+      if let selected = project?.selected { RenameSessionPrompt.run(for: selected) }
+    }
+    .disabled(project?.canRenameSelected != true)
+  }
+}
+
+/// Session > Next Session Needing You (⌥⇧⌘↓), apart: it reads every row's state, the
+/// sessions elsewhere included, which change as they stream.
+private struct NextNeedingYouCommand: View {
+  let project: Project?
+
+  var body: some View {
+    Button("Next Session Needing You") {
+      if let project, let next = project.nextNeedingAttention() { project.show(next) }
+    }
+    .keyboardShortcut(.downArrow, modifiers: [.command, .option, .shift])
+    .disabled(project?.nextNeedingAttention() == nil)
+  }
+}
+
+/// Session > Dismiss (⌥⇧⌘D), apart: it reads the sessions listed elsewhere.
+private struct DismissCommand: View {
+  let project: Project?
+
+  var body: some View {
+    Button("Dismiss") { project?.dismissSelected() }
+      .keyboardShortcut("d", modifiers: [.command, .option, .shift])
+      .disabled(project?.canDismissSelected != true)
   }
 }
 
@@ -424,6 +454,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     AppLifecycle.isTerminating = true
     // Before the sessions stop: the windows on screen, for a launch macOS restores none.
     if ReopenedWindows.isEnabled { ReopenedWindows.shared.record() }
+    // What the windows keep, written before their sessions stop, as it was last seen.
+    StoredProjectTracker.flushAll()
     for project in OpenSessions.shared.projects.values { project.stopAll() }
     // What the stops asked of the host goes before the app does, the runner's as well.
     SessionHost.shared.flush()
