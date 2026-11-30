@@ -67,10 +67,11 @@ Not affiliated with Anthropic or OpenAI.
   launch's token (the IDE bridge), and, only if you turn on its MCP server, a second one on
   127.0.0.1, which answers only a client holding the token in your Keychain. Its session host
   listens on one Unix socket, which only your own Drakar can reach.
-- The only connections Drakar opens of its own are Sparkle's, to check for and fetch updates,
-  and only once you said yes to update checks. A check reads drakar.mgcrea.io/appcast.xml and
-  sends no identifier. Everything else that reaches the network is the `claude` or `codex` you
-  installed.
+- With update checks enabled, Sparkle reads drakar.mgcrea.io/appcast.xml without an identifier
+  and can fetch updates. When the CLI version pane is open, Drakar checks where Claude Code,
+  Codex and Antigravity publish their versions, at most once every 15 minutes unless you refresh.
+  The Grok row runs the installed CLI's own update check. Agent requests run through the
+  installed CLIs, and a configured runner uses SSH.
 - The licence key is checked on your Mac, never by a server. No analytics, no telemetry, no crash
   reporter.
 - No entitlements and no sandbox, by design: it spawns agents that work on your files. Hardened
