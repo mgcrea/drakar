@@ -269,7 +269,30 @@ describe("online", () => {
     await settle();
     const again = peer(await connect(`/v1/mac/${macID}`, macToken));
     expect(controlBody(await again.next())).toEqual({ type: "online", peer: device });
+    // The Mac's close told the phone it went; its new socket, that it is back.
+    expect(controlBody(await phone.next()).type).toBe("offline");
     expect(controlBody(await phone.next())).toEqual({ type: "online", peer: toBase64URL(MAC) });
+  });
+});
+
+describe("offline", () => {
+  it("tells the phones at once when the Mac's socket closes", async () => {
+    const { mac, phone } = await pairedMac();
+    mac.ws.close(1000, "sleep");
+    const told = controlBody(await phone.next());
+    expect(told.type).toBe("offline");
+    expect(told.peer).toBe(toBase64URL(MAC));
+  });
+});
+
+describe("a phone with no Mac", () => {
+  it("hears at once that the Mac is offline", async () => {
+    const { macID, mac, phone, device, deviceToken } = await pairedMac();
+    phone.ws.close(1000, "bye");
+    mac.ws.close(1000, "sleep");
+    await settle();
+    const back = peer(await connect(`/v1/device/${macID}/${device}`, deviceToken));
+    expect(controlBody(await back.next()).type).toBe("offline");
   });
 });
 

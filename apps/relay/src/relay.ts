@@ -125,7 +125,14 @@ export class MacRelay extends DurableObject {
     // Each side starts a fresh channel when the other's socket opens (the handshake's hello
     // comes from the Mac): the Mac hears of each phone, each phone of the Mac.
     if (attachment.role === "device") {
-      this.sendToMac(control(parseID(attachment.id)!, { type: "online", peer: attachment.id }));
+      if (this.ctx.getWebSockets("mac").length > 0) {
+        this.sendToMac(control(parseID(attachment.id)!, { type: "online", peer: attachment.id }));
+      } else {
+        // No Mac to say hello: the phone hears so at once rather than waiting.
+        pair[1].send(
+          control(MAC, { type: "offline", peer: toBase64URL(MAC), since: this.lastSeen(null) }),
+        );
+      }
     } else {
       for (const socket of this.ctx.getWebSockets()) {
         const other = socket.deserializeAttachment() as Attachment | null;
@@ -221,6 +228,20 @@ export class MacRelay extends DurableObject {
   override async webSocketClose(ws: WebSocket, code: number): Promise<void> {
     const from = ws.deserializeAttachment() as Attachment | null;
     if (from) this.touch(from);
+    // The Mac went (asleep, quit, offline): each phone hears it now, not at its next frame.
+    // Not when a new socket replaced it, which tells the phones `online` instead.
+    if (
+      from?.role === "mac" &&
+      code !== CLOSE_REPLACED &&
+      this.ctx.getWebSockets("mac").length <= 1
+    ) {
+      for (const socket of this.ctx.getWebSockets()) {
+        const other = socket.deserializeAttachment() as Attachment | null;
+        if (other?.role === "device") {
+          socket.send(control(MAC, { type: "offline", peer: toBase64URL(MAC), since: Date.now() }));
+        }
+      }
+    }
     console.log(`close ${from?.role ?? "?"} ${code}`);
   }
 

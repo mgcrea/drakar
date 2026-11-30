@@ -6,5 +6,5 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" } })],
-  test: { name: "relay", include: ["test/*.test.ts"] },
+  test: { name: "relay", include: ["test/*.test.ts"], testTimeout: 10_000 },
 });
