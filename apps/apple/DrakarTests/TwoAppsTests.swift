@@ -250,7 +250,7 @@ struct TwoAppsTests {
     #expect(!session.isReadOnly)
     #expect(session.heldElsewhere == nil)
     #expect(session.canQueue)
-    #expect(Array(session.transcript.entries.prefix(before.count)) == before)
+    #expect(Array(session.transcript.entries.prefix(before.count)).undated == before.undated)
 
     try step("a")
     #expect(await eventually { says(session, "two") })

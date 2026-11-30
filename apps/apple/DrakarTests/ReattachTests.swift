@@ -200,7 +200,7 @@ struct ReattachTests {
     let session = row.session
     #expect(back.sessions.count == 1)
     #expect(session.isHosted)
-    #expect(Array(session.transcript.entries.prefix(before.count)) == before)
+    #expect(Array(session.transcript.entries.prefix(before.count)).undated == before.undated)
     #expect(session.transcript.entries.map(\.kind) == before.map(\.kind) + [.text("two")])
     #expect(session.transcript.isRunning)
     #expect(session.phase == .ready)

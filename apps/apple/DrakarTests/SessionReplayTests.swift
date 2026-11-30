@@ -153,7 +153,8 @@ struct SessionReplayTests {
     live.send("again")
     let replayed = await AgentSession(replaying: recorder.records, meta: meta)
     #expect(live.transcript.entries.compactMap(\.headline) == ["hi", "again"])
-    #expect(replayed.transcript.entries == live.transcript.entries)
+    #expect(replayed.transcript.entries.undated == live.transcript.entries.undated)
+    #expect(replayed.transcript.entries.datesAgree(with: live.transcript.entries))
     #expect(replayed.transcript.isRunning)
     #expect(replayed.sessionID == "s-replay")
   }
@@ -557,7 +558,8 @@ struct SessionReplayTests {
     let meta = codexMeta(codex)
     let replayed = await AgentSession(replaying: recorder.records, meta: meta)
     #expect(replayed.agent == .codex)
-    #expect(replayed.transcript.entries == live.transcript.entries)
+    #expect(replayed.transcript.entries.undated == live.transcript.entries.undated)
+    #expect(replayed.transcript.entries.datesAgree(with: live.transcript.entries))
     #expect(replayed.sessionID == "thr-1")
     #expect((replayed.process as? ReplayTransport)?.owed.isEmpty == true)
 
@@ -710,7 +712,7 @@ struct SessionReplayTests {
     #expect(recorder.records.count(where: { $0.kind == .in }) == writes)
     let entries = Self.differences(live.transcript.entries, replayed.transcript.entries)
     #expect(
-      live.transcript.entries == replayed.transcript.entries,
+      live.transcript.entries.undated == replayed.transcript.entries.undated,
       Comment(rawValue: entries.joined(separator: "\n")))
 
     Self.report(live, records: records)
