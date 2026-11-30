@@ -6,7 +6,7 @@ Drakar's marketing captures come from `appshot` (`~/Projects/appshot`), driven b
 order and background are in `apps/apple/Screenshots/macos/screenshots.config.json`.
 
 ```sh
-make screenshots-capture   # five stages, dark, behind whatever you are working in
+make screenshots-capture   # every stage, dark, behind whatever you are working in
 make screenshots-check     # the golden gate
 make screenshots-compose   # framed 2880x1800 images, and bare ones for the website
 make screenshots-update    # accept the captures as the new goldens (review the diffs first)
@@ -16,6 +16,48 @@ Drakar is not on the App Store. The framed set is for the README, launch posts a
 `compose website` writes into `apps/website/src/assets/screenshots/`, a folder the pipeline
 owns: it deletes every `.png` there before writing, so nothing made by hand belongs in it. No
 page uses those images yet. The site still draws its windows in HTML.
+
+## Stages that run a turn
+
+Most stages only open fixture transcripts. `review`, `reviewed` and `moved` (`DemoSeed.stageReview`,
+`stageMove`) call the app's own `Project.review(_:with:)` and `Project.moveProvider(_:to:)`, so a
+live agent turn has to come from the fake CLIs. What those need, found the hard way (2026-11-30):
+
+- **Codex must look signed in.** Without an `account/read` reply that holds an `account`, the
+  session reports "not signed in" and never opens a thread. `writeReview` writes one, so every
+  stage that opens a Codex tab now gets it.
+- **Reply files are per method, keyed by thread or session.** The fake `codex`/`grok` reads
+  `.demo/rpc/<cli>/<method>-<threadId|sessionId>.jsonl`, else `<method>.jsonl`, `/` spelt `_`, and
+  prints every line. A request with neither id (`thread/start`, `session/new`) can only use the
+  unkeyed file. Codex: the `turn/start` response, then `turn/started`, the `item/completed`
+  items and `turn/completed`. Grok (ACP): the `session/update` notifications first; the
+  `session/prompt` response ends the turn.
+- **The fake `claude` answers once per process**, from `.demo/claude-reply-<id>.jsonl` when it was
+  launched with `--resume=<id>`, else from `.demo/claude-reply.jsonl` (the attention stage's new
+  session).
+- **`review` turns Send Review Back Automatically off** (`PreferenceKey.reviewSendsBack`). Left on,
+  the finished review closes the reviewer's tab, so there would be nothing to show.
+- Each of these stages waits for a marker its scripted turn produces (`DemoFixture.ID.refundEdit`,
+  `themeWrite`), not only for `turnEnd`, since a resumed transcript is already `.completed` before
+  the new turn starts.
+
+## Videos
+
+The promo videos for X are rendered from the captures by `appshot compose video --from-stills`,
+which needs no app code. They are configured as `videos[]` in the same config: `x` is the
+general tour, `x-agents` the review and move pitch. Rects in their beats are in the 2880x1800
+capture's pixels. After a recapture, or to change a caption or timing (seconds, no app launch):
+
+```sh
+cd apps/apple
+appshot compose video --config Screenshots/macos/screenshots.config.json \
+  --from-stills Screenshots/macos/source --out Screenshots/macos/videos --appearances dark
+```
+
+The output, `Screenshots/macos/videos/`, is git-ignored. The end card's icon,
+`Screenshots/macos/card-icon.png`, is `Drakar/Drakar.icon/Assets/1024.png` clipped to a rounded
+rectangle (radius 22.37 % of the side). The built app's `Drakar.icns` holds nothing larger than
+256 px, which shows blurry on the card.
 
 ## A second Drakar beside yours
 

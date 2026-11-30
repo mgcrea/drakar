@@ -271,6 +271,12 @@
       case attention
       /// The Changes pane, with a file's diff open beside the session.
       case changes
+      /// Codex reviewing the hero's work in a read-only tab beside it, its finding shown.
+      case review
+      /// The same review sent back: the hero's Claude Code session takes it and fixes it.
+      case reviewed
+      /// A Claude Code session moved to Grok Build, which carries on from the hand-over.
+      case moved
     }
 
     /// Fails loudly on an unknown stage: a capture that fell back to the default screen
@@ -314,7 +320,15 @@
           project.remove(item)
         }
         let shown: ProjectSession
-        if stage == .attention {
+        if stage == .review || stage == .reviewed {
+          guard let origin = opened[DemoFixture.ID.flakyTest] else { fail("no session to review") }
+          shown = await stageReview(of: origin, in: project, sendsBack: stage == .reviewed)
+        } else if stage == .moved {
+          guard let item = opened[DemoFixture.shownSession(for: stage)] else {
+            fail("no session to move")
+          }
+          shown = await stageMove(item, in: project)
+        } else if stage == .attention {
           // A live turn: the fake `claude` answers the prompt by asking to run a command,
           // and the permission waits in the composer.
           shown = project.newSession(agent: .claude)
@@ -346,6 +360,53 @@
         }
         signalReady(project: project)
       }
+    }
+
+    /// Asks Codex to review `origin`'s work, as the composer's Review menu does, through the
+    /// fake `codex`'s scripted review. Kept, the review is shown in its own tab; sent back,
+    /// `origin` is shown once Claude Code's answer to it has landed.
+    @MainActor private static func stageReview(
+      of origin: ProjectSession, in project: Project, sendsBack: Bool
+    ) async -> ProjectSession {
+      ClaudeChoice.defaults.set(sendsBack, forKey: PreferenceKey.reviewSendsBack)
+      project.showTab(origin, focusingComposer: false)
+      await origin.session.loadHistory()
+      guard let reviewer = await project.review(origin, with: .codex) else {
+        fail("the review did not start")
+      }
+      _ = await waitFor("Codex's review") {
+        reviewer.session.transcript.turnEnd == .completed ? true : nil
+      }
+      guard sendsBack else {
+        project.showTab(reviewer, focusingComposer: false)
+        return reviewer
+      }
+      _ = await waitFor("Claude Code's answer to the review") {
+        let transcript = origin.session.transcript
+        return project.reviewer(of: origin) == nil && transcript.turnEnd == .completed
+          && transcript.entries.contains { $0.id == DemoFixture.ID.refundEdit } ? true : nil
+      }
+      return origin
+    }
+
+    /// Moves `item` to Grok Build, as the provider pill's Move to does, and shows its
+    /// replacement once Grok's scripted turn has landed.
+    @MainActor private static func stageMove(
+      _ item: ProjectSession, in project: Project
+    ) async -> ProjectSession {
+      project.showTab(item, focusingComposer: false)
+      await item.session.loadHistory()
+      guard let index = project.sessions.firstIndex(where: { $0.id == item.id }),
+        await project.moveProvider(item, to: .grok)
+      else { fail("the move did not start") }
+      let moved = project.sessions[index]
+      _ = await waitFor("Grok Build's turn after the move") {
+        let transcript = moved.session.transcript
+        return transcript.turnEnd == .completed
+          && transcript.entries.contains { $0.id == DemoFixture.ID.themeWrite } ? true : nil
+      }
+      project.showTab(moved, focusingComposer: false)
+      return moved
     }
 
     /// Home has nothing to open; it is ready once the sessions are listed.

@@ -60,6 +60,25 @@
       "subtitle": "Claude Code, Codex, Grok Build and Antigravity side by side, on the CLIs already on your Mac and your own subscriptions."
     },
     {
+      "//": "Codex reviewing the hero's work, in a read-only tab: DemoSeed runs the Review menu's own code against the fixture's fake codex.",
+      "id": "review",
+      "website": "review",
+      "title": "A second opinion,\nfrom another agent.",
+      "subtitle": "Review opens a read-only session at another agent with the conversation attached, and it reviews the work."
+    },
+    {
+      "id": "reviewed",
+      "website": "reviewed",
+      "title": "The review goes\nstraight back.",
+      "subtitle": "When the reviewer is done, its findings arrive in the session that asked, which acts on them."
+    },
+    {
+      "id": "moved",
+      "website": "moved",
+      "title": "Move a conversation\nto another agent.",
+      "subtitle": "The whole conversation goes along, and the new agent carries on where the last one stopped."
+    },
+    {
       "id": "attention",
       "website": "attention",
       "title": "What needs you,\nfirst.",
@@ -78,7 +97,7 @@
       "subtitle": "Each folder's sessions from every agent, with your plan's usage and when it resets."
     }
   ],
-  "//videos": "`appshot compose video --from-stills` over the captures (make screenshots-video). Rects are in the 2880x1800 capture's pixels. x: a 24 s piece for X, square and 16:9.",
+  "//videos": "`appshot compose video --from-stills` over the captures; the command and the end card's icon are in docs/screenshots.md. Rects are in the 2880x1800 capture's pixels. x: a 24 s piece for X, square and 16:9.",
   "videos": [
     {
       "id": "x",
@@ -108,6 +127,40 @@
         { "at": 16, "screen": "changes", "caption": "The files it touched, *open beside it*." },
         { "at": 16.6, "pop": { "rect": [10, 900, 540, 245], "until": 19.6 } },
         { "at": 20, "endCard": true }
+      ]
+    },
+    {
+      "//": "x-agents: the multi-agent pitch for X. Opens on three agents' tabs, then Review (pointer on the composer's Review button, Codex's read-only tab, the review back in Claude Code) and Move to (Grok carrying on after the divider).",
+      "id": "x-agents",
+      "stage": "agents",
+      "duration": 24,
+      "poster": 8,
+      "outputs": {
+        "preview": false,
+        "promo": [[1200, 1200], [1920, 1080]],
+        "website": false
+      },
+      "motion": "kinetic",
+      "hook": "Claude, Codex and Grok, *one window*.",
+      "card": {
+        "title": "Drakar",
+        "subtitle": "Claude Code, Codex, Grok and Antigravity on your Mac",
+        "icon": "card-icon.png",
+        "cta": "drakar.mgcrea.io"
+      },
+      "beats": [
+        { "at": 0, "screen": "agents" },
+        { "at": 1.6, "spotlight": { "rect": [10, 218, 540, 248], "until": 3.8 } },
+        { "at": 4, "screen": "session", "caption": "Ask *another agent* to review." },
+        { "at": 4.8, "pointer": { "point": [1267, 1695] } },
+        { "at": 5.6, "pointer": { "point": [1267, 1695], "click": true } },
+        { "at": 6.8, "screen": "review", "caption": "*Codex* reviews Claude's fix, read-only.", "focus": { "rect": [780, 900, 1880, 330] } },
+        { "at": 7.5, "pop": { "rect": [785, 1175, 1780, 130], "until": 9.8 } },
+        { "at": 10, "screen": "reviewed", "caption": "The review goes *straight back to Claude*.", "focus": { "rect": [780, 1100, 1880, 460] } },
+        { "at": 10.8, "pop": { "rect": [785, 1120, 1680, 130], "until": 14.3 } },
+        { "at": 14.8, "screen": "moved", "caption": "*Move a conversation* to Grok, mid-task.", "focus": { "rect": [780, 590, 1880, 620] } },
+        { "at": 15.6, "pop": { "rect": [785, 610, 1860, 270], "until": 19.3 } },
+        { "at": 19.8, "endCard": true }
       ]
     }
   ]

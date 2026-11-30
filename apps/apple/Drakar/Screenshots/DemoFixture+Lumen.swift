@@ -254,6 +254,48 @@
 
       """
 
+    /// The refund path the review stages' Codex finds still reading the time itself.
+    static let refund = """
+      import { type Cart, subtotal } from "../cart/cart";
+      import { type Sale, springDiscount } from "./discounts";
+
+      export interface Order {
+        cart: Cart;
+        sale: Sale;
+        placedAt: Date;
+      }
+
+      export function refundFor(order: Order): number {
+        const base = subtotal(order.cart);
+        const discount = springDiscount(order.cart, order.sale);
+        return Math.round(base * (1 - discount) * 100) / 100;
+      }
+
+      """
+
+    static let refundEditOld = "  const discount = springDiscount(order.cart, order.sale);"
+    static let refundEditNew =
+      "  const discount = springDiscount(order.cart, order.sale, order.placedAt);"
+
+    /// The dark palette Grok Build writes once the theme session moved to it.
+    static let themeCSS = """
+      :root[data-theme="dark"] {
+        --surface: #16171c;
+        --surface-raised: #1f2027;
+        --text: #ecebe8;
+        --text-dim: #9b9a96;
+        --accent: #8ab4ff;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root[data-theme="system"] {
+          --surface: #16171c;
+          --text: #ecebe8;
+        }
+      }
+
+      """
+
     /// `text` as Claude Code's Read returns it: each line numbered, a tab, the line.
     static func numbered(_ text: String) -> String {
       text.split(separator: "\n", omittingEmptySubsequences: false).dropLast().enumerated()

@@ -46,13 +46,23 @@
       static let migrate = "5c0f2a1e-7b3d-4e8a-9f61-2d4c8b0e1a08"
       /// The hero's edit of total.ts, the card the session stage opens.
       static let totalEdit = "toolu_01DemoTotalEdit"
+      /// The Codex thread the review stages open to review the hero's work.
+      static let reviewThread = "019a7c2e-5d41-7b20-9c3e-6f1a2b3c4d5e"
+      /// The Grok Build session the moved stage hands the dark theme session to.
+      static let movedTheme = "5c0f2a1e-7b3d-4e8a-9f61-2d4c8b0e1a12"
+      /// Claude Code's fix of the refund once Codex's review came back: the reviewed stage's
+      /// sign that the turn landed.
+      static let refundEdit = "toolu_01DemoRefundEdit"
+      /// Grok Build's palette after the move: the moved stage's sign that its turn landed.
+      static let themeWrite = "call_demo_theme_1"
     }
 
     /// The tabs a stage opens, left to right.
     static func tabOrder(for stage: DemoSeed.Stage) -> [String] {
       switch stage {
       case .home: []
-      case .session, .changes, .attention: [ID.flakyTest, ID.darkTheme]
+      case .session, .changes, .attention, .review, .reviewed, .moved:
+        [ID.flakyTest, ID.darkTheme]
       case .agents: [ID.flakyTest, ID.webhook, ID.migration]
       }
     }
@@ -74,8 +84,9 @@
     /// The tab a stage shows.
     static func shownSession(for stage: DemoSeed.Stage) -> String {
       switch stage {
-      case .home, .session, .changes, .attention: ID.flakyTest
+      case .home, .session, .changes, .attention, .review, .reviewed: ID.flakyTest
       case .agents: ID.webhook
+      case .moved: ID.darkTheme
       }
     }
 
@@ -95,6 +106,8 @@
       try writeCodex()
       try writeGrok()
       try writeAttentionReply()
+      try writeReview()
+      try writeMove()
       try writeFakeCLIs()
     }
 
@@ -146,6 +159,7 @@
       try write(Lumen.cart, to: "src/cart/cart.ts", in: folder)
       try write(Lumen.settings, to: "src/settings/SettingsPage.tsx", in: folder)
       try write(Lumen.webhook, to: "src/payments/webhook.ts", in: folder)
+      try write(Lumen.refund, to: "src/checkout/refund.ts", in: folder)
       try git(["init", "-q", "-b", "main"], in: folder)
       try commit("Add checkout totals and spring discounts", in: folder, at: "2026-11-18T16:20:00Z")
       // What the hero session changed, left uncommitted for the Changes pane.
@@ -334,12 +348,18 @@
         use strict; use warnings; use JSON::PP;
         $| = 1;
         if (grep { $_ eq '--version' } @ARGV) { print "2.1.332 (Claude Code)\n"; exit 0 }
+        # A resumed session answers from its own reply file, else the attention stage's.
+        my ($resumed) = map { /^--resume=(.+)$/ ? $1 : () } @ARGV;
+        my $script = "$ENV{HOME}/.demo/claude-reply.jsonl";
+        if (defined $resumed && -f "$ENV{HOME}/.demo/claude-reply-$resumed.jsonl") {
+          $script = "$ENV{HOME}/.demo/claude-reply-$resumed.jsonl";
+        }
         my $replied = 0;
         while (my $line = <STDIN>) {
           my $message = eval { decode_json($line) } or next;
           if (($message->{type} // '') eq 'user' && !$replied++) {
             # The scripted turn, once: what the stage's session shows.
-            if (open my $reply, '<', "$ENV{HOME}/.demo/claude-reply.jsonl") { print while <$reply> }
+            if (open my $reply, '<', $script) { print while <$reply> }
             next;
           }
           next unless ($message->{type} // '') eq 'control_request';
@@ -378,10 +398,20 @@
       }
     }
 
-    /// What the fake `codex` or `grok` answers to `method`, for one thread or session.
-    private func reply(_ cli: String, _ method: String, key: String, lines: [String]) throws {
-      let name = method.replacingOccurrences(of: "/", with: "_") + "-\(key).jsonl"
-      try write(lines.joined(separator: "\n") + "\n", to: ".demo/rpc/\(cli)/\(name)", in: home)
+    /// What the fake `codex` or `grok` answers to `method`, for one thread or session, or for
+    /// any (`key` nil) when the request names neither.
+    private func reply(_ cli: String, _ method: String, key: String?, lines: [String]) throws {
+      let name = method.replacingOccurrences(of: "/", with: "_") + (key.map { "-\($0)" } ?? "")
+      try write(
+        lines.joined(separator: "\n") + "\n", to: ".demo/rpc/\(cli)/\(name).jsonl", in: home)
+    }
+
+    /// A JSON-RPC answer line, its id filled in by the fake CLI. `jsonrpc` for Grok's ACP;
+    /// Codex's app-server leaves it out.
+    private func response(_ result: [String: Any], jsonrpc: Bool = false) -> String {
+      var line: [String: Any] = ["id": "__ID__", "result": result]
+      if jsonrpc { line["jsonrpc"] = "2.0" }
+      return json(line).replacingOccurrences(of: "\"__ID__\"", with: "__ID__")
     }
 
     /// The turn the fake `claude` streams when the attention stage's prompt arrives: a word,
@@ -452,6 +482,212 @@
       ]
       try write(
         lines.map(json).joined(separator: "\n") + "\n", to: ".demo/claude-reply.jsonl", in: home)
+    }
+
+    // MARK: Review and move
+
+    /// The review stages: Codex, asked to review the hero's work, opens a thread, reads the
+    /// diff, searches for the function the fix changed and finds a caller it missed. Sent
+    /// back (the reviewed stage), Claude Code takes the finding and fixes it.
+    private func writeReview() throws {
+      let cwd = ProjectPath.normalize(Self.projectFolder(Self.heroProject, in: home))
+      let thread = ID.reviewThread
+      let turn = "019a7c2e-6a10-7c31-8d4f-0b2c3d4e5f60"
+      // Signed in, or the session says Codex is not and never opens a thread.
+      try reply(
+        "codex", "account/read", key: nil,
+        lines: [
+          response([
+            "account": ["type": "chatgpt", "email": "sam@northwind.dev", "planType": "pro"],
+            "requiresOpenaiAuth": true,
+          ])
+        ])
+      try reply(
+        "codex", "thread/start", key: nil,
+        lines: [response(["thread": ["id": thread, "cwd": cwd, "name": ""]])])
+      func notification(_ method: String, _ params: [String: Any]) -> String {
+        var params = params
+        params["threadId"] = thread
+        params["turnId"] = turn
+        return json(["method": method, "params": params])
+      }
+      func completed(_ item: [String: Any]) -> String {
+        notification("item/completed", ["item": item])
+      }
+      try reply(
+        "codex", "turn/start", key: thread,
+        lines: [
+          response(["turn": ["id": turn, "status": "inProgress", "items": [] as [Any]]]),
+          notification("turn/started", ["turn": ["id": turn, "status": "inProgress"]]),
+          completed([
+            "type": "agentMessage", "id": "review-msg-1", "phase": "commentary",
+            "text":
+              "I'll check the fix, then every other caller of `springDiscount` for the same race.",
+          ]),
+          completed([
+            "type": "commandExecution", "id": "review-exec-1",
+            "command": "/bin/zsh -lc 'rg -n \"springDiscount\\(\" src'",
+            "cwd": cwd, "source": "agent", "status": "completed", "exitCode": 0,
+            "commandActions": [
+              [
+                "type": "search", "command": "rg -n \"springDiscount\\(\" src",
+                "query": "springDiscount(", "path": "src",
+              ]
+            ],
+            "aggregatedOutput": """
+            src/checkout/discounts.ts:15:export function springDiscount(cart: Cart, sale: Sale, today = new Date(Date.now())): number {
+            src/checkout/total.ts:11:  const discount = springDiscount(cart, sale, clock.now());
+            src/checkout/refund.ts:12:  const discount = springDiscount(order.cart, order.sale);
+
+            """,
+          ]),
+          completed([
+            "type": "agentMessage", "id": "review-msg-2", "phase": "final_answer",
+            "text": """
+            Verdict: sound with changes. The clock fix is right, and the test is now \
+            deterministic, but one caller still reads the time itself.
+
+            1. [medium] `refundFor` calls `springDiscount` without a time, at \
+            `src/checkout/refund.ts:12`, so it reads `Date.now()`. A refund issued after \
+            the sale ends takes back the full price, not what the customer paid. Fix: pass \
+            `order.placedAt`.
+            """,
+          ]),
+          notification(
+            "turn/completed", ["turn": ["id": turn, "status": "completed", "durationMs": 41_200]]),
+        ])
+
+      // Claude Code's turn when the review comes back: it agrees and fixes the refund.
+      let session = ID.flakyTest
+      let prefix = String(session.dropLast(12))
+      let toolID = ID.refundEdit
+      func assistant(_ n: Int, _ content: [String: Any], stop: Any = NSNull()) -> [String: Any] {
+        [
+          "type": "assistant", "parent_tool_use_id": NSNull(), "session_id": session,
+          "uuid": "\(prefix)00000000091\(n)",
+          "message": [
+            "model": "claude-opus-5-5", "id": "msg_demo_review_\(n)", "type": "message",
+            "role": "assistant", "stop_reason": stop, "content": [content],
+            "usage": [
+              "input_tokens": 1_240, "cache_read_input_tokens": 48_900,
+              "cache_creation_input_tokens": 0, "output_tokens": 140,
+            ],
+          ],
+        ]
+      }
+      let lines: [[String: Any]] = [
+        [
+          "type": "system", "subtype": "init", "cwd": cwd, "session_id": session,
+          "model": "claude-opus-5-5", "permissionMode": "default",
+          "claude_code_version": "2.1.332", "tools": ["Bash", "Edit", "Read"],
+          "mcp_servers": [] as [Any], "uuid": "\(prefix)000000000910",
+        ],
+        assistant(
+          1,
+          [
+            "type": "text",
+            "text": """
+            Codex is right: a refund should price the discount when the order was placed, \
+            not when it is refunded. I'll pass `order.placedAt`.
+            """,
+          ]),
+        assistant(
+          2,
+          [
+            "type": "tool_use", "id": toolID, "name": "Edit",
+            "input": [
+              "file_path": "\(cwd)/src/checkout/refund.ts",
+              "old_string": Lumen.refundEditOld, "new_string": Lumen.refundEditNew,
+            ],
+          ], stop: "tool_use"),
+        [
+          "type": "user", "parent_tool_use_id": NSNull(), "session_id": session,
+          "uuid": "\(prefix)000000000913",
+          "message": [
+            "role": "user",
+            "content": [
+              [
+                "tool_use_id": toolID, "type": "tool_result", "is_error": false,
+                "content": "The file src/checkout/refund.ts has been updated successfully.",
+              ]
+            ],
+          ],
+        ],
+        assistant(
+          4,
+          [
+            "type": "text",
+            "text": """
+            **Done.** Refunds now use the discount the order was charged at, and the 50 runs \
+            still pass.
+            """,
+          ], stop: "end_turn"),
+        [
+          "type": "result", "subtype": "success", "is_error": false, "session_id": session,
+          "duration_ms": 18_400, "duration_api_ms": 15_900, "num_turns": 2,
+          "result": "Done. Refunds now use the discount the order was charged at.",
+          "total_cost_usd": 0.0911, "uuid": "\(prefix)000000000915",
+          "usage": [
+            "input_tokens": 1_240, "cache_read_input_tokens": 48_900,
+            "cache_creation_input_tokens": 0, "output_tokens": 310,
+          ],
+        ],
+      ]
+      try write(
+        lines.map(json).joined(separator: "\n") + "\n",
+        to: ".demo/claude-reply-\(session).jsonl", in: home)
+    }
+
+    /// The moved stage: Grok Build, handed the dark theme session, opens a session, reads the
+    /// hand-over and writes the dark palette the picker switches to.
+    private func writeMove() throws {
+      let cwd = ProjectPath.normalize(Self.projectFolder(Self.heroProject, in: home))
+      let session = ID.movedTheme
+      try reply(
+        "grok", "session/new", key: nil,
+        lines: [response(["sessionId": session], jsonrpc: true)])
+      func update(_ update: [String: Any]) -> String {
+        json([
+          "jsonrpc": "2.0", "method": "session/update",
+          "params": ["sessionId": session, "update": update],
+        ])
+      }
+      let path = "\(cwd)/src/settings/theme.css"
+      try reply(
+        "grok", "session/prompt", key: session,
+        lines: [
+          update([
+            "sessionUpdate": "agent_message_chunk",
+            "content": [
+              "type": "text",
+              "text": """
+              Picking up from Claude Code: the Theme picker is in and stores the choice. \
+              What is missing is the dark palette it switches to.
+              """,
+            ],
+          ]),
+          update([
+            "sessionUpdate": "tool_call", "toolCallId": ID.themeWrite,
+            "title": "src/settings/theme.css", "kind": "edit", "status": "completed",
+            "_meta": ["x.ai/tool": ["name": "write_file"]],
+            "rawInput": ["Path": path, "Content": Lumen.themeCSS],
+            "locations": [["path": path]],
+            "content": [["type": "diff", "path": path, "newText": Lumen.themeCSS]],
+          ]),
+          update([
+            "sessionUpdate": "agent_message_chunk",
+            "content": [
+              "type": "text",
+              "text": """
+
+
+              **Dark is wired up.** The palette lives in `src/settings/theme.css`; Dark applies \
+              it, and System follows the Mac's appearance.
+              """,
+            ],
+          ]),
+          response(["stopReason": "end_turn"], jsonrpc: true),
+        ])
     }
 
     // MARK: Codex and Grok Build

@@ -10,6 +10,23 @@
         "--golden",
         "Screenshots/macos/golden"
       ],
+      "at" : "2026-11-30T09:27:22Z",
+      "count" : 8,
+      "cwd" : "/Users/olivier/Projects/apps/drakar/apps/apple",
+      "host" : "oliviermacbookpro.local",
+      "pid" : 19086,
+      "user" : "olivier"
+    },
+    {
+      "appshotVersion" : "0.38.0",
+      "argv" : [
+        "/Users/olivier/.local/bin/appshot",
+        "accept",
+        "--source",
+        "Screenshots/macos/source",
+        "--golden",
+        "Screenshots/macos/golden"
+      ],
       "at" : "2026-11-29T11:05:53Z",
       "count" : 5,
       "cwd" : "/Users/olivier/Projects/apps/drakar/.claude/worktrees/screenshots/apps/apple",
@@ -37,33 +54,51 @@
   ],
   "entries" : {
     "agents~dark.png" : {
-      "bytes" : 356325,
+      "bytes" : 361425,
       "height" : 1800,
-      "sha256" : "e437716519ab7e7998f971161d5d38b2ff5055608405c3c6e3aba25cac42be85",
+      "sha256" : "56e79ec8f8c69fd8c9ca936f7ac0c929eb1f9cf4ec952eb8e4688c36f2a93831",
       "width" : 2880
     },
     "attention~dark.png" : {
-      "bytes" : 290063,
+      "bytes" : 294299,
       "height" : 1800,
-      "sha256" : "5b61a47da274c311c105dfddbe531a8c12af7fddde8c4897beb9b26b43dfeeee",
+      "sha256" : "10c6ff6a2672ed74e376a2de4189d14fa047e953ad1d4af04f8fd5927b105f27",
       "width" : 2880
     },
     "changes~dark.png" : {
-      "bytes" : 823445,
+      "bytes" : 827497,
       "height" : 1800,
-      "sha256" : "2233fcfac65437159a4d0c9da0d35963e051a1363660fdafe9469a1d089005bb",
+      "sha256" : "e01af6bae6649238aea3ba3ed215f225faeed7f0bc55a9ef739b97a0dc31bf3e",
       "width" : 2880
     },
     "home~dark.png" : {
-      "bytes" : 218812,
+      "bytes" : 217097,
       "height" : 1800,
-      "sha256" : "490a0b4007a0f3209464eaa29b7927b1e3a13a51696a258a642ee40d4c16cff0",
+      "sha256" : "7514499f5222ca3c40a1b30a5ebf7f91a97c4da0eef63056fd6749056625f8eb",
+      "width" : 2880
+    },
+    "moved~dark.png" : {
+      "bytes" : 338451,
+      "height" : 1800,
+      "sha256" : "9149f21878c9311ae07c73b00111a86adc84cbf6f36a34592179c02139d75c82",
+      "width" : 2880
+    },
+    "reviewed~dark.png" : {
+      "bytes" : 401836,
+      "height" : 1800,
+      "sha256" : "98c58efdccdefd649003055d9c4e079587eb8630531390521207f8949065a9ea",
+      "width" : 2880
+    },
+    "review~dark.png" : {
+      "bytes" : 435506,
+      "height" : 1800,
+      "sha256" : "e17ab5ef41421b3e346604ef8b5de40ea93f7ea890c1944be4b045806141d327",
       "width" : 2880
     },
     "session~dark.png" : {
-      "bytes" : 479232,
+      "bytes" : 483273,
       "height" : 1800,
-      "sha256" : "bbac962b079d31a0fcdb4b4ba311c37122db2395b91a5a6563a8542308ba2c58",
+      "sha256" : "860b34c4879b3a3725e3a6473b73e0e40168c8ef88d93f3c12d5a9b2e5b55123",
       "width" : 2880
     }
   },
