@@ -378,8 +378,12 @@ struct StoredProject: Codable, Equatable {
   var sidebarHasKeys: Bool?
   /// How the sidebar sorts; nil for `.opened`, and for a window stored before sorting.
   var sessionOrder: SessionOrder?
-  /// Next After Replying; nil for off.
+  /// After Replying moves on; nil for off (`AfterReply.stays`).
   var movesOnAfterReply: Bool?
+  /// With `movesOnAfterReply`, it moves on in any project window (`AfterReply.nextInAnyProject`);
+  /// nil for this window's own. Apart, so that an older Drakar still reads the window's
+  /// as moving on.
+  var movesOnAfterReplyAcrossProjects: Bool? = nil
   /// The batches still sending or running. Optional so that a window stored before they were
   /// kept still decodes.
   var fanOuts: [StoredFanOut]?
@@ -461,8 +465,9 @@ final class Project {
   }
   /// How the sidebar lists Elsewhere. The tabs keep their own order, which only a drag changes.
   var sessionOrder: SessionOrder = .opened
-  /// Next After Replying: a reply to the shown session shows the next one wanting the person.
-  var movesOnAfterReply = false
+  /// After Replying: whether a reply to the shown session shows the next one wanting the
+  /// person, and where it looks for it.
+  var afterReply: AfterReply = .stays
   /// Per session live elsewhere, the message id of the ask dismissed, kept with the window's
   /// own in `StoredProject.dismissedQuestions`.
   private(set) var dismissedElsewhere: [String: String] = [:]
@@ -606,7 +611,7 @@ final class Project {
     // No fan-out runs on a runner's folder (remote sessions spec §4).
     storedFanOuts = runner == nil ? stored?.fanOuts ?? [] : []
     sessionOrder = stored?.sessionOrder ?? .opened
-    movesOnAfterReply = stored?.movesOnAfterReply ?? false
+    afterReply = AfterReply(stored: stored)
     let own = Set(sessions.compactMap(\.sessionID))
     dismissedElsewhere = (stored?.dismissedQuestions ?? [:]).filter { !own.contains($0.key) }
     selectedID =
@@ -2323,45 +2328,142 @@ final class Project {
     }
   }
 
-  /// The next tab after the selected one that wants the person, in the tabs' order, the
-  /// preview among them, then those listed elsewhere as the sidebar sorts them unless
-  /// `ownRowsOnly`: the most urgent level that counts first, then unread, wrapping. Never the
-  /// selected tab. A preview watching a session elsewhere wants what that session does.
-  func nextNeedingAttention(ownRowsOnly: Bool = false) -> Stop? {
+  /// A row Next Session Needing You weighs: how much it wants the person, whether it is
+  /// unread, and whether it is the window's shown tab.
+  struct AttentionRow {
+    let stop: Stop
+    let level: Urgency?
+    let isUnread: Bool
+    let isSelected: Bool
+
+    /// The session it is, to meet it once when two windows list it.
+    var sessionID: String? {
+      switch stop {
+      case .row(let item): item.sessionID
+      case .elsewhere(let summary): summary.sessionID
+      }
+    }
+  }
+
+  /// The window's tabs in their order, the preview among them, then those listed elsewhere
+  /// as the sidebar sorts them unless `ownRowsOnly`. A preview watching a session elsewhere
+  /// wants what that session does.
+  func attentionRows(ownRowsOnly: Bool) -> [AttentionRow] {
     let elsewhere = ownRowsOnly ? [] : listedGroups.elsewhere.filter { $0.live != nil }
     let tabbed = Set(tabs.compactMap(\.sessionID))
-    var rows: [(stop: Stop, level: Urgency?, isUnread: Bool, isSelected: Bool)] = tabs.map { item in
+    var rows: [AttentionRow] = tabs.map { item in
       let watched =
         item.isWatching ? elsewhere.first { $0.sessionID == item.sessionID } : nil
       let level = item.urgency ?? watched.flatMap { urgency(of: $0) }
-      return (.row(item), level, item.isUnread, item.id == selectedID)
+      return AttentionRow(
+        stop: .row(item), level: level, isUnread: item.isUnread, isSelected: item.id == selectedID)
     }
     for summary in elsewhere where !tabbed.contains(summary.sessionID) {
-      rows.append((.elsewhere(summary), urgency(of: summary), false, false))
+      rows.append(
+        AttentionRow(
+          stop: .elsewhere(summary), level: urgency(of: summary), isUnread: false,
+          isSelected: false))
     }
-    let start = rows.firstIndex { $0.isSelected } ?? -1
-    let ordered = rows[(start + 1)...] + rows[..<max(start, 0)]
-    for level in Urgency.allCases.reversed() where AttentionChoice.isOn(level, .counts) {
-      if let row = ordered.first(where: { $0.level == level }) { return row.stop }
-    }
-    return ordered.first { $0.isUnread }?.stop
+    return rows
   }
 
-  /// The shown session was answered: with Next After Replying on, the next of the window's
-  /// own rows that wants the person is shown, once what sent the reply has done (a composer
-  /// still clears its draft). Not while the session still wants something, nor for a prompt
-  /// sent to the marked rows, which the person is working through together; an answer or a
-  /// Dismiss on the shown row moves on with rows marked too.
-  private func replied(_ item: ProjectSession) {
-    guard movesOnAfterReply, item.id == selectedID, !isBroadcasting, !isWritingForAgent else {
-      return
+  /// The first of `ring` at the most urgent level that counts, else the first unread.
+  static func first<Row>(in ring: [Row], _ row: (Row) -> AttentionRow) -> Row? {
+    for level in Urgency.allCases.reversed() where AttentionChoice.isOn(level, .counts) {
+      if let found = ring.first(where: { row($0).level == level }) { return found }
     }
+    return ring.first { row($0).isUnread }
+  }
+
+  /// The next tab after the selected one that wants the person (`attentionRows`): the most
+  /// urgent level that counts first, then unread, wrapping. Never the selected tab.
+  func nextNeedingAttention(ownRowsOnly: Bool = false) -> Stop? {
+    let rows = attentionRows(ownRowsOnly: ownRowsOnly)
+    let start = rows.firstIndex { $0.isSelected } ?? -1
+    return Self.first(in: Array(rows[(start + 1)...] + rows[..<max(start, 0)]), \.self)?.stop
+  }
+
+  /// A stop in one of the project windows.
+  struct Destination {
+    let project: Project
+    let stop: Stop
+
+    /// Shown as a click on it shows it, its window brought forward when it is not the key one.
+    func show() {
+      project.show(stop)
+      if let window = project.workspace.window, !window.isKeyWindow {
+        window.makeKeyAndOrderFront(nil)
+      }
+    }
+  }
+
+  /// Every project window's rows as one ring, starting after this window's shown tab: the
+  /// rest of this window's, then the other windows' in their order (`OpenSessions.ordered`)
+  /// from the one after this, wrapping, then this window's before the shown tab, which is
+  /// never in it. A session two windows list is met once, in the first.
+  func attentionRing(ownRowsOnly: Bool) -> [(project: Project, row: AttentionRow)] {
+    let mine = attentionRows(ownRowsOnly: ownRowsOnly)
+    let start = mine.firstIndex { $0.isSelected } ?? -1
+    let projects = OpenSessions.shared.ordered
+    let others: [Project] =
+      if let index = projects.firstIndex(where: { $0 === self }) {
+        Array(projects[(index + 1)...] + projects[..<index])
+      } else {
+        projects
+      }
+    var ring = mine[(start + 1)...].map { (project: self, row: $0) }
+    for other in others {
+      ring += other.attentionRows(ownRowsOnly: ownRowsOnly).map { (project: other, row: $0) }
+    }
+    ring += mine[..<max(start, 0)].map { (project: self, row: $0) }
+    var seen: Set<String> = []
+    return ring.filter { entry in
+      guard let id = entry.row.sessionID else { return true }
+      return seen.insert(id).inserted
+    }
+  }
+
+  /// Next Session Needing You across every project window: the most urgent level that counts
+  /// first, wherever it is, then unread, in `attentionRing`'s order.
+  func nextNeedingAttentionInAnyProject(ownRowsOnly: Bool = false) -> Destination? {
+    Self.first(in: attentionRing(ownRowsOnly: ownRowsOnly), \.row).map {
+      Destination(project: $0.project, stop: $0.row.stop)
+    }
+  }
+
+  /// The sessions besides the shown one, in any project window, at a level that counts.
+  var waitingInAnyProject: Int { attentionInAnyProject().waiting }
+
+  /// `nextNeedingAttentionInAnyProject` and `waitingInAnyProject` from one reading of every
+  /// window, for the toolbar, which redraws as any of them streams.
+  func attentionInAnyProject() -> (next: Destination?, waiting: Int) {
+    let ring = attentionRing(ownRowsOnly: false)
+    let counts = { AttentionChoice.isOn($0, .counts) }
+    let next = Self.first(in: ring, \.row).map {
+      Destination(project: $0.project, stop: $0.row.stop)
+    }
+    return (next, ring.count { $0.row.level.map(counts) ?? false })
+  }
+
+  /// The shown session was answered: unless After Replying stays, the next of the own rows
+  /// that wants the person is shown, of this window's or of any project window's, once what
+  /// sent the reply has done (a composer still clears its draft). Not while the session
+  /// still wants something, nor for a prompt sent to the marked rows, which the person is
+  /// working through together; an answer or a Dismiss on the shown row moves on with rows
+  /// marked too.
+  private func replied(_ item: ProjectSession) {
+    guard afterReply != .stays, item.id == selectedID, !isBroadcasting, !isWritingForAgent
+    else { return }
     Task { [weak self] in
-      guard let self, self.selectedID == item.id, item.urgency == nil,
-        let next = self.nextNeedingAttention(ownRowsOnly: true)?.item
-      else { return }
+      guard let self, self.selectedID == item.id, item.urgency == nil else { return }
       // Never the shown one: the deck gives its composer the keys.
-      self.select(next)
+      switch self.afterReply {
+      case .stays: return
+      case .nextInWindow:
+        if let next = self.nextNeedingAttention(ownRowsOnly: true) { self.show(next) }
+      case .nextInAnyProject:
+        self.nextNeedingAttentionInAnyProject(ownRowsOnly: true)?.show()
+      }
     }
   }
 
@@ -2757,7 +2859,7 @@ final class Project {
     Attention.shared.refresh()
   }
 
-  /// `write`, an agent's prompt or answer through the MCP server: Next After Replying leaves
+  /// `write`, an agent's prompt or answer through the MCP server: After Replying leaves
   /// the tab shown where it is, whose composer the person may be typing in.
   func forAgent(_ write: () -> Void) {
     isWritingForAgent = true
@@ -3017,7 +3119,8 @@ final class Project {
       focusedPane: workspace.focusedPane,
       sidebarHasKeys: workspace.sidebarHasKeys ? true : nil,
       sessionOrder: sessionOrder == .opened ? nil : sessionOrder,
-      movesOnAfterReply: movesOnAfterReply ? true : nil,
+      movesOnAfterReply: afterReply == .stays ? nil : true,
+      movesOnAfterReplyAcrossProjects: afterReply == .nextInAnyProject ? true : nil,
       fanOuts: batches.isEmpty ? nil : batches,
       pendingForks: forks.isEmpty ? nil : forks,
       titles: titles.isEmpty ? nil : Dictionary(titles, uniquingKeysWith: { first, _ in first }),

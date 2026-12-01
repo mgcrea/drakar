@@ -228,13 +228,15 @@ private struct SessionCommands: View {
       .keyboardShortcut(.downArrow, modifiers: [.command, .option])
       .disabled(project == nil)
     NextNeedingYouCommand(project: project)
-    // A reply to the shown session goes on to the next one wanting the person.
-    Toggle(
-      "Next After Replying",
-      isOn: Binding(
-        get: { project?.movesOnAfterReply ?? false },
-        set: { project?.movesOnAfterReply = $0 })
-    )
+    // A reply to the shown session goes on to the next one wanting the person, or stays.
+    Picker(
+      "After Replying",
+      selection: Binding(
+        get: { project?.afterReply ?? .stays },
+        set: { project?.afterReply = $0 })
+    ) {
+      ForEach(AfterReply.allCases) { Text($0.label).tag($0) }
+    }
     .disabled(project == nil)
     // The sidebar's own ⌘A needs the list focused, and a click on a row gives the composer the
     // keys, where ⌘A selects the draft: this one reaches the marks from anywhere.
@@ -310,17 +312,17 @@ private struct SelectedSessionCommands: View {
   }
 }
 
-/// Session > Next Session Needing You (⌥⇧⌘↓), apart: it reads every row's state, the
-/// sessions elsewhere included, which change as they stream.
+/// Session > Next Session Needing You (⌥⇧⌘↓), apart: it reads every row's state in every
+/// project window, the sessions elsewhere included, which change as they stream. This
+/// window's come first at a level; past them, another window comes forward.
 private struct NextNeedingYouCommand: View {
   let project: Project?
 
   var body: some View {
-    Button("Next Session Needing You") {
-      if let project, let next = project.nextNeedingAttention() { project.show(next) }
-    }
-    .keyboardShortcut(.downArrow, modifiers: [.command, .option, .shift])
-    .disabled(project?.nextNeedingAttention() == nil)
+    let next = project?.nextNeedingAttentionInAnyProject()
+    Button("Next Session Needing You") { next?.show() }
+      .keyboardShortcut(.downArrow, modifiers: [.command, .option, .shift])
+      .disabled(next == nil)
   }
 }
 

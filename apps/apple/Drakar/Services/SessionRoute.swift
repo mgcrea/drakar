@@ -129,6 +129,23 @@ final class OpenSessions {
         projects.values.filter { $0.runner == nil }.map { ProjectPath.normalize($0.folder) }))
   }
 
+  /// The open projects in the order their windows show them, for Next Session Needing You
+  /// to go round: each tab group in its tab order, the groups as their windows were made
+  /// (window numbers), and a project with no window yet last, by folder.
+  var ordered: [Project] {
+    func key(_ project: Project) -> (group: Int, tab: Int, folder: String) {
+      let folder = ProjectPath.normalize(project.folder.path(percentEncoded: false))
+      guard let window = project.workspace.window else { return (.max, 0, folder) }
+      let members = window.tabbedWindows ?? [window]
+      return (
+        members.map(\.windowNumber).min() ?? window.windowNumber,
+        members.firstIndex(of: window) ?? 0, folder
+      )
+    }
+    return projects.values.map { (key: key($0), project: $0) }
+      .sorted { $0.key < $1.key }.map(\.project)
+  }
+
   /// The window holding `sessionID` as one of its own rows; one only watching it does not
   /// count.
   func locate(_ sessionID: String) -> (Project, ProjectSession)? {

@@ -474,7 +474,7 @@ struct SessionMCPWritesTests {
     #expect(item.session.status.pendingPermissions.count == 1)
   }
 
-  /// With Next After Replying on, the person's reply to the tab shown moves the window on;
+  /// With After Replying moving on, the person's reply to the tab shown moves the window on;
   /// an agent's, through the MCP server, leaves the tab shown where it is.
   @Test func anAgentsReplyDoesNotMoveTheWindowOn() async throws {
     let (project, open, window) = try window()
@@ -482,7 +482,7 @@ struct SessionMCPWritesTests {
       project.stopAll()
       open.unregister(window: window)
     }
-    project.movesOnAfterReply = true
+    project.afterReply = .nextInWindow
     let (other, _) = try await session("s-other", UrgencyTests.asking, in: project) {
       $0.transcript.turnEnd != nil
     }

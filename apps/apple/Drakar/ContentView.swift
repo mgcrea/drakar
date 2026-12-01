@@ -213,6 +213,9 @@ struct ContentView: View {
       .accessibilityIdentifier("window.tabOverview")
     }
     ToolbarItem(placement: .primaryAction) {
+      NextNeedingYouToolbarItem(project: project)
+    }
+    ToolbarItem(placement: .primaryAction) {
       YesNoToolbarItem(project: project)
     }
     // A runner's window hands its sessions over; a local one only on the runner's own

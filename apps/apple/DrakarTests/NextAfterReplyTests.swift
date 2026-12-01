@@ -54,7 +54,7 @@ struct NextAfterReplyTests {
 
   @Test func aReplyToTheShownSessionShowsTheNextThatWantsThePerson() async throws {
     let project = Project(folder: folder)
-    project.movesOnAfterReply = true
+    project.afterReply = .nextInWindow
     let b = try await row(in: project, "b", UrgencyTests.asking)
     let a = try await row(in: project, "a", UrgencyTests.asking)
     project.select(a)
@@ -67,7 +67,7 @@ struct NextAfterReplyTests {
 
   @Test func answeringAChoiceMovesOnToo() async throws {
     let project = Project(folder: folder)
-    project.movesOnAfterReply = true
+    project.afterReply = .nextInWindow
     let b = try await row(in: project, "b", UrgencyTests.asking)
     let a = try await row(in: project, "a", UrgencyTests.choosing)
     project.select(a)
@@ -80,7 +80,7 @@ struct NextAfterReplyTests {
 
   @Test func dismissingMovesOnToo() async throws {
     let project = Project(folder: folder)
-    project.movesOnAfterReply = true
+    project.afterReply = .nextInWindow
     let b = try await row(in: project, "b", UrgencyTests.asking)
     let a = try await row(in: project, "a", UrgencyTests.offering)
     project.select(a)
@@ -92,7 +92,7 @@ struct NextAfterReplyTests {
 
   @Test func aPromptToTheMarkedRowsStays() async throws {
     let project = Project(folder: folder)
-    project.movesOnAfterReply = true
+    project.afterReply = .nextInWindow
     _ = try await row(in: project, "c", UrgencyTests.asking)
     let b = try await row(in: project, "b", UrgencyTests.asking)
     let a = try await row(in: project, "a", UrgencyTests.asking)
@@ -109,7 +109,7 @@ struct NextAfterReplyTests {
   /// to it, as Session › Dismiss is; on another row it stays.
   @Test func dismissingTheShownSessionElsewhereFromItsMenuMovesOn() async throws {
     let project = Project(folder: folder)
-    project.movesOnAfterReply = true
+    project.afterReply = .nextInWindow
     let b = try await row(in: project, "b", UrgencyTests.asking)
     var elsewhere = SessionSummary(
       sessionID: "w", account: ClaudeAccount(directory: folder, isDefault: false),
@@ -137,7 +137,7 @@ struct NextAfterReplyTests {
   /// moves on.
   @Test func withRowsMarkedAnAnswerStillMovesOn() async throws {
     let project = Project(folder: folder)
-    project.movesOnAfterReply = true
+    project.afterReply = .nextInWindow
     let b = try await row(in: project, "b", UrgencyTests.asking)
     let a = try await row(in: project, "a", UrgencyTests.choosing)
     project.select(a)
@@ -163,7 +163,7 @@ struct NextAfterReplyTests {
 
   @Test func withNothingElseWaitingTheShownSessionStays() async throws {
     let project = Project(folder: folder)
-    project.movesOnAfterReply = true
+    project.afterReply = .nextInWindow
     let a = try await row(in: project, "a", UrgencyTests.asking)
     project.select(a)
     a.session.send("Yes")
@@ -175,7 +175,7 @@ struct NextAfterReplyTests {
   /// A first prompt starts a session; it answers nothing.
   @Test func aNewSessionsFirstPromptStays() async throws {
     let project = Project(folder: folder)
-    project.movesOnAfterReply = true
+    project.afterReply = .nextInWindow
     _ = try await row(in: project, "b", UrgencyTests.asking)
     let a = project.newSession()
     a.session.executableOverride = try fake("a", [])
@@ -185,14 +185,80 @@ struct NextAfterReplyTests {
     project.stopAll()
   }
 
-  @Test func theSwitchIsKeptWithTheWindow() throws {
+  /// Next in Any Project: with nothing left here, the reply goes on to a session that wants
+  /// the person in another project window. Next in This Window stays.
+  @Test(arguments: [AfterReply.nextInAnyProject, .nextInWindow])
+  func aReplyGoesOnToAnotherProjectOnlyWhenAsked(_ choice: AfterReply) async throws {
     let project = Project(folder: folder)
-    #expect(!project.movesOnAfterReply)
+    project.afterReply = choice
+    let otherFolder = folder.appending(path: "other", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: otherFolder, withIntermediateDirectories: true)
+    let other = Project(folder: otherFolder)
+    let (mine, theirs) = (UUID(), UUID())
+    OpenSessions.shared.register(project, window: mine)
+    OpenSessions.shared.register(other, window: theirs)
+    defer {
+      OpenSessions.shared.unregister(window: mine)
+      OpenSessions.shared.unregister(window: theirs)
+      project.stopAll()
+      other.stopAll()
+    }
+    let quiet = other.newSession()
+    let b = try await row(in: other, "b", UrgencyTests.asking)
+    other.select(quiet)
+    let a = try await row(in: project, "a", UrgencyTests.asking)
+    project.select(a)
+    a.session.send("Yes")
+    try await settle(other, from: quiet)
+    #expect(other.selectedID == (choice == .nextInAnyProject ? b.id : quiet.id))
+    #expect(project.selectedID == a.id)
+  }
+
+  /// A permission in another project comes before an unread row here: the most urgent first,
+  /// wherever it is.
+  @Test func theMostUrgentComesFirstInAnyProject() async throws {
+    let project = Project(folder: folder)
+    let otherFolder = folder.appending(path: "other", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: otherFolder, withIntermediateDirectories: true)
+    let other = Project(folder: otherFolder)
+    let (mine, theirs) = (UUID(), UUID())
+    OpenSessions.shared.register(project, window: mine)
+    OpenSessions.shared.register(other, window: theirs)
+    defer {
+      OpenSessions.shared.unregister(window: mine)
+      OpenSessions.shared.unregister(window: theirs)
+      project.stopAll()
+      other.stopAll()
+    }
+    let shown = project.newSession()
+    let unread = project.newSession()
+    unread.isUnread = true
+    project.select(shown)
+    #expect(project.nextNeedingAttentionInAnyProject()?.stop.item?.id == unread.id)
+    #expect(project.waitingInAnyProject == 0)
+    let asking = try await row(in: other, "b", UrgencyTests.asking)
+    #expect(asking.urgency == .question)
+    let next = try #require(project.nextNeedingAttentionInAnyProject())
+    #expect(next.project === other)
+    #expect(next.stop.item?.id == asking.id)
+    #expect(project.waitingInAnyProject == 1)
+    // Within its own window, the menu's old reach, the unread row still comes first.
+    #expect(project.nextNeedingAttention()?.item?.id == unread.id)
+  }
+
+  @Test func theChoiceIsKeptWithTheWindow() throws {
+    let project = Project(folder: folder)
+    #expect(project.afterReply == .stays)
     #expect(project.stored.movesOnAfterReply == nil)
-    project.movesOnAfterReply = true
-    let stored = project.stored
-    #expect(stored.movesOnAfterReply == true)
-    #expect(!stored.isEmpty)
-    #expect(Project(folder: folder, restoring: stored).movesOnAfterReply)
+    #expect(project.stored.movesOnAfterReplyAcrossProjects == nil)
+    for choice in [AfterReply.nextInWindow, .nextInAnyProject] {
+      project.afterReply = choice
+      let stored = project.stored
+      // An older Drakar, reading the first alone, still moves on in the window.
+      #expect(stored.movesOnAfterReply == true)
+      #expect(stored.movesOnAfterReplyAcrossProjects == (choice == .nextInAnyProject ? true : nil))
+      #expect(!stored.isEmpty)
+      #expect(Project(folder: folder, restoring: stored).afterReply == choice)
+    }
   }
 }

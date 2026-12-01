@@ -33,6 +33,52 @@ struct AttentionTests {
     _ = a
   }
 
+  /// Across projects: the rest of this window, then the other windows in their order, then
+  /// this window's rows before the shown one; the shown one never.
+  @Test func nextGoesRoundEveryProjectWindow() throws {
+    let root = try project().folder
+    let projects = try ["a", "b", "c"].map { name in
+      let folder = root.appending(path: name, directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      return Project(folder: folder)
+    }
+    let windows = projects.map { _ in UUID() }
+    for (project, window) in zip(projects, windows) {
+      OpenSessions.shared.register(project, window: window)
+    }
+    defer { for window in windows { OpenSessions.shared.unregister(window: window) } }
+    let (a, b, c) = (projects[0], projects[1], projects[2])
+    let a1 = a.newSession()
+    let a2 = a.newSession()
+    let b1 = b.newSession()
+    let c1 = c.newSession()
+    let b2 = b.newSession()
+    a1.isUnread = true
+    b1.isUnread = true
+    c1.isUnread = true
+    b.select(b2)
+    // From b, shown b2: c's, then a's, then b's own before b2.
+    #expect(b.nextNeedingAttentionInAnyProject()?.stop.item?.id == c1.id)
+    c1.isUnread = false
+    #expect(b.nextNeedingAttentionInAnyProject()?.stop.item?.id == a1.id)
+    a1.isUnread = false
+    #expect(b.nextNeedingAttentionInAnyProject()?.stop.item?.id == b1.id)
+    b1.isUnread = false
+    #expect(b.nextNeedingAttentionInAnyProject() == nil)
+    // From a, shown a1: a2 comes first, its own window's rest.
+    a.select(a1)
+    a2.isUnread = true
+    b2.isUnread = true
+    #expect(a.nextNeedingAttentionInAnyProject()?.project === a)
+    #expect(a.nextNeedingAttentionInAnyProject()?.stop.item?.id == a2.id)
+    a2.isUnread = false
+    b.select(b1)
+    let next = try #require(a.nextNeedingAttentionInAnyProject())
+    #expect(next.project === b)
+    next.show()
+    #expect(b.selectedID == b2.id)
+  }
+
   @Test func theBadgeCountsNothingWhenNothingWaits() throws {
     let project = try project()
     _ = project.newSession()

@@ -185,7 +185,9 @@ struct SessionListView: View {
         }
         .pickerStyle(.inline)
         Divider()
-        Toggle("Next After Replying", isOn: Bindable(project).movesOnAfterReply)
+        Picker("After Replying", selection: Bindable(project).afterReply) {
+          ForEach(AfterReply.allCases) { Text($0.label).tag($0) }
+        }
       } label: {
         Image(systemName: "arrow.up.arrow.down")
       }
