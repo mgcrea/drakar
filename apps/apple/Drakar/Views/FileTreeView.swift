@@ -15,7 +15,10 @@ struct FileTreeView: View {
       if !isCollapsed {
         List {
           ForEach(workspace.tree.rows) { row in
-            FileRow(row: row, isOpen: row.node.path == workspace.active?.path) {
+            FileRow(
+              row: row, folder: workspace.folder,
+              isOpen: row.node.path == workspace.active?.path
+            ) {
               workspace.toggle(row)
             }
           }
@@ -40,6 +43,8 @@ struct FileTreeView: View {
 
 private struct FileRow: View {
   let row: FileTree.Row
+  /// The tree's top folder, which Copy Relative Path counts from.
+  let folder: URL
   let isOpen: Bool
   let action: () -> Void
 
@@ -70,7 +75,17 @@ private struct FileRow: View {
       Button("Show in Finder") {
         NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: row.node.path)])
       }
+      Divider()
+      Button("Copy Path") { copy(row.node.path) }
+      Button("Copy Relative Path") {
+        copy(ContentView.abbreviated(row.node.path, relativeTo: folder))
+      }
     }
     .accessibilityIdentifier("file.\(row.node.name)")
+  }
+
+  private func copy(_ text: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
   }
 }
