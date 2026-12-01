@@ -47,7 +47,10 @@ struct DrakarApp: App {
       }
       // ⌘P, as in VS Code and Zed: Drakar prints nothing.
       CommandGroup(replacing: .printItem) { QuickOpenCommand() }
-      CommandGroup(before: .windowList) { SkillsCommand() }
+      CommandGroup(before: .windowList) {
+        ProjectWindowCommands()
+        SkillsCommand()
+      }
     }
     // The MCP server follows Settings from the app itself, not from a window: it serves with
     // every window closed. `initial` runs it once at launch; `sync` refuses under a test host.
@@ -312,7 +315,7 @@ private struct SelectedSessionCommands: View {
   }
 }
 
-/// Session > Next Session Needing You (⌥⇧⌘↓), apart: it reads every row's state in every
+/// Session > Next Session Needing You (⌘J, for jump), apart: it reads every row's state in every
 /// project window, the sessions elsewhere included, which change as they stream. This
 /// window's come first at a level; past them, another window comes forward.
 private struct NextNeedingYouCommand: View {
@@ -321,7 +324,7 @@ private struct NextNeedingYouCommand: View {
   var body: some View {
     let next = project?.nextNeedingAttentionInAnyProject()
     Button("Next Session Needing You") { next?.show() }
-      .keyboardShortcut(.downArrow, modifiers: [.command, .option, .shift])
+      .keyboardShortcut("j")
       .disabled(next == nil)
   }
 }
@@ -535,6 +538,25 @@ private struct QuickOpenCommand: View {
 }
 
 /// Window › Skills: the Skills window, on the focused window's project.
+/// Window > Show Previous Project (⌃⌘←) and Show Next Project (⌃⌘→): the project windows
+/// in the order Next Session Needing You goes round them (`OpenSessions.ordered`), wrapping.
+/// ⇧⌘←/→ would take selecting to the line's ends from the composer.
+private struct ProjectWindowCommands: View {
+  @FocusedValue(\.project) private var project
+
+  var body: some View {
+    let previous = project.flatMap { OpenSessions.shared.project(-1, from: $0) }
+    let next = project.flatMap { OpenSessions.shared.project(1, from: $0) }
+    Button("Show Previous Project") { previous?.workspace.window?.makeKeyAndOrderFront(nil) }
+      .keyboardShortcut(.leftArrow, modifiers: [.command, .control])
+      .disabled(previous == nil)
+    Button("Show Next Project") { next?.workspace.window?.makeKeyAndOrderFront(nil) }
+      .keyboardShortcut(.rightArrow, modifiers: [.command, .control])
+      .disabled(next == nil)
+    Divider()
+  }
+}
+
 private struct SkillsCommand: View {
   @Environment(\.openWindow) private var openWindow
   @FocusedValue(\.project) private var project

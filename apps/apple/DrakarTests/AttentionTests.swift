@@ -15,6 +15,13 @@ struct AttentionTests {
     return Project(folder: folder)
   }
 
+  /// Show Previous/Next Project goes round the windows either way.
+  @Test func projectStepsWrapBothWays() {
+    #expect(OpenSessions.wrapped(3, count: 3) == 0)
+    #expect(OpenSessions.wrapped(-1, count: 3) == 2)
+    #expect(OpenSessions.wrapped(1, count: 3) == 1)
+  }
+
   /// Unread rows after the selected one, wrapping, the selected one never.
   @Test func nextGoesToUnreadRowsInOrder() throws {
     let project = try project()

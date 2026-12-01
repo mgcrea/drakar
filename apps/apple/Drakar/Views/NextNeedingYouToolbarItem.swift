@@ -33,9 +33,9 @@ struct NextNeedingYouToolbarItem: View {
 
   static func help(waiting: Int) -> String {
     switch waiting {
-    case 0: String(localized: "Next session needing you (⇧⌥⌘↓)")
-    case 1: String(localized: "1 other session needs you, in any project (⇧⌥⌘↓)")
-    default: String(localized: "\(waiting) other sessions need you, in any project (⇧⌥⌘↓)")
+    case 0: String(localized: "Next session needing you (⌘J)")
+    case 1: String(localized: "1 other session needs you, in any project (⌘J)")
+    default: String(localized: "\(waiting) other sessions need you, in any project (⌘J)")
     }
   }
 }

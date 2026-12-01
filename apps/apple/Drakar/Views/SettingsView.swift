@@ -740,7 +740,7 @@ struct AttentionPane: View {
         }
       } footer: {
         Text(
-          "Counts puts the session in the sidebar's count and in Next Session Needing You (⇧⌥⌘↓). Drakar notifies unless the session is the one you are looking at."
+          "Counts puts the session in the sidebar's count and in Next Session Needing You (⌘J). Drakar notifies unless the session is the one you are looking at."
         )
       }
     }
