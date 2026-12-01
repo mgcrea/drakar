@@ -80,6 +80,30 @@ struct GrokUsageTests {
     #expect(GrokUsage(billingData: Data(#"not json"#.utf8)) == nil)
   }
 
+  /// Just after a reset `grok` leaves `creditUsagePercent` out: unset fields are omitted, as
+  /// `monthlyLimit` and `history` are on 1.0.97.
+  @Test func omittedPercentInAPeriodReadsAsZero() throws {
+    let payload = #"""
+      {
+        "config": {
+          "currentPeriod": {
+            "type": "USAGE_PERIOD_TYPE_WEEKLY",
+            "start": "2026-11-30T21:36:29.463+00:00",
+            "end": "2026-12-07T21:36:29.463+00:00"
+          },
+          "isUnifiedBillingUser": true,
+          "billingPeriodEnd": "2026-12-07T21:36:29.463+00:00"
+        },
+        "subscription_tier": "SuperGrok"
+      }
+      """#
+    let grok = try #require(GrokUsage(billingData: Data(payload.utf8)))
+    #expect(grok.window.percent == 0)
+    #expect(grok.window.resetsAt == AccountUsage.parseISO8601("2026-12-07T21:36:29.463+00:00"))
+    #expect(grok.shortLabel == "7d")
+    #expect(grok.plan == "SuperGrok")
+  }
+
   @Test func rolloverStalenessAndMerging() throws {
     let t0 = Date(timeIntervalSince1970: 1000)
     let t1 = Date(timeIntervalSince1970: 1200)
