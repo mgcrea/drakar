@@ -16,6 +16,10 @@ from this file, which is the curated summary. `### Internal` sections are left o
 - **Per-phone switches.** Settings › iPhone has, for each phone, Send work and Answer permission prompts, both on. Questions and forms are always answerable.
 - **App Lock on the phone.** Off by default: Face ID or your passcode when Drakar opens, and when it comes back after 5 minutes.
 
+### Changed
+
+- **The bar over the transcript follows your scroll.** Scrolled back, it shows the message that started the turn you're reading, with the time you sent it, and clicking it goes to the top of that turn. At the bottom it shows your latest message, as before.
+
 ## [1.8.0] - 2026-11-30
 
 **Drakar for iPhone.** Pair an iPhone and follow your Mac's sessions from anywhere, live, through an end-to-end encrypted relay. Agents get more from Drakar's MCP server, and the History pane syncs your branch.

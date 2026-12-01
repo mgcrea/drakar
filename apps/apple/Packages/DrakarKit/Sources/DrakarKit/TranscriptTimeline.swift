@@ -116,6 +116,18 @@ public struct TranscriptTimeline: Sendable, Equatable {
     return first...last
   }
 
+  /// The turn being read, for the bar over the transcript: the topmost with a row on screen,
+  /// as a section header sticks; but the newest once its prompt is in sight, which is the live
+  /// turn even while the tail of the one before it still fills the top. Nil when no row is.
+  public func readingTurn(onScreen rows: Set<String>) -> Int? {
+    if let last = turns.indices.last, turns[last].hasPrompt, !turns[last].isEarlier,
+      rows.contains(turns[last].id)
+    {
+      return last
+    }
+    return turns(onScreen: rows)?.lowerBound
+  }
+
   /// The turns holding any of `rows`: those with a find match, for the rail to mark.
   public func turns(containing rows: Set<String>) -> Set<Int> {
     Set(rows.compactMap { turnByRow[$0] })

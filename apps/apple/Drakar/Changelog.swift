@@ -774,6 +774,17 @@ nonisolated enum Changelog {
               "Off by default: Face ID or your passcode when Drakar opens, and when it comes back after 5 minutes.",
             ]),
         ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 3,
+            headline: "The bar over the transcript follows your scroll.",
+            body: [
+              "Scrolled back, it shows the message that started the turn you're reading, with the time you sent it, and clicking it goes to the top of that turn. At the bottom it shows your latest message, as before.",
+            ]),
+        ]),
     ])
 
   // swift-format-ignore

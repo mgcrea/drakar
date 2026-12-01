@@ -80,7 +80,9 @@ struct TranscriptView: View {
 
   var body: some View {
     let groups = transcript.grouped()
-    let timeline = showsTimeline ? makeTimeline(groups.top) : nil
+    // Built for the bar too, which names the turn being read with or without the rail.
+    let turns = makeTimeline(groups.top)
+    let timeline = showsTimeline ? turns : nil
     let days = showsTimes ? dayStarts(groups.top) : [:]
     // Read on a click only, so assigning it here costs nothing and redraws nothing.
     let _ = thinkingDisclosure.setOrder { [transcript, earlier] in
@@ -236,7 +238,7 @@ struct TranscriptView: View {
     // Visibility comes from scroll layout. Animate only the overlays so their changes
     // don't also animate the scroll view's layout and feed back into visibility.
     .overlay(alignment: .top) {
-      let prompt = pinsLastPrompt ? transcript.lastPrompt : offScreenPrompt
+      let prompt = barPrompt(turns)
       ZStack {
         if let prompt {
           bar(for: prompt)
@@ -246,7 +248,9 @@ struct TranscriptView: View {
       }
       // Below the find box while it is open, rather than under it.
       .padding(.top, find?.state.isPresented == true ? 40 : 0)
-      .animation(.easeOut(duration: 0.15), value: prompt?.id)
+      // Fading in and out only: scrolling through short turns swaps the prompt several times
+      // a second, and a fade at each swap would flicker.
+      .animation(.easeOut(duration: 0.15), value: prompt != nil)
     }
     .overlay(alignment: .topTrailing) {
       if let find, find.state.isPresented {
@@ -398,33 +402,79 @@ struct TranscriptView: View {
     revisionWhenLeft.map { transcript.revision > $0 } ?? false
   }
 
-  @ViewBuilder private func bar(for prompt: Transcript.Entry) -> some View {
-    if let headline = prompt.headline {
+  @ViewBuilder private func bar(for prompt: BarPrompt) -> some View {
+    if let headline = prompt.entry.headline {
       LastPromptBar(prompt: prompt, headline: headline) {
         isFollowing = false
-        position.scrollTo(id: prompt.id, anchor: .top)
+        position.scrollTo(id: prompt.rowID, anchor: .top)
       }
     }
   }
 
-  /// The newest prompt while none of it is on screen. Nothing on screen is the view before it
-  /// first measured, not a prompt scrolled away.
-  private var offScreenPrompt: Transcript.Entry? {
-    guard let prompt = transcript.lastPrompt, !onScreenIDs.isEmpty, !onScreenIDs.contains(prompt.id)
-    else { return nil }
-    return prompt
+  /// The prompt of the turn being read while none of it is on screen, or always when the
+  /// bar is pinned: the newest at the bottom, an older one once scrolled back to it. Nothing
+  /// on screen is the view before it first measured, not a prompt scrolled away.
+  private func barPrompt(_ turns: TranscriptTimeline?) -> BarPrompt? {
+    let newest = transcript.lastPrompt.map { BarPrompt(entry: $0, rowID: $0.id, isNewest: true) }
+    guard !onScreenIDs.isEmpty else { return pinsLastPrompt ? newest : nil }
+    // Below two prompts there is no other turn to name. Rows before any prompt have none;
+    // pinned, the bar keeps the newest there rather than leave the room it holds empty.
+    let reading =
+      if let turns, let index = turns.readingTurn(onScreen: onScreenIDs) {
+        prompt(ofRow: turns.turns[index])
+      } else { newest }
+    if pinsLastPrompt { return reading ?? newest }
+    guard let reading, !onScreenIDs.contains(reading.rowID) else { return nil }
+    return reading
+  }
+
+  /// A turn's prompt, in this session or an earlier part, under the id its row has.
+  private func prompt(ofRow turn: TranscriptTimeline.Turn) -> BarPrompt? {
+    guard turn.hasPrompt else { return nil }
+    var entry: Transcript.Entry?
+    if turn.isEarlier {
+      for part in earlier {
+        let prefix = "earlier:\(part.id):"
+        if turn.id.hasPrefix(prefix) {
+          entry = part.transcript?.entry(withID: String(turn.id.dropFirst(prefix.count)))
+          break
+        }
+      }
+    } else {
+      entry = transcript.entry(withID: turn.id)
+    }
+    guard let entry else { return nil }
+    let isNewest = !turn.isEarlier && entry.id == transcript.lastPrompt?.id
+    return BarPrompt(entry: entry, rowID: turn.id, isNewest: isNewest)
   }
 }
 
-/// The newest prompt, pinned over the transcript: a long turn pushes what was asked far above
-/// what is being done about it. Clicking scrolls back to it.
+/// What the bar over the transcript names: a prompt, the row it is listed under, and whether
+/// it is the newest, which needs no time to tell it from the others.
+private struct BarPrompt: Equatable {
+  let entry: Transcript.Entry
+  let rowID: String
+  let isNewest: Bool
+}
+
+/// The prompt of the turn being read, pinned over the transcript: a long turn pushes what was
+/// asked far above what is being done about it. Clicking scrolls back to it. An older turn's
+/// says when it was sent, to tell it from the newest.
 private struct LastPromptBar: View {
   /// What the card takes at the top of the transcript, its margin included.
   static let room: CGFloat = 46
 
-  let prompt: Transcript.Entry
+  let prompt: BarPrompt
   let headline: String
   let reveal: () -> Void
+
+  /// When an older prompt was sent: the time today, with the day before that.
+  private var sent: String? {
+    guard !prompt.isNewest, let at = prompt.entry.at else { return nil }
+    return Calendar.current.isDateInToday(at)
+      ? at.formatted(date: .omitted, time: .shortened)
+      : at.formatted(date: .abbreviated, time: .shortened)
+  }
 
   var body: some View {
     Button(action: reveal) {
@@ -432,7 +482,10 @@ private struct LastPromptBar: View {
         Image(systemName: "arrow.turn.down.right")
         // Its own size: the headline goes first, and squeezed, "You" wrapped a letter a line.
         Text("You").fontWeight(.semibold).fixedSize()
-        if let context = prompt.context {
+        if let sent {
+          Text(sent).monospacedDigit().fixedSize()
+        }
+        if let context = prompt.entry.context {
           Label(context, systemImage: "doc.text")
             .font(.caption)
             .lineLimit(1)
@@ -463,13 +516,16 @@ private struct LastPromptBar: View {
     }
     .buttonStyle(.plain)
     .help(promptText)
-    .accessibilityLabel("Your last message: \(headline)")
+    .accessibilityLabel(
+      sent.map { Text("Your message from \($0): \(headline)") }
+        ?? Text("Your last message: \(headline)")
+    )
     .accessibilityHint("Scrolls back to it")
     .accessibilityIdentifier("transcript.lastPrompt")
   }
 
   private var promptText: String {
-    guard case .prompt(let text) = prompt.kind else { return headline }
+    guard case .prompt(let text) = prompt.entry.kind else { return headline }
     return String(text.prefix(1000))
   }
 }

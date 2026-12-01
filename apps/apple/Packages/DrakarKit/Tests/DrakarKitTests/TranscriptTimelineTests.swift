@@ -208,4 +208,36 @@ struct TranscriptTimelineTests {
     #expect(TranscriptTimeline.turn(at: 10, in: []) == nil)
     #expect(timeline.turns(onScreen: ["a"]) == nil)
   }
+  /// The bar names the turn at the top of the view, as a section header sticks, until the
+  /// newest prompt comes into sight: then the live turn, though the one before it fills the top.
+  @Test func theTurnBeingReadIsTheTopmostUntilTheNewestPromptShows() {
+    var transcript = Transcript()
+    transcript.addPrompt("One", running: false)
+    transcript.apply(text("a", "First answer"))
+    transcript.addPrompt("Two", running: false)
+    transcript.apply(text("b", "Second answer"))
+    transcript.addPrompt("Three")
+    transcript.apply(text("c", "Third answer"))
+    let timeline = timeline(transcript)
+    let ids = timeline.turns.map(\.id)
+
+    #expect(timeline.readingTurn(onScreen: ["a", ids[1], "b"]) == 0)
+    #expect(timeline.readingTurn(onScreen: ["b"]) == 1)
+    #expect(timeline.readingTurn(onScreen: ["b", ids[2], "c"]) == 2)
+    #expect(timeline.readingTurn(onScreen: ["c"]) == 2)
+    #expect(timeline.readingTurn(onScreen: []) == nil)
+  }
+
+  /// An earlier part's last turn is not the live one, even with its prompt in sight.
+  @Test func anEarlierPartsLastTurnIsNotTheLiveOne() {
+    var earlier = Transcript()
+    earlier.addPrompt("Start", running: false)
+    earlier.apply(text("e1", "Hi"))
+    var transcript = Transcript()
+    transcript.addNotice("Resumed")
+    var timeline = TranscriptTimeline()
+    timeline.append(earlier.grouped().top, idPrefix: "earlier:X:", earlierAgent: "Codex")
+    timeline.append(transcript.grouped().top)
+    #expect(timeline.readingTurn(onScreen: ["earlier:X:e1", timeline.turns[1].id]) == 0)
+  }
 }
