@@ -212,7 +212,113 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_8_0, v1_7_0, v1_6_0, v1_5_0, v1_4_0]
+  static let releases: [Release] = [v1_9_0, v1_8_0, v1_7_0, v1_6_0, v1_5_0]
+
+  // swift-format-ignore
+  private static let v1_9_0: Release = Release(
+    version: "1.9.0",
+    date: "2026-12-01",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Drakar for iPhone answers.",
+            body: [
+              "From the Inbox, allow or deny a permission prompt (with the session-long rule it offers), answer a question, read and approve a plan or send it back with what to change, fill in an MCP server's form, and reply to a session that asked you something. In a session, a composer sends (queued while a turn runs), with Stop, Send Now and End. Start a session from the phone in a project of your Mac's or the runner's, with its agent and mode. A background session opens in its window on the Mac from the phone, and its questions become answerable. The phone sends what you chose; your Mac builds the answer, as its own window would, and refuses what the window refuses.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "Per-phone switches.",
+            body: [
+              "Settings › iPhone has, for each phone, Send work and Answer permission prompts, both on. Questions and forms are always answerable.",
+            ]),
+          Entry(
+            ordinal: 2,
+            headline: "App Lock on the phone.",
+            body: [
+              "Off by default: Face ID or your passcode when Drakar opens, and when it comes back after 5 minutes.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: "Next Session Needing You goes across projects, on ⌘J.",
+            body: [
+              "⌘J (was ⇧⌥⌘↓), and a new toolbar button that counts the sessions waiting on you in every project window, go to the next session that wants you wherever it is: a permission prompt or a question in another project comes before an unread session here, and that project's window comes forward. Session › After Replying (also in the sidebar's sort menu) replaces Next After Replying: stay on the session, go to the next one in this window, or the next one in any project.",
+            ]),
+          Entry(
+            ordinal: 4,
+            headline: "Previous and next project.",
+            body: [
+              "Window › Show Previous Project (⌃⌘←) and Show Next Project (⌃⌘→) bring the other project windows forward in turn, in their tab and window order.",
+            ]),
+          Entry(
+            ordinal: 5,
+            headline: "Reload Connectors.",
+            body: [
+              "An MCP server you add while a session is open now connects without quitting Drakar. The Connectors tab's new reload button, or Session › Reload Connectors, resumes the session in a new process, which reads your MCP config again. It's available between turns, for a Claude Code session on this Mac. Approvals you gave for that session only don't carry over, just as after End Session.",
+            ]),
+          Entry(
+            ordinal: 6,
+            headline: "Every live session in the toolbar.",
+            body: [
+              "Beside Next Session Needing You, the toolbar counts the agents working and sleeping in every project, on this Mac and the runner, sessions a terminal or VS Code runs included. Click the counts for a list of every live session by Needs You, Working and Sleeping; click one to show it in its window, taken back from the background if it runs there. A runner's background session and a Codex one in the background count as sleeping whatever they do, since they report no turn state to this Mac.",
+            ]),
+          Entry(
+            ordinal: 7,
+            headline: "Open a tool card's file.",
+            body: [
+              "Click the path on a Read, Write or Edit card to open the file in the editor, at the first line read or at the edit's new text.",
+            ]),
+          Entry(
+            ordinal: 8,
+            headline: "Copy a file's path from the file tree.",
+            body: [
+              "Right-click a file or folder in the sidebar's file tree for Copy Path and Copy Relative Path, which counts from the project's folder.",
+            ]),
+          Entry(
+            ordinal: 9,
+            headline: "Message times and day dividers.",
+            body: [
+              "The transcript shows the time under each of your messages and the day above the first message of each day, for live sessions and for Claude Code and Codex history. The timeline's hover label leads with the turn's time and how long it took, and the rail marks where a new day starts. Turn the times off in Settings › Appearance › Show message times.",
+            ]),
+        ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 10,
+            headline: "The bar over the transcript follows your scroll.",
+            body: [
+              "Scrolled back, it shows the message that started the turn you're reading, with the time you sent it, and clicking it goes to the top of that turn. At the bottom it shows your latest message, as before.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 11,
+            headline: "The timeline's hover label sits beside its turn.",
+            body: [
+              "It showed at the top of the rail whatever turn you pointed at; it now sits next to that turn and glides between turns.",
+            ]),
+          Entry(
+            ordinal: 12,
+            headline: "Grok's allowance reads 0 % after a reset.",
+            body: [
+              "Right after a new period started, Grok Build's meter showed no usage reading at all instead of 0 %.",
+            ]),
+          Entry(
+            ordinal: 13,
+            headline: "Drakar for iPhone is readable in dark mode.",
+            body: [
+              "Tool names, their targets and the Thinking label drew in dim purple on black.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_8_0: Release = Release(
@@ -723,71 +829,11 @@ nonisolated enum Changelog {
         ]),
     ])
 
-  // swift-format-ignore
-  private static let v1_4_0: Release = Release(
-    version: "1.4.0",
-    date: "2026-11-07",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "An MCP server.",
-            body: [
-              "Turned on in Settings › MCP Server, it lets an AI agent on your Mac, such as Claude Code or Codex, see your sessions, here and on your runner, read their transcripts and wait for one to need you. Allow writes lets it also start sessions, send them messages, interrupt and end them, and answer their questions; answering their permission prompts is a switch of its own. It is off until you turn it on, listens on 127.0.0.1 only, and answers only a client holding the token Drakar keeps in your Keychain. The pane sets up Claude Code, Codex or Bastion for it.",
-            ]),
-        ]),
-    ])
-
   /// Work that is written down but not shipped.
   ///
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  // swift-format-ignore
-  private static let unreleasedRelease: Release = Release(
-    version: "Unreleased",
-    date: "",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Drakar for iPhone answers.",
-            body: [
-              "From the Inbox, allow or deny a permission prompt (with the session-long rule it offers), answer a question, read and approve a plan or send it back with what to change, fill in an MCP server's form, and reply to a session that asked you something. In a session, a composer sends (queued while a turn runs), with Stop, Send Now and End. Start a session from the phone in a project of your Mac's or the runner's, with its agent and mode. A background session opens in its window on the Mac from the phone, and its questions become answerable. The phone sends what you chose; your Mac builds the answer, as its own window would, and refuses what the window refuses.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Per-phone switches.",
-            body: [
-              "Settings › iPhone has, for each phone, Send work and Answer permission prompts, both on. Questions and forms are always answerable.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "App Lock on the phone.",
-            body: [
-              "Off by default: Face ID or your passcode when Drakar opens, and when it comes back after 5 minutes.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 3,
-            headline: "The bar over the transcript follows your scroll.",
-            body: [
-              "Scrolled back, it shows the message that started the turn you're reading, with the time you sent it, and clicking it goes to the top of that turn. At the bottom it shows your latest message, as before.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  static let unreleased: Release? = unreleasedRelease
+  static let unreleased: Release? = nil
   // </generated:changelog>
 }

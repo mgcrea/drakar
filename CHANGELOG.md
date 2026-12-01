@@ -4,11 +4,13 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.8.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.9.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 
-## [Unreleased]
+## [1.9.0] - 2026-12-01
+
+**Answer from your iPhone.** Drakar for iPhone answers your sessions, sends work and starts new ones. On the Mac, the toolbar counts and lists every live session, ⌘J goes to the next one needing you in any project, and messages show their time.
 
 ### Added
 
@@ -18,10 +20,20 @@ from this file, which is the curated summary. `### Internal` sections are left o
 - **Next Session Needing You goes across projects, on ⌘J.** ⌘J (was ⇧⌥⌘↓), and a new toolbar button that counts the sessions waiting on you in every project window, go to the next session that wants you wherever it is: a permission prompt or a question in another project comes before an unread session here, and that project's window comes forward. Session › After Replying (also in the sidebar's sort menu) replaces Next After Replying: stay on the session, go to the next one in this window, or the next one in any project.
 - **Previous and next project.** Window › Show Previous Project (⌃⌘←) and Show Next Project (⌃⌘→) bring the other project windows forward in turn, in their tab and window order.
 - **Reload Connectors.** An MCP server you add while a session is open now connects without quitting Drakar. The Connectors tab's new reload button, or Session › Reload Connectors, resumes the session in a new process, which reads your MCP config again. It's available between turns, for a Claude Code session on this Mac. Approvals you gave for that session only don't carry over, just as after End Session.
+- **Every live session in the toolbar.** Beside Next Session Needing You, the toolbar counts the agents working and sleeping in every project, on this Mac and the runner, sessions a terminal or VS Code runs included. Click the counts for a list of every live session by Needs You, Working and Sleeping; click one to show it in its window, taken back from the background if it runs there. A runner's background session and a Codex one in the background count as sleeping whatever they do, since they report no turn state to this Mac.
+- **Open a tool card's file.** Click the path on a Read, Write or Edit card to open the file in the editor, at the first line read or at the edit's new text.
+- **Copy a file's path from the file tree.** Right-click a file or folder in the sidebar's file tree for Copy Path and Copy Relative Path, which counts from the project's folder.
+- **Message times and day dividers.** The transcript shows the time under each of your messages and the day above the first message of each day, for live sessions and for Claude Code and Codex history. The timeline's hover label leads with the turn's time and how long it took, and the rail marks where a new day starts. Turn the times off in Settings › Appearance › Show message times.
 
 ### Changed
 
 - **The bar over the transcript follows your scroll.** Scrolled back, it shows the message that started the turn you're reading, with the time you sent it, and clicking it goes to the top of that turn. At the bottom it shows your latest message, as before.
+
+### Fixed
+
+- **The timeline's hover label sits beside its turn.** It showed at the top of the rail whatever turn you pointed at; it now sits next to that turn and glides between turns.
+- **Grok's allowance reads 0 % after a reset.** Right after a new period started, Grok Build's meter showed no usage reading at all instead of 0 %.
+- **Drakar for iPhone is readable in dark mode.** Tool names, their targets and the Thinking label drew in dim purple on black.
 
 ## [1.8.0] - 2026-11-30
 
