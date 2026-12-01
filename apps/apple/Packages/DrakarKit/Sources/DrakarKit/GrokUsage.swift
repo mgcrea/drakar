@@ -48,11 +48,15 @@ public struct GrokUsage: Sendable, Equatable {
   }
 
   public init?(billingResult json: JSONValue, at now: Date = .now) {
-    guard let config = json["config"],
-      let percent = config["creditUsagePercent"]?.numberValue
-    else { return nil }
-    let clamped = min(max(percent, 0), 100)
+    guard let config = json["config"] else { return nil }
     let current = config["currentPeriod"]
+    // `grok` omits unset fields, and the backend reports a fresh period's 0 % as no
+    // `creditUsagePercent` at all. A config that still names its period is a reading of 0 %.
+    let percent =
+      config["creditUsagePercent"]?.numberValue
+      ?? ((current != nil || config["billingPeriodEnd"] != nil) ? 0 : nil)
+    guard let percent else { return nil }
+    let clamped = min(max(percent, 0), 100)
     let periodName = current?["type"]?.stringValue?
       .replacingOccurrences(of: "USAGE_PERIOD_TYPE_", with: "")
       .trimmingCharacters(in: .whitespacesAndNewlines)
