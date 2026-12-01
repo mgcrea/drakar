@@ -123,6 +123,42 @@ struct ToolCallViewTests {
     #expect(ToolCallView.readRange(for: wholeFile) == nil)
   }
 
+  @Test func aCardWhosePathIsItsSummaryOpensTheFileThere() {
+    let path = "/p/a.swift"
+    let read = Transcript.ToolCall(
+      id: "r1", name: "Read",
+      input: .object(["file_path": .string(path), "offset": .number(40), "limit": .number(10)]),
+      kind: .read(path: path))
+    #expect(ToolCallView.pathTarget(for: read) == ToolPathTarget(path: path, line: 40))
+
+    let wholeRead = Transcript.ToolCall(
+      id: "r2", name: "Read", input: .object(["file_path": .string(path)]),
+      kind: .read(path: path))
+    #expect(ToolCallView.pathTarget(for: wholeRead) == ToolPathTarget(path: path))
+
+    // The first edit that adds text; a deletion has nothing left to find.
+    let edit = Transcript.ToolCall(
+      id: "e1", name: "MultiEdit", input: .object(["file_path": .string(path)]),
+      kind: .fileChange(
+        path: path,
+        edits: [
+          FileEdit(path: path, change: .replace(old: "gone", new: "")),
+          FileEdit(path: path, change: .replace(old: "a", new: "b\nc")),
+        ]))
+    #expect(ToolCallView.pathTarget(for: edit) == ToolPathTarget(path: path, text: "b\nc"))
+
+    let write = Transcript.ToolCall(
+      id: "w1", name: "Write", input: .object(["file_path": .string(path)]),
+      kind: .fileChange(path: path, edits: [FileEdit(path: path, change: .write(content: "x"))]))
+    #expect(ToolCallView.pathTarget(for: write) == ToolPathTarget(path: path))
+
+    // A command that names a file is not the file.
+    let shell = Transcript.ToolCall(
+      id: "s1", name: "Bash", input: .object(["command": .string("cat \(path)")]),
+      kind: .shell(command: "cat \(path)"))
+    #expect(ToolCallView.pathTarget(for: shell) == nil)
+  }
+
   private func call(
     _ kind: ToolKind, name: String = "Bash", result: String?, isError: Bool = false
   ) -> Transcript.ToolCall {

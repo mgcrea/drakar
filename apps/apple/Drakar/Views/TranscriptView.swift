@@ -911,12 +911,17 @@ struct ToolCallView: View {
                 .lineLimit(1)
               let summary = displayedSummary
               if !summary.isEmpty, summary != toolTitle {
-                Text(summary)
-                  .font(.callout.monospaced())
-                  .foregroundStyle(.secondary)
-                  .lineLimit(1)
-                  .truncationMode(.middle)
-                  .help(summary)
+                if let openInEditor, let target = Self.pathTarget(for: call) {
+                  ToolPathLink(text: summary) { openInEditor(target) }
+                    .accessibilityIdentifier("tool.\(call.id).path")
+                } else {
+                  Text(summary)
+                    .font(.callout.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(summary)
+                }
               }
             }
             let showDiffCounts = !isExpanded && diffCounts != nil
@@ -1035,6 +1040,14 @@ struct ToolCallView: View {
 
   /// Line range for a `Read` call (`L1–150`, `L45–`, `L10`), across Antigravity and Claude keys.
   static func readRange(for call: Transcript.ToolCall) -> String? {
+    guard let (start, end) = readLines(for: call) else { return nil }
+    guard let end else { return "L\(start)\u{2013}" }
+    return start == end ? "L\(start)" : "L\(start)\u{2013}\(end)"
+  }
+
+  /// The first and last lines a `Read` call asked for (no last: to the end), or nil for a
+  /// whole-file read.
+  private static func readLines(for call: Transcript.ToolCall) -> (start: Int, end: Int?)? {
     let isRead = if case .read = call.kind { true } else { call.name == "Read" }
     guard isRead else { return nil }
     func positiveInt(_ keys: String...) -> Int? {
@@ -1045,25 +1058,41 @@ struct ToolCallView: View {
     }
     if let start = positiveInt("StartLine", "start_line", "startLine") {
       if let end = positiveInt("EndLine", "end_line", "endLine"), end >= start {
-        return start == end ? "L\(start)" : "L\(start)\u{2013}\(end)"
+        return (start, end)
       }
-      return "L\(start)\u{2013}"
+      return (start, nil)
     }
     if let end = positiveInt("EndLine", "end_line", "endLine") {
-      return end == 1 ? "L1" : "L1\u{2013}\(end)"
+      return (1, end)
     }
     if let offset = call.input["offset"]?.intValue {
       let start = max(1, offset)
-      if let limit = positiveInt("limit") {
-        let end = start + limit - 1
-        return start == end ? "L\(start)" : "L\(start)\u{2013}\(end)"
-      }
-      return "L\(start)\u{2013}"
+      if let limit = positiveInt("limit") { return (start, start + limit - 1) }
+      return (start, nil)
     }
     if let limit = positiveInt("limit") {
-      return limit == 1 ? "L1" : "L1\u{2013}\(limit)"
+      return (1, limit)
     }
     return nil
+  }
+
+  /// Where the card's path line opens the file, when that line is the path alone (a Read, a
+  /// Write, an Edit, not a command naming one): at the first line read, or at an edit's new
+  /// text.
+  static func pathTarget(for call: Transcript.ToolCall) -> ToolPathTarget? {
+    guard let path = filePath(for: call), path == call.summary else { return nil }
+    var target = ToolPathTarget(path: path)
+    if case .fileChange(_, let edits) = call.kind {
+      for edit in edits where edit.path == path {
+        if case .replace(_, let new) = edit.change, !new.isEmpty {
+          target.text = new
+          break
+        }
+      }
+    } else if let (start, _) = readLines(for: call), start > 1 {
+      target.line = start
+    }
+    return target
   }
 }
 
@@ -1257,7 +1286,58 @@ struct OpenInEditorAction: Equatable {
     document.select(NSRange(location: offset, length: 0))
   }
 
+  /// The file a tool card names, with the caret at its edit's new text if the file still
+  /// holds it, else at the line the card read from.
+  func callAsFunction(_ target: ToolPathTarget) {
+    guard let document = workspace.open(URL(filePath: target.path)) else { return }
+    let text = document.storage.string
+    if let needle = target.text {
+      let found = (text as NSString).range(of: needle)
+      if found.location != NSNotFound {
+        document.select(NSRange(location: found.location, length: 0))
+        return
+      }
+    }
+    if let line = target.line,
+      let offset = FileLink(path: target.path, line: line).offset(in: text)
+    {
+      document.select(NSRange(location: offset, length: 0))
+    }
+  }
+
   static func == (a: Self, b: Self) -> Bool { a.workspace === b.workspace }
+}
+
+/// Where a tool card's path opens its file.
+struct ToolPathTarget: Equatable {
+  let path: String
+  /// 1-based: the first line a Read asked for.
+  var line: Int? = nil
+  /// An edit's replacement text, looked for in the file once it is open.
+  var text: String? = nil
+}
+
+/// A tool card's path, kept grey so a transcript of edits is not a page of links, and
+/// underlined under the pointer; a click opens the file, the rest of the row still folds.
+private struct ToolPathLink: View {
+  let text: String
+  let open: () -> Void
+  @State private var isHovered = false
+
+  var body: some View {
+    Button(action: open) {
+      Text(text)
+        .font(.callout.monospaced())
+        .foregroundStyle(.secondary)
+        .underline(isHovered)
+        .lineLimit(1)
+        .truncationMode(.middle)
+    }
+    .buttonStyle(.plain)
+    .pointerStyle(.link)
+    .onHover { isHovered = $0 }
+    .help("Open \(text) in the editor")
+  }
 }
 
 /// A prompt sent while a turn ran, waiting for the CLI to take it: dimmed, labelled, and
