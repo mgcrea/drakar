@@ -78,7 +78,7 @@ struct FleetButton: View {
     .accessibilityValue(Self.summary(counts))
     .accessibilityIdentifier("window.fleet")
     .popover(isPresented: $isShowingList, arrowEdge: .bottom) {
-      FleetList(entries: fleet.entries) { entry in
+      FleetList(fleet: fleet) { entry in
         isShowingList = false
         fleet.show(entry)
       }
@@ -116,8 +116,17 @@ struct FleetButton: View {
 
 /// Every live session, grouped by what it wants: a click shows it.
 struct FleetList: View {
-  let entries: [Fleet.Entry]
+  /// Read here, not by the button, so a change in the list redraws the popover alone.
+  let fleet: Fleet
   let show: (Fleet.Entry) -> Void
+
+  private var entries: [Fleet.Entry] { fleet.entries }
+
+  /// The list's height unscrolled: a popover gives a scroll view no height of its own.
+  static func height(of entries: [Fleet.Entry]) -> CGFloat {
+    let groups = Set(entries.map(\.bucket)).count
+    return CGFloat(entries.count) * 38 + CGFloat(groups) * 28 + 16
+  }
 
   var body: some View {
     Group {
@@ -145,7 +154,7 @@ struct FleetList: View {
           }
           .padding(8)
         }
-        .frame(maxHeight: 420)
+        .frame(height: min(Self.height(of: entries), 420))
       }
     }
     .frame(width: 360)

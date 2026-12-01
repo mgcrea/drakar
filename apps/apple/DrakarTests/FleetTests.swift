@@ -25,6 +25,25 @@ struct FleetTests {
     }
   }
 
+  /// A tab restored with the question its last turn ended on has no process: it is none.
+  @Test func aTabWithNoProcessIsNone() {
+    #expect(Fleet.Bucket.of(.asked, row: row(.ended)) == nil)
+  }
+
+  /// A level Settings › Attention does not count leaves the session sleeping.
+  @Test func aLevelThatDoesNotCountSleeps() {
+    #expect(Fleet.Bucket.of(.offered, row: row(.idle), counts: false) == .sleeping)
+  }
+
+  /// The list compares what it shows, not what streams.
+  @Test func anEntryIgnoresItsLastLine() {
+    var streaming = row(.working)
+    let before = Fleet.Entry(bucket: .working, row: streaming)
+    streaming.lastLine = "Reading the file"
+    streaming.costUSD = 0.12
+    #expect(Fleet.Entry(bucket: .working, row: streaming) == before)
+  }
+
   /// A tab that only follows a session another process runs reads as that process does.
   @Test func aFollowedTabGoesByWhatItFollows() {
     #expect(Fleet.Bucket.of(.elsewhere, row: row(.working)) == .working)

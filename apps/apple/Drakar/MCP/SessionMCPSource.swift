@@ -841,22 +841,24 @@ extension SessionMCPSource {
 extension SessionMCPSource {
   /// The session `id` names, brought forward in its project's window as a click on its row
   /// there would: one in the background taken back into the window first, one another
-  /// process runs shown there as one of its Elsewhere rows. Nothing when it is gone.
-  @MainActor func reveal(_ id: String) async {
+  /// process runs shown there as one of its Elsewhere rows. False when it could not be: gone
+  /// since, on a runner out of reach, or its host or window slow to answer.
+  @MainActor func reveal(_ id: String) async -> Bool {
     switch await find(id) {
     case .window(let project, let item, _):
       Project.Destination(project: project, stop: .row(item)).show()
-    case .background:
-      guard let (project, item) = try? await target(of: id, resumingEnded: false) else { return }
+    case .background(let background):
+      guard let (project, item) = try? await takeBack(background) else { return false }
       Project.Destination(project: project, stop: .row(item)).show()
     case .monitored(let summary, let row):
       guard row.state != .ended, !row.folder.isEmpty,
         let project = try? await windowed(
           .project(URL(filePath: row.folder, directoryHint: .isDirectory)))
-      else { return }
+      else { return false }
       Project.Destination(project: project, stop: .elsewhere(summary)).show()
     case nil:
-      return
+      return false
     }
+    return true
   }
 }

@@ -1,3 +1,4 @@
+import AppKit
 import DrakarKit
 import DrakarMCP
 import Foundation
@@ -9,8 +10,11 @@ import Observation
 /// and the runner's hosts keep with no window, and the sessions a terminal or VS Code runs.
 ///
 /// Read again a second after anything a window or the registry shows changes, and every
-/// `recheck` besides, since nothing tells the app what a host holds as it changes. Runs only
-/// once a toolbar asked for it (`start`), never in hosted tests.
+/// `recheck` besides while the app is active, since nothing tells the app what a host holds as
+/// it changes. Runs only once a toolbar asked for it (`start`), never in hosted tests.
+///
+/// A runner's background session, and a Codex one here, report no turn state to this Mac:
+/// they read as sleeping whatever they do.
 @MainActor @Observable
 final class Fleet {
   static let shared = Fleet()
@@ -30,10 +34,13 @@ final class Fleet {
     }
 
     /// A window's session, by its row's state (`RowState(item)`), which knows its questions
-    /// and offers. One that only follows a session elsewhere goes by `row`, as it reads.
-    static func of(_ state: RowState, row: SessionRow) -> Bucket? {
-      switch state {
-      case .waiting, .choosing, .asked, .offered: .needsYou
+    /// and offers; one whose level does not count (Settings › Attention) only sleeps. One
+    /// that only follows a session elsewhere goes by `row`, as it reads. A tab with no process
+    /// (`row` ended), restored with the question its last turn ended on, is none.
+    static func of(_ state: RowState, row: SessionRow, counts: Bool = true) -> Bucket? {
+      if row.state == .ended { return nil }
+      return switch state {
+      case .waiting, .choosing, .asked, .offered: counts ? .needsYou : .sleeping
       case .working, .runningTool, .background: .working
       case .idle: .sleeping
       case .elsewhere: of(row)
@@ -62,6 +69,15 @@ final class Fleet {
     var state: RowState?
 
     var id: String { row.id }
+
+    /// What the list shows of it: not its last line, cost or time, which move all through a
+    /// turn and would redraw every toolbar each second.
+    static func == (lhs: Entry, rhs: Entry) -> Bool {
+      lhs.bucket == rhs.bucket && lhs.state == rhs.state && lhs.row.id == rhs.row.id
+        && lhs.row.title == rhs.row.title && lhs.row.waitingFor == rhs.row.waitingFor
+        && lhs.row.folder == rhs.row.folder && lhs.row.runner == rhs.row.runner
+        && lhs.row.place == rhs.row.place && lhs.row.heldBy == rhs.row.heldBy
+    }
   }
 
   struct Counts: Equatable {
@@ -82,8 +98,9 @@ final class Fleet {
     var total: Int { needsYou + working + sleeping }
   }
 
+  /// Read only by the list, so a change in it redraws an open popover, not the toolbars.
   private(set) var entries: [Entry] = []
-  var counts: Counts { Counts(entries) }
+  private(set) var counts = Counts()
 
   /// How often what the hosts hold is asked again with nothing else changed.
   static let recheck = Duration.seconds(10)
@@ -111,7 +128,7 @@ final class Fleet {
     tick = Task { [weak self] in
       while !Task.isCancelled {
         try? await Task.sleep(for: Self.recheck)
-        await self?.read()
+        if NSApplication.shared.isActive { await self?.read() }
       }
     }
   }
@@ -129,6 +146,8 @@ final class Fleet {
       let found = await source.found(includeEnded: false, endedLimit: 0)
       let read = Self.entries(of: found)
       if read != entries { entries = read }
+      let counted = Counts(read)
+      if counted != counts { counts = counted }
     } while again
   }
 
@@ -137,7 +156,10 @@ final class Fleet {
       switch found {
       case .window(_, let item, let row):
         let state = RowState(item)
-        return Bucket.of(state, row: row).map { Entry(bucket: $0, row: row, state: state) }
+        let counts = item.urgency.map { AttentionChoice.isOn($0, .counts) } ?? true
+        return Bucket.of(state, row: row, counts: counts).map {
+          Entry(bucket: $0, row: row, state: state)
+        }
       case .background(let background):
         return Bucket.of(background.row).map { Entry(bucket: $0, row: background.row) }
       case .monitored(_, let row):
@@ -150,10 +172,13 @@ final class Fleet {
   }
 
   /// Brings the session forward in its project's window, taking it back from the background
-  /// or opening the window when none shows it.
+  /// or opening the window when none shows it; a beep when it can't (a runner out of reach,
+  /// a host that did not answer, a session gone since).
   func show(_ entry: Entry) {
     let source = source
-    Task { await source.reveal(entry.id) }
+    Task {
+      if await !source.reveal(entry.id) { NSSound.beep() }
+    }
   }
 }
 
@@ -164,7 +189,8 @@ extension SessionMCPSource {
   @MainActor func observedStates() -> [String] {
     let windows = openSessions.projects.values.flatMap { project in
       project.sessions.map { item in
-        "\(item.sessionID ?? "-") \(RowState(item)) \(item.waitingFor ?? "-")"
+        "\(item.sessionID ?? "-") \(RowState(item)) \(item.waitingFor ?? "-") "
+          + "\(item.urgency.map { AttentionChoice.isOn($0, .counts) } ?? true)"
       }
     }
     let registry = monitor.all.compactMap { summary in
