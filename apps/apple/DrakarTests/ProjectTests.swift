@@ -308,7 +308,10 @@ struct ProjectTests {
     #expect(fork.session.modelPick == "opus")
   }
 
-  @Test func noForkFromWhileATurnRuns() async throws {
+  /// During a turn a prompt's fork still cuts before finished turns only: from an earlier
+  /// prompt it is made as with no turn running, its text in the copy's composer, the
+  /// original's turn going on.
+  @Test func aForkFromAnEarlierPromptDuringATurn() async throws {
     try writeTwoPrompts("a")
     let script = folder.appending(path: "claude")
     try Data("#!/bin/sh\ncat > /dev/null\n".utf8).write(to: script)
@@ -317,14 +320,58 @@ struct ProjectTests {
     project.executableOverride = script
     let attached = project.attach(target("a"))
     defer { project.stopAll() }
-    #expect(project.canForkFrom(attached))
+    await attached.session.loadHistory()
+    attached.session.send("Third")
+    #expect(attached.session.transcript.isRunning)
+    let third = try #require(attached.session.transcript.lastPrompt?.messageID)
+    #expect(attached.session.settledPrompts == ["p-1", "p-2", third])
+    #expect(project.canForkFrom(attached, at: "p-2"))
+    #expect(project.canForkFrom(attached, at: third))
+    #expect(!project.canForkFrom(attached, at: "taken-during-the-turn"))
+    let fork = try #require(await project.fork(attached, from: "p-2", text: "Second"))
+    #expect(fork.id != attached.id)
+    #expect(fork.session.resuming?.forks == true)
+    #expect(fork.session.resuming?.resumeAt == "r-1")
+    #expect(fork.draft == "Second")
+    #expect(attached.session.transcript.isRunning)
+    // Before the first prompt: a new session with its text, as with no turn running.
+    let fresh = try #require(await project.fork(attached, from: "p-1", text: "First"))
+    #expect(fresh.session.resuming == nil)
+    #expect(fresh.draft == "First")
+    #expect(project.sessions.count == 3)
+  }
+
+  /// A prompt taken during a turn is not forked from: the cut before it would end mid-turn.
+  @Test func noForkFromAPromptTakenDuringTheTurn() async throws {
+    try writeTwoPrompts("a")
+    let script = folder.appending(path: "claude")
+    try Data("#!/bin/sh\ncat > /dev/null\n".utf8).write(to: script)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    let project = Project(folder: folder)
+    project.executableOverride = script
+    let attached = project.attach(target("a"))
+    defer { project.stopAll() }
+    // A turn Drakar saw no prompt open (history not read yet): only that prompt is settled.
     attached.session.send("hello")
     #expect(attached.session.transcript.isRunning)
-    #expect(!project.canForkFrom(attached))
+    #expect(!project.canForkFrom(attached, at: "p-2"))
     // Still offered, for the prompt's menu to show it disabled.
     #expect(project.offersForkFrom(attached))
     #expect(await project.fork(attached, from: "p-2", text: "Second") == nil)
     #expect(project.sessions.count == 1)
+  }
+
+  /// The prompts a fork may cut before during a turn: up to the one that opened it.
+  @Test func settledPromptsEndAtTheTurnsPrompt() {
+    var transcript = Transcript()
+    transcript.addPrompt("One", uuid: "p-1", running: false)
+    transcript.addPrompt("Two", uuid: "p-2")
+    transcript.addPrompt("Taken during the turn", uuid: "p-3")
+    let entries = transcript.entries
+    #expect(AgentSession.prompts(upTo: "p-2", in: entries) == ["p-1", "p-2"])
+    #expect(AgentSession.prompts(upTo: "p-3", in: entries) == ["p-1", "p-2", "p-3"])
+    #expect(AgentSession.prompts(upTo: nil, in: entries).isEmpty)
+    #expect(AgentSession.prompts(upTo: "not-there", in: entries).isEmpty)
   }
 
   /// A fork taken during a turn copies the session as it was before it: resumed at the
@@ -417,9 +464,9 @@ struct ProjectTests {
     #expect(other.session.transcript.entries.map(\.kind) == [.notice(RewindCopy.rewoundNotForked)])
   }
 
-  /// A turn that starts while the transcript is read forks nothing: the fork would copy a
-  /// history the turn is still writing.
-  @Test func aTurnStartedDuringTheReadForksNothing() async throws {
+  /// A turn that starts while the transcript is read opens after the prompt: the fork,
+  /// cutting before finished turns, is still made.
+  @Test func aTurnStartedDuringTheReadStillForks() async throws {
     try writeTwoPrompts("a")
     let script = folder.appending(path: "claude")
     try Data("#!/bin/sh\ncat > /dev/null\n".utf8).write(to: script)
@@ -428,19 +475,18 @@ struct ProjectTests {
     project.executableOverride = script
     let attached = project.attach(target("a"))
     defer { project.stopAll() }
+    await attached.session.loadHistory()
     let read = project.readResumePoint
     project.readResumePoint = { file, messageID in
       // The stand-in never ends the turn.
       attached.session.send("hello")
       return await read(file, messageID)
     }
-    #expect(project.canForkFrom(attached))
-    #expect(await project.fork(attached, from: "p-2", text: "Second") == nil)
+    #expect(project.canForkFrom(attached, at: "p-2"))
+    let fork = try #require(await project.fork(attached, from: "p-2", text: "Second"))
     #expect(attached.session.transcript.isRunning)
-    #expect(project.sessions.count == 1)
-    #expect(project.selectedID == attached.id)
-    #expect(
-      attached.session.transcript.entries.contains { $0.kind == .notice(RewindCopy.notForked) })
+    #expect(fork.session.resuming?.resumeAt == "r-1")
+    #expect(project.selectedID == fork.id)
   }
 
   /// A Codex prompt's id is Drakar's, not one a Claude Code fork can resume at.
@@ -449,7 +495,7 @@ struct ProjectTests {
     codex.agent = .codex
     let project = Project(folder: folder)
     let item = project.attach(codex)
-    #expect(!project.canForkFrom(item))
+    #expect(!project.canForkFrom(item, at: "p-1"))
     #expect(!project.offersForkFrom(item))
   }
 
@@ -1106,7 +1152,7 @@ struct ProjectTests {
     let item = remote.attach(target("a"))
     #expect(item.session.isOnRunner)
     #expect(!remote.canFork(item))
-    #expect(!remote.canForkFrom(item))
+    #expect(!remote.canForkFrom(item, at: "p-1"))
     #expect(!remote.offersForkFrom(item))
     #expect(!remote.canForkSelected)
     let count = remote.sessions.count

@@ -373,12 +373,13 @@ struct SessionView: View {
     }
   }
 
-  /// What the session's prompts offer: as it reads with no turn running, disabled during
-  /// one. A value, so a prompt redraws only when it changes.
+  /// What the session's prompts offer: as it reads with no turn running; during one, the
+  /// fork from the prompts before it ended, no code rewind. A value, so a prompt redraws
+  /// only when it changes.
   private var rewindOffer: RewindOffer {
     RewindOffer.of(
       canFork: project.offersForkFrom(item), canRewindCode: session.offersCodeRewind,
-      duringTurn: session.status.isRunning)
+      forkableDuringTurn: session.status.isRunning ? session.settledPrompts : nil)
   }
 
   private var rewindAction: RewindMenuAction { RewindMenuAction(item: item, project: project) }

@@ -79,7 +79,7 @@ live by slice 1 on 2026-10-29 ("Rewind (verified 2026-10-29, 2.1.312)" in
 
 - A file changes without the person seeing the dry run's list and pressing Rewind.
 - A rewind while a turn runs. The agent may be writing the same files: during a turn the
-  menu's items are shown disabled and nothing is queued, and a turn starting while the sheet
+  code rewinds are shown disabled and nothing is queued, and a turn starting while the sheet
   is open fails the sheet.
 - A rewind offered where it is known to fail: a process that said rewinding is not enabled,
   a session Drakar does not drive. (A prompt with no checkpoint is only known by asking: the
@@ -109,9 +109,11 @@ Each came out of the builder check. Each is the writer's call, not something the
   file checkpoint found" shows the extension's failure line and no Rewind button. Once a
   process answers "File rewinding is not enabled." (a setting turned it off, or a process the
   session host started before this shipped), that process offers no code rewind again.
-- **During a turn.** The menu's items are shown disabled while a turn runs, the fork
-  included, not hidden. Nothing is queued: a queued rewind would write files the person
-  approved before the agent changed them again.
+- **During a turn.** The code rewinds are shown disabled while a turn runs, not hidden.
+  Nothing is queued: a queued rewind would write files the person approved before the agent
+  changed them again. "Fork conversation from here" stays enabled on the prompt that opened
+  the turn and every one before it, whose cut keeps only finished turns (2026-12-01); on a
+  prompt taken during the turn it shows disabled, a cut there ending mid-turn.
 - **A turn while the sheet waits.** A turn starting while the sheet checks or shows the dry
   run's list fails the sheet: the list may no longer hold. The sheet says so in Drakar's
   words ("Claude started a turn, so nothing was rewound. Try again once it ends."), not as a
@@ -170,5 +172,6 @@ In the running app, relaunched by the person (never `make run`):
    the session host kept running): the fork and the code items are all offered, and a dry
    run for an earlier prompt answers rather than refusing (stream-json "Rewind", answer 3).
    A session reopened from the list, with no process yet: only the fork is offered.
-5. During a running turn: the menu's items show disabled, and nothing is queued. With the
+5. During a running turn: the code rewinds show disabled, and nothing is queued; the fork
+   works from the turn's prompt and earlier ones. With the
    sheet open on a dry run's list, a turn that starts fails the sheet.

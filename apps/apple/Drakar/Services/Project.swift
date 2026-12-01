@@ -1944,8 +1944,9 @@ final class Project {
   /// session's composer. The resume point is read from its transcript off the main actor:
   /// after the message before the prompt, a fork resumed there; before the first prompt,
   /// a plain new session in the same folder with the session's mode and model picks, there
-  /// being nothing to keep. Claude Code sessions only. A fork not made (a prompt not in the
-  /// file, a turn started, before or during the read) is said in `item`'s conversation,
+  /// being nothing to keep. Claude Code sessions only, and during a turn only from a prompt
+  /// `canForkFrom` allows. A fork not made (a prompt not in the file, one `canForkFrom`
+  /// refuses, before or after the read) is said in `item`'s conversation,
   /// `afterRewind` in the note of the rewind that came first.
   @discardableResult func fork(
     _ item: ProjectSession, from messageID: String, text: String, afterRewind: Bool = false
@@ -1968,16 +1969,17 @@ final class Project {
     }.value
   }
 
-  /// `duringTurn`: `messageID` opened the running turn, and the cut before it keeps only
-  /// finished turns, whatever the turn writes meanwhile.
+  /// `duringTurn`: the composer's Fork, cutting before the prompt `messageID` that opened
+  /// the running turn, with no prompt to keep.
   private func forkIfAble(
     _ item: ProjectSession, from messageID: String, text: String, duringTurn: Bool = false
   ) async -> ProjectSession? {
-    let able = { duringTurn ? self.offersForkFrom(item) : self.canForkFrom(item) }
+    let able = { self.canForkFrom(item, at: messageID) }
     guard able(), var target = item.session.savedTarget ?? item.session.resuming
     else { return nil }
     let point = await readResumePoint(target.transcriptFile, messageID)
-    // A turn that started during the read writes the history the fork would copy.
+    // A turn that started during the read may have opened after `messageID` (a fork cuts
+    // before finished turns still) or at a prompt the menu didn't know of yet.
     guard able() else { return nil }
     let forked: ProjectSession
     switch point {
@@ -1988,7 +1990,8 @@ final class Project {
       target.resumeAt = message
       forked = attach(target)
     case .start:
-      // Before the first turn there is nothing to copy, and a blank session is no fork.
+      // Before the first turn there is nothing to copy: the composer's Fork, which keeps no
+      // prompt, would make a blank session, no fork. A prompt's keeps its text, even mid-turn.
       if duringTurn { return nil }
       forked = newSession(agent: .claude, folder: item.session.folder, account: target.account)
       if let mode = item.session.modePick { forked.session.setMode(mode) }
@@ -1998,14 +2001,17 @@ final class Project {
     return forked
   }
 
-  /// Whether `item` can be forked from one of its prompts: as `canFork`, and only Claude
-  /// Code's, whose prompts carry the CLI's message uuids (a Codex prompt's is Drakar's own).
-  func canForkFrom(_ item: ProjectSession) -> Bool {
-    offersForkFrom(item) && !item.session.status.isRunning
+  /// Whether `item` can be forked from its prompt `messageID`: only Claude Code's, whose
+  /// prompts carry the CLI's message uuids (a Codex prompt's is Drakar's own). During a
+  /// turn, from the prompt that opened it or one before it, cut before only finished turns
+  /// (`AgentSession.settledPrompts`); not from one taken during the turn.
+  func canForkFrom(_ item: ProjectSession, at messageID: String) -> Bool {
+    offersForkFrom(item)
+      && (!item.session.status.isRunning || item.session.settledPrompts.contains(messageID))
   }
 
-  /// As `canForkFrom` but for the turn: a prompt's menu shows the fork through a turn,
-  /// disabled, rather than taking it away.
+  /// Whether `item`'s agent and history allow forking from a prompt at all, so that its
+  /// menu shows the fork, disabled on a prompt `canForkFrom` refuses.
   func offersForkFrom(_ item: ProjectSession) -> Bool {
     hasForkableTranscript(item) && item.session.agent == .claude
   }

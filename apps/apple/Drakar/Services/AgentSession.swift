@@ -838,7 +838,30 @@ final class AgentSession {
   /// taken: where a fork taken during the turn cuts (`Project.midTurnForkPrompt`). Nil for a
   /// turn no prompt opened (a background task's notification) or one Drakar saw already
   /// running, as after a reattach; and once the turn ends.
-  private(set) var turnOpeningPrompt: String?
+  private(set) var turnOpeningPrompt: String? {
+    didSet { settledPrompts = Self.prompts(upTo: turnOpeningPrompt, in: transcript.entries) }
+  }
+
+  /// During a turn, the prompts a fork may cut before (`Project.canForkFrom(_:at:)`): the
+  /// one that opened it and every one before it, each followed only by finished turns. Not
+  /// a prompt taken during the turn, which a cut would leave mid-turn. Worked out as the
+  /// turn opens; empty with no turn opened by a prompt.
+  private(set) var settledPrompts: Set<String> = []
+
+  /// The message uuids of the session's own prompts up to and including `last`; none when
+  /// `last` is nil or not among them.
+  static func prompts(upTo last: String?, in entries: [Transcript.Entry]) -> Set<String> {
+    guard let last else { return [] }
+    var found: Set<String> = []
+    for entry in entries {
+      guard case .prompt = entry.kind, entry.parentToolUseID == nil,
+        let messageID = entry.messageID
+      else { continue }
+      found.insert(messageID)
+      if messageID == last { return found }
+    }
+    return []
+  }
 
   /// Whether this session has started a conversation, process, or resumed history.
   var isStarted: Bool { phase != .idle || resuming != nil || status.hasEntries }

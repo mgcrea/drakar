@@ -1,30 +1,48 @@
 import DrakarKit
 import SwiftUI
 
-/// What a prompt's menu offers. The session works it out once (`of`), as it reads with no
-/// turn running, and each prompt takes it for its message uuid (`at`): a prompt with none
-/// (Codex history) offers nothing; a session that can't be forked from offers no fork; one
-/// Drakar doesn't drive offers no code rewind.
+/// What a prompt's menu offers. The session works it out once (`of`), and each prompt takes
+/// it for its message uuid (`at`): a prompt with none (Codex history) offers nothing; a
+/// session that can't be forked from offers no fork; one Drakar doesn't drive offers no code
+/// rewind. During a turn what is offered shows, the fork enabled only on a prompt it may cut
+/// before (`Project.canForkFrom(_:at:)`), the code rewinds disabled: the turn may be writing
+/// the files.
 struct RewindOffer: Equatable {
   /// "Fork conversation from here".
   var fork: Bool
   /// "Rewind code to here"; also gates "Fork conversation and rewind code".
   var rewindCode: Bool
-  /// False while a turn runs: what is offered shows, disabled. Nothing is queued.
-  var isEnabled = true
+  /// Whether "Fork conversation from here" may be picked now.
+  var forkEnabled = true
+  /// Whether the code rewinds may be picked now: false while a turn runs. Nothing is queued.
+  var rewindEnabled = true
+  /// While a turn runs, the prompts the fork is enabled on (`AgentSession.settledPrompts`);
+  /// nil with none running. Read by `at`.
+  var forkableDuringTurn: Set<String>?
 
   static let nothing = RewindOffer(fork: false, rewindCode: false)
 
   var offersAnything: Bool { fork || rewindCode }
 
   /// The session's offer: `canFork` and `canRewindCode` as they read with no turn running;
-  /// `duringTurn` disables them.
-  static func of(canFork: Bool, canRewindCode: Bool, duringTurn: Bool = false) -> RewindOffer {
-    RewindOffer(fork: canFork, rewindCode: canRewindCode, isEnabled: !duringTurn)
+  /// `forkableDuringTurn` while one runs, the prompts that may still be forked from.
+  static func of(canFork: Bool, canRewindCode: Bool, forkableDuringTurn: Set<String>? = nil)
+    -> RewindOffer
+  {
+    RewindOffer(
+      fork: canFork, rewindCode: canRewindCode, rewindEnabled: forkableDuringTurn == nil,
+      forkableDuringTurn: forkableDuringTurn)
   }
 
   /// What the prompt with `messageID` offers of it: nothing without one.
-  func at(_ messageID: String?) -> RewindOffer { messageID == nil ? .nothing : self }
+  func at(_ messageID: String?) -> RewindOffer {
+    guard let messageID else { return .nothing }
+    var offer = self
+    offer.forkEnabled = forkableDuringTurn?.contains(messageID) ?? true
+    // Resolved: the prompt redraws only when its own items change.
+    offer.forkableDuringTurn = nil
+    return offer
+  }
 }
 
 /// What a prompt's menu asks for; the session view acts on it.
@@ -37,7 +55,7 @@ enum RewindAction: Equatable {
 /// Acts on a prompt menu's pick for one session. Equal per session row rather than a bare
 /// closure, which SwiftUI cannot compare: every prompt reads it, and a new closure on each
 /// update would redraw them all (as `OpenInEditorAction`). Each pick is checked again where
-/// it acts: a fork refused (a turn started, the prompt not in the file) forks nothing, and a
+/// it acts: a fork refused (the prompt taken during a turn, not in the file) forks nothing, and a
 /// rewind Drakar may not send now fails its sheet.
 struct RewindMenuAction: Equatable {
   let item: ProjectSession
@@ -151,20 +169,20 @@ private struct RewindMenuItems: View {
       Button(String(localized: "Fork conversation from here")) {
         act(.fork(messageID: messageID, text: text))
       }
-      .disabled(!offer.isEnabled)
+      .disabled(!offer.forkEnabled)
       .accessibilityIdentifier("prompt.rewind.fork")
     }
     if offer.rewindCode {
       Button(String(localized: "Rewind code to here")) {
         act(.rewind(messageID: messageID))
       }
-      .disabled(!offer.isEnabled)
+      .disabled(!offer.rewindEnabled)
       .accessibilityIdentifier("prompt.rewind.code")
       if offer.fork {
         Button(String(localized: "Fork conversation and rewind code")) {
           act(.forkAndRewind(messageID: messageID, text: text))
         }
-        .disabled(!offer.isEnabled)
+        .disabled(!offer.rewindEnabled)
         .accessibilityIdentifier("prompt.rewind.forkAndCode")
       }
     }

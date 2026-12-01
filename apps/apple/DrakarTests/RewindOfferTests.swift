@@ -14,7 +14,8 @@ struct RewindOfferTests {
     #expect(!offer.offersAnything)
     // Whatever the session offers, during a turn too.
     #expect(
-      RewindOffer.of(canFork: true, canRewindCode: true, duringTurn: true).at(nil) == .nothing)
+      RewindOffer.of(canFork: true, canRewindCode: true, forkableDuringTurn: ["u-a"]).at(nil)
+        == .nothing)
   }
 
   @Test func forkWithoutCode() {
@@ -34,15 +35,26 @@ struct RewindOfferTests {
     let offer = RewindOffer.of(canFork: true, canRewindCode: true).at("u-a")
     #expect(offer.fork)
     #expect(offer.rewindCode)
-    #expect(offer.isEnabled)
+    #expect(offer.forkEnabled && offer.rewindEnabled)
   }
 
-  /// While a turn runs the items stay in the menu, disabled: nothing is queued.
-  @Test func aTurnDisablesWhatIsOffered() {
-    let offer = RewindOffer.of(canFork: true, canRewindCode: true, duringTurn: true).at("u-a")
-    #expect(offer.fork)
-    #expect(offer.rewindCode)
-    #expect(!offer.isEnabled)
+  /// While a turn runs the items stay in the menu: the fork enabled on a prompt before the
+  /// turn ended, the code rewinds disabled. Nothing is queued.
+  @Test func aTurnDisablesTheRewindsAndForksFromEarlierPrompts() {
+    let offer = RewindOffer.of(canFork: true, canRewindCode: true, forkableDuringTurn: ["u-a"])
+    let earlier = offer.at("u-a")
+    #expect(earlier.fork && earlier.rewindCode)
+    #expect(earlier.forkEnabled)
+    #expect(!earlier.rewindEnabled)
+    let taken = offer.at("u-b")
+    #expect(taken.fork)
+    #expect(!taken.forkEnabled)
+    #expect(!taken.rewindEnabled)
+    // Resolved per prompt: two prompts alike compare equal, whatever the turn's set.
+    #expect(earlier.forkableDuringTurn == nil)
+    #expect(
+      RewindOffer.of(canFork: true, canRewindCode: true, forkableDuringTurn: ["u-a", "u-c"])
+        .at("u-a") == earlier)
   }
 
   /// Made afresh on each session view update, the action is equal for the same row: the
