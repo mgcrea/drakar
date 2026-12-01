@@ -24,12 +24,20 @@ struct TimelineRail: View, Equatable {
 
   @State private var hovered: Int?
   @State private var dragged: Int?
+  /// The hover label's height, measured, to centre it on its turn.
+  @State private var labelHeight: CGFloat = 0
   /// VoiceOver's place on the rail. A pointer drag keeps its own `dragged`, and a scroll the
   /// person makes drops this once the step that set it has landed.
   @State private var cursor = TimelineCursor()
 
   private static let width: CGFloat = 14
   private static let minimumTurn = 4.0
+
+  /// Where the hover label's top goes: centred on its turn, kept inside the rail's height.
+  static func labelTop(span: Range<Double>, height: CGFloat, railHeight: CGFloat) -> CGFloat {
+    let middle = (span.lowerBound + span.upperBound) / 2
+    return max(min(middle - height / 2, railHeight - height), 0)
+  }
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.timeline == rhs.timeline && lhs.onScreen == rhs.onScreen && lhs.found == rhs.found
@@ -69,18 +77,22 @@ struct TimelineRail: View, Equatable {
         if let hovered, spans.indices.contains(hovered) {
           TurnLabel(turn: timeline.turns[hovered])
             .fixedSize()
-            .alignmentGuide(.top) { label in
-              // Centred on the turn, kept inside the rail's height.
-              let middle = (spans[hovered].lowerBound + spans[hovered].upperBound) / 2
-              let top = min(max(middle - label.height / 2, 0), proxy.size.height - label.height)
-              return -top
+            .onGeometryChange(for: CGFloat.self) {
+              $0.size.height
+            } action: {
+              labelHeight = $0
             }
-            .offset(x: -(Self.width + 6))
+            .offset(
+              x: -(Self.width + 6),
+              y: Self.labelTop(
+                span: spans[hovered], height: labelHeight, railHeight: proxy.size.height)
+            )
             .allowsHitTesting(false)
             .transition(.opacity)
         }
       }
       .animation(.easeOut(duration: 0.1), value: hovered == nil)
+      .animation(.easeOut(duration: 0.08), value: hovered)
     }
     .frame(width: Self.width)
     .accessibilityElement()

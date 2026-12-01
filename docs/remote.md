@@ -126,6 +126,8 @@ iPhone app's `MARKETING_VERSION` (1.0) is its own, apart from the Mac's.
   uses it).
 - `make -C apps/apple build-mobile` builds the phone app for the Simulator; a device build signs
   automatically with the team's account.
-- The phone against the live relay without a second Drakar: the spike's stand-in Mac
-  (`.claude/spikes/iphone/standin`, not in the repo) connects as a Mac with sample sessions and
-  writes a pairing link to open on the phone.
+- The phone against a real Mac: a Drakar built from this tree (not the one in use, whose
+  sessions a relaunch would end), paired from Settings › iPhone. The spike's stand-in Mac that
+  phase 1 was checked with was deleted on 2026-11-30.
+- The Mac's side without a phone: `DrakarTests/Remote/RemoteLinkTests` plays the phone with
+  `DrakarRemote`'s own channel against a relay stand-in, hosted.

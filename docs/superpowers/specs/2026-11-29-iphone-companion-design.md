@@ -527,7 +527,7 @@ Results first; the questions as they were asked follow.
 | Risk | Result |
 | --- | --- |
 | 1. APNs from a Worker | **Passed.** A Worker's `fetch` reaches `api.sandbox.push.apple.com` over HTTP/2; an ES256 JWT signed with WebCrypto (`importKey("pkcs8")`, P-256, raw signature) is accepted; 200 in 0.5 to 1 s. No Container needed. |
-| 2. The Mac's socket overnight | Running at the time of writing (`.claude/spikes/iphone/mac/probe.log`). Sets `RelayConnection`'s backoff, nothing else. |
+| 2. The Mac's socket overnight | **No drops** in 2.5 h on 2026-11-30 (a scratch probe, since deleted); not run across a whole night or a sleep. Sets `RelayConnection`'s backoff, nothing else. |
 | 3. Background action time | **Passed.** Lock-screen Allow (`authenticationRequired`) launched the app in the background, which connected, sent and got the echo in 111 ms; a tap opening the app, 162 ms. |
 | 4. Extension and Keychain while locked | **Passed.** With the phone locked, the extension read an after-first-unlock item in the shared Keychain group in about 1 ms, its report reaching the relay about 130 ms after the push left it. |
 | 5. Launch-time `openWindow` | Not run: it needs a Drakar launched with no window, which the person's live one forbids. A hosted test in phase 1, Task 3. |
