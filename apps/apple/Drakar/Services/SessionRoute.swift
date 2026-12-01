@@ -146,6 +146,20 @@ final class OpenSessions {
       .sorted { $0.key < $1.key }.map(\.project)
   }
 
+  /// The project window `step` places from `project`'s in `ordered`, wrapping, for Window >
+  /// Show Previous/Next Project (⌃⌘← and ⌃⌘→). Nil with no other window to go to.
+  func project(_ step: Int, from project: Project) -> Project? {
+    let windowed = ordered.filter { $0.workspace.window != nil }
+    guard windowed.count > 1, let index = windowed.firstIndex(where: { $0 === project })
+    else { return nil }
+    return windowed[Self.wrapped(index + step, count: windowed.count)]
+  }
+
+  /// `index` brought into `0..<count`, going round either way.
+  static func wrapped(_ index: Int, count: Int) -> Int {
+    (index % count + count) % count
+  }
+
   /// The window holding `sessionID` as one of its own rows; one only watching it does not
   /// count.
   func locate(_ sessionID: String) -> (Project, ProjectSession)? {
