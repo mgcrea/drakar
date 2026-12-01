@@ -230,6 +230,61 @@ struct AgentSessionRepliesTests {
     #expect(session.servers.list == nil)
   }
 
+  /// A stand-in `claude` that reads its servers from `<fake>.servers` as it starts, as the
+  /// CLI reads its MCP config once, and counts its launches in `<fake>.launches`.
+  private func configuredServersSession() throws -> (AgentSession, URL) {
+    let fake = folder.appending(path: "claude")
+    let script = """
+      #!/bin/sh
+      echo x >> "$0.launches"
+      servers=$(cat "$0.servers")
+      while read -r line; do
+        printf '%s\\n' "$line" >> "$0.stdin"
+        case "$line" in
+          *'"mcp_status"'*)
+            id=${line#*\\"request_id\\":\\"}; id=${id%%\\"*}
+            printf '%s\\n' "{\\"type\\":\\"control_response\\",\\"response\\":{\\"subtype\\":\\"success\\",\\"request_id\\":\\"$id\\",\\"response\\":{\\"mcpServers\\":$servers}}}"
+            ;;
+        esac
+      done
+
+      """
+    try Data(script.utf8).write(to: fake)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+    let session = AgentSession(folder: folder)
+    session.executableOverride = fake
+    session.accounts = { [] }
+    session.makeTransport = { AgentProcess($0) }
+    return (session, fake)
+  }
+
+  private func configure(_ fake: URL, servers names: [String]) throws {
+    let list = names.map { #"{"name":"\#($0)","status":"connected"}"# }.joined(separator: ",")
+    try Data("[\(list)]".utf8).write(to: URL(filePath: fake.path + ".servers"))
+  }
+
+  /// A server added to the config after the process started is listed once the session is
+  /// resumed in a new process; Refresh alone asks the old one, which never lists it.
+  @Test func reloadingConnectorsListsAServerAddedSince() async throws {
+    let (session, fake) = try configuredServersSession()
+    defer { session.stop() }
+    try configure(fake, servers: ["cadence"])
+    #expect(session.reloadConnectorsRefusal != nil)
+    #expect(await session.reloadConnectors() == false)
+    await session.spawn()
+    await session.servers.read()
+    #expect(session.servers.list?.map(\.name) == ["cadence"])
+    try configure(fake, servers: ["cadence", "bobine-dev"])
+    await session.servers.read()
+    #expect(session.servers.list?.map(\.name) == ["cadence"])
+    #expect(session.reloadConnectorsRefusal == nil)
+    #expect(await session.reloadConnectors())
+    await session.servers.read()
+    #expect(session.servers.list?.map(\.name) == ["bobine-dev", "cadence"])
+    let launches = try String(contentsOfFile: fake.path + ".launches", encoding: .utf8)
+    #expect(launches.split(separator: "\n").count == 2)
+  }
+
   /// The wait ends with the process, not with the timeout.
   @Test func aProcessEndEndsTheWait() async throws {
     let (session, fake) = try askedSession(answers: false, exits: true)

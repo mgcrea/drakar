@@ -17,6 +17,7 @@ from this file, which is the curated summary. `### Internal` sections are left o
 - **App Lock on the phone.** Off by default: Face ID or your passcode when Drakar opens, and when it comes back after 5 minutes.
 - **Next Session Needing You goes across projects, on ⌘J.** ⌘J (was ⇧⌥⌘↓), and a new toolbar button that counts the sessions waiting on you in every project window, go to the next session that wants you wherever it is: a permission prompt or a question in another project comes before an unread session here, and that project's window comes forward. Session › After Replying (also in the sidebar's sort menu) replaces Next After Replying: stay on the session, go to the next one in this window, or the next one in any project.
 - **Previous and next project.** Window › Show Previous Project (⌃⌘←) and Show Next Project (⌃⌘→) bring the other project windows forward in turn, in their tab and window order.
+- **Reload Connectors.** An MCP server you add while a session is open now connects without quitting Drakar. The Connectors tab's new reload button, or Session › Reload Connectors, resumes the session in a new process, which reads your MCP config again. It's available between turns, for a Claude Code session on this Mac. Approvals you gave for that session only don't carry over, just as after End Session.
 
 ### Changed
 

@@ -2161,6 +2161,43 @@ final class AgentSession {
     return true
   }
 
+  /// Why Reload Connectors can't run now; nil when it can. A process reads its MCP config
+  /// once, as it starts, so a server added since is only connected by a new process: this
+  /// one ends and the session resumes in another, as End Session then a prompt would.
+  /// Never mid-turn or while it waits on the person, which the end would cut off; never
+  /// under Remote Control, which it would end; never on a runner, whose start resumes
+  /// nothing (remote sessions spec §4).
+  var reloadConnectorsRefusal: String? {
+    if agent != .claude || isOnRunner || readsOnly {
+      return String(localized: "Only a Claude Code session on this Mac reloads its connectors.")
+    }
+    guard phase == .ready, process != nil, !isReconnecting else {
+      return String(localized: "The session's process isn't running.")
+    }
+    if isAtWork || !transcript.queuedPrompts.isEmpty {
+      return String(localized: "Wait for the turn to end.")
+    }
+    if remoteControl != .off {
+      return String(localized: "Turn Remote Control off first.")
+    }
+    return nil
+  }
+
+  /// Ends the process and resumes the session in a new one, which reads the MCP config
+  /// again: what Reload Connectors does. Approvals given for this session only go with the
+  /// process, as End Session leaves them. True once the new process is starting.
+  @discardableResult func reloadConnectors() async -> Bool {
+    guard reloadConnectorsRefusal == nil else { return false }
+    guard await stopAndWait() else {
+      transcript.addNotice(
+        String(localized: "The process didn't end. Connectors weren't reloaded."))
+      return false
+    }
+    transcript.addNotice(String(localized: "Reloading connectors: resuming in a new process."))
+    await spawn()
+    return phase == .starting || phase == .ready
+  }
+
   /// The session's files moved to another account (`SessionMover`): its next start resumes
   /// `target` there, and the window's stored project names the new file. For a session
   /// with no process; `SessionMoves` stops an idle one first.

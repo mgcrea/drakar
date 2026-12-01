@@ -306,6 +306,11 @@ private struct SelectedSessionCommands: View {
     // Claude Code's alone: the other agents have no rules to list.
     Button("Permission Rules…") { project?.permissionRulesSession = project?.selected }
       .disabled(project?.selected?.session.agent != .claude)
+    // A process reads its MCP config as it starts: one added since needs a new process.
+    Button("Reload Connectors") {
+      if let session = project?.selected?.session { Task { await session.reloadConnectors() } }
+    }
+    .disabled(project?.selected?.session.reloadConnectorsRefusal != nil)
     Button("Run Skill in Subfolders…") { project?.fanOutRequest = FanOutRequest() }
       .disabled(project?.offersFanOut != true)
     Button("Rename Session…") {

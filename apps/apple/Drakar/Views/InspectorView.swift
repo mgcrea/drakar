@@ -319,6 +319,7 @@ private struct ServersPane: View {
   /// Whether the inspector's column is on screen: hidden, the process is asked nothing.
   let isShown: Bool
   @State private var filter = ""
+  @State private var isReloading = false
 
   private var capabilities: Capabilities { project.capabilities }
   /// The selected session's servers while its process answers for them, else nil: a server
@@ -346,6 +347,11 @@ private struct ServersPane: View {
         identifier: "inspector.servers.filter"
       ) {
         if let all { CountLabel(count: all.count) }
+        if liveList != nil || isReloading, let session = project.selected?.session {
+          ReloadConnectorsButton(session: session, isReloading: $isReloading) {
+            capabilities.refresh()
+          }
+        }
         RefreshButton(
           reading: reading, problem: all == nil ? nil : reading.problem,
           identifier: "inspector.servers.refresh")
@@ -419,6 +425,44 @@ private struct ServersPane: View {
       // The header's spinner shows the probe, which asks for every server at once.
       isRunning: false, failure: nil,
       start: { capabilities.refresh() })
+  }
+}
+
+/// Ends the selected session's process and resumes it in a new one, which reads the MCP
+/// config again: a server added since the process started is only connected so. Refresh
+/// and Reconnect ask the running process, which knows only the servers it started with.
+private struct ReloadConnectorsButton: View {
+  let session: AgentSession
+  @Binding var isReloading: Bool
+  /// What a new session would connect changed too: the probe reads it again.
+  let reloaded: () -> Void
+
+  var body: some View {
+    if isReloading {
+      ProgressView().controlSize(.small)
+    } else {
+      let refusal = session.reloadConnectorsRefusal
+      Button("Reload Connectors", systemImage: "arrow.triangle.2.circlepath") {
+        isReloading = true
+        Task {
+          await session.reloadConnectors()
+          isReloading = false
+          reloaded()
+        }
+      }
+      .labelStyle(.iconOnly)
+      .buttonStyle(.borderless)
+      .foregroundStyle(.secondary)
+      .disabled(refusal != nil)
+      .help(
+        refusal
+          ?? String(
+            localized:
+              "Resume this session in a new process, which connects servers added since it started"
+          )
+      )
+      .accessibilityIdentifier("inspector.servers.reload")
+    }
   }
 }
 
