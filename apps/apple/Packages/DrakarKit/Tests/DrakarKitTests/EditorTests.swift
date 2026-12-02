@@ -92,6 +92,20 @@ struct TextFileTests {
     #expect(TextFile.read(URL(filePath: "/tmp")) == .failure(.isDirectory))
   }
 
+  /// A long video is a binary file, opened in its own app, not one too large to edit.
+  @Test func aLargeBinaryFileIsBinary() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let size = TextFile.maximumSize + 1
+    let video = folder.appending(path: "clip.mp4")
+    try Data([0x00, 0x00, 0x00, 0x20] + [UInt8](repeating: 0x41, count: size - 4)).write(to: video)
+    #expect(TextFile.read(video) == .failure(.binary))
+    let log = folder.appending(path: "big.log")
+    try Data(repeating: 0x41, count: size).write(to: log)
+    #expect(TextFile.read(log) == .failure(.tooLarge(bytes: size)))
+  }
+
   /// The agent edits files under an open editor all the time; only a real conflict asks.
   @Test func reconcilesWithTheDisk() {
     let saved = "a\n"
