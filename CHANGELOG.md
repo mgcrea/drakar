@@ -4,9 +4,26 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.9.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.10.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
+
+## [1.10.0] - 2026-12-02
+
+**Diffs in a tab.** A file in the Changes pane opens its diff in a tab, the whole file with what changed in place. You can fork a conversation while its turn is still running, and sort a window's tabs by name.
+
+### Added
+
+- **A changed file's diff in a tab.** Click a file in the Changes pane to see the whole file in a tab, its removed and added lines in place, on the side of the section you clicked it in: Staged, Working Tree, Untracked or Merge Conflict. The tab keeps up as the file changes. Click a line's number to open the file at that line, or Open File to open it at the first change. Open File in the row's menu opens the file itself, as a click used to.
+- **Sort Tabs by Name.** In a tab's context menu, it sorts the window's tabs once, as Finder sorts names ("task 2" before "task 10"), untitled tabs last. A title the agent picks later moves nothing.
+
+### Changed
+
+- **Fork conversation from here works during a turn.** Right-click the running turn's prompt, or an earlier one, to fork without waiting for the turn to end; the fork keeps only the finished turns. A message sent during the turn, and the code rewinds, stay disabled until it ends.
+
+### Fixed
+
+- **A link to a PDF opens it.** A file link to a PDF, an image or another file that isn't text opens in its own app. It used to fail, with no word at all when no file was open in the editor; a file that can't open now says so there too.
 
 ## [1.9.0] - 2026-12-01
 

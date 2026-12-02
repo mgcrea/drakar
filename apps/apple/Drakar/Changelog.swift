@@ -212,7 +212,53 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_9_0, v1_8_0, v1_7_0, v1_6_0, v1_5_0]
+  static let releases: [Release] = [v1_10_0, v1_9_0, v1_8_0, v1_7_0, v1_6_0]
+
+  // swift-format-ignore
+  private static let v1_10_0: Release = Release(
+    version: "1.10.0",
+    date: "2026-12-02",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "A changed file's diff in a tab.",
+            body: [
+              "Click a file in the Changes pane to see the whole file in a tab, its removed and added lines in place, on the side of the section you clicked it in: Staged, Working Tree, Untracked or Merge Conflict. The tab keeps up as the file changes. Click a line's number to open the file at that line, or Open File to open it at the first change. Open File in the row's menu opens the file itself, as a click used to.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "Sort Tabs by Name.",
+            body: [
+              "In a tab's context menu, it sorts the window's tabs once, as Finder sorts names (\"task 2\" before \"task 10\"), untitled tabs last. A title the agent picks later moves nothing.",
+            ]),
+        ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 2,
+            headline: "Fork conversation from here works during a turn.",
+            body: [
+              "Right-click the running turn's prompt, or an earlier one, to fork without waiting for the turn to end; the fork keeps only the finished turns. A message sent during the turn, and the code rewinds, stay disabled until it ends.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 3,
+            headline: "A link to a PDF opens it.",
+            body: [
+              "A file link to a PDF, an image or another file that isn't text opens in its own app. It used to fail, with no word at all when no file was open in the editor; a file that can't open now says so there too.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_9_0: Release = Release(
@@ -737,94 +783,6 @@ nonisolated enum Changelog {
             headline: "The usage toolbar item",
             body: [
               "is no longer cropped.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  private static let v1_5_0: Release = Release(
-    version: "1.5.0",
-    date: "2026-11-27",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Antigravity and Grok Build agents.",
-            body: [
-              "Run Antigravity (`agy` over ACP) and Grok Build (`grok agent stdio`) sessions alongside Claude Code and Codex, with model selection, reasoning effort, permissions, session history, and MCP server support.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Toolbar agent switcher and live provider limits.",
-            body: [
-              "Click the toolbar's account button to switch a folder's agent between Claude Code accounts, Codex, Grok Build, and Antigravity, with live 5h/7d usage meters for Codex, Antigravity model pools, and Grok allowances.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "Settings › Models.",
-            body: [
-              "Configure executables, accounts, default models, effort, and permission modes per provider in one pane.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "Git pane in the project sidebar.",
-            body: [
-              "A collapsible Git section above Files lists modified, staged, and untracked files on the current branch and opens any file on click.",
-            ]),
-          Entry(
-            ordinal: 4,
-            headline: "Trailing `+` button on the tab strip.",
-            body: [
-              "Start a new session right beside the last tab, Option-click for the alternate agent, or right-click to pick any provider.",
-            ]),
-          Entry(
-            ordinal: 5,
-            headline: "Open window sessions in the sidebar.",
-            body: [
-              "The project sidebar's This Window section mirrors the window's open tabs across every agent.",
-            ]),
-          Entry(
-            ordinal: 6,
-            headline: "Start idle sessions from the footer.",
-            body: [
-              "Click `Not started` in the session status bar to launch or restart an idle session.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 7,
-            headline: "⌘T opens a new session.",
-            body: [
-              "New Session moves to ⌘T (replacing ⌘N), while File › New Project Tab moves to ⇧⌘T.",
-            ]),
-          Entry(
-            ordinal: 8,
-            headline: "Agent-specific working indicators.",
-            body: [
-              "The working spinner's animation, colour, and rotating verbs adapt to Claude Code, Codex, Antigravity, and Grok.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 9,
-            headline: "Shift-Return in the composer.",
-            body: [
-              "⇧↩ inserts a newline instead of submitting the prompt.",
-            ]),
-          Entry(
-            ordinal: 10,
-            headline: "Single-verb working indicators.",
-            body: [
-              "Indicators with a single verb no longer repeat a random pick while rotating.",
             ]),
         ]),
     ])
