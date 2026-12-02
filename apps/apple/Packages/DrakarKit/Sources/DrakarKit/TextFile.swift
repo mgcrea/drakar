@@ -22,15 +22,40 @@ public enum TextFile {
     else { return .failure(.notFound) }
     if isDirectory.boolValue { return .failure(.isDirectory) }
     let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-    guard size <= maximumSize else { return .failure(.tooLarge(bytes: size)) }
+    // A video or a disk image is binary before it is large: its own app opens it, rather
+    // than the editor refusing it for its size.
+    guard size <= maximumSize else {
+      return .failure(isBinary(head(of: url)) ? .binary : .tooLarge(bytes: size))
+    }
     guard let data = try? Data(contentsOf: url) else { return .failure(.notFound) }
     return decode(data)
   }
 
   public static func decode(_ data: Data) -> Result<String, Failure> {
-    if data.prefix(8192).contains(0) { return .failure(.binary) }
+    if isBinary(data) { return .failure(.binary) }
     guard let text = String(data: data, encoding: .utf8) else { return .failure(.notUTF8) }
     return .success(text)
+  }
+
+  /// The name of the volume `path` lies on when that volume is not mounted: a link into a
+  /// network share or an external disk that is not connected, which is missing for a reason
+  /// the person can fix.
+  public static func disconnectedVolume(of path: String, volumes: String = "/Volumes") -> String? {
+    let prefix = volumes.hasSuffix("/") ? volumes : volumes + "/"
+    guard path.hasPrefix(prefix),
+      let name = path.dropFirst(prefix.count).split(separator: "/").first.map(String.init),
+      !FileManager.default.fileExists(atPath: prefix + name)
+    else { return nil }
+    return name
+  }
+
+  /// A NUL byte in the first 8 KB.
+  private static func isBinary(_ data: Data) -> Bool { data.prefix(8192).contains(0) }
+
+  private static func head(of url: URL) -> Data {
+    guard let handle = try? FileHandle(forReadingFrom: url) else { return Data() }
+    defer { try? handle.close() }
+    return (try? handle.read(upToCount: 8192)) ?? Data()
   }
 
   /// What an open document should do now that its file reads `disk`.

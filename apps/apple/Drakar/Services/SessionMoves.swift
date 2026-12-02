@@ -40,30 +40,32 @@ enum SessionMoves {
       isBusy: session.status.isRunning || session.status.isWaitingOnPerson)
   }
 
-  /// The sessions not on `target`: those listed, and the windows' own, whose transcript can
-  /// be newer than the list. One per id, the window's when both have it. Only Claude Code's:
-  /// a Codex session's files are under its Codex home, never a Claude account.
+  /// The open sessions not on `target`, one per id. Only Claude Code's: a Codex session's
+  /// files are under its Codex home, never a Claude account. The folder's history stays
+  /// where it is: a closed session moves from its row's menu, when someone wants it back.
   static func candidates(
-    summaries: [SessionSummary], held: [(target: ResumeTarget, title: String)],
-    notOn target: ClaudeAccount
+    held: [(target: ResumeTarget, title: String)], notOn target: ClaudeAccount
   ) -> [Candidate] {
-    var byID: [String: Candidate] = [:]
-    var order: [String] = []
-    for summary in summaries
-    where summary.agentKind.features.moves && summary.account.key != target.key {
-      if byID[summary.sessionID] == nil { order.append(summary.sessionID) }
-      byID[summary.sessionID] = Candidate(
-        sessionID: summary.sessionID, title: summary.displayTitle, transcript: summary.file,
-        account: summary.account, cwd: summary.cwd)
-    }
-    for (resume, title) in held
-    where resume.agentKind == .claude && resume.account.key != target.key {
-      if byID[resume.sessionID] == nil { order.append(resume.sessionID) }
-      byID[resume.sessionID] = Candidate(
+    var seen: Set<String> = []
+    return held.compactMap { resume, title in
+      guard resume.agentKind == .claude, resume.account.key != target.key,
+        seen.insert(resume.sessionID).inserted
+      else { return nil }
+      return Candidate(
         sessionID: resume.sessionID, title: title, transcript: resume.transcriptFile,
         account: resume.account, cwd: resume.cwd, agent: resume.agent)
     }
-    return order.compactMap { byID[$0] }
+  }
+
+  /// Whether moving is the answer Return gives: when an account the sessions are on is out
+  /// of its plan, which is why anyone switches mid-work. Otherwise Not Now is.
+  static func prefersMoving(_ usages: [AccountUsage?], now: Date) -> Bool {
+    usages.contains { usage in
+      [usage?.fiveHour, usage?.sevenDay].contains { window in
+        guard let window = window?.current(at: now) else { return false }
+        return window.isRejected || window.percent >= 100
+      }
+    }
   }
 
   /// A held session busy in its window stays. One a process has open stays too, even when a
@@ -200,40 +202,67 @@ extension SessionMoves {
       ?? String(localized: "another app")
   }
 
-  /// After the picker moved `folder` from `source` to `target`: offer to take its sessions
-  /// along. Asks nothing when there is nothing to move.
-  static func offer(folder: URL, from source: ClaudeAccount, to target: ClaudeAccount) {
-    let path = ProjectPath.normalize(folder)
-    // A runner's window at the same path holds none of this Mac's sessions.
-    let held = OpenSessions.shared.projects.values
-      .filter { $0.runner == nil && ProjectPath.normalize($0.folder) == path }
+  /// After the picker switched to `target`: offer to take the open sessions along, those in
+  /// `folder`'s windows, or in every window when `folder` is nil. Asks nothing when there is
+  /// nothing to move.
+  static func offer(in folder: URL?, to target: ClaudeAccount) {
+    let path = folder.map(ProjectPath.normalize)
+    // A runner's window holds none of this Mac's sessions.
+    let items = OpenSessions.shared.projects.values
+      .filter { $0.runner == nil && (path == nil || ProjectPath.normalize($0.folder) == path) }
       .flatMap(\.held)
-      .compactMap { item in item.session.savedTarget.map { (target: $0, title: item.displayTitle) }
-      }
     let all = candidates(
-      summaries: SessionMonitor.shared.summaries(under: path), held: held, notOn: target)
+      held: items.compactMap { item in
+        item.session.savedTarget.map { (target: $0, title: item.displayTitle) }
+      },
+      notOn: target)
+    let sessions = Dictionary(
+      items.compactMap { item in item.sessionID.map { ($0, item.session) } },
+      uniquingKeysWith: { first, _ in first })
     let live = SessionMonitor.shared.liveIDs
-    // As `classify` judges them: open in another process, held by a window or not.
+    // As `classify` will judge them: open in another app, or busy in their window.
     let elsewhere = all.filter { live.contains($0.sessionID) }
-    let movable = all.count - elsewhere.count
+    let busy = all.filter {
+      !live.contains($0.sessionID) && sessions[$0.sessionID].map(held)?.isBusy == true
+    }
+    let movable = all.count - elsewhere.count - busy.count
     guard movable > 0 else { return }
     let store = AccountStore.shared
-    let from = store.profile(for: source).name
     let to = store.profile(for: target).name
+    let sources = Set(all.map(\.account.key))
+    let from = sources.count == 1 ? all.first.map { store.profile(for: $0.account).name } : nil
     let alert = NSAlert()
     alert.messageText =
+      switch (movable, from) {
+      case (1, let from?): String(localized: "Move the open session from \(from) to \(to)?")
+      case (1, nil): String(localized: "Move the open session to \(to)?")
+      case (_, let from?):
+        String(localized: "Move the \(movable) open sessions from \(from) to \(to)?")
+      case (_, nil): String(localized: "Move the \(movable) open sessions to \(to)?")
+      }
+    var notes = [
       movable == 1
-      ? String(localized: "Move this folder's session from \(from) to \(to) too?")
-      : String(localized: "Move this folder's \(movable) sessions from \(from) to \(to) too?")
+        ? String(localized: "It continues on \(to). Closed sessions stay where they are.")
+        : String(localized: "They continue on \(to). Closed sessions stay where they are.")
+    ]
     if !elsewhere.isEmpty {
       let hosts = Set(elsewhere.map(hostName(of:))).sorted().joined(separator: ", ")
-      alert.informativeText = String(
-        localized: "\(elsewhere.count) running in \(hosts) will stay on \(from).")
+      notes.append(String(localized: "\(elsewhere.count) running in \(hosts) will stay."))
     }
-    alert.addButton(
+    if !busy.isEmpty {
+      notes.append(String(localized: "\(busy.count) with a turn running will stay."))
+    }
+    alert.informativeText = notes.joined(separator: " ")
+    let move = alert.addButton(
       withTitle: movable == 1
         ? String(localized: "Move Session") : String(localized: "Move \(movable) Sessions"))
-    alert.addButton(withTitle: String(localized: "Not Now"))
+    let notNow = alert.addButton(withTitle: String(localized: "Not Now"))
+    let usages = sources.compactMap { key in all.first { $0.account.key == key } }
+      .map { store.usage(for: $0.account) }
+    if !prefersMoving(usages, now: .now) {
+      move.keyEquivalent = ""
+      notNow.keyEquivalent = "\r"
+    }
     guard alert.runModal() == .alertFirstButtonReturn else { return }
     Task {
       let reports = await runInApp(all, to: target)

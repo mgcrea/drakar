@@ -13,41 +13,54 @@ struct SessionMovesTests {
   private let b = ClaudeAccount(
     directory: URL(filePath: "/u/.claude-b/", directoryHint: .isDirectory), isDefault: false)
 
-  private func summary(_ id: String, on account: ClaudeAccount, title: String? = nil)
-    -> SessionSummary
+  private func held(_ id: String, on account: ClaudeAccount, title: String = "T")
+    -> (target: ResumeTarget, title: String)
   {
-    var summary = SessionSummary(
-      sessionID: id, account: account,
-      file: account.directory.appending(path: "projects/-p/\(id).jsonl"), modified: .now, size: 1)
-    summary.title = title
-    summary.cwd = "/p"
-    return summary
+    (
+      target: ResumeTarget(
+        sessionID: id, cwd: "/p",
+        file: account.directory.appending(path: "projects/-p/\(id).jsonl")
+          .path(percentEncoded: false),
+        accountDirectory: account.key, accountIsDefault: false),
+      title: title
+    )
   }
 
-  @Test func onlySessionsOnAnotherAccount() {
+  /// Only the open sessions count, never the folder's history: those not already on the target.
+  @Test func onlyOpenSessionsOnAnotherAccount() {
     let candidates = SessionMoves.candidates(
-      summaries: [summary("s1", on: a), summary("s2", on: b)], held: [], notOn: b)
+      held: [held("s1", on: a), held("s2", on: b)], notOn: b)
     #expect(candidates.map(\.sessionID) == ["s1"])
   }
 
-  /// A held row's transcript can be newer than the list; it counts once, as the window has it.
-  @Test func oneCandidatePerSessionTheWindowsWins() {
-    let target = ResumeTarget(
-      sessionID: "s1", cwd: "/p", file: "/u/.claude-a/projects/-p/s1.jsonl",
-      accountDirectory: a.key, accountIsDefault: false)
+  /// Two windows holding one session move it once.
+  @Test func oneCandidatePerSession() {
     let candidates = SessionMoves.candidates(
-      summaries: [summary("s1", on: a, title: "Listed")],
       held: [
-        (target: target, title: "Held"),
-        (
-          target: ResumeTarget(
-            sessionID: "s3", cwd: "/p", file: "/u/.claude-a/projects/-p/s3.jsonl",
-            accountDirectory: a.key, accountIsDefault: false), title: "New"
-        ),
+        held("s1", on: a, title: "First"), held("s1", on: a, title: "Again"), held("s3", on: a),
       ],
       notOn: b)
-    #expect(candidates.map(\.sessionID).sorted() == ["s1", "s3"])
-    #expect(candidates.first { $0.sessionID == "s1" }?.title == "Held")
+    #expect(candidates.map(\.sessionID) == ["s1", "s3"])
+    #expect(candidates.first?.title == "First")
+  }
+
+  /// Return moves only when an account the sessions are on is out of its plan.
+  @Test func movingIsTheDefaultOnlyAtTheLimit() {
+    let now = Date.now
+    let later = now.addingTimeInterval(3600)
+    func usage(_ percent: Int, rejected: Bool = false, resets: Date? = nil) -> AccountUsage {
+      AccountUsage(
+        fiveHour: UsageWindow(percent: percent, resetsAt: resets ?? later, isRejected: rejected),
+        sevenDay: UsageWindow(percent: 10, resetsAt: later), readAt: now, source: .live)
+    }
+    #expect(!SessionMoves.prefersMoving([usage(40)], now: now))
+    #expect(!SessionMoves.prefersMoving([nil], now: now))
+    #expect(SessionMoves.prefersMoving([usage(100)], now: now))
+    #expect(SessionMoves.prefersMoving([usage(40), usage(60, rejected: true)], now: now))
+    // A window past its reset is empty again.
+    #expect(
+      !SessionMoves.prefersMoving(
+        [usage(100, resets: now.addingTimeInterval(-1))], now: now))
   }
 
   /// A Codex session's account is its Codex home, never a Claude account: it is not moved.
@@ -59,7 +72,7 @@ struct SessionMovesTests {
       sessionID: "s1", cwd: "/p", file: "/u/.claude-a/projects/-p/s1.jsonl",
       accountDirectory: a.key, accountIsDefault: false, agent: .claude)
     let candidates = SessionMoves.candidates(
-      summaries: [], held: [(target: codex, title: "Codex"), (target: claude, title: "Claude")],
+      held: [(target: codex, title: "Codex"), (target: claude, title: "Claude")],
       notOn: b)
     #expect(candidates.map(\.sessionID) == ["s1"])
     #expect(candidates.first?.agent == .claude)
