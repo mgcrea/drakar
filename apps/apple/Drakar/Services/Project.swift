@@ -1857,6 +1857,34 @@ final class Project {
     sessions.insert(item, at: min(max(index, 0), sessions.count))
   }
 
+  /// The tabs as Sort Tabs by Name leaves them: by title as Finder sorts names ("task 2"
+  /// before "task 10", case and accents aside), the untitled ones last, tabs of one title in
+  /// their order. Sorted once: a title the agent picks later moves nothing.
+  var tabsSortedByName: [ProjectSession] {
+    sessions.enumerated().sorted { lhs, rhs in
+      switch (lhs.element.knownTitle, rhs.element.knownTitle) {
+      case (let l?, let r?):
+        let order = l.localizedStandardCompare(r)
+        return order == .orderedSame ? lhs.offset < rhs.offset : order == .orderedAscending
+      case (.some, nil): return true
+      case (nil, .some): return false
+      case (nil, nil): return lhs.offset < rhs.offset
+      }
+    }.map(\.element)
+  }
+
+  /// Whether Sort Tabs by Name would move any tab.
+  var canSortTabsByName: Bool {
+    sessions.count > 1 && tabsSortedByName.map(\.id) != sessions.map(\.id)
+  }
+
+  /// Sort Tabs by Name: the tabs reordered once, as dragging them would. The tab shown stays
+  /// shown.
+  func sortTabsByName() {
+    guard canSortTabsByName else { return }
+    sessions = tabsSortedByName
+  }
+
   /// The tab shown once `item`'s closes: the one right of it, else the one left, else none.
   func neighbour(of item: ProjectSession) -> ProjectSession? {
     guard let index = sessions.firstIndex(where: { $0.id == item.id }) else { return nil }

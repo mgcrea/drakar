@@ -211,6 +211,46 @@ struct TabOrderTests {
     #expect(project.selectedID == c.id)
   }
 
+  /// Sort Tabs by Name: Finder's order, numbers by value and case aside, untitled tabs last
+  /// and tabs of one title in their order; the shown tab stays shown.
+  @Test func sortTabsByNameOrdersAsFinderWithUntitledLast() throws {
+    let project = try project()
+    let untitled1 = project.newSession()
+    let task10 = project.newSession()
+    let beta = project.newSession()
+    let untitled2 = project.newSession()
+    let task2 = project.newSession()
+    let alpha = project.newSession()
+    let alphaAgain = project.newSession()
+    for (item, name) in [
+      (task10, "task 10"), (beta, "Beta"), (task2, "task 2"), (alpha, "alpha"),
+      (alphaAgain, "Alpha"),
+    ] {
+      #expect(item.session.rename(to: name))
+    }
+    project.select(beta)
+    #expect(project.canSortTabsByName)
+    project.sortTabsByName()
+    #expect(
+      project.tabs.map(\.id) == [
+        alpha.id, alphaAgain.id, beta.id, task2.id, task10.id, untitled1.id, untitled2.id,
+      ])
+    #expect(project.selectedID == beta.id)
+    #expect(!project.canSortTabsByName)
+  }
+
+  @Test func sortTabsByNameIsOfferedOnlyWhenItWouldMoveATab() throws {
+    let project = try project()
+    let a = project.newSession()
+    #expect(a.session.rename(to: "a"))
+    #expect(!project.canSortTabsByName)
+    let b = project.newSession()
+    #expect(b.session.rename(to: "b"))
+    #expect(!project.canSortTabsByName)
+    project.moveTab(b.id, to: 0)
+    #expect(project.canSortTabsByName)
+  }
+
   /// The shown tab among those removed: the nearest left standing right of it is shown,
   /// else the nearest left of it.
   @Test func closingTheMarkedShowsTheNearestTabLeftStanding() throws {

@@ -37,6 +37,11 @@ struct SessionMenu: View {
       .disabled(project.tabs.count < 2)
     Button("Close Tabs to the Right") { project.closeToTheRight(of: item) }
       .disabled(project.tabs.last?.id == item.id)
+    Divider()
+    // Not greyed when already sorted: reading every tab's title here would redraw every
+    // tab as any title changes.
+    Button("Sort Tabs by Name") { project.sortTabsByName() }
+      .disabled(project.tabs.count < 2)
     let accountCandidate = SessionMoves.candidate(for: item)
     let accountTargets = accountCandidate.map { SessionMoves.destinations(from: $0.account) } ?? []
     let offersProvider = project.offersProviderMove(for: item)
