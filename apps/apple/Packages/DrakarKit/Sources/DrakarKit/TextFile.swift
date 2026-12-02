@@ -37,6 +37,18 @@ public enum TextFile {
     return .success(text)
   }
 
+  /// The name of the volume `path` lies on when that volume is not mounted: a link into a
+  /// network share or an external disk that is not connected, which is missing for a reason
+  /// the person can fix.
+  public static func disconnectedVolume(of path: String, volumes: String = "/Volumes") -> String? {
+    let prefix = volumes.hasSuffix("/") ? volumes : volumes + "/"
+    guard path.hasPrefix(prefix),
+      let name = path.dropFirst(prefix.count).split(separator: "/").first.map(String.init),
+      !FileManager.default.fileExists(atPath: prefix + name)
+    else { return nil }
+    return name
+  }
+
   /// A NUL byte in the first 8 KB.
   private static func isBinary(_ data: Data) -> Bool { data.prefix(8192).contains(0) }
 

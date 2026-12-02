@@ -148,6 +148,13 @@ final class Workspace {
         // A PDF, an image, an archive: no text view shows it, its own app does.
         openExternally(URL(filePath: path))
         return nil
+      case .failure(.notFound) where TextFile.disconnectedVolume(of: path) != nil:
+        let volume = TextFile.disconnectedVolume(of: path) ?? ""
+        problem = String(
+          localized:
+            "\(url.lastPathComponent) is on \(volume), which is not connected. Connect \(volume) in the Finder, then try again."
+        )
+        return nil
       case .failure(let failure):
         problem = Self.describe(failure, name: url.lastPathComponent)
         return nil

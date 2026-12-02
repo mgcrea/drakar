@@ -92,6 +92,20 @@ struct TextFileTests {
     #expect(TextFile.read(URL(filePath: "/tmp")) == .failure(.isDirectory))
   }
 
+  /// A link into a share that is not mounted says which share, not just that the file is gone.
+  @Test func namesTheDisconnectedVolume() throws {
+    let volumes = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      .path(percentEncoded: false)
+    try FileManager.default.createDirectory(
+      atPath: volumes + "/Mounted", withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: volumes) }
+    #expect(
+      TextFile.disconnectedVolume(of: volumes + "/Shared_Drive/UniFi/clip.mp4", volumes: volumes)
+        == "Shared_Drive")
+    #expect(TextFile.disconnectedVolume(of: volumes + "/Mounted/gone.txt", volumes: volumes) == nil)
+    #expect(TextFile.disconnectedVolume(of: "/Users/someone/gone.txt", volumes: volumes) == nil)
+  }
+
   /// A long video is a binary file, opened in its own app, not one too large to edit.
   @Test func aLargeBinaryFileIsBinary() throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
