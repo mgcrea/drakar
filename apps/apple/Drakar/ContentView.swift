@@ -749,6 +749,51 @@ private struct WindowLevel: NSViewRepresentable {
     ordered.first { drakarWindows.contains($0) }
   }
 
+  /// `windows` as Sort Project Tabs by Name leaves them: by `name` as Finder sorts names
+  /// ("app 2" before "app 10", case and accents aside), the nameless ones (Home) last,
+  /// windows of one name in their order.
+  static func sortedByName(_ windows: [NSWindow], name: (NSWindow) -> String?) -> [NSWindow] {
+    windows.enumerated().map { (offset: $0.offset, window: $0.element, name: name($0.element)) }
+      .sorted { lhs, rhs in
+        switch (lhs.name, rhs.name) {
+        case (let l?, let r?):
+          let order = l.localizedStandardCompare(r)
+          return order == .orderedSame ? lhs.offset < rhs.offset : order == .orderedAscending
+        case (.some, nil): return true
+        case (nil, .some): return false
+        case (nil, nil): return lhs.offset < rhs.offset
+        }
+      }.map(\.window)
+  }
+
+  /// The tab group of `window` with more than one tab, nil otherwise.
+  static func tabGroup(of window: NSWindow?) -> NSWindowTabGroup? {
+    guard let group = window?.tabGroup, group.windows.count > 1 else { return nil }
+    return group
+  }
+
+  /// Window › Sort Project Tabs by Name: `window`'s tab group reordered once, by project
+  /// folder name, Home tabs last. The tab shown stays shown.
+  static func sortTabsByName(of window: NSWindow?) {
+    guard let group = tabGroup(of: window) else { return }
+    let names = Dictionary(
+      OpenSessions.shared.projects.values.compactMap { project in
+        project.workspace.window.map { (ObjectIdentifier($0), project.folder.lastPathComponent) }
+      }, uniquingKeysWith: { first, _ in first })
+    let sorted = sortedByName(group.windows) { names[ObjectIdentifier($0)] }
+    guard sorted != group.windows else { return }
+    let shown = group.selectedWindow
+    // `insertWindow` on a window already in the group moves its tab (removing it first
+    // throws), and may select another tab on the way.
+    for (index, member) in sorted.enumerated() where group.windows.firstIndex(of: member) != index {
+      group.insertWindow(member, at: index)
+    }
+    if let shown {
+      group.selectedWindow = shown
+      shown.makeKeyAndOrderFront(nil)
+    }
+  }
+
   private static func join(_ window: NSWindow, to host: NSWindow) {
     if host.tabbedWindows?.contains(window) != true {
       // A tab group shows each tab at its own frame: a new window's default size would

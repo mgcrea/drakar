@@ -558,6 +558,10 @@ private struct ProjectWindowCommands: View {
     Button("Show Next Project") { next?.workspace.window?.makeKeyAndOrderFront(nil) }
       .keyboardShortcut(.rightArrow, modifiers: [.command, .control])
       .disabled(next == nil)
+    // macOS's own tab context menu takes no items: the Window menu is where its Merge All
+    // Windows and Move Tab to New Window live too. Never greyed: a window's tabs are not
+    // observable, so a body reading them would grey it stale; with one tab it does nothing.
+    Button("Sort Project Tabs by Name") { WindowTabs.sortTabsByName(of: NSApp.keyWindow) }
     Divider()
   }
 }
