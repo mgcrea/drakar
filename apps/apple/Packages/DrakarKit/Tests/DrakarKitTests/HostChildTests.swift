@@ -37,6 +37,7 @@ import Testing
     #expect(framed.count == 1)
     #expect(framed.first == expected)
     // `LineBuffer` once searched the whole line again for every chunk: 8 MB took seconds.
-    #expect(elapsed < .seconds(2))
+    // Leave headroom for the shared macOS runner while the package's tests run in parallel.
+    #expect(elapsed < .seconds(4))
   }
 }

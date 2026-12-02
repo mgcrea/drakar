@@ -4,9 +4,25 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.10.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.11.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
+
+## [1.11.0] - 2026-12-02
+
+**Continue after a usage limit.** When Claude Code hits a usage limit, Drakar shows when it resets and can send your next message when the session can continue. You can also switch Claude accounts across all projects from the toolbar.
+
+### Added
+
+- **Continue When It Resets.** A usage limit appears in the transcript with a countdown when Claude Code supplies a reset time. Choose Continue When It Resets to send the composer's message a minute after the reset, or send “continue” if the composer is empty. You can cancel and get your draft back.
+- **Switch Claude accounts across projects.** The toolbar account picker can switch every project at once and offers to move eligible open Claude sessions to the selected account.
+- **Sort Project Tabs by Name.** The Window menu sorts the current window's project tabs in Finder order, with Home tabs last.
+
+### Fixed
+
+- **Large media files open in their own apps.** File links to videos and other binary files over 8 MB open in the associated app.
+- **File links name a disconnected drive or share.** If the file's volume is disconnected, Drakar tells you which volume to reconnect.
+- **Timeline hover labels keep the timestamp visible.** The timestamp stays inside the label when a prompt wraps onto two lines.
 
 ## [1.10.0] - 2026-12-02
 

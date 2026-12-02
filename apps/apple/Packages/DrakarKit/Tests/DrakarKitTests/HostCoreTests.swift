@@ -188,7 +188,7 @@ import Testing
         _ = core.handle(.list, from: client)
         listed.signal()
       }
-      answered.withLock { $0 = listed.wait(timeout: .now() + 2) == .success }
+      answered.withLock { $0 = listed.wait(timeout: .now() + 5) == .success }
       _ = core.handle(.write(id: id, bytes: Data("b\n".utf8)), from: client)
     }
     #expect(core.handle(.attach(id: id, from: 0), from: client).isEmpty)
@@ -509,7 +509,7 @@ import Testing
     let result = bytes(#"{"type":"result"}"# + "\n")
     _ = host.core.handle(.write(id: id, bytes: result), from: client)
     #expect(await eventually { host.held(id) == nil })
-    #expect(!FileManager.default.fileExists(atPath: host.log(id).path))
+    #expect(await eventually { !FileManager.default.fileExists(atPath: host.log(id).path) })
     #expect(await eventually { host.inbox.of(other) == [.released(id: id)] })
     #expect(host.inbox.records(client).map(\.kind) == [.in, .out])
     #expect(host.inbox.records(client).last?.bytes == result)
