@@ -55,6 +55,25 @@ struct AccountChoiceTests {
     #expect(choosing { ClaudeChoice.account(forNewSessionIn: project) }?.name == "picked")
   }
 
+  /// Picking for every project clears the folders' own picks, so Settings decides for all.
+  @Test func aPickEverywhereOverridesEveryFolder() {
+    defer { cleanUp() }
+    let other = root.appending(path: "other", directoryHint: .isDirectory)
+    let settingsAccount = ClaudeChoice.account(at: settings.path(percentEncoded: false))
+    let shell = ClaudeChoice.account(at: picked.path(percentEncoded: false))
+    choosing {
+      pickPicked(for: project)
+      pickPicked(for: other)
+      ClaudeChoice.pickEverywhere(settingsAccount, shell: shell)
+    }
+    #expect(choosing { ClaudeChoice.account(forNewSessionIn: project) }?.name == "settings")
+    #expect(choosing { ClaudeChoice.account(forNewSessionIn: other) }?.name == "settings")
+    #expect(choosing { ClaudeChoice.pickedAccount(for: project) } == nil)
+    // The shell's account is stored as no pick: new sessions follow the shell again.
+    choosing { ClaudeChoice.pickEverywhere(shell, shell: shell) }
+    #expect(choosing { ClaudeChoice.account(forNewSessionIn: project) } == nil)
+  }
+
   @Test func aFolderNeverPickedFollowsSettings() {
     defer { cleanUp() }
     setSettingsAccount()

@@ -14,6 +14,11 @@ extension AccountStore {
     ClaudeChoice.pick(account, for: folder)
   }
 
+  /// `account` for every folder's new sessions, through Settings.
+  func pickEverywhere(_ account: ClaudeAccount) {
+    ClaudeChoice.pickEverywhere(account, shell: shellAccount)
+  }
+
   /// `agent` as `folder`'s pick, unless the folder already runs on it.
   func pick(_ agent: AgentKind, for folder: URL) {
     guard agent != ClaudeChoice.agent(forNewSessionIn: folder) else { return }
@@ -222,6 +227,7 @@ private struct AccountPicker: View {
   @State private var codexPath: String?
   @State private var grokPath: String?
   @State private var agyPath: String?
+  @AppStorage(PreferenceKey.accountPickEverywhere) private var everywhere = true
 
   private var store: AccountStore { .shared }
 
@@ -247,14 +253,20 @@ private struct AccountPicker: View {
         Button {
           let previousAccount = store.windowAccount(for: folder)
           let wasClaude = activeAgent == .claude
+          let everywhere = everywhere
           store.pick(.claude, for: folder)
-          store.pick(account, for: folder)
+          if everywhere {
+            store.pickEverywhere(account)
+          } else {
+            store.pick(account, for: folder)
+          }
           onPickAgent?(.claude)
           dismiss()
-          if wasClaude, account.key != previousAccount.key {
+          // Everywhere, other windows' sessions may be on another account than this one's.
+          if everywhere || (wasClaude && account.key != previousAccount.key) {
             // After the popover is gone: a modal over an open popover is lost behind it.
             DispatchQueue.main.async {
-              SessionMoves.offer(folder: folder, from: previousAccount, to: account)
+              SessionMoves.offer(in: everywhere ? nil : folder, to: account)
             }
           }
         } label: {
@@ -285,12 +297,19 @@ private struct AccountPicker: View {
         }
       }
       Divider()
-      Text(
-        "New sessions in this folder use the checked agent and account. Existing sessions keep theirs."
-      )
-      .font(.caption)
-      .foregroundStyle(.secondary)
-      .fixedSize(horizontal: false, vertical: true)
+      VStack(alignment: .leading, spacing: 6) {
+        Toggle("Use the Account for All Projects", isOn: $everywhere)
+          .toggleStyle(.checkbox)
+          .accessibilityIdentifier("account.everywhere")
+        Text(
+          everywhere
+            ? "An account picked above starts new sessions in every project, and this folder uses the checked agent. Open sessions can move with it."
+            : "New sessions in this folder use the checked agent and account. Open sessions can move with it."
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+      }
       .padding(10)
     }
   }

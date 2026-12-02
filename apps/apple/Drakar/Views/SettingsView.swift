@@ -126,6 +126,8 @@ enum PreferenceKey {
   /// Folder path → account directory, as a JSON object: the account a folder's new sessions
   /// start under. A string so a view can observe it with `@AppStorage`.
   static let accountForFolder = "drakar.accountForFolder"
+  /// Whether an account picked in a window's toolbar becomes every project's. On by default.
+  static let accountPickEverywhere = "drakar.accountPickEverywhere"
   /// Folder path → agent raw value, as a JSON object: the agent a folder's new sessions start
   /// under. A string so a view can observe it with `@AppStorage`.
   static let agentForFolder = "drakar.agentForFolder"
@@ -246,6 +248,15 @@ enum ClaudeChoice {
     picks[folderKey(folder)] = account.directory.path(percentEncoded: false)
     let data = (try? JSONEncoder().encode(picks)) ?? Data("{}".utf8)
     defaults.set(String(decoding: data, as: UTF8.self), forKey: PreferenceKey.accountForFolder)
+  }
+
+  /// `account` for new sessions in every folder: Settings' account, and no folder's own pick
+  /// left to override it. `shell` is stored as no pick, so it keeps following the shell.
+  static func pickEverywhere(_ account: ClaudeAccount, shell: ClaudeAccount) {
+    defaults.set(
+      account.key == shell.key ? "" : account.directory.path(percentEncoded: false),
+      forKey: PreferenceKey.newSessionAccount)
+    defaults.removeObject(forKey: PreferenceKey.accountForFolder)
   }
 
   /// Sessions start with `--allow-dangerously-skip-permissions`, so the mode pill can offer

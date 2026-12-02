@@ -199,3 +199,9 @@ default-account session in that window shows its badge.
   transcript and resumes it with `--fork-session`); a later spec.
 - A probe process for accounts nobody is using; stale figures show their age instead.
 - Limits in the sessions launcher window, which has no project.
+
+## Addendum, 2026-12-02: one pick for every project
+
+The popover's "Use the Account for All Projects" checkbox (on by default, `drakar.accountPickEverywhere`) makes a picked account Settings' account for new sessions and clears every folder's pick, so one click switches all windows when an account runs out. Unchecked, a pick is the folder's own, as above. The agent pick stays per folder either way.
+
+The move offered afterwards counts only the sessions open in tabs (every window's when the pick was global, the folder's otherwise), never the folder's whole history; a closed session moves from its row's Move to menu. Return moves only when an account they are on is at its limit; otherwise it answers Not Now. A resumed session still runs where it was written.
