@@ -75,13 +75,16 @@ struct TimelineRail: View, Equatable {
       )
       .overlay(alignment: .topTrailing) {
         if let hovered, spans.indices.contains(hovered) {
+          // A width to wrap in, not `.fixedSize()`: that measures the headline as one
+          // unbounded line, so a headline wrapped to two lines pushed the detail out.
           TurnLabel(turn: timeline.turns[hovered])
-            .fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) {
               $0.size.height
             } action: {
               labelHeight = $0
             }
+            .frame(width: TurnLabel.maxWidth, alignment: .trailing)
             .offset(
               x: -(Self.width + 6),
               y: Self.labelTop(
@@ -214,6 +217,9 @@ struct TimelineRail: View, Equatable {
 private struct TurnLabel: View {
   let turn: TranscriptTimeline.Turn
 
+  /// The widest the label gets, padding included; a shorter one hugs its text.
+  static let maxWidth: CGFloat = 300
+
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
       if let agent = turn.earlierAgent {
@@ -225,7 +231,6 @@ private struct TurnLabel: View {
             ? String(localized: "Your message") : String(localized: "Before your first message"))
       )
       .lineLimit(2)
-      .frame(maxWidth: 280, alignment: .leading)
       if let detail {
         Text(detail).font(.caption).foregroundStyle(.secondary)
       }
