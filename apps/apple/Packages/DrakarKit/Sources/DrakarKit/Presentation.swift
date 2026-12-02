@@ -28,6 +28,9 @@ extension ToolKind {
       let done = String(localized: "\(TodoList.progress(todos)) done")
       guard let current = TodoList.current(todos) else { return done }
       return "\(done) · \(current.activeForm ?? current.content)"
+    case .mcp where AgyMCPCall.isCall(input):
+      // Antigravity's card is named by the tool: the server goes here, with what it acts on.
+      return AgyMCPCall.summary(input)
     default:
       return summary(input: input)
     }

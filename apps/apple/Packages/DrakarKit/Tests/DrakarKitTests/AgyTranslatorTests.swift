@@ -238,4 +238,26 @@ struct AgyTranslatorTests {
       Issue.record("Expected question tool call")
     }
   }
+
+  @Test func namesMCPCallByItsToolThroughBastionsWrapper() throws {
+    var translator = AgyTranslator()
+    var transcript = Transcript()
+    transcript.addPrompt("Ship it")
+
+    let updates = [
+      #"{"sessionUpdate":"tool_call","toolCallId":"m1","name":"call_mcp_tool","status":"in_progress","rawInput":{"ServerName":"asc","ToolName":"bastion_call_write_tool","Arguments":{"name":"delete_placement","arguments":{"confirm":true,"placementId":"p-42"}}}}"#,
+      #"{"sessionUpdate":"tool_call","toolCallId":"m2","name":"call_mcp_tool","status":"in_progress","rawInput":{"ServerName":"asc","ToolName":"bastion_search_tools","Arguments":{"query":"list builds"}}}"#,
+      #"{"sessionUpdate":"tool_call","toolCallId":"m3","name":"call_mcp_tool","status":"in_progress","rawInput":{"ServerName":"asc","ToolName":"list_apps","Arguments":{}}}"#,
+    ]
+    for raw in updates {
+      for event in translator.translate(update: try json(raw)) { transcript.apply(event) }
+    }
+    let calls = ["m1", "m2", "m3"].compactMap { id -> Transcript.ToolCall? in
+      if case .tool(let call) = transcript.entry(withID: id)?.kind { return call }
+      return nil
+    }
+    #expect(calls.map(\.name) == ["delete_placement", "bastion_search_tools", "list_apps"])
+    #expect(calls.map(\.summary) == ["asc · p-42", "asc · list builds", "asc"])
+    #expect(calls.first?.kind == .mcp(server: "asc", tool: "bastion_call_write_tool"))
+  }
 }

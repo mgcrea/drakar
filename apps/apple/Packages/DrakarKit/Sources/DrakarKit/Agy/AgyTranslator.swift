@@ -372,7 +372,9 @@ public struct AgyTranslator: Sendable {
     let firstLocation = locations.first?["path"]?.stringValue
     let content = json["content"]?.arrayValue ?? []
 
-    let name = displayName(for: rawName) ?? (rawName.isEmpty ? (fallback?.name ?? "Tool") : rawName)
+    let name =
+      (rawName == "call_mcp_tool" ? AgyMCPCall.tool(input) : nil)
+      ?? displayName(for: rawName) ?? (rawName.isEmpty ? (fallback?.name ?? "Tool") : rawName)
     let kind = Self.toolKind(
       rawName: rawName, acpKind: acpKind, title: title, input: input,
       firstLocation: firstLocation, content: content, fallback: fallback?.kind)
