@@ -83,9 +83,15 @@ struct DiffLinesView: View {
   }
 }
 
-/// One line of a diff: its marker, its text, and the tint of an added or removed line.
+/// One line of a diff: its marker, its text, and the tint of an added or removed line; in a
+/// changed file's tab, its numbers in the old and the new file first.
 struct DiffLineRow: View {
   let line: DiffLine
+  var numbers: DiffLineNumbers? = nil
+  /// Digits each number is given room for, so the columns line up down the file.
+  var numberWidth = 0
+  /// A click on the new number: the file opened at that line.
+  var openLine: ((Int) -> Void)? = nil
 
   var body: some View {
     switch line.kind {
@@ -97,6 +103,14 @@ struct DiffLineRow: View {
         .padding(.vertical, 2)
     case .context, .added, .removed:
       HStack(spacing: 0) {
+        if let numbers {
+          number(numbers.old)
+          number(numbers.new)
+            .onTapGesture {
+              if let line = numbers.new { openLine?(line) }
+            }
+            .help(numbers.new.map { String(localized: "Open the file at line \($0)") } ?? "")
+        }
         Text(Self.marker(line.kind))
           .frame(width: 18)
           .foregroundStyle(.secondary)
@@ -108,6 +122,13 @@ struct DiffLineRow: View {
       .padding(.trailing, 8)
       .background(Self.background(line.kind))
     }
+  }
+
+  private func number(_ value: Int?) -> some View {
+    Text(value.map(String.init) ?? "")
+      .foregroundStyle(.tertiary)
+      .frame(width: CGFloat(numberWidth) * 7.5 + 12, alignment: .trailing)
+      .accessibilityHidden(true)
   }
 
   private static func marker(_ kind: DiffLine.Kind) -> String {

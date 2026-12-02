@@ -96,23 +96,30 @@ struct ChangesPane: View {
       })
   }
 
+  /// A click opens the file's diff, on the side its section shows, as VS Code's Source
+  /// Control does; Open File in its menu opens the file itself.
   private func row(_ entry: GitStatus.Entry, in repository: GitStatus) -> some View {
     let change = entry.change
     let fileURL = repository.root.appending(path: change.path)
-    let isOpen = workspace.workspacePath(for: fileURL) == workspace.active?.path
+    let source = ChangesTab.Source(root: repository.root, change: change, group: entry.group)
+    let isOpen = workspace.activeTab?.changes?.source.isSame(as: source) == true
     return Button {
-      workspace.open(fileURL)
+      workspace.openChanges(source)
     } label: {
       GitChangeRow(entry: entry)
     }
     .buttonStyle(.plain)
-    .disabled(!change.canOpen)
+    .disabled(!change.hasDiff)
     .listRowBackground(
       isOpen
         ? RoundedRectangle(cornerRadius: 5).fill(.selection).padding(.horizontal, 8)
         : nil
     )
     .contextMenu {
+      if change.canOpen {
+        Button("Open File") { workspace.open(fileURL) }
+        Divider()
+      }
       if change.existsOnDisk {
         Button("Show in Finder") {
           NSWorkspace.shared.activateFileViewerSelecting([fileURL])

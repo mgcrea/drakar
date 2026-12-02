@@ -213,7 +213,19 @@ final class Workspace {
     choose(tab)
   }
 
-  /// A subagent's or a commit's tab chosen: it has no text view to take the keys, so ⌘W
+  /// Opens a changed file's diff in a tab, or brings its tab forward.
+  func openChanges(_ source: ChangesTab.Source) {
+    guard runner == nil else { return }
+    if let existing = tabs.first(where: { $0.changes?.source.isSame(as: source) == true }) {
+      choose(existing)
+      return
+    }
+    let tab = WorkspaceTab.changes(ChangesTab(source))
+    insertTab(tab)
+    choose(tab)
+  }
+
+  /// A subagent's, a commit's or a diff's tab chosen: it has no text view to take the keys, so ⌘W
   /// closes it as it would a file's.
   func choose(_ tab: WorkspaceTab) {
     activate(tab)
@@ -238,7 +250,7 @@ final class Workspace {
   func requestClose(_ tab: WorkspaceTab) {
     switch tab {
     case .file(let document): requestClose(document)
-    case .subagent, .commit: close(tab)
+    case .subagent, .commit, .changes: close(tab)
     }
   }
 
@@ -574,19 +586,25 @@ final class Workspace {
   }
 }
 
-/// One of the editor's tabs: a file, a subagent's conversation read from its own file, or a
-/// commit's changes.
+/// One of the editor's tabs: a file, a subagent's conversation read from its own file, a
+/// commit's changes, or a changed file's diff.
 enum WorkspaceTab: Identifiable {
   case file(EditorDocument)
   case subagent(SubagentTab)
   case commit(CommitTab)
+  case changes(ChangesTab)
 
   var id: UUID {
     switch self {
     case .file(let document): document.id
     case .subagent(let tab): tab.id
     case .commit(let tab): tab.id
+    case .changes(let tab): tab.id
     }
+  }
+
+  var changes: ChangesTab? {
+    if case .changes(let tab) = self { tab } else { nil }
   }
 
   var commit: CommitTab? {

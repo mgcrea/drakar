@@ -17,7 +17,9 @@ struct GitStatus {
 
     var id: String { (code == "??" ? "? " : "  ") + path }
     var existsOnDisk: Bool { code == "DU" || code == "UD" || !code.contains("D") }
-    var canOpen: Bool { !isSubmodule && !path.hasSuffix("/") && existsOnDisk }
+    var canOpen: Bool { hasDiff && existsOnDisk }
+    /// A file, deleted or not, rather than a submodule or a folder: its changes read as lines.
+    var hasDiff: Bool { !isSubmodule && !path.hasSuffix("/") }
 
     var isConflict: Bool { ["DD", "AU", "UD", "UA", "DU", "AA", "UU"].contains(code) }
 
