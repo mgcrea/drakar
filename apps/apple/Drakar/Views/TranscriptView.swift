@@ -301,6 +301,7 @@ struct TranscriptView: View {
         .environment(\.rewindAction, nil)
         .environment(\.taskControls, nil)
         .environment(\.askedQuestion, nil)
+        .environment(\.limitResume, nil)
         .id("\(key):\(entry.id)")
       }
     } else if part.isMissing {

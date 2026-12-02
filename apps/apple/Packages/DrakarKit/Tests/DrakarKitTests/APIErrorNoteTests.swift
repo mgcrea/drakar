@@ -47,6 +47,24 @@ struct APIErrorNoteTests {
     #expect(error.resetsAt == Date(timeIntervalSince1970: 1_796_450_400))
   }
 
+  /// A rejection whose reset passed before this line is an older limit's: the text wins.
+  @Test func aStaleRejectionGivesWayToTheText() throws {
+    var translator = ClaudeTranslator()
+    let written = Date(timeIntervalSince1970: 1_796_198_400)  // 2026-12-02 07:00 in Paris
+    _ = translator.translate(
+      try StreamMessage(
+        line: Data(
+          #"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour","resetsAt":1796000000}}"#
+            .utf8)), at: written)
+    let message = try StreamMessage(
+      line: Data(
+        #"{"type":"assistant","error":"rate_limit","message":{"id":"m","model":"<synthetic>","content":[{"type":"text","text":"You've hit your weekly limit · resets Dec 5 at 6am (Europe/Paris)"}]}}"#
+          .utf8))
+    let error = try #require(notes(translator.translate(message, at: written)).first?.apiError)
+    #expect(error.window == .sevenDay)
+    #expect(error.resetsAt == Date(timeIntervalSince1970: 1_796_446_800))
+  }
+
   /// Nothing structured: the CLI's own words say it.
   @Test func theTextGivesTheResetWhenNothingElseDoes() throws {
     var translator = ClaudeTranslator()

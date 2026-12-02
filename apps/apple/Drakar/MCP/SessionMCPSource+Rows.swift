@@ -45,9 +45,13 @@ extension SessionMCPSource {
   }
 
   /// The first line of the last text the agent wrote in the main conversation, not a
-  /// subagent's: what a row shows under its title.
+  /// subagent's: what a row shows under its title. A refusal after it (a usage limit) says
+  /// why the session stopped instead.
   static func lastLine(of transcript: Transcript) -> String? {
     for entry in transcript.entries.reversed() where entry.parentToolUseID == nil {
+      if case .failure(let text) = entry.kind, entry.apiError != nil {
+        return SessionRow.lastLine(of: text)
+      }
       if case .text(let text) = entry.kind, let line = SessionRow.lastLine(of: text) {
         return line
       }

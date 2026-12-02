@@ -34,7 +34,7 @@ struct SessionView: View {
     return LimitResume(
       entryID: entryID, held: item.heldResume,
       hold: { project.holdResume(item) },
-      cancel: { item.cancelHeldResume() })
+      cancel: { item.cancelHeldResume(restoring: true) })
   }
 
   var body: some View {

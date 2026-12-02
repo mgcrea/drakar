@@ -30,19 +30,20 @@ struct APIErrorCard: View {
       } icon: {
         Image(systemName: icon).foregroundStyle(tint)
       }
-      if let reset = error.resetsAt {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-          resetLine(reset, now: context.date)
-        }
-      }
       FindableText(error.text, key: "failure")
         .font(.caption)
         .foregroundStyle(.secondary)
         .textSelection(.enabled)
-      if let resume, resume.entryID == entryID, error.isLimit(at: .now),
-        error.resetsAt != nil
-      {
-        resumeControls(resume).padding(.top, 2)
+      if let reset = error.resetsAt {
+        // The offer goes with the reset it waits for, as the countdown does.
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+          VStack(alignment: .leading, spacing: 6) {
+            resetLine(reset, now: context.date)
+            if let resume, resume.entryID == entryID, error.isLimit(at: context.date) {
+              resumeControls(resume).padding(.top, 2)
+            }
+          }
+        }
       }
     }
     .font(.callout)

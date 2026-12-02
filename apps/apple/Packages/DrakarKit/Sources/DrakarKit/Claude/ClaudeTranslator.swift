@@ -130,7 +130,12 @@ public struct ClaudeTranslator: Sendable {
     // the same, and the transcript keeps the one.
     if var error = assistant.apiError, !error.text.isEmpty {
       if error.kind == .rateLimit {
-        if let rejection { error.fill(from: rejection) }
+        // A rejection whose reset has passed by this line is an older limit's.
+        if let rejection {
+          var older = APIErrorNote(kind: .rateLimit, text: "")
+          older.fill(from: rejection)
+          if older.resetsAt.map({ $0 > (time ?? .now) }) ?? true { error.fill(from: rejection) }
+        }
         error.fillFromText(at: time ?? .now)
       }
       events.append(

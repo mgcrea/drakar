@@ -349,12 +349,33 @@ final class ProjectSession: Identifiable {
 
   // MARK: - Usage limit
 
-  /// The usage limit the newest request was refused by, while it holds and no turn runs.
+  /// The usage limit the newest request was refused by, while it holds, its process runs
+  /// and no turn does. An ended session is ended, whatever its last request met.
   func usageLimit(at now: Date) -> APIErrorNote? {
-    guard !session.status.isRunning, let limit = session.status.usageLimit,
-      limit.isLimit(at: now)
+    _ = limitLifted
+    guard session.isProcessRunning, !session.status.isRunning,
+      let limit = session.status.usageLimit, limit.isLimit(at: now)
     else { return nil }
+    watchReset(of: limit)
     return limit
+  }
+
+  /// Bumped when a limit's reset passes: what reads `usageLimit` redraws then, with
+  /// nothing else changing.
+  private var limitLifted = 0
+  @ObservationIgnored private var watchedReset: Date?
+
+  private func watchReset(of limit: APIErrorNote) {
+    guard let reset = limit.resetsAt, reset != watchedReset else { return }
+    watchedReset = reset
+    Task { @MainActor [weak self] in
+      while Date.now < reset {
+        try? await Task.sleep(for: .seconds(min(max(reset.timeIntervalSinceNow, 1), 60)))
+      }
+      guard let self, self.watchedReset == reset else { return }
+      self.limitLifted += 1
+      Attention.shared.refresh()
+    }
   }
 
   var usageLimit: APIErrorNote? { usageLimit(at: .now) }
@@ -403,17 +424,26 @@ final class ProjectSession: Identifiable {
         try? await Task.sleep(for: .seconds(min(max(left, 1), 30)))
       }
       guard !Task.isCancelled, let self, self.heldResume == held else { return }
+      // A turn running or a session that cannot take it: the person's words go back to the
+      // composer rather than nowhere.
+      guard self.session.status.usageLimit != nil, self.session.canSend else {
+        return self.cancelHeldResume(restoring: true)
+      }
       self.heldResume = nil
       self.heldResumeTask = nil
-      guard self.session.status.usageLimit != nil, self.session.canSend else { return }
       self.session.send(held.text)
       sent()
     }
   }
 
-  func cancelHeldResume() {
+  /// `restoring` puts held text the person wrote back in the composer, before what they
+  /// have typed since.
+  func cancelHeldResume(restoring: Bool = false) {
     heldResumeTask?.cancel()
     heldResumeTask = nil
+    if restoring, let text = heldResume?.text, text != Self.resumeText {
+      draft = draft.isEmpty ? text : "\(text)\n\n\(draft)"
+    }
     heldResume = nil
   }
 }
@@ -2987,6 +3017,7 @@ final class Project {
   /// anew on a runner. A stop asked for reports no exit, so its slot in a batch is freed here.
   /// The one way a runner's session ends; every other stop lets it go (spec §4).
   func end(_ item: ProjectSession) {
+    item.cancelHeldResume(restoring: true)
     item.session.stop(ending: true)
     fanOutFinished(item)
   }
@@ -3142,6 +3173,7 @@ final class Project {
   /// `item`'s row out of the window once `stop` has let its session go. Shown, its
   /// `neighbour` is shown in its place.
   private func drop(_ item: ProjectSession, stopping stop: (AgentSession) -> Void) {
+    item.cancelHeldResume()
     // Only while waiting out its own stale relay: a `detach` sent on a live connection is never
     // answered `released` to this app, and a Bring Back after it is for this window to take.
     // Handed over, its owner is gone, and a Bring Back of it is this window's too.
@@ -3318,6 +3350,8 @@ final class Project {
     }
     session.onPromptSent = { [weak item] in
       item?.closesAfterTurn = false
+      // The person wrote themselves: nothing more goes on its own.
+      if item?.heldResume != nil { item?.cancelHeldResume() }
       Attention.shared.refresh()
     }
     session.onReplied = { [weak self, weak item] in

@@ -140,10 +140,15 @@ struct UsageLimitSessionTests {
     #expect(item.heldResume?.at == Date(timeIntervalSince1970: Self.reset + 60))
     #expect(item.draft.isEmpty)
     #expect(item.limitLine?.hasPrefix("Weekly limit · continues ") == true)
-    item.cancelHeldResume()
+    // Cancelled from the card, the words go back before what was typed since.
+    item.draft = "also this"
+    item.cancelHeldResume(restoring: true)
+    #expect(item.draft == "pick up where you left off\n\nalso this")
 
+    item.draft = ""
     project.holdResume(item)
     #expect(item.heldResume?.text == ProjectSession.resumeText)
-    item.cancelHeldResume()
+    item.cancelHeldResume(restoring: true)
+    #expect(item.draft.isEmpty)
   }
 }
