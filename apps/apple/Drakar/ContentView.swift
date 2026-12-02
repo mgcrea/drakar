@@ -120,6 +120,18 @@ struct ContentView: View {
       if project.runner == nil { project.capabilities.loadIfNeeded() }
     }
     .focusedSceneValue(\.inspectorShown, $inspectorShown)
+    // Here rather than on the editor, which is not in the window until a file is open: a
+    // file link that cannot open must say so with no tab open too.
+    .alert(
+      "Drakar could not do that",
+      isPresented: Binding(
+        get: { workspace.problem != nil }, set: { if !$0 { workspace.problem = nil } }),
+      presenting: workspace.problem
+    ) { _ in
+      Button("OK") {}
+    } message: { problem in
+      Text(problem)
+    }
     .onChange(of: project.inspectorRequest) { _, tab in
       if tab != nil { inspectorShown = true }
     }

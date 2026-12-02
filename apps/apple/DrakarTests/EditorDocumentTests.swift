@@ -114,17 +114,25 @@ struct EditorDocumentTests {
     #expect(document.lineCount == 4)
   }
 
-  @Test func opensOnceAndRefusesWhatIsNotText() throws {
+  @Test func opensOnceAndHandsWhatIsNotTextToItsApp() throws {
     let workspace = Workspace(folder: folder)
+    var external: [URL] = []
+    workspace.openExternally = { external.append($0) }
     let url = try file("a.txt", "one\n")
     let first = workspace.open(url)
     let again = workspace.open(url)
     #expect(first != nil && first === again)
     #expect(workspace.documents.count == 1)
-    let binary = folder.appending(path: "b.bin")
-    try Data([0x00, 0x01]).write(to: binary)
+    #expect(external.isEmpty)
+    // A PDF an agent links to: no tab, no alert, the file's own app.
+    let binary = folder.appending(path: "b.pdf")
+    try Data([0x25, 0x50, 0x44, 0x46, 0x00, 0x01]).write(to: binary)
     #expect(workspace.open(binary) == nil)
-    #expect(workspace.problem == "b.bin is not a text file.")
+    #expect(workspace.problem == nil)
+    #expect(workspace.documents.count == 1)
+    #expect(external.map(\.lastPathComponent) == ["b.pdf"])
+    #expect(workspace.open(folder.appending(path: "missing.txt")) == nil)
+    #expect(workspace.problem == "missing.txt does not exist.")
   }
 
   /// No watcher sees a file outside the folder (a plan under the account's `plans/`):

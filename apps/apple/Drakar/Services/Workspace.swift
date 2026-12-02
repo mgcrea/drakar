@@ -116,6 +116,9 @@ final class Workspace {
   /// delegate weakly.
   @ObservationIgnored var closeGuard: WindowCloseGuard?
 
+  /// Opens a file no text view shows (a PDF, an image) in its own app; a test's stub.
+  @ObservationIgnored var openExternally: (URL) -> Void = { NSWorkspace.shared.open($0) }
+
   /// A file Claude Code reads the project's skills, commands or servers from changed.
   @ObservationIgnored var onCapabilityFilesChanged: (() -> Void)?
   /// A file Codex reads the project's skills from changed.
@@ -141,6 +144,10 @@ final class Workspace {
       case .success(let text):
         document = EditorDocument(url: URL(filePath: path), text: text)
         insertTab(.file(document))
+      case .failure(.binary):
+        // A PDF, an image, an archive: no text view shows it, its own app does.
+        openExternally(URL(filePath: path))
+        return nil
       case .failure(let failure):
         problem = Self.describe(failure, name: url.lastPathComponent)
         return nil

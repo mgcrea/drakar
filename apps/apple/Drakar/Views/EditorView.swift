@@ -48,21 +48,10 @@ struct EditorView: View {
     } message: { _ in
       Text("Your changes will be lost if you don’t save them.")
     }
-    .alert(
-      "Drakar could not do that", isPresented: hasProblem, presenting: workspace.problem
-    ) { _ in
-      Button("OK") {}
-    } message: { problem in
-      Text(problem)
-    }
   }
 
   private var isClosing: Binding<Bool> {
     Binding(get: { workspace.closing != nil }, set: { if !$0 { workspace.closing = nil } })
-  }
-
-  private var hasProblem: Binding<Bool> {
-    Binding(get: { workspace.problem != nil }, set: { if !$0 { workspace.problem = nil } })
   }
 }
 
