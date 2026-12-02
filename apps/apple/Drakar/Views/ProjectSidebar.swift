@@ -577,7 +577,7 @@ struct OpenSessionRow: View {
 
   private var detail: String? {
     var parts: [String] = []
-    if let lead = item.wants ?? item.stopReason { parts.append(lead) }
+    if let lead = item.wants ?? item.limitLine ?? item.stopReason { parts.append(lead) }
     if let when = item.lastActivity {
       parts.append(when.formatted(.relative(presentation: .named)))
     }
@@ -695,6 +695,8 @@ enum RowState {
   /// No turn running, but a task the session started runs in the background: its report
   /// starts the next turn on its own.
   case background
+  /// No turn running: a usage limit refused its last request, until it resets.
+  case limited
 
   /// What a session that wants the person shows.
   init(_ urgency: Urgency) {
@@ -714,6 +716,8 @@ enum RowState {
       self.init(urgency)
     } else if session.status.isRunning {
       self = .working
+    } else if item.usageLimit != nil {
+      self = .limited
     } else if !session.status.backgroundWork.isEmpty {
       self = .background
     } else if item.hasStopped {
@@ -755,7 +759,7 @@ enum RowState {
     case .asked: 2
     case .offered: 3
     case .idle: 4
-    case .stopped: 5
+    case .stopped, .limited: 5
     case .working, .runningTool, .background: 6
     case .notStarted, .ended, .elsewhere: 7
     }
@@ -766,6 +770,7 @@ enum RowState {
     case .working: String(localized: "Working")
     case .runningTool: String(localized: "Probably running a tool")
     case .background: String(localized: "Waiting on a background task")
+    case .limited: String(localized: "Usage limit reached")
     case .waiting: String(localized: "Waiting for you")
     case .choosing: String(localized: "Asks you to choose")
     case .asked: String(localized: "Asked you")
@@ -784,6 +789,7 @@ enum RowState {
     case .runningTool: .orange
     case .waiting, .choosing, .asked: .blue
     case .stopped: .red
+    case .limited: .orange
     case .offered, .idle, .notStarted, .ended, .elsewhere: .secondary
     }
   }
@@ -797,7 +803,7 @@ struct StateDot: View {
 
   var body: some View {
     Group {
-      if state == .asked || state == .offered || state == .background {
+      if state == .asked || state == .offered || state == .background || state == .limited {
         Circle().strokeBorder(state.tint, lineWidth: 1.5)
       } else {
         Circle().fill(state.tint)

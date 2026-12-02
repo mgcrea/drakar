@@ -150,6 +150,11 @@ final class Attention: NSObject, UNUserNotificationCenterDelegate {
 
   func turnEnded(_ item: ProjectSession, in project: Project) {
     refresh()
+    // A usage limit is no ask, but says when the session can go on rather than "Finished".
+    if let line = item.limitLine {
+      guard AttentionChoice.notifiesTurnEnds, !inView(item, in: project) else { return }
+      return post(title: item.displayTitle, body: line, item: item, wantsAnswer: false)
+    }
     let choice = item.closingAsk == nil && item.urgency == .choice ? item.wants : nil
     guard !inView(item, in: project),
       let notice = Self.turnEndNotice(
@@ -193,6 +198,14 @@ final class Attention: NSObject, UNUserNotificationCenterDelegate {
   ) -> (body: String, wantsAnswer: Bool)? {
     if let body = ask?.text ?? choice, let level, levelNotifies(level) { return (body, true) }
     return notifiesTurnEnds ? (String(localized: "Finished its turn."), false) : nil
+  }
+
+  /// A prompt held until a usage limit lifted went: said unless the session is in front.
+  func resumed(_ item: ProjectSession, in project: Project) {
+    guard !inView(item, in: project) else { return }
+    post(
+      title: item.displayTitle, body: String(localized: "The limit reset: continuing."),
+      item: item, wantsAnswer: false)
   }
 
   /// A session this window ran was taken up by another process, and the window gave it

@@ -42,7 +42,7 @@ final class Fleet {
       return switch state {
       case .waiting, .choosing, .asked, .offered: counts ? .needsYou : .sleeping
       case .working, .runningTool, .background: .working
-      case .idle: .sleeping
+      case .idle, .limited: .sleeping
       case .elsewhere: of(row)
       case .notStarted, .stopped, .ended: nil
       }

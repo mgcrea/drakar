@@ -193,6 +193,9 @@ public struct AssistantMessage: Sendable, Equatable {
   /// `end_turn` on a message that ended the turn, `tool_use` on one that calls a tool.
   /// Transcript files repeat it on every block line; the live stream may leave it null.
   public var stopReason: String?
+  /// On a turn the CLI wrote because the API refused the request (a usage limit, a lost
+  /// sign-in): what refused it. Its text is the error's, not the model's.
+  public var apiError: APIErrorNote?
 
   init?(_ json: JSONValue) {
     guard let message = json["message"], let id = message["id"]?.stringValue else { return nil }
@@ -202,6 +205,11 @@ public struct AssistantMessage: Sendable, Equatable {
     parentToolUseID = json["parent_tool_use_id"]?.stringValue
     usage = TokenUsage(message["usage"])
     stopReason = message["stop_reason"]?.stringValue
+    let text = content.compactMap { block -> String? in
+      if case .text(let text) = block { return text }
+      return nil
+    }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    apiError = APIErrorNote(line: json, text: text)
   }
 }
 

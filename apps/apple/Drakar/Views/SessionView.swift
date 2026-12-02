@@ -28,6 +28,15 @@ struct SessionView: View {
     return session.effectiveAccount ?? AccountStore.shared.windowAccount(for: project.folder)
   }
 
+  /// A session that can take a prompt offers to send one once its usage limit lifts.
+  private var limitResume: LimitResume? {
+    guard !session.isReadOnly, let entryID = session.status.usageLimitEntryID else { return nil }
+    return LimitResume(
+      entryID: entryID, held: item.heldResume,
+      hold: { project.holdResume(item) },
+      cancel: { item.cancelHeldResume() })
+  }
+
   var body: some View {
     LiveTranscript(
       session: session, earlier: item.earlier, anchor: $item.scrollAnchor,
@@ -44,6 +53,7 @@ struct SessionView: View {
     .onPreferenceChange(TimelineInset.self) { timelineInset = $0 }
     .environment(\.askedQuestion, askedQuestion)
     .environment(\.taskControls, session.tasks)
+    .environment(\.limitResume, limitResume)
     .environment(\.rewindOffer, rewindOffer)
     .environment(\.rewindAction, rewindAction)
     // The card takes the keys when its question arrives or the session is shown, asked from

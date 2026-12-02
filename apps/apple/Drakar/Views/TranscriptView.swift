@@ -673,17 +673,21 @@ struct EntryView: View, Equatable {
         .font(.callout)
         .foregroundStyle(.secondary)
       case .failure(let text):
-        Label {
-          FindableText(text, key: "failure")
-        } icon: {
-          Image(systemName: "exclamationmark.triangle")
+        if let error = entry.apiError {
+          APIErrorCard(entryID: entry.id, error: error)
+        } else {
+          Label {
+            FindableText(text, key: "failure")
+          } icon: {
+            Image(systemName: "exclamationmark.triangle")
+          }
+          .font(.callout)
+          .foregroundStyle(.red)
+          .textSelection(.enabled)
+          .padding(.trailing, 30)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .copyOnHover(text)
         }
-        .font(.callout)
-        .foregroundStyle(.red)
-        .textSelection(.enabled)
-        .padding(.trailing, 30)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .copyOnHover(text)
       }
     }
     .padding(.leading, entry.parentToolUseID == nil ? 0 : 20)

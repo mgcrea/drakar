@@ -26,6 +26,9 @@ public struct Transcript: Sendable, Equatable {
     /// line's own time in a history. Nil where a history says none (Antigravity's, a line
     /// without a timestamp), never guessed.
     public var at: Date?
+    /// On a failure the API answered with (a usage limit, a lost sign-in): what refused the
+    /// request, which its card draws rather than the bare text.
+    public var apiError: APIErrorNote?
 
     /// On a prompt, its first line with text: what a glance at it needs.
     public var headline: String? {
@@ -150,6 +153,11 @@ public struct Transcript: Sendable, Equatable {
   /// The effort the newest reply ran at, from a transcript file; nil when it names none (a
   /// model without effort, such as Haiku).
   public internal(set) var historyEffort: String?
+  /// The usage limit the main thread's newest request was refused by, until a reply comes.
+  /// One whose reset has passed may still be here: `APIErrorNote.isLimit(at:)` says.
+  public private(set) var usageLimit: APIErrorNote?
+  /// The note `usageLimit` came with.
+  public private(set) var usageLimitEntryID: String?
   /// The newest main-thread request's tokens: the session's context. Subagents' are theirs.
   public private(set) var contextUsage: TokenUsage?
   /// `message.model` of that request.
@@ -324,10 +332,15 @@ public struct Transcript: Sendable, Equatable {
     entries[index].kind = .notice(replacement)
   }
 
-  private mutating func addNote(_ kind: Kind, parent: String? = nil) {
+  private mutating func addNote(
+    _ kind: Kind, parent: String? = nil, apiError: APIErrorNote? = nil, at time: Date? = nil
+  ) {
     revision += 1
     noticeCount += 1
-    upsert(Entry(id: "notice#\(noticeCount)", kind: kind, parentToolUseID: parent))
+    var entry = Entry(id: "notice#\(noticeCount)", kind: kind, parentToolUseID: parent)
+    entry.apiError = apiError
+    if apiError != nil { entry.at = time.flatMap(date) }
+    upsert(entry)
   }
 
   /// After a history is read: a note that the prompt cache has likely gone cold, so the next
@@ -506,7 +519,13 @@ public struct Transcript: Sendable, Equatable {
         earlierClosingTexts.append(closing)
         earlierClosingTexts = Array(earlierClosingTexts.suffix(Self.maxEarlierClosingTexts))
       }
-      addNote(note.isFailure ? .failure(note.text) : .notice(note.text), parent: note.parent)
+      addNote(
+        note.isFailure ? .failure(note.text) : .notice(note.text), parent: note.parent,
+        apiError: note.apiError, at: time)
+      if note.parent == nil, let error = note.apiError, error.kind == .rateLimit {
+        usageLimit = error
+        usageLimitEntryID = "notice#\(noticeCount)"
+      }
     case .permissionRequested(let pending):
       pauses += 1
       pendingPermissions.append(pending)
@@ -519,6 +538,9 @@ public struct Transcript: Sendable, Equatable {
     case .requestSent(let at):
       requestAt = at
     case .usage(let sample):
+      // A reply came: whatever limit refused the request before has lifted.
+      usageLimit = nil
+      usageLimitEntryID = nil
       contextUsage = sample.usage
       contextModelID = sample.model ?? contextModelID
       if let window = sample.window { contextWindow = window }
@@ -641,7 +663,7 @@ public struct Transcript: Sendable, Equatable {
     for entry in entries.reversed() where entry.parentToolUseID == nil {
       switch entry.kind {
       case .thinking: continue
-      case .text(let text): return text.contains(failure)
+      case .text(let text), .failure(let text): return text.contains(failure)
       default: return false
       }
     }

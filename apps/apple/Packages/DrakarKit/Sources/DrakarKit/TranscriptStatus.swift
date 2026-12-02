@@ -51,6 +51,10 @@ extension Transcript {
     /// subagent whose report starts a turn of its own once it ends. A subagent's own stay
     /// inside its card.
     public var backgroundWork: [AgentMap.Task] = []
+    /// The usage limit the newest request was refused by, until a reply comes.
+    public var usageLimit: APIErrorNote?
+    /// The note it came with, whose card offers to wait for it.
+    public var usageLimitEntryID: String?
 
     public init() {}
 
@@ -120,6 +124,8 @@ extension Transcript {
     status.agents = agentSummary
     status.startedSessions = startedSessions
     status.backgroundWork = backgroundWork
+    status.usageLimit = usageLimit
+    status.usageLimitEntryID = usageLimitEntryID
     return status
   }
 }

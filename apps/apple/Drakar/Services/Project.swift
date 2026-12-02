@@ -346,6 +346,76 @@ final class ProjectSession: Identifiable {
     case .idle, .starting, .ready: false
     }
   }
+
+  // MARK: - Usage limit
+
+  /// The usage limit the newest request was refused by, while it holds and no turn runs.
+  func usageLimit(at now: Date) -> APIErrorNote? {
+    guard !session.status.isRunning, let limit = session.status.usageLimit,
+      limit.isLimit(at: now)
+    else { return nil }
+    return limit
+  }
+
+  var usageLimit: APIErrorNote? { usageLimit(at: .now) }
+
+  /// For the row's second line: `Weekly limit · resets Fri 06:00`.
+  var limitLine: String? {
+    guard let limit = usageLimit else { return nil }
+    if let held = heldResume {
+      return String(localized: "\(limit.shortTitle) · continues \(Self.moment(held.at))")
+    }
+    guard let reset = limit.resetsAt else { return limit.shortTitle }
+    return String(localized: "\(limit.shortTitle) · resets \(Self.moment(reset))")
+  }
+
+  /// `13:10` today, `Fri 06:00` on another day.
+  static func moment(_ date: Date) -> String {
+    Calendar.current.isDateInToday(date)
+      ? date.formatted(date: .omitted, time: .shortened)
+      : date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+  }
+
+  /// A prompt held until a usage limit lifts: "Continue when it resets".
+  struct HeldResume: Equatable {
+    var text: String
+    /// When it goes: a minute after the reset, which the API counts by its own clock.
+    var at: Date
+  }
+
+  private(set) var heldResume: HeldResume?
+  @ObservationIgnored private var heldResumeTask: Task<Void, Never>?
+
+  /// What a held resume sends when the composer is empty.
+  static let resumeText = "continue"
+
+  /// Holds `text` until a minute after `reset`, then sends it, unless the session moved on
+  /// meanwhile: a reply came, a turn runs, or it can no longer take a prompt. `sent` is
+  /// told it went. Not kept across launches.
+  func holdResume(_ text: String, until reset: Date, sent: @escaping @MainActor () -> Void) {
+    cancelHeldResume()
+    let held = HeldResume(text: text, at: reset.addingTimeInterval(60))
+    heldResume = held
+    heldResumeTask = Task { @MainActor [weak self] in
+      // Short sleeps, so that a Mac asleep through the reset sends soon after it wakes.
+      while !Task.isCancelled, Date.now < held.at {
+        let left = held.at.timeIntervalSinceNow
+        try? await Task.sleep(for: .seconds(min(max(left, 1), 30)))
+      }
+      guard !Task.isCancelled, let self, self.heldResume == held else { return }
+      self.heldResume = nil
+      self.heldResumeTask = nil
+      guard self.session.status.usageLimit != nil, self.session.canSend else { return }
+      self.session.send(held.text)
+      sent()
+    }
+  }
+
+  func cancelHeldResume() {
+    heldResumeTask?.cancel()
+    heldResumeTask = nil
+    heldResume = nil
+  }
 }
 
 /// The pane of a project window the keys go to, stored by name. No case is to be added: an
@@ -3200,6 +3270,19 @@ final class Project {
     if item.id != selectedID { item.isUnread = true }
     noteActivity(item)
     Attention.shared.turnEnded(item, in: self)
+  }
+
+  /// "Continue when it resets": holds the composer's text, or `continue` when it is empty,
+  /// until the usage limit `item` hit lifts, then sends it and says so.
+  func holdResume(_ item: ProjectSession) {
+    guard let reset = item.usageLimit?.resetsAt else { return }
+    let draft = item.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    let text = draft.isEmpty ? ProjectSession.resumeText : draft
+    if !draft.isEmpty { item.draft = "" }
+    item.holdResume(text, until: reset) { [weak self, weak item] in
+      guard let self, let item else { return }
+      Attention.shared.resumed(item, in: self)
+    }
   }
 
   func make(_ session: AgentSession) -> ProjectSession {

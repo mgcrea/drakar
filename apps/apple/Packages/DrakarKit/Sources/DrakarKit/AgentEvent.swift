@@ -108,14 +108,19 @@ public enum AgentEvent: Sendable, Equatable {
     /// A background task's report, which starts a turn the person did not: what the turn
     /// before it asked still waits for them.
     public var isBackgroundTask: Bool
+    /// On a failure the API answered with: what refused the request, and for a usage
+    /// limit, when it lifts.
+    public var apiError: APIErrorNote?
 
     public init(
-      text: String, isFailure: Bool = false, parent: String? = nil, isBackgroundTask: Bool = false
+      text: String, isFailure: Bool = false, parent: String? = nil, isBackgroundTask: Bool = false,
+      apiError: APIErrorNote? = nil
     ) {
       self.text = text
       self.isFailure = isFailure
       self.parent = parent
       self.isBackgroundTask = isBackgroundTask
+      self.apiError = apiError
     }
   }
 

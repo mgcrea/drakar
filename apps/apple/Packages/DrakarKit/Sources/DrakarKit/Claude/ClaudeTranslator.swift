@@ -21,6 +21,9 @@ public struct ClaudeTranslator: Sendable {
   private var toolAtPosition: [String: String] = [:]
   /// `task_updated` names only the task; this finds its call.
   private var agentCallByTask: [String: String] = [:]
+  /// The newest `rate_limit_event` that refused a request, until one allows again: what a
+  /// limit's turn on the stream, which may not carry its reset, takes it from.
+  private var rejection: JSONValue?
 
   /// Whether `history(_:)` keeps `isSidechain` lines: a subagent's own transcript is all
   /// sidechain, a session's keeps its subagents' lines out.
@@ -63,6 +66,12 @@ public struct ClaudeTranslator: Sendable {
       }
     case .system(.backgroundTasks(let tasks)):
       events.append(.backgroundTasks(tasks))
+    case .rateLimit(let info):
+      switch info["status"]?.stringValue {
+      case "rejected": rejection = info
+      case "allowed": rejection = nil
+      default: break
+      }
     case .assistant(let assistant):
       events += translate(assistant, at: time)
     case .streamEvent(let event, let parent):
@@ -97,7 +106,7 @@ public struct ClaudeTranslator: Sendable {
             durationMS: result.durationMS)))
     case .promptSuggestion(let text):
       events.append(.promptSuggested(text))
-    case .system, .controlResponse, .rateLimit, .unknown:
+    case .system, .controlResponse, .unknown:
       break
     }
     return events
@@ -116,6 +125,20 @@ public struct ClaudeTranslator: Sendable {
     }
     if assistant.parentToolUseID == nil, assistant.stopReason == "end_turn" {
       events.append(.turnOutcome(.completed))
+    }
+    // The API refused the request: a note of why, not a reply. The `result` after it says
+    // the same, and the transcript keeps the one.
+    if var error = assistant.apiError, !error.text.isEmpty {
+      if error.kind == .rateLimit {
+        if let rejection { error.fill(from: rejection) }
+        error.fillFromText(at: time ?? .now)
+      }
+      events.append(
+        .note(
+          .init(
+            text: error.text, isFailure: true, parent: assistant.parentToolUseID, apiError: error)))
+      blockCount[assistant.messageID, default: 0] += assistant.content.count
+      return events
     }
     let index = blockCount[assistant.messageID, default: 0]
     for (offset, block) in assistant.content.enumerated() {
