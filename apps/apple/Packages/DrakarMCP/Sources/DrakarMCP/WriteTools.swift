@@ -37,6 +37,12 @@ extension Tools {
     + "then ask nothing; Grok Build and Antigravity still ask before running a command. "
     + "Left out, it may edit files and asks as the agent's mode says. Not on the runner."
 
+  /// `drakar_start_session`'s `agent`, naming the product behind each value.
+  private static let agentHelp =
+    "The CLI that runs it: claude (Claude Code), codex (Codex), agy (Antigravity) or grok "
+    + "(Grok Build); left out, the one Drakar's Settings pick. A runner session is always "
+    + "Claude Code."
+
   /// `drakar_start_session`'s `mode`.
   private static let modeHelp =
     "The permission mode to start in, as the composer's mode picker sets it; left out, the "
@@ -70,8 +76,7 @@ extension Tools {
           "agent": [
             "type": "string",
             "enum": .array(Agent.allCases.map { .string($0.rawValue) }),
-            "description":
-              "The CLI that runs it; left out, the one Drakar's Settings pick. A runner session is always Claude Code.",
+            "description": .string(agentHelp),
           ],
           "model": [
             "type": "string", "description": "The model to run; left out, the agent's default.",
