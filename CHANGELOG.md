@@ -4,9 +4,22 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.11.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.12.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
+
+## [1.12.0] - 2026-12-03
+
+**See what Codex does.** Drakar shows Codex searches, tool calls, image views and work with other agents in the transcript. You can also read the plan Codex proposes.
+
+### Added
+
+- **More Codex activity in the transcript.** Web searches, dynamic tool calls, image views and calls to other agents appear as cards. Proposed plans appear as text.
+- **Screenshot gallery on the website.** Browse seven screenshots of Drakar, including review, session moves and the Changes pane.
+
+### Fixed
+
+- **MCP cards identify the tool.** Calls from Antigravity, Grok Build and Codex show the tool name, server and first argument. Drakar reads through Bastion's wrapper to show the underlying tool.
 
 ## [1.11.0] - 2026-12-02
 

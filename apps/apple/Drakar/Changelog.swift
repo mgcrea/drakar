@@ -212,7 +212,42 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_11_0, v1_10_0, v1_9_0, v1_8_0, v1_7_0]
+  static let releases: [Release] = [v1_12_0, v1_11_0, v1_10_0, v1_9_0, v1_8_0]
+
+  // swift-format-ignore
+  private static let v1_12_0: Release = Release(
+    version: "1.12.0",
+    date: "2026-12-03",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "More Codex activity in the transcript.",
+            body: [
+              "Web searches, dynamic tool calls, image views and calls to other agents appear as cards. Proposed plans appear as text.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "Screenshot gallery on the website.",
+            body: [
+              "Browse seven screenshots of Drakar, including review, session moves and the Changes pane.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 2,
+            headline: "MCP cards identify the tool.",
+            body: [
+              "Calls from Antigravity, Grok Build and Codex show the tool name, server and first argument. Drakar reads through Bastion's wrapper to show the underlying tool.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_11_0: Release = Release(
@@ -497,101 +532,6 @@ nonisolated enum Changelog {
             headline: "Grok Build sessions load the project's AGENTS.md and skills.",
             body: [
               "Grok ignores a folder's AGENTS.md, skills, hooks and MCP servers until you trust it, and it never asked Drakar, so a repository's own skills were missing from every Grok session there. Grok now asks the first time it opens a session in a folder you have not trusted, and Drakar shows the question as a sheet, even in Bypass. Trust it and the session starts again with the folder's instructions and skills; Grok remembers the answer. Agents driving Drakar over MCP cannot answer it for you.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  private static let v1_7_0: Release = Release(
-    version: "1.7.0",
-    date: "2026-11-29",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Find with ⌘F, as in VS Code.",
-            body: [
-              "⌘F searches whatever has the keys. In the editor, a find box opens over the file's top-right corner and marks every match as you type, the current one stronger, with ticks down the edge for the rest of the file. It has Match Case, Whole Word and Regular Expression switches, a count (\"3 of 12\"), and ⌘G and ⇧⌘G (or Return and ⇧Return) to step through. ⌥⌘F opens it with a replace row: Replace, or Replace All as one step of Undo, with `$1` filled in from a regular expression. From the composer, the tabs or the transcript itself, ⌘F searches the session's transcript: prompts, replies, thinking, and what tool calls ran and returned, including in cards that are closed. Stepping to a match scrolls there and opens the card or the thinking block it is in, and the timeline rail marks the turns with matches. ⌘E searches for the selection, and the query is shared with the system's find pasteboard, so it carries over to and from Safari or Xcode. Esc closes the box.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Hand work to another agent over Drakar's MCP server.",
-            body: [
-              "An agent can now start a read-only session at another agent with `drakar_start_session`'s `read_only`, set up as a reviewer is: it reads the folder and writes nothing. While Let agents answer permission prompts is on, its reads go unasked, since the calling agent could allow them anyway. `drakar_wait` with `turn_end` now gives what each session's turn said last, as `reply`, so a hand-off is a start and a wait. Rows name a session Drakar only follows `followedOnly`, and `readOnly` now means a session that writes nothing.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "Sync settings with iCloud.",
-            body: [
-              "Turn it on in Settings › General and each agent's default model, mode and effort, the reviewer, your shortcuts, the colours, the transcript's and Attention's switches, idle compaction and the terminal settings follow you to every Mac signed in to your iCloud account. Projects, folders, accounts, the `claude` path, Bypass, the MCP server, keep-awake and the runner stay on each Mac. The first time, a Mac takes the settings already in iCloud and adds its own for the rest. To reach iCloud, the app now carries three entitlements (its identifier, its team and its iCloud key-value store) where it carried none; the session host still carries none.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "History pane in the project sidebar.",
-            body: [
-              "A collapsible History pane, between Changes and Files, lists the latest commits of the folder Changes shows, with their lanes drawn as VS Code's graph draws them: the branch checked out there, its upstream and `main`, so a worktree's branch shows where it left `main`. Each row has the commit's subject, its branches and tags, and how long ago it was made; commits not pushed yet carry an arrow, and the folded pane counts them. Click a commit to open it in an editor tab with its message, author and every file it changed as a diff (a merge against its first parent), or right-click to copy its hash or message or insert it in the composer. Show More loads older commits. The pane only reads: it never checks out, reverts or resets anything.",
-            ]),
-          Entry(
-            ordinal: 4,
-            headline: "Claude Code Remote Control.",
-            body: [
-              "Start Remote Control from a Claude Code session to continue it from another device.",
-            ]),
-          Entry(
-            ordinal: 5,
-            headline: "Search the Sessions pane.",
-            body: [
-              "Filter the project’s sessions from the pane header.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 6,
-            headline: "The inspector's tabs are now Session, Skills and Connectors.",
-            body: [
-              "Skills and MCP servers each get a tab of their own, with their own filter, in place of the split Skills & MCP tab, and MCP servers are called connectors. Hover a connector to reconnect it: in a running session, it connects again there; otherwise Drakar checks it again as a new session would connect it. Permission rules moved out of the inspector to a sheet, Session › Permission Rules…, which lists, adds and removes them as the Rules tab did.",
-            ]),
-          Entry(
-            ordinal: 7,
-            headline: "Grok Build and Antigravity sessions show when they last worked.",
-            body: [
-              "Their rows in the sidebar and over the MCP server had no last-activity time until reopened; they now take it when a turn ends. A reopened Codex row also keeps the newer of its two dates rather than the one read when it was restored.",
-            ]),
-          Entry(
-            ordinal: 8,
-            headline: "Settings › Models is now Settings › Agents.",
-            body: [
-              "It holds everything about the agents, so New Sessions Run and Allow Bypass Permissions move there from General, above each agent's command, version, account, model, effort and mode.",
-            ]),
-          Entry(
-            ordinal: 9,
-            headline: "The context gauges turn amber from 50 %, or the share you choose.",
-            body: [
-              "The ring in the composer, the sidebar's gauge and the inspector's bar used to wait for 75 %. Pick 50, 60, 70, 75 or 80 % in Settings › Appearance; red still starts at 90 %.",
-            ]),
-          Entry(
-            ordinal: 10,
-            headline: "Open a subagent’s transcript in an editor tab.",
-            body: [
-              "Its card shows the latest steps, and the tab gives you the full conversation.",
-            ]),
-          Entry(
-            ordinal: 11,
-            headline: "Fork Claude Code while a turn is running.",
-            body: [
-              "The fork starts from before the current turn.",
-            ]),
-          Entry(
-            ordinal: 12,
-            headline: "Open folders from Home or File › Open Folder.",
-            body: [
-              "On Home, project search now sits in the Projects header.",
             ]),
         ]),
     ])
