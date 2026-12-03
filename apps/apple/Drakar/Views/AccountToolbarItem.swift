@@ -88,6 +88,7 @@ struct AccountToolbarItem: View {
     }
     .help(help(for: activeAgent, account: account))
     .accessibilityIdentifier("window.account")
+    .modifier(ScreenshotAccountsTrigger(isShown: $isShown))
     .popover(isPresented: $isShown, arrowEdge: .bottom) {
       AccountPicker(
         folder: folder, activeAgent: activeAgent, current: account,
@@ -235,7 +236,7 @@ private struct AccountPicker: View {
     let accounts = store.accounts.isEmpty ? [store.shellAccount] : store.accounts
     // Ticks once a minute: the reset countdowns would otherwise freeze while it stays open.
     TimelineView(.everyMinute) { context in
-      list(accounts, now: context.date)
+      list(accounts, now: ScreenshotMode.fixedNow ?? context.date)
     }
     .frame(width: 340)
     .task {

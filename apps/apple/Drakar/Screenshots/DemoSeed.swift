@@ -113,7 +113,10 @@
       setenv("CFFIXED_USER_HOME", path, 1)
       setenv(homeVariable, path, 1)
       setenv(launchVariable, String(launch.timeIntervalSince1970), 1)
-      setenv("PATH", "\(path)/bin:/usr/bin:/bin:/usr/sbin:/sbin", 1)
+      // From the URL, not `path`, which ends in a slash: `\(path)/bin` put `home//bin/codex`
+      // in the account picker, where it shows.
+      let bin = home.appending(path: "bin").path(percentEncoded: false)
+      setenv("PATH", "\(bin):/usr/bin:/bin:/usr/sbin:/sbin", 1)
       // The person's own agent homes, if their environment names any, are not this one's.
       for name in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME", "XDG_CONFIG_HOME"] {
         unsetenv(name)
@@ -277,6 +280,9 @@
       case reviewed
       /// A Claude Code session moved to Grok Build, which carries on from the hand-over.
       case moved
+      /// The hero's window with the toolbar's account picker open: two Claude Code accounts,
+      /// Codex, Grok Build and Antigravity, each with its limits.
+      case accounts
     }
 
     /// Fails loudly on an unknown stage: a capture that fell back to the default screen
@@ -358,6 +364,9 @@
             fail("could not open \(path)")
           }
         }
+        if stage == .accounts {
+          await stageAccounts()
+        }
         signalReady(project: project)
       }
     }
@@ -407,6 +416,24 @@
       }
       project.showTab(moved, focusingComposer: false)
       return moved
+    }
+
+    /// Opens the account picker once every row it lists has its reading, so no meter is
+    /// drawn on one run and missing on the next.
+    @MainActor private static func stageAccounts() async {
+      let store = AccountStore.shared
+      _ = await waitFor("every account's limits") {
+        store.accounts.count == 2
+          && store.accounts.allSatisfy { store.usage(for: $0) != nil }
+          && store.codexUsage != nil && store.grokUsage != nil && store.agyUsage != nil
+          ? true : nil
+      }
+      NotificationCenter.default.post(name: ScreenshotMode.showAccounts, object: nil)
+      _ = await waitFor("the account picker") {
+        NSApp.windows.contains { $0.isVisible && $0.className.contains("Popover") } ? true : nil
+      }
+      // The popover's own fade-in, and its rows' paths, found a moment after it opens.
+      try? await Task.sleep(for: .milliseconds(800))
     }
 
     /// Home has nothing to open; it is ready once the sessions are listed.

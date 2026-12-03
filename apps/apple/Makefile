@@ -344,7 +344,7 @@ icon: ## Rebuild Drakar.icon from design/drakar-icon.svg
 
 # Each `name:stage` opens the app onto that screen via -ScreenshotStage (DemoSeed.Stage).
 # Store ORDER is screens[] in the config, which stamps the 01-/02- prefix.
-SCREENS = session:session agents:agents review:review reviewed:reviewed moved:moved attention:attention changes:changes home:home
+SCREENS = session:session agents:agents accounts:accounts review:review reviewed:reviewed moved:moved attention:attention changes:changes home:home
 
 # Set to recapture a subset without touching the other captures:
 #   make screenshots-capture SCREENS="home:home" PARTIAL=1

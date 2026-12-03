@@ -16,7 +16,7 @@ Drakar is not on the App Store. The framed set is for the README, launch posts a
 `compose website` writes into `apps/website/src/assets/screenshots/`, a folder the pipeline
 owns: it deletes every `.png` there before writing, so nothing made by hand belongs in it. The
 home page's Screenshots section (`apps/website/src/components/Screens.astro`) imports them
-statically, so a screen renamed or dropped in the config fails the site's build. It shows seven;
+statically, so a screen renamed or dropped in the config fails the site's build. It shows eight;
 `home` is written but left out. The worktree checkouts have no `source/`, so compose from the
 goldens there: `make screenshots-website SOURCE_DIR=$PWD/Screenshots/macos/golden`.
 
@@ -43,6 +43,22 @@ live agent turn has to come from the fake CLIs. What those need, found the hard 
 - Each of these stages waits for a marker its scripted turn produces (`DemoFixture.ID.refundEdit`,
   `themeWrite`), not only for `turnEnd`, since a resumed transcript is already `.completed` before
   the new turn starts.
+
+## The accounts stage
+
+`accounts` opens the toolbar's account picker over the hero's window. Three things make it
+hold still, each learned on the first captures (2026-12-03):
+
+- **Grok Build's and Antigravity's limits are `DemoFixture.grokUsage`/`agyUsage`.** A capture
+  runs no live probe (`AppEnvironment.isIsolated`), so without them both rows have no meters.
+  The second Claude Code account is `~/.claude-personal`, Codex's limits a `token_count` line
+  in the review's rollout.
+- **Its countdowns read `ScreenshotMode.fixedNow`**, the fixture's launch. The picker's
+  `TimelineView(.everyMinute)` hands out the minute's start, so the time left moved with the
+  second the capture landed on (2h 14m on one run, 2h 15m on the next).
+- **It scrolls to the test run (`ID.testRun`) first.** The hero's transcript, resumed and shown
+  with no scroll request, was drawn empty in a capture; the session stage never showed it
+  because it scrolls to its edit.
 
 ## Videos
 

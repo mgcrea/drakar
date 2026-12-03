@@ -15,7 +15,7 @@
  * Titles and bodies are the config's own captions, made one line. Change them together.
  *
  * The pattern is filiation's (components/home/Screens.astro), dark-only here: every
- * capture is the same window, so a grid reads as one picture printed seven times. One
+ * capture is the same window, so a grid reads as one picture printed eight times. One
  * large picture and thumbnails that switch it, as a radio group, so arrow keys move
  * through it and a screen reader announces it; `:has()` shows the checked one,
  * crossfading. Below `lg`, or without `:has()`, every picture shows in a column and the
@@ -33,6 +33,7 @@
 import { Image, Picture } from "astro:assets";
 import SectionHeader from "./SectionHeader.astro";
 
+import accounts from "../assets/screenshots/accounts.png";
 import agents from "../assets/screenshots/agents.png";
 import attention from "../assets/screenshots/attention.png";
 import changes from "../assets/screenshots/changes.png";
@@ -49,6 +50,14 @@ const shots = [
     title: "Every turn and tool call, where you can see it.",
     body: "The agent's edits as diffs, its commands with their output, and what the conversation has cost so far, in a native Mac window.",
     alt: "Drakar's project window: a Claude Code session fixing a flaky test, with an edit shown as a diff, a test run's output and the agent's summary, the sessions listed in the sidebar.",
+  },
+  {
+    id: "accounts",
+    src: accounts,
+    tab: "Accounts",
+    title: "Every account, one click away.",
+    body: "Your Claude Code accounts, Codex, Grok Build and Antigravity, each with its limits and when they reset. Pick one for this folder, or for every project.",
+    alt: "The toolbar's account picker open over a session: two Claude Code accounts, Northwind on Max 20x and a personal Pro plan, then Codex, Grok Build and Antigravity, each with its 5-hour and 7-day usage and the time until it resets.",
   },
   {
     id: "attention",
@@ -104,7 +113,7 @@ const shots = [
 <section id="screens" class="relative scroll-mt-20 py-[104px]">
   <div class="wrap">
     <SectionHeader eyebrow="Screenshots" heading="The app itself,<br />not a drawing.">
-      Seven screens from Drakar on a Mac, on a demo project. Every other window on this page is
+      Eight screens from Drakar on a Mac, on a demo project. Every other window on this page is
       drawn; these are the real one.
     </SectionHeader>
 
@@ -142,7 +151,7 @@ const shots = [
           }
         </div>
 
-        <div class="thumbs mt-8 hidden grid-cols-7 gap-3" aria-hidden="true">
+        <div class="thumbs mt-8 hidden grid-cols-8 gap-3" aria-hidden="true">
           {
             shots.map((shot) => (
               <label for={`app-screen-${shot.id}`} class="thumb" data-shot={shot.id}>
@@ -233,6 +242,7 @@ const shots = [
       }
 
       .screens:has(#app-screen-session:checked) .shot[data-shot="session"],
+      .screens:has(#app-screen-accounts:checked) .shot[data-shot="accounts"],
       .screens:has(#app-screen-attention:checked) .shot[data-shot="attention"],
       .screens:has(#app-screen-changes:checked) .shot[data-shot="changes"],
       .screens:has(#app-screen-agents:checked) .shot[data-shot="agents"],
@@ -248,6 +258,7 @@ const shots = [
         transition-timing-function: ease;
       }
       .screens:has(#app-screen-session:checked) .shot[data-shot="session"] figcaption,
+      .screens:has(#app-screen-accounts:checked) .shot[data-shot="accounts"] figcaption,
       .screens:has(#app-screen-attention:checked) .shot[data-shot="attention"] figcaption,
       .screens:has(#app-screen-changes:checked) .shot[data-shot="changes"] figcaption,
       .screens:has(#app-screen-agents:checked) .shot[data-shot="agents"] figcaption,
@@ -259,6 +270,7 @@ const shots = [
       }
 
       .screens:has(#app-screen-session:checked) .thumb[data-shot="session"],
+      .screens:has(#app-screen-accounts:checked) .thumb[data-shot="accounts"],
       .screens:has(#app-screen-attention:checked) .thumb[data-shot="attention"],
       .screens:has(#app-screen-changes:checked) .thumb[data-shot="changes"],
       .screens:has(#app-screen-agents:checked) .thumb[data-shot="agents"],
@@ -268,6 +280,7 @@ const shots = [
         opacity: 1;
       }
       .screens:has(#app-screen-session:checked) .thumb[data-shot="session"] .frame,
+      .screens:has(#app-screen-accounts:checked) .thumb[data-shot="accounts"] .frame,
       .screens:has(#app-screen-attention:checked) .thumb[data-shot="attention"] .frame,
       .screens:has(#app-screen-changes:checked) .thumb[data-shot="changes"] .frame,
       .screens:has(#app-screen-agents:checked) .thumb[data-shot="agents"] .frame,
@@ -277,6 +290,7 @@ const shots = [
         border-color: var(--color-accent);
       }
       .screens:has(#app-screen-session:focus-visible) .thumb[data-shot="session"],
+      .screens:has(#app-screen-accounts:focus-visible) .thumb[data-shot="accounts"],
       .screens:has(#app-screen-attention:focus-visible) .thumb[data-shot="attention"],
       .screens:has(#app-screen-changes:focus-visible) .thumb[data-shot="changes"],
       .screens:has(#app-screen-agents:focus-visible) .thumb[data-shot="agents"],
@@ -301,6 +315,7 @@ const shots = [
         background: var(--color-rule);
       }
       .screens[data-playing="1"]:has(#app-screen-session:checked) .thumb[data-shot="session"] .bar,
+      .screens[data-playing="1"]:has(#app-screen-accounts:checked) .thumb[data-shot="accounts"] .bar,
       .screens[data-playing="1"]:has(#app-screen-attention:checked) .thumb[data-shot="attention"] .bar,
       .screens[data-playing="1"]:has(#app-screen-changes:checked) .thumb[data-shot="changes"] .bar,
       .screens[data-playing="1"]:has(#app-screen-agents:checked) .thumb[data-shot="agents"] .bar,

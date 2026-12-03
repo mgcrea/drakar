@@ -60,6 +60,13 @@
       "subtitle": "Claude Code, Codex, Grok Build and Antigravity side by side, on the CLIs already on your Mac and your own subscriptions."
     },
     {
+      "//": "The toolbar's account picker, open over the hero's window: DemoSeed posts ScreenshotMode.showAccounts once every row has its reading. Grok Build's and Antigravity's are DemoFixture's, since a capture runs no live probe.",
+      "id": "accounts",
+      "website": "accounts",
+      "title": "Every account,\none click away.",
+      "subtitle": "Your Claude Code accounts, Codex, Grok Build and Antigravity, each with its limits and when they reset. Pick one for this folder, or for every project."
+    },
+    {
       "//": "Codex reviewing the hero's work, in a read-only tab: DemoSeed runs the Review menu's own code against the fixture's fake codex.",
       "id": "review",
       "website": "review",

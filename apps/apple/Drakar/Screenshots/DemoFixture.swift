@@ -46,6 +46,9 @@
       static let migrate = "5c0f2a1e-7b3d-4e8a-9f61-2d4c8b0e1a08"
       /// The hero's edit of total.ts, the card the session stage opens.
       static let totalEdit = "toolu_01DemoTotalEdit"
+      /// The hero's test run, the card the accounts stage scrolls to: a long resumed
+      /// transcript shown without a scroll request is drawn empty in a capture.
+      static let testRun = "toolu_01DemoTestRun"
       /// The Codex thread the review stages open to review the hero's work.
       static let reviewThread = "019a7c2e-5d41-7b20-9c3e-6f1a2b3c4d5e"
       /// The Grok Build session the moved stage hands the dark theme session to.
@@ -61,7 +64,7 @@
     static func tabOrder(for stage: DemoSeed.Stage) -> [String] {
       switch stage {
       case .home: []
-      case .session, .changes, .attention, .review, .reviewed, .moved:
+      case .session, .changes, .attention, .review, .reviewed, .moved, .accounts:
         [ID.flakyTest, ID.darkTheme]
       case .agents: [ID.flakyTest, ID.webhook, ID.migration]
       }
@@ -78,13 +81,17 @@
 
     /// The tool card a stage opens in the shown tab, if any.
     static func openedCall(for stage: DemoSeed.Stage) -> String? {
-      stage == .session ? ID.totalEdit : nil
+      switch stage {
+      case .session: ID.totalEdit
+      case .accounts: ID.testRun
+      default: nil
+      }
     }
 
     /// The tab a stage shows.
     static func shownSession(for stage: DemoSeed.Stage) -> String {
       switch stage {
-      case .home, .session, .changes, .attention, .review, .reviewed: ID.flakyTest
+      case .home, .session, .changes, .attention, .review, .reviewed, .accounts: ID.flakyTest
       case .agents: ID.webhook
       case .moved: ID.darkTheme
       }
@@ -145,6 +152,53 @@
       try write(json(account), to: ".claude.json", in: home)
       try FileManager.default.createDirectory(
         at: home.appending(path: ".claude/projects"), withIntermediateDirectories: true)
+
+      // A second account, the person's own Pro plan beside the team's: `~/.claude-personal`,
+      // listed because it holds a `projects` folder, named Personal from the organization
+      // Claude generates from the email.
+      let personal: [String: Any] = [
+        "oauthAccount": [
+          "emailAddress": "sam.rivera@hey.com",
+          "organizationName": "sam.rivera@hey.com's Organization",
+          "organizationType": "claude_pro",
+        ],
+        "cachedUsageUtilization": [
+          "fetchedAtMs": date(-150).timeIntervalSince1970 * 1000,
+          "utilization": [
+            "five_hour": [
+              "utilization": 12, "resets_at": iso(date(4 * 3600 + 41 * 60 + 30)),
+            ],
+            "seven_day": [
+              "utilization": 27, "resets_at": iso(date(5 * 86400 + 2 * 3600 + 30 * 60)),
+            ],
+          ],
+        ],
+        "hasCompletedOnboarding": true,
+      ]
+      try write(json(personal), to: ".claude-personal/.claude.json", in: home)
+      try FileManager.default.createDirectory(
+        at: home.appending(path: ".claude-personal/projects"), withIntermediateDirectories: true)
+    }
+
+    /// Grok Build's allowance, as its live probe would read it: the accounts stage's row.
+    static func grokUsage(at now: Date) -> GrokUsage {
+      GrokUsage(
+        window: UsageWindow(
+          percent: 9, resetsAt: now.addingTimeInterval(4 * 86400 + 6 * 3600 + 30 * 60)),
+        periodName: "weekly", plan: "SuperGrok", readAt: now.addingTimeInterval(-40))
+    }
+
+    /// Antigravity's quota buckets, as its live probe would read them.
+    static func agyUsage(at now: Date) -> AgyUsage {
+      func window(_ percent: Int, _ offset: TimeInterval) -> UsageWindow {
+        UsageWindow(percent: percent, resetsAt: now.addingTimeInterval(offset))
+      }
+      return AgyUsage(
+        buckets: [
+          .init(id: "gemini-5h", window: window(31, 3 * 3600 + 7 * 60 + 30)),
+          .init(id: "gemini-weekly", window: window(18, 6 * 86400 + 30 * 60)),
+        ],
+        plan: "Google AI Pro", readAt: now.addingTimeInterval(-40))
     }
 
     // MARK: lumen, the hero project
@@ -219,7 +273,7 @@
           "command": "pnpm vitest run src/checkout --repeat 50",
           "description": "Run the checkout tests 50 times",
         ],
-        result: Lumen.testRun, at: date(-8 * 60 - 30))
+        result: Lumen.testRun, at: date(-8 * 60 - 30), id: ID.testRun)
       hero.text(
         """
         **Fixed.** The test was racing the clock, not the checkout.
@@ -700,8 +754,27 @@
       let cwd = ProjectPath.normalize(Self.projectFolder(Self.heroProject, in: home))
       let rollout = codex.appending(
         path: "sessions/2026/11/29/rollout-2026-11-29T09-00-00-\(ID.webhook).jsonl")
+      // The limits Codex logged with the review's last turn: the account picker's Codex row.
+      let limits: [String: Any] = [
+        "timestamp": iso(date(-33 * 60 - 50)), "type": "event_msg",
+        "payload": [
+          "type": "token_count",
+          "rate_limits": [
+            "primary": [
+              "used_percent": 23, "window_minutes": 300,
+              "resets_at": date(3 * 3600 + 26 * 60 + 30).timeIntervalSince1970.rounded(),
+            ],
+            "secondary": [
+              "used_percent": 47, "window_minutes": 10080,
+              "resets_at": date(2 * 86400 + 9 * 3600 + 30 * 60).timeIntervalSince1970.rounded(),
+            ],
+            "plan_type": "pro",
+          ],
+        ],
+      ]
       try write(
-        json(["type": "session_meta", "payload": ["id": ID.webhook, "cwd": cwd]]) + "\n",
+        json(["type": "session_meta", "payload": ["id": ID.webhook, "cwd": cwd]]) + "\n"
+          + json(limits) + "\n",
         to: String(
           rollout.path(percentEncoded: false).dropFirst(home.path(percentEncoded: false).count)),
         in: home)

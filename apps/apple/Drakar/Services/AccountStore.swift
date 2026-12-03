@@ -96,6 +96,10 @@ final class AccountStore {
       }
     self.probeAgy =
       probeAgy ?? {
+        #if DEBUG
+          // A capture runs no live probe: the fixture's fixed reading stands in for one.
+          if DemoSeed.isEnabled { return DemoFixture.agyUsage(at: DemoSeed.launch) }
+        #endif
         guard !AppEnvironment.isIsolated,
           AgyLimitsProbe.isHomePresent()
         else { return nil }
@@ -105,6 +109,9 @@ final class AccountStore {
       }
     self.probeGrok =
       probeGrok ?? {
+        #if DEBUG
+          if DemoSeed.isEnabled { return DemoFixture.grokUsage(at: DemoSeed.launch) }
+        #endif
         guard !AppEnvironment.isIsolated else {
           return nil
         }

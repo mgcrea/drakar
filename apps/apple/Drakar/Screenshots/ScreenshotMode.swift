@@ -27,6 +27,46 @@ nonisolated enum ScreenshotMode {
   }()
 }
 
+extension ScreenshotMode {
+  /// The clock the account picker's countdowns read in a capture: the fixture's launch,
+  /// which every reset time is an offset from. `TimelineView(.everyMinute)` hands out the
+  /// minute's start, so the time left would otherwise move with the second the capture
+  /// landed on. Nil on any other launch.
+  static let fixedNow: Date? = {
+    #if DEBUG
+      DemoSeed.isEnabled ? DemoSeed.launch : nil
+    #else
+      nil
+    #endif
+  }()
+}
+
+#if DEBUG
+  extension ScreenshotMode {
+    /// Posted by the accounts stage to open the toolbar's account picker.
+    static let showAccounts = Notification.Name("DrakarScreenshotShowAccounts")
+  }
+#endif
+
+/// Opens the account picker when the accounts stage asks; nothing on any other launch.
+struct ScreenshotAccountsTrigger: ViewModifier {
+  @Binding var isShown: Bool
+
+  func body(content: Content) -> some View {
+    #if DEBUG
+      if DemoSeed.isEnabled {
+        content.onReceive(NotificationCenter.default.publisher(for: ScreenshotMode.showAccounts)) {
+          _ in isShown = true
+        }
+      } else {
+        content
+      }
+    #else
+      content
+    #endif
+  }
+}
+
 /// Whether this process must keep off everything that is the person's: the session host and
 /// its live sessions, the runner, iCloud settings, the MCP server's port, the update check,
 /// the `drakar` command link, the editor bridge and keep-awake.
