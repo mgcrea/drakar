@@ -62,7 +62,9 @@ struct ContentView: View {
     let workspace = project.workspace
     return NavigationSplitView {
       ProjectSidebar(project: project)
-        .navigationSplitViewColumnWidth(min: 200, ideal: 280)
+        // A ceiling, so the sidebar can never be dragged (or restored) over the whole
+        // window, where its divider sits on the window's edge and cannot be grabbed back.
+        .navigationSplitViewColumnWidth(min: 200, ideal: 280, max: 560)
         // The split view's own edge is half a point to aim at.
         .background(ColumnSash(edge: .trailing))
     } detail: {
