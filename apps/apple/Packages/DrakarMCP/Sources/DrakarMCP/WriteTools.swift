@@ -17,7 +17,7 @@ extension Tools {
   /// `.requiresWrites`, in table order. A test keeps the two the same.
   public static let writeTools = [
     "drakar_start_session", "drakar_send_message", "drakar_interrupt", "drakar_end_session",
-    "drakar_answer_question", "drakar_answer_permission",
+    "drakar_reload_connectors", "drakar_answer_question", "drakar_answer_permission",
   ]
 
   /// The write tools, added after the reads in the order `writeTools` lists them.
@@ -26,6 +26,7 @@ extension Tools {
     addSendMessage(to: &table, source: source)
     addInterrupt(to: &table, source: source)
     addEndSession(to: &table, source: source)
+    addReloadConnectors(to: &table, source: source)
     addAnswerQuestion(to: &table, source: source)
     addAnswerPermission(to: &table, source: source)
   }
@@ -202,6 +203,48 @@ extension Tools {
       let closeTab = try Arguments.bool(arguments["close_tab"], name: "close_tab") ?? false
       try await source.end(id, closingTab: closeTab)
       return .answer(closeTab ? "Ended \(id) and closed its tab." : "Ended \(id).", ["ok": true])
+    }
+  }
+
+  private static func addReloadConnectors(to table: inout ToolTable, source: some SessionSource) {
+    table.add(
+      MCPTool(
+        name: "drakar_reload_connectors",
+        description:
+          "Reload a Claude Code session's MCP servers, as its Reload Connectors does: its "
+          + "process ends and the session resumes in a new one, which reads the MCP config "
+          + "again, so servers added or turned on since it started connect (one installed "
+          + "through Bastion, say). To reload your own session, pass the id that echo "
+          + "$CLAUDE_CODE_SESSION_ID prints in your shell. Mid-turn, as your own call is, the "
+          + "reload waits for the turn to end, then the session is sent message, by default "
+          + "a note that its connectors were reloaded, so it carries on with the new tools: "
+          + "end your turn after this call rather than waiting for them in it. Between turns "
+          + "it reloads now, and message is sent only when given. Approvals given for the "
+          + "session only are lost, as End Session loses them. Claude Code sessions on this "
+          + "Mac only; refused under Remote Control, and within a minute of the session's "
+          + "last reload. Returns outcome: reloaded or after_turn.",
+        properties: [
+          "session": sessionArgument,
+          "message": [
+            "type": "string",
+            "description":
+              "What the session is sent once reloaded. Left out, a note saying so when it was mid-turn, nothing when it was between turns.",
+          ],
+        ],
+        required: ["session"],
+        gate: .requiresWrites,
+        annotations: .mutating(destructive: false, idempotent: false))
+    ) { arguments in
+      let id = try await Arguments.session(arguments["session"], in: source)
+      let message = try Arguments.string(arguments["message"], name: "message")
+      if let refusal = await source.workRefusal() { throw SessionError(refusal) }
+      let outcome = try await source.reloadConnectors(id, message: message)
+      let lede =
+        outcome == .afterTurn
+        ? "\(id)'s connectors reload once its running turn ends; end yours now if it is this "
+          + "one."
+        : "Reloaded \(id)'s connectors: it runs in a new process."
+      return .answer(lede, ["outcome": .string(outcome.rawValue)])
     }
   }
 

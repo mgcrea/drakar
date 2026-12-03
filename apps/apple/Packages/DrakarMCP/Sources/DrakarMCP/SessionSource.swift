@@ -226,6 +226,13 @@ public enum SendOutcome: String, Sendable {
   case sent, queued
 }
 
+/// What became of a reload of a session's connectors: made now, or once its running turn
+/// ends.
+public enum ReloadOutcome: String, Sendable {
+  case reloaded
+  case afterTurn = "after_turn"
+}
+
 /// A refusal whose sentence is meant for the caller.
 public struct SessionError: LocalizedError, Sendable, Equatable {
   /// The refusal itself, in words any caller can show: the phone shows this alone.
@@ -285,6 +292,10 @@ public protocol SessionSource: Sendable {
   /// ended rather than staying open in its window. Refused, nothing ended, for a tab holding
   /// a message typed and not sent.
   func end(_ id: String, closingTab: Bool) async throws
+  /// Reload Connectors: the process ends and the session resumes in a new one, which reads
+  /// the MCP config again. Mid-turn, once the turn ends, `message` then sent; between turns,
+  /// now, `message` sent only when given. Claude Code on this Mac only.
+  func reloadConnectors(_ id: String, message: String?) async throws -> ReloadOutcome
   /// Answers the request `requestID.raw` names, refused as no longer waiting unless it still
   /// asks what the caller read (`RequestID.names`).
   func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision)

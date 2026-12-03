@@ -544,6 +544,75 @@ struct SessionMCPWritesTests {
     }
   }
 
+  // MARK: - Reload connectors
+
+  /// An agent asking mid-turn, as one asking for its own session is: the reload waits for
+  /// the turn to end, then the session resumes in a new process and is told why, and a
+  /// second ask within the minute is refused.
+  @Test func reloadMidTurnWaitsForTheTurnThenCarriesOn() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    // The first launch ends its turn a moment after starting; the resumed one only listens.
+    let fake = try folder().appending(path: "claude")
+    let done = Self.done.map { "echo '\($0)'" }.joined(separator: "; ")
+    let script = """
+      #!/bin/sh
+      echo x >> "$0.launches"
+      echo '\(Self.initLine("s-reload"))'
+      if [ ! -f "$0.held" ]; then touch "$0.held"; (sleep 2; \(done)) & fi
+      cat >> "$0.stdin"
+
+      """
+    try Data(script.utf8).write(to: fake)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+    let item = project.newSession(agent: .claude)
+    item.session.executableOverride = fake
+    item.session.send("Install the server")
+    for _ in 0..<100 where item.sessionID == nil || !item.session.status.isRunning {
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    #expect(item.session.status.isRunning)
+
+    let outcome = try await source(open).reloadConnectors("s-reload", message: nil)
+    #expect(outcome == .afterTurn)
+    #expect(item.session.reloadAfterTurn != nil)
+
+    let launches = URL(filePath: fake.path + ".launches")
+    let stdin = URL(filePath: fake.path + ".stdin")
+    func read(_ url: URL) -> String { (try? String(contentsOf: url, encoding: .utf8)) ?? "" }
+    for _ in 0..<100 where !read(stdin).contains("reloaded this session's connectors") {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    #expect(read(launches).split(separator: "\n").count == 2)
+    #expect(read(stdin).contains("reloaded this session's connectors"))
+    #expect(item.session.reloadAfterTurn == nil)
+
+    await #expect(throws: SessionError.self) {
+      try await source(open).reloadConnectors("s-reload", message: nil)
+    }
+  }
+
+  /// Between turns the reload is made at once, and nothing is sent unless asked.
+  @Test func reloadBetweenTurnsIsMadeNow() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let (item, stdin) = try await session("s-idle-reload", Self.done, in: project) {
+      $0.transcript.turnEnd != nil
+    }
+    let outcome = try await source(open).reloadConnectors("s-idle-reload", message: nil)
+    #expect(outcome == .reloaded)
+    #expect(item.session.isProcessRunning)
+    #expect(item.session.status.isRunning == false)
+    let sent = ((try? String(contentsOf: stdin, encoding: .utf8)) ?? "")
+    #expect(!sent.contains("reloaded this session's connectors"))
+  }
+
   /// With `closingTab` the row goes too, as Close Tab takes it, and ⇧⌘T can bring it back.
   @Test func endClosingTabClosesIt() async throws {
     let (project, open, window) = try window()

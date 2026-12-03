@@ -1933,6 +1933,8 @@ final class AgentSession {
     pendingPrompt = nil
     pendingEffect = .none
     compaction = nil
+    // An agent's reload waiting for the turn goes with the process it would have restarted.
+    reloadAfterTurn = nil
     let heldOpen = isHeldOpen
     endRemoteControl()
     idleTimer?.task.cancel()
@@ -2190,14 +2192,18 @@ final class AgentSession {
   /// Never mid-turn or while it waits on the person, which the end would cut off; never
   /// under Remote Control, which it would end; never on a runner, whose start resumes
   /// nothing (remote sessions spec §4).
-  var reloadConnectorsRefusal: String? {
+  var reloadConnectorsRefusal: String? { reloadRefusal(midTurn: false) }
+
+  /// `reloadConnectorsRefusal`, with a turn running or prompts queued let through when
+  /// `midTurn`: an agent's reload waits for them (`reloadAfterTurn`).
+  private func reloadRefusal(midTurn: Bool) -> String? {
     if agent != .claude || isOnRunner || readsOnly {
       return String(localized: "Only a Claude Code session on this Mac reloads its connectors.")
     }
     guard phase == .ready, process != nil, !isReconnecting else {
       return String(localized: "The session's process isn't running.")
     }
-    if isAtWork || !transcript.queuedPrompts.isEmpty {
+    if !midTurn, isAtWork || !transcript.queuedPrompts.isEmpty {
       return String(localized: "Wait for the turn to end.")
     }
     if remoteControl != .off {
@@ -2211,14 +2217,86 @@ final class AgentSession {
   /// process, as End Session leaves them. True once the new process is starting.
   @discardableResult func reloadConnectors() async -> Bool {
     guard reloadConnectorsRefusal == nil else { return false }
+    return await restartForConnectors(sending: nil)
+  }
+
+  /// `reloadConnectors`'s stop and start. With `send`, the new process starts with the
+  /// prompt it is given, as a prompt to an ended session resumes it.
+  private func restartForConnectors(sending send: (() -> Void)?) async -> Bool {
     guard await stopAndWait() else {
       transcript.addNotice(
         String(localized: "The process didn't end. Connectors weren't reloaded."))
       return false
     }
     transcript.addNotice(String(localized: "Reloading connectors: resuming in a new process."))
-    await spawn()
+    if let send { send() } else { await spawn() }
     return phase == .starting || phase == .ready
+  }
+
+  /// A reload an agent asked for through Drakar's MCP server (`drakar_reload_connectors`)
+  /// while a turn ran, often its own: made once the turn ends, `message` then sent through
+  /// `send`, so the session carries on with the servers it now has.
+  struct AgentReload {
+    var message: String?
+    var send: (String) -> Void
+  }
+
+  /// What `reloadConnectors(forAgent:)` did.
+  enum AgentReloadOutcome: Equatable {
+    case reloaded, afterTurn
+  }
+
+  /// How soon an agent may reload a session's connectors again, so that one confused about
+  /// its tools does not restart its session over and over.
+  static let agentReloadSpacing = Duration.seconds(60)
+
+  @ObservationIgnored private(set) var reloadAfterTurn: AgentReload?
+  @ObservationIgnored private var lastAgentReload: ContinuousClock.Instant?
+
+  /// Why an agent can't have this session's connectors reloaded; nil when it can, now or
+  /// once the turn ends.
+  var agentReloadRefusal: String? {
+    if let refusal = reloadRefusal(midTurn: true) { return refusal }
+    if let last = lastAgentReload, ContinuousClock.now - last < Self.agentReloadSpacing {
+      return String(
+        localized: "Its connectors were reloaded less than a minute ago. Try again later.")
+    }
+    return nil
+  }
+
+  /// An agent's Reload Connectors: now between turns, with `message` sent once the new
+  /// process runs when one is given; else once the turn ends (`reloadAfterTurn`). A second
+  /// ask before then replaces the first. Nil when refused (`agentReloadRefusal`).
+  func reloadConnectors(forAgent reload: AgentReload) async -> AgentReloadOutcome? {
+    guard agentReloadRefusal == nil else { return nil }
+    if isAtWork || !transcript.queuedPrompts.isEmpty {
+      reloadAfterTurn = reload
+      return .afterTurn
+    }
+    lastAgentReload = .now
+    let message = reload.message
+    let started = await restartForConnectors(
+      sending: message.map { message in { reload.send(message) } })
+    return started ? .reloaded : nil
+  }
+
+  /// The reload an agent asked for mid-turn, once the turn has ended and nothing queued
+  /// starts another: on a later turn's end otherwise. Dropped, with a notice, when the
+  /// session can no longer reload (Remote Control turned on, its process gone).
+  private func reloadIfDue() {
+    guard let reload = reloadAfterTurn, !isReplaying else { return }
+    if isAtWork || !transcript.queuedPrompts.isEmpty { return }
+    reloadAfterTurn = nil
+    if let refusal = reloadConnectorsRefusal {
+      transcript.addNotice(
+        String(localized: "Connectors weren't reloaded as an agent asked: \(refusal)"))
+      return
+    }
+    lastAgentReload = .now
+    let message = reload.message
+    Task {
+      await restartForConnectors(sending: message.map { message in { reload.send(message) } })
+    }
   }
 
   /// The session's files moved to another account (`SessionMover`): its next start resumes
@@ -2429,6 +2507,7 @@ final class AgentSession {
     for signal in output.signals { handle(signal, at: time) }
     let waiting = transcript.waitingCount
     var turnEnded = false
+    var dueReload = false
     let known = sessionID
     var wasRunning = status.isRunning
     for event in output.events {
@@ -2461,6 +2540,7 @@ final class AgentSession {
       } else if transcript.queuedPrompts.isEmpty {
         turnEndDeferred = false
         if !isReplaying { onTurnEnded?() }
+        dueReload = true
       }
     }
     if turnEnded {
@@ -2479,8 +2559,11 @@ final class AgentSession {
       } else if !isReplaying {
         if goesOn || idle { Attention.shared.refresh() } else { onTurnEnded?() }
       }
+      dueReload = true
     }
     if !isReplaying { armIdleCompaction() }
+    // Once the turn's lines are all taken: a later line in them may start the next turn.
+    if dueReload, reloadAfterTurn != nil { reloadIfDue() }
   }
 
   /// Takes `records` as the live session took them, writing nothing: a note down the path

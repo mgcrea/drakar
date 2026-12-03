@@ -8,6 +8,12 @@ Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.12.0
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 
+## [Unreleased]
+
+### Added
+
+- **Agents can reload a session's connectors.** A new MCP tool, `drakar_reload_connectors`, does what Reload Connectors does, so an agent that installs a server through Bastion can start using it without you clicking anything. An agent can reload its own session: the reload waits for its turn to end, then the session resumes in a new process and is told to carry on. It needs Allow writes, works for Claude Code sessions on this Mac, and is refused under Remote Control or within a minute of the last reload.
+
 ## [1.12.0] - 2026-12-03
 
 **See what Codex does.** Drakar shows Codex searches, tool calls, image views and work with other agents in the transcript. You can also read the plan Codex proposes.

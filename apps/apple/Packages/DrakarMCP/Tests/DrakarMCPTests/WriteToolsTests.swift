@@ -13,7 +13,7 @@ struct WriteToolsTests {
   static let id = "aaaaaaaa-1111"
   static let names = [
     "drakar_start_session", "drakar_send_message", "drakar_interrupt", "drakar_end_session",
-    "drakar_answer_question", "drakar_answer_permission",
+    "drakar_reload_connectors", "drakar_answer_question", "drakar_answer_permission",
   ]
 
   private func call(_ name: String, _ arguments: MCPKit.JSONValue = [:]) async -> ToolResult {
@@ -247,6 +247,37 @@ struct WriteToolsTests {
     let result = await call("drakar_end_session", ["session": .string(Self.id)])
     #expect(result.isError)
     #expect(result.text == "That session is held by another Drakar.")
+  }
+
+  // MARK: - drakar_reload_connectors
+
+  @Test("A reload now says so, and passes the message on")
+  func reloadNow() async {
+    live()
+    let result = await call(
+      "drakar_reload_connectors", ["session": .string(Self.id), "message": "Go on."])
+    #expect(result.structuredContent == ["outcome": "reloaded"])
+    #expect(result.text == "Reloaded \(Self.id)'s connectors: it runs in a new process.")
+    #expect(source.calls == ["reload \(Self.id) Go on."])
+  }
+
+  @Test("A reload mid-turn tells the caller to end its turn")
+  func reloadAfterTurn() async {
+    live()
+    source.reloadOutcome = .afterTurn
+    let result = await call("drakar_reload_connectors", ["session": .string(Self.id)])
+    #expect(result.structuredContent == ["outcome": "after_turn"])
+    #expect(result.text.contains("once its running turn ends"))
+    #expect(source.calls == ["reload \(Self.id)"])
+  }
+
+  @Test("A reload is refused when the licence refuses work, the source never asked")
+  func reloadRefusedByLicence() async {
+    live()
+    source.refusal = "Your trial has ended."
+    let result = await call("drakar_reload_connectors", ["session": .string(Self.id)])
+    #expect(result.isError)
+    #expect(source.calls.isEmpty)
   }
 
   // MARK: - drakar_answer_question

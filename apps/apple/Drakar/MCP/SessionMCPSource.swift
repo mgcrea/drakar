@@ -109,6 +109,10 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
     try await endOnMain(id, closingTab: closingTab)
   }
 
+  func reloadConnectors(_ id: String, message: String?) async throws -> ReloadOutcome {
+    try await reloadOnMain(id, message: message)
+  }
+
   func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision)
     async throws
   {
@@ -317,6 +321,43 @@ extension SessionMCPSource {
     project.end(item)
     if closingTab { project.closeTab(item) }
   }
+
+  /// Reload Connectors, as the inspector's button makes it, but also mid-turn: an agent
+  /// asking for its own session's is inside that session's turn, so the reload waits for it
+  /// to end (`AgentSession.reloadAfterTurn`).
+  @MainActor private func reloadOnMain(_ id: String, message: String?) async throws
+    -> ReloadOutcome
+  {
+    let (project, item) = try await target(of: id, resumingEnded: false)
+    if let refusal = heldRefusal(item, in: project) { throw SessionError(refusal) }
+    let session = item.session
+    if session.isReconnecting { throw Self.reconnecting(Self.shownTitle(of: item)) }
+    if let refusal = session.agentReloadRefusal {
+      throw SessionError("\(Self.shownTitle(of: item)): \(refusal)")
+    }
+    let midTurn = session.isAtWork || !session.transcript.queuedPrompts.isEmpty
+    let reload = AgentSession.AgentReload(
+      message: message ?? (midTurn ? Self.reloadedNote : nil),
+      send: { [weak project, weak session] text in
+        guard let session else { return }
+        if let project { project.forAgent { session.send(text) } } else { session.send(text) }
+      })
+    switch await session.reloadConnectors(forAgent: reload) {
+    case .reloaded: return .reloaded
+    case .afterTurn: return .afterTurn
+    case nil:
+      throw SessionError(
+        "\(Self.shownTitle(of: item))'s connectors weren't reloaded: "
+          + (session.agentReloadRefusal ?? "its process didn't end."))
+    }
+  }
+
+  /// What a session that asked mid-turn is sent once its connectors are reloaded, so that it
+  /// carries on with the servers it now has.
+  static let reloadedNote =
+    "Drakar reloaded this session's connectors, as drakar_reload_connectors asked: MCP "
+    + "servers added or turned on since it started are connected now. Carry on where you "
+    + "left off."
 
   // Each answer reads the request again now, by its raw id and what it asks: the person may
   // have answered it since it was listed, or a process started since (a Codex one numbers its

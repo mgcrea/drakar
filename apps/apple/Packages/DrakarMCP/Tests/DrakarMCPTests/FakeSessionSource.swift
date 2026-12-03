@@ -241,6 +241,17 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
     try record(closingTab ? "end \(id) closing tab" : "end \(id)") {}
   }
 
+  /// What `reloadConnectors` answers: a reload now unless a test says the turn runs.
+  var reloadOutcome: ReloadOutcome {
+    get { lock.withLock { _reloadOutcome } }
+    set { lock.withLock { _reloadOutcome = newValue } }
+  }
+  private var _reloadOutcome = ReloadOutcome.reloaded
+
+  func reloadConnectors(_ id: String, message: String?) async throws -> ReloadOutcome {
+    try record("reload \(id)" + (message.map { " \($0)" } ?? "")) { _reloadOutcome }
+  }
+
   func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision)
     async throws
   {

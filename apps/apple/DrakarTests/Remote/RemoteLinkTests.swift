@@ -626,6 +626,10 @@ final class StubSource: SessionSource, @unchecked Sendable {
   func interrupt(_ id: String) async throws { try record("interrupt \(id)") }
   func stop(_ id: String) async throws { try record("stop \(id)") }
   func end(_ id: String, closingTab: Bool) async throws { try record("end \(id) \(closingTab)") }
+  func reloadConnectors(_ id: String, message: String?) async throws -> ReloadOutcome {
+    try record("reload \(id)")
+    return .reloaded
+  }
   func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision) async throws {
     try record("answer \(id) \(requestID.raw)")
     decisions.append(decision)
