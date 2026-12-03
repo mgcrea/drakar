@@ -289,6 +289,7 @@ nonisolated enum ProviderSessionIndex {
     summary.cwd = cwd.isEmpty ? nil : cwd
     summary.title = title.flatMap(nonEmpty).map { String($0.prefix(120)) }
     summary.provider = provider
+    summary.started = (try? file.resourceValues(forKeys: [.creationDateKey]))?.creationDate
     return summary
   }
 

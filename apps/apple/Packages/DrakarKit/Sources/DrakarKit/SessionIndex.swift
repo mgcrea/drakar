@@ -93,6 +93,9 @@ public struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
   public var title: String?
   public var lastPrompt: String?
   public var modified: Date
+  /// When the session began: its transcript's first timestamp, or for another provider's
+  /// session the file's creation date. Nil when neither could be read.
+  public var started: Date?
   public var size: Int
   /// Set when a `claude` process has the session open right now.
   public var live: LiveSession?
@@ -114,8 +117,8 @@ public struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
   /// Everything read from the transcript, not `live`: whether a process has it open is
   /// the registry's to say each time, never a saved answer.
   private enum CodingKeys: String, CodingKey {
-    case sessionID, account, file, provider, cwd, title, lastPrompt, modified, size, context,
-      modelID
+    case sessionID, account, file, provider, cwd, title, lastPrompt, modified, started, size,
+      context, modelID
     case awaitsToolResult, pendingQuestion, closingAsk, closingMessageID
   }
 
@@ -241,6 +244,7 @@ public enum SessionIndex {
     // Where it started, which the transcript's folder is named after, not where the agent
     // last worked: a worktree it moved into can be gone by the time it is resumed.
     summary.cwd = firstValue(of: "cwd", in: data)
+    summary.started = firstValue(of: "timestamp", in: data).flatMap(AccountUsage.parseISO8601)
     let tail = TranscriptTail(suffixOf: data)
     summary.context = tail.newestReading
     summary.modelID = tail.newestModelID

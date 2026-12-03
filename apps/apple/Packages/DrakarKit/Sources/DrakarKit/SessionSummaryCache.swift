@@ -7,7 +7,7 @@ import Foundation
 public struct SessionSummaryCache: Sendable {
   /// Bumped whenever `SessionIndex.summarize` reads something new or reads it differently:
   /// a file saved under another version is dropped whole.
-  public static let version = 1
+  public static let version = 2
 
   private var byFile: [String: SessionSummary] = [:]
 

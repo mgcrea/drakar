@@ -241,6 +241,24 @@ struct SessionIndexTests {
     #expect(summary.lastPrompt == "Fix login redirect")
     #expect(summary.displayTitle == "Fix login redirect")
   }
+
+  /// The first top-level timestamp, not one nested in a snapshot written before it.
+  @Test func readsWhenTheSessionStarted() throws {
+    let home = FileManager.default.temporaryDirectory.appending(path: "drakar-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: home) }
+    let file = home.appending(path: ".claude/projects/-p-one/ddd.jsonl")
+    try FileManager.default.createDirectory(
+      at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let lines = [
+      #"{"type":"file-history-snapshot","snapshot":{"timestamp":"2026-01-01T00:00:00.000Z"}}"#,
+      #"{"type":"user","cwd":"/p/one","timestamp":"2026-11-28T09:30:00.123Z","message":{"role":"user","content":"go"}}"#,
+      #"{"type":"assistant","timestamp":"2026-12-03T10:00:00.000Z","message":{"role":"assistant","content":[]}}"#,
+    ]
+    try (lines.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
+    let account = ClaudeAccount.discover(home: home)[0]
+    let summary = try #require(SessionIndex.summary(of: file, account: account))
+    #expect(summary.started == AccountUsage.parseISO8601("2026-11-28T09:30:00.123Z"))
+  }
 }
 
 @Suite("Knowing which sessions are open")

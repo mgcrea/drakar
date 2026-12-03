@@ -744,6 +744,9 @@ private struct SessionFooter: View {
           Text(EffortLevel.title(of: effort)).help("Effort")
         }
       }
+      if let started = item.preview?.started {
+        StartedLabel(started: started)
+      }
       if let runner = session.runnerName {
         runnerAccount(runner)
       } else if session.features.showsAccount {
@@ -855,6 +858,26 @@ private struct SessionFooter: View {
     case .failed, .exited:
       Label("Stopped", systemImage: "circle")
     }
+  }
+}
+
+/// How long ago the session began (`5d 3h ago`), its date and time on hover; redrawn each
+/// minute, alone, so the rest of the footer is not.
+private struct StartedLabel: View {
+  let started: Date
+
+  var body: some View {
+    TimelineView(.everyMinute) { context in
+      Label(
+        String(localized: "\(SessionAge.compact(context.date.timeIntervalSince(started))) ago"),
+        systemImage: "clock"
+      )
+      .help(
+        String(
+          localized:
+            "Started \(started.formatted(date: .abbreviated, time: .shortened))"))
+    }
+    .accessibilityIdentifier("session.started")
   }
 }
 
