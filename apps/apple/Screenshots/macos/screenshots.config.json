@@ -44,7 +44,7 @@
     }
   },
   "//screens": "Order here IS the order of the framed set: it stamps the 01-, 02- prefix. Captures stay unnumbered, so reordering never renames an image. `id` is <id>~dark.png in source/ and the -ScreenshotStage value DemoSeed.Stage parses. No caption quotes a fixture count or name: those are facts about DemoFixture, and they go stale the first time someone changes it.",
-  "//website": "The basename `appshot compose website` writes into apps/website/src/assets/screenshots/, a directory the pipeline owns (it deletes every .png there before writing). No component uses them yet: the site still draws its windows in HTML.",
+  "//website": "The basename `appshot compose website` writes into apps/website/src/assets/screenshots/, a directory the pipeline owns (it deletes every .png there before writing). apps/website/src/components/Screens.astro imports them by these names (all but home), so renaming one fails the site's build.",
   "screens": [
     {
       "//": "The hero: a finished Claude Code turn, its edit as a diff, its test run as output, the conversation's cost in the sidebar.",

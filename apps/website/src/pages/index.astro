@@ -8,6 +8,7 @@ import Hero from "../components/Hero.astro";
 import Marquee from "../components/Marquee.astro";
 import Nav from "../components/Nav.astro";
 import Pricing from "../components/Pricing.astro";
+import Screens from "../components/Screens.astro";
 import Sessions from "../components/Sessions.astro";
 import SiblingApps from "../components/SiblingApps.astro";
 import Trust from "../components/Trust.astro";
@@ -80,7 +81,7 @@ const schema = {
 ---
 
 {/*
-  The order is the argument: what it looks like, what its agents do together,
+  The order is the argument: what it looks like, the real window, what its agents do together,
   what it runs, what the conversation does, the editor, many sessions, what it
   connects to, and only then the price.
 */}
@@ -89,6 +90,7 @@ const schema = {
   <main id="main" tabindex="-1">
     <Hero />
     <Marquee />
+    <Screens />
     <Agents />
     <Yours />
     <Conversation />

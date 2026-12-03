@@ -1,0 +1,362 @@
+---
+/**
+ * #screens: the real app, straight under the hero. Every other window on this page is
+ * drawn in HTML; these are the Mac window as it is, captured by `make screenshots`.
+ *
+ * Written by `make screenshots-website` in apps/apple from the reviewed goldens, dark,
+ * bare and unframed: the basename is the screen's `website` key in
+ * Screenshots/macos/screenshots.config.json, and the target deletes every .png in
+ * ../assets/screenshots before writing, so never add one by hand. Static imports, so a
+ * screen renamed or dropped in the pipeline fails the build instead of leaving a hole.
+ * The projects and conversations in them are DemoSeed's fixtures, nobody's real work.
+ * `home` is written too but not shown: the Projects window alone is a list of folders,
+ * and says less than any of these.
+ *
+ * Titles and bodies are the config's own captions, made one line. Change them together.
+ *
+ * The pattern is filiation's (components/home/Screens.astro), dark-only here: every
+ * capture is the same window, so a grid reads as one picture printed seven times. One
+ * large picture and thumbnails that switch it, as a radio group, so arrow keys move
+ * through it and a screen reader announces it; `:has()` shows the checked one,
+ * crossfading. Below `lg`, or without `:has()`, every picture shows in a column and the
+ * thumbnails stay hidden.
+ *
+ * It sweeps through them on its own, only while nobody is using it: it waits while the
+ * pointer is over it, while a thumbnail has keyboard focus and while the section is off
+ * screen; it stops for good at the first screen someone picks; it has a Pause button
+ * (WCAG 2.2.2); and it never starts under `prefers-reduced-motion`, where global.css
+ * cuts every animation to 0.01 ms and the sweep would spin. The timer is the active
+ * thumbnail's progress bar: its `animationend` checks the next radio, and setting
+ * `checked` from script fires no `change`, which is how a visitor's pick is told apart
+ * from the sweep's. Without JavaScript nothing moves and the radios still work.
+ */
+import { Image, Picture } from "astro:assets";
+import SectionHeader from "./SectionHeader.astro";
+
+import agents from "../assets/screenshots/agents.png";
+import attention from "../assets/screenshots/attention.png";
+import changes from "../assets/screenshots/changes.png";
+import moved from "../assets/screenshots/moved.png";
+import review from "../assets/screenshots/review.png";
+import reviewed from "../assets/screenshots/reviewed.png";
+import session from "../assets/screenshots/session.png";
+
+const shots = [
+  {
+    id: "session",
+    src: session,
+    tab: "Session",
+    title: "Every turn and tool call, where you can see it.",
+    body: "The agent's edits as diffs, its commands with their output, and what the conversation has cost so far, in a native Mac window.",
+    alt: "Drakar's project window: a Claude Code session fixing a flaky test, with an edit shown as a diff, a test run's output and the agent's summary, the sessions listed in the sidebar.",
+  },
+  {
+    id: "attention",
+    src: attention,
+    tab: "Needs you",
+    title: "What needs you, first.",
+    body: "A command waits for your yes before it runs, and the sidebar counts the sessions waiting on you.",
+    alt: "A permission prompt asking to allow a Bash command that runs a database migration on staging, with Deny, Allow and an always-allow rule, and a badge of 1 on the sessions list.",
+  },
+  {
+    id: "changes",
+    src: changes,
+    tab: "Changes",
+    title: "Its changes, open beside it.",
+    body: "The files the session touched, listed in Changes and opened in an editor beside the conversation.",
+    alt: "The Changes list in the sidebar with three files the session touched, and one of them open in an editor to the right of the conversation.",
+  },
+  {
+    id: "agents",
+    src: agents,
+    tab: "Agents",
+    title: "Several agents, one window.",
+    body: "Claude Code, Codex, Grok Build and Antigravity side by side, on the CLIs already on your Mac and your own subscriptions.",
+    alt: "Tabs for a Claude Code, a Codex and a Grok Build session in one window, with the Codex session open, reviewing a payment webhook.",
+  },
+  {
+    id: "review",
+    src: review,
+    tab: "Review",
+    title: "A second opinion, from another agent.",
+    body: "Review opens a read-only session at another agent with the conversation attached, and it reviews the work.",
+    alt: "A read-only Codex session reviewing the work of a Claude Code session, with the conversation attached as review-context.md and its verdict and one finding below.",
+  },
+  {
+    id: "reviewed",
+    src: reviewed,
+    tab: "Back",
+    title: "The review goes straight back.",
+    body: "When the reviewer is done, its findings arrive in the session that asked, which acts on them.",
+    alt: "The Claude Code session receiving Codex's review as review.md, agreeing with the finding and editing the file it named.",
+  },
+  {
+    id: "moved",
+    src: moved,
+    tab: "Move",
+    title: "Move a conversation to another agent.",
+    body: "The whole conversation goes along, and the new agent carries on where the last one stopped.",
+    alt: "A conversation started with Claude Code, a Moved to Grok divider, and Grok Build picking it up from handover.md and finishing the work.",
+  },
+] as const;
+---
+
+<section id="screens" class="relative scroll-mt-20 py-[104px]">
+  <div class="wrap">
+    <SectionHeader eyebrow="Screenshots" heading="The app itself,<br />not a drawing.">
+      Seven screens from Drakar on a Mac, on a demo project. Every other window on this page is
+      drawn; these are the real one.
+    </SectionHeader>
+
+    <div class="screens">
+      <fieldset class="m-0 min-w-0 border-0 p-0">
+        <legend class="sr-only">Choose a screenshot</legend>
+        {
+          shots.map((shot, i) => (
+            <input type="radio" name="app-screen" id={`app-screen-${shot.id}`} value={shot.id} checked={i === 0} class="sr-only" />
+          ))
+        }
+
+        <div class="stage">
+          {
+            shots.map((shot) => (
+              <figure class="shot m-0" data-shot={shot.id}>
+                <div class="rounded-[22px] border border-rule bg-bg-2 p-3 sm:p-6 lg:px-12 lg:pt-12 lg:pb-10">
+                  <Picture
+                    src={shot.src}
+                    alt={shot.alt}
+                    formats={["avif", "webp"]}
+                    fallbackFormat="webp"
+                    widths={[800, 1200, 1600, 2200]}
+                    sizes="(min-width: 1280px) 1080px, 90vw"
+                    loading="lazy"
+                    pictureAttributes={{ class: "block" }}
+                    class="block h-auto w-full drop-shadow-[0_24px_48px_rgb(0_0_0/0.55)]"
+                  />
+                </div>
+                <figcaption class="mt-5 max-w-[680px] text-[15.5px] leading-[1.6] text-pretty text-fg-dim">
+                  <b class="font-semibold text-fg">{shot.title}</b> {shot.body}
+                </figcaption>
+              </figure>
+            ))
+          }
+        </div>
+
+        <div class="thumbs mt-8 hidden grid-cols-7 gap-3" aria-hidden="true">
+          {
+            shots.map((shot) => (
+              <label for={`app-screen-${shot.id}`} class="thumb" data-shot={shot.id}>
+                <span class="frame block rounded-[10px] border border-rule bg-bg-2 p-1.5">
+                  <Image src={shot.src} alt="" format="webp" widths={[240, 480]} sizes="240px" loading="lazy" class="block h-auto w-full" />
+                </span>
+                <span class="track mt-2 block h-0.5 overflow-hidden rounded-full">
+                  <span class="bar block h-full rounded-full bg-accent"></span>
+                </span>
+                <span class="mono mt-2 block text-fg-dim">{shot.tab}</span>
+              </label>
+            ))
+          }
+        </div>
+      </fieldset>
+
+      <div class="mt-6 flex justify-end">
+        <button
+          type="button"
+          data-sweep-toggle
+          class="sweep-toggle cursor-pointer items-center gap-2 rounded-full border border-rule-2 px-3.5 py-1.5 font-mono text-[11px] tracking-[0.1em] text-fg-dim uppercase transition hover:border-accent/50 hover:text-fg"
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" class="pause-icon">
+            <rect x="1.5" y="1" width="2.4" height="8" rx="0.6" fill="currentColor"></rect>
+            <rect x="6.1" y="1" width="2.4" height="8" rx="0.6" fill="currentColor"></rect>
+          </svg>
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" class="play-icon">
+            <path d="M2 1.2v7.6l6.6-3.8z" fill="currentColor"></path>
+          </svg>
+          <span data-sweep-label>Pause</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  /* Below lg, or without :has(), every picture shows in a column, the thumbnails and the
+     Pause button stay hidden, and nothing moves. */
+  .stage {
+    display: grid;
+    gap: 3.5rem;
+  }
+  .sweep-toggle {
+    display: none;
+  }
+  .bar {
+    transform: scaleX(0);
+    transform-origin: left;
+  }
+
+  @keyframes screens-sweep {
+    to {
+      transform: scaleX(1);
+    }
+  }
+
+  @supports selector(:has(*)) {
+    @media (min-width: 1024px) {
+      /* All in one cell. The incoming one fades in on top while the outgoing one stays
+         put underneath, then drops out, so the mat never thins mid-fade. Captions swap
+         apart: the old one fades out first, the new one fades in after it. */
+      .shot {
+        grid-area: 1 / 1;
+        opacity: 0;
+        visibility: hidden;
+        /* Longhands: the minifier drops a 0s duration from the shorthand, which turns
+           `opacity 0s linear 0.7s` into a 0.7 s fade-out, the thinning this avoids. */
+        transition-property: opacity, visibility;
+        transition-duration: 0s;
+        transition-delay: 0.7s;
+      }
+      .shot figcaption {
+        opacity: 0;
+        transition: opacity 0.3s ease;
+      }
+      .thumbs {
+        display: grid;
+      }
+      .thumb {
+        display: block;
+        cursor: pointer;
+        opacity: 0.55;
+        transition: opacity 0.15s;
+      }
+      .thumb:hover {
+        opacity: 0.9;
+      }
+
+      .screens:has(#app-screen-session:checked) .shot[data-shot="session"],
+      .screens:has(#app-screen-attention:checked) .shot[data-shot="attention"],
+      .screens:has(#app-screen-changes:checked) .shot[data-shot="changes"],
+      .screens:has(#app-screen-agents:checked) .shot[data-shot="agents"],
+      .screens:has(#app-screen-review:checked) .shot[data-shot="review"],
+      .screens:has(#app-screen-reviewed:checked) .shot[data-shot="reviewed"],
+      .screens:has(#app-screen-moved:checked) .shot[data-shot="moved"] {
+        z-index: 1;
+        opacity: 1;
+        visibility: visible;
+        transition-property: opacity;
+        transition-duration: 0.7s;
+        transition-delay: 0s;
+        transition-timing-function: ease;
+      }
+      .screens:has(#app-screen-session:checked) .shot[data-shot="session"] figcaption,
+      .screens:has(#app-screen-attention:checked) .shot[data-shot="attention"] figcaption,
+      .screens:has(#app-screen-changes:checked) .shot[data-shot="changes"] figcaption,
+      .screens:has(#app-screen-agents:checked) .shot[data-shot="agents"] figcaption,
+      .screens:has(#app-screen-review:checked) .shot[data-shot="review"] figcaption,
+      .screens:has(#app-screen-reviewed:checked) .shot[data-shot="reviewed"] figcaption,
+      .screens:has(#app-screen-moved:checked) .shot[data-shot="moved"] figcaption {
+        opacity: 1;
+        transition: opacity 0.4s ease 0.3s;
+      }
+
+      .screens:has(#app-screen-session:checked) .thumb[data-shot="session"],
+      .screens:has(#app-screen-attention:checked) .thumb[data-shot="attention"],
+      .screens:has(#app-screen-changes:checked) .thumb[data-shot="changes"],
+      .screens:has(#app-screen-agents:checked) .thumb[data-shot="agents"],
+      .screens:has(#app-screen-review:checked) .thumb[data-shot="review"],
+      .screens:has(#app-screen-reviewed:checked) .thumb[data-shot="reviewed"],
+      .screens:has(#app-screen-moved:checked) .thumb[data-shot="moved"] {
+        opacity: 1;
+      }
+      .screens:has(#app-screen-session:checked) .thumb[data-shot="session"] .frame,
+      .screens:has(#app-screen-attention:checked) .thumb[data-shot="attention"] .frame,
+      .screens:has(#app-screen-changes:checked) .thumb[data-shot="changes"] .frame,
+      .screens:has(#app-screen-agents:checked) .thumb[data-shot="agents"] .frame,
+      .screens:has(#app-screen-review:checked) .thumb[data-shot="review"] .frame,
+      .screens:has(#app-screen-reviewed:checked) .thumb[data-shot="reviewed"] .frame,
+      .screens:has(#app-screen-moved:checked) .thumb[data-shot="moved"] .frame {
+        border-color: var(--color-accent);
+      }
+      .screens:has(#app-screen-session:focus-visible) .thumb[data-shot="session"],
+      .screens:has(#app-screen-attention:focus-visible) .thumb[data-shot="attention"],
+      .screens:has(#app-screen-changes:focus-visible) .thumb[data-shot="changes"],
+      .screens:has(#app-screen-agents:focus-visible) .thumb[data-shot="agents"],
+      .screens:has(#app-screen-review:focus-visible) .thumb[data-shot="review"],
+      .screens:has(#app-screen-reviewed:focus-visible) .thumb[data-shot="reviewed"],
+      .screens:has(#app-screen-moved:focus-visible) .thumb[data-shot="moved"] {
+        outline: 2px solid var(--color-accent);
+        outline-offset: 4px;
+        border-radius: 10px;
+      }
+
+      /* The sweep, only once the script has said it may run (data-autoplay). The active
+         thumbnail's bar fills over 6 s; its animationend moves to the next screen. */
+      .screens[data-autoplay="1"] .sweep-toggle {
+        display: inline-flex;
+      }
+      .screens[data-playing="1"] .play-icon,
+      .screens:not([data-playing="1"]) .pause-icon {
+        display: none;
+      }
+      .screens[data-playing="1"] .track {
+        background: var(--color-rule);
+      }
+      .screens[data-playing="1"]:has(#app-screen-session:checked) .thumb[data-shot="session"] .bar,
+      .screens[data-playing="1"]:has(#app-screen-attention:checked) .thumb[data-shot="attention"] .bar,
+      .screens[data-playing="1"]:has(#app-screen-changes:checked) .thumb[data-shot="changes"] .bar,
+      .screens[data-playing="1"]:has(#app-screen-agents:checked) .thumb[data-shot="agents"] .bar,
+      .screens[data-playing="1"]:has(#app-screen-review:checked) .thumb[data-shot="review"] .bar,
+      .screens[data-playing="1"]:has(#app-screen-reviewed:checked) .thumb[data-shot="reviewed"] .bar,
+      .screens[data-playing="1"]:has(#app-screen-moved:checked) .thumb[data-shot="moved"] .bar {
+        /* Longhands, not `animation:`. The shorthand also sets animation-play-state, and
+           this selector outranks the pause rule below (the #id inside :has()), so the
+           shorthand would run the sweep on under the pointer. */
+        animation-name: screens-sweep;
+        animation-duration: 6s;
+        animation-timing-function: linear;
+        animation-fill-mode: forwards;
+      }
+      /* Waits, without losing its place, while someone is looking or the section is away. */
+      .screens:is(:hover, :has(input:focus-visible), :not([data-visible="1"])) .bar {
+        animation-play-state: paused;
+      }
+    }
+  }
+</style>
+
+<script>
+  const root = document.querySelector<HTMLElement>("#screens .screens");
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  if (root && !reduce && CSS.supports("selector(:has(*))")) {
+    const radios = Array.from(root.querySelectorAll<HTMLInputElement>('input[name="app-screen"]'));
+    const toggle = root.querySelector<HTMLButtonElement>("[data-sweep-toggle]");
+    const label = root.querySelector<HTMLElement>("[data-sweep-label]");
+
+    const setPlaying = (on: boolean) => {
+      root.dataset.playing = on ? "1" : "0";
+      if (label) label.textContent = on ? "Pause" : "Play";
+    };
+
+    root.dataset.autoplay = "1";
+    setPlaying(true);
+
+    // The active bar has filled: show the next screen. Setting `checked` from here fires no
+    // `change`, so the listener below hears only the visitor.
+    root.addEventListener("animationend", (event) => {
+      if (!(event.target instanceof Element) || !event.target.classList.contains("bar")) return;
+      const current = radios.findIndex((radio) => radio.checked);
+      const next = radios[(current + 1) % radios.length];
+      if (next) next.checked = true;
+    });
+
+    for (const radio of radios) radio.addEventListener("change", () => setPlaying(false));
+    toggle?.addEventListener("click", () => setPlaying(root.dataset.playing !== "1"));
+
+    new IntersectionObserver(
+      ([entry]) => {
+        root.dataset.visible = entry?.isIntersecting ? "1" : "0";
+      },
+      { threshold: 0.35 },
+    ).observe(root);
+  }
+</script>

@@ -14,8 +14,11 @@ make screenshots-update    # accept the captures as the new goldens (review the 
 
 Drakar is not on the App Store. The framed set is for the README, launch posts and the site.
 `compose website` writes into `apps/website/src/assets/screenshots/`, a folder the pipeline
-owns: it deletes every `.png` there before writing, so nothing made by hand belongs in it. No
-page uses those images yet. The site still draws its windows in HTML.
+owns: it deletes every `.png` there before writing, so nothing made by hand belongs in it. The
+home page's Screenshots section (`apps/website/src/components/Screens.astro`) imports them
+statically, so a screen renamed or dropped in the config fails the site's build. It shows seven;
+`home` is written but left out. The worktree checkouts have no `source/`, so compose from the
+goldens there: `make screenshots-website SOURCE_DIR=$PWD/Screenshots/macos/golden`.
 
 ## Stages that run a turn
 
