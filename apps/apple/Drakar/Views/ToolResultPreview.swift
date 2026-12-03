@@ -2,8 +2,9 @@ import DrakarKit
 import SwiftUI
 
 /// What a closed tool card shows of its result, as the extension shows it without anything
-/// to open: a shell call's first lines (more of them for an error), a search's count, the
-/// reason the user gave for refusing the call. Nil for the rest, whose result stays inside.
+/// to open: a shell call's first lines (more of them for an error), an MCP tool's first lines
+/// or its JSON's fields, a search's count, the reason the user gave for refusing the call.
+/// Nil for the rest, whose result stays inside.
 enum ToolResultPreview: Equatable {
   case output(ToolOutput.Preview, isError: Bool)
   case empty
@@ -23,6 +24,13 @@ enum ToolResultPreview: Equatable {
     switch call.kind {
     case .shell:
       return output(of: result)
+    case .mcp:
+      if result.isError { return output(of: result) }
+      if ToolOutput.isNoOutput(result.content) { return .empty }
+      // An image-only result shows its images under the card already.
+      if result.content.isEmpty, !result.images.isEmpty { return nil }
+      return ToolOutput.mcpPreview(of: result.content, lines: ToolOutput.previewLines)
+        .map { .output($0, isError: false) } ?? .empty
     case .search:
       if result.isError { return output(of: result) }
       return .summary(

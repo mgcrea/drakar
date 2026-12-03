@@ -115,6 +115,113 @@ public enum ToolOutput {
       text: kept.joined(separator: "\n"), isClipped: cutShort || all.count > kept.count)
   }
 
+  /// An MCP tool's result as its card shows it, as the extension does: JSON read as
+  /// `key: value` lines (a one-element array read as its element, anything but an object as
+  /// compact JSON), anything else as its first lines.
+  public static func mcpPreview(of content: String, lines: Int) -> Preview? {
+    guard let fields = jsonLines(of: content) else { return preview(of: content, lines: lines) }
+    let kept = fields.lines.prefix(lines)
+    guard !kept.isEmpty else { return nil }
+    return Preview(
+      text: kept.joined(separator: "\n"),
+      isClipped: fields.isCut || fields.lines.count > kept.count)
+  }
+
+  /// Whether a result is what the CLI says for a call that answered nothing:
+  /// "(mcp__server__tool completed with no output)".
+  public static func isNoOutput(_ content: String) -> Bool {
+    content.hasPrefix("(") && content.hasSuffix(" completed with no output)")
+      && !content.contains("\n")
+  }
+
+  /// No larger than this is parsed for its fields; the extension's own limit.
+  static let jsonFieldsLimit = 200_000
+
+  /// `content` as `key: value` lines when it is JSON, and whether a value was cut to its
+  /// first line; nil when it is not JSON.
+  static func jsonLines(of content: String) -> (lines: [String], isCut: Bool)? {
+    let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let first = trimmed.first, first == "{" || first == "[",
+      trimmed.utf8.count <= jsonFieldsLimit,
+      let value = try? JSONValue.parse(Data(trimmed.utf8))
+    else { return nil }
+    var object = value
+    var depth = 1
+    if case .array(let elements) = value, elements.count == 1, case .object = elements[0] {
+      object = elements[0]
+      depth = 2
+    }
+    guard case .object(let fields) = object else { return ([compact(value)], false) }
+    let ordered = topLevelKeys(of: trimmed, depth: depth).filter { fields[$0] != nil }
+    let keys = ordered + fields.keys.filter { !ordered.contains($0) }.sorted()
+    var isCut = false
+    let lines = keys.map { key in
+      let shown: String
+      if case .string(let text)? = fields[key] {
+        let textLines = text.split(whereSeparator: \.isNewline)
+        isCut = isCut || textLines.count > 1
+        shown = textLines.first.map(String.init) ?? ""
+      } else {
+        shown = fields[key].map(compact) ?? ""
+      }
+      return "\(key): \(shown)"
+    }
+    return (lines, isCut)
+  }
+
+  /// One line of JSON, keys sorted.
+  static func compact(_ value: JSONValue) -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    return (try? encoder.encode(value)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+  }
+
+  /// The keys of the object at `depth` in `json`, in the order written, which `JSONValue`
+  /// does not keep: a string at that depth followed by a colon.
+  static func topLevelKeys(of json: String, depth wanted: Int) -> [String] {
+    var keys: [String] = []
+    var depth = 0
+    var inString = false
+    var escaped = false
+    var stringStart: String.Index?
+    var pending: String?
+    var index = json.startIndex
+    while index < json.endIndex {
+      let character = json[index]
+      if inString {
+        if escaped {
+          escaped = false
+        } else if character == "\\" {
+          escaped = true
+        } else if character == "\"" {
+          inString = false
+          if depth == wanted, let start = stringStart {
+            pending = String(json[start...index])
+          }
+        }
+      } else {
+        switch character {
+        case "\"":
+          inString = true
+          stringStart = index
+        case "{", "[": depth += 1
+        case "}", "]": depth -= 1
+        case ":":
+          if let raw = pending,
+            let key = try? JSONDecoder().decode(String.self, from: Data(raw.utf8))
+          {
+            keys.append(key)
+          }
+          pending = nil
+        default: break
+        }
+        if !character.isWhitespace, character != "\"", character != ":" { pending = nil }
+      }
+      index = json.index(after: index)
+    }
+    return keys
+  }
+
   /// The CLI's refusal of a call, with the reason the user gave if they gave one.
   public struct Refusal: Sendable, Equatable {
     public var reason: String?

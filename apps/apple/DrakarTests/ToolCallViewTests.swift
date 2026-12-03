@@ -219,6 +219,26 @@ struct ToolCallViewTests {
         task: nil) == nil)
   }
 
+  @Test func anMCPCallPreviewsItsOutput() {
+    let mcp = ToolKind.mcp(server: "srv", tool: "get")
+    let name = "mcp__srv__get"
+    #expect(
+      ToolResultPreview.of(call(mcp, name: name, result: #"{"id": 7, "title": "x"}"#), task: nil)
+        == .output(.init(text: "id: 7\ntitle: x", isClipped: false), isError: false))
+    #expect(
+      ToolResultPreview.of(call(mcp, name: name, result: "a\nb\nc\nd"), task: nil)
+        == .output(.init(text: "a\nb\nc", isClipped: true), isError: false))
+    // An error is read as text, with more of it shown.
+    #expect(
+      ToolResultPreview.of(
+        call(mcp, name: name, result: #"{"error": "no"}"#, isError: true), task: nil)
+        == .output(.init(text: #"{"error": "no"}"#, isClipped: false), isError: true))
+    #expect(
+      ToolResultPreview.of(
+        call(mcp, name: name, result: "(mcp__srv__get completed with no output)"), task: nil)
+        == .empty)
+  }
+
   /// Reads and edits keep their result inside the card, as in the extension.
   @Test func otherCallsHaveNoPreview() {
     #expect(
