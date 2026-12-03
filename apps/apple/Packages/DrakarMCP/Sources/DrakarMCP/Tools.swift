@@ -7,14 +7,15 @@ import MCPKit
 /// enforces at call time too.
 public enum Tools {
   public static let instructions = """
-    Drakar is a Mac app that runs Claude Code and Codex sessions in project windows, one tab \
-    per session. Its session host keeps a session's process running in the background once \
+    Drakar is a Mac app that runs Claude Code, Codex, Antigravity and Grok Build sessions in \
+    project windows, one tab per session. drakar_start_session starts any of the four: its \
+    agent is claude, codex, agy (Antigravity) or grok (Grok Build). Its session host keeps a session's process running in the background once \
     its window closes, and it can run Claude Code sessions on a second Mac, the runner, \
     reached over ssh. These tools read and steer the sessions Drakar holds, on this Mac and \
     on the runner, and sessions running in a terminal or VS Code that Drakar follows.
 
     A session is named by the agent's own session id (Claude Code's session id, Codex's \
-    thread id), or by a unique prefix of it of 8 characters or more. \
+    thread id, Antigravity's and Grok Build's session id), or by a unique prefix of it of 8 characters or more. \
     drakar_list_sessions lists the live sessions, and the ended ones with include_ended. \
     Start with drakar_needs_attention for what wants the person: permission prompts, \
     questions, plans to approve, MCP servers' forms, and turns that ended asking or offering \

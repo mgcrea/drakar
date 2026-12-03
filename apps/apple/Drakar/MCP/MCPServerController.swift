@@ -244,7 +244,7 @@ enum MCPSetup {
     return BastionLink(
       server, displayName: name,
       summary:
-        "Starts, reads and steers Claude Code and Codex sessions in Drakar, on this Mac and its runner.",
+        "Starts, reads and steers Claude Code, Codex, Antigravity and Grok Build sessions in Drakar, on this Mac and its runner.",
       writeTools: Tools.writeTools)
   }
 }
