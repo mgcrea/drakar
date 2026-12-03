@@ -226,6 +226,23 @@ public struct CodexTranslator: Sendable {
           .toolResult(callID: id, .init(content: status ?? "", isError: status != "completed")))
       }
       return events
+    case "mcpToolCall":
+      // Named by the tool it runs, the server under it (`MCPCall`); its input the arguments.
+      let server = item["server"]?.stringValue ?? ""
+      let tool = item["tool"]?.stringValue ?? ""
+      let arguments = item["arguments"] ?? .object([:])
+      let name = MCPCall.unwrap(tool: tool, arguments: arguments).tool
+      var events = [
+        placed(
+          .tool(
+            .init(
+              id: id, name: name.isEmpty ? "MCP" : name, input: arguments,
+              kind: .mcp(server: server, tool: tool))))
+      ]
+      if completed, let result = Self.mcpResult(item) {
+        events.append(.toolResult(callID: id, result))
+      }
+      return events
     case "contextCompaction":
       return [
         .compaction(
@@ -236,6 +253,22 @@ public struct CodexTranslator: Sendable {
       // The rest is unverified.
       return []
     }
+  }
+
+  /// A finished `mcpToolCall`'s result: its text blocks, or its error's message. Nil while
+  /// it runs.
+  static func mcpResult(_ item: JSONValue) -> Transcript.ToolResult? {
+    let status = item["status"]?.stringValue
+    guard status != "inProgress" else { return nil }
+    if let message = item["error"]?["message"]?.stringValue {
+      return .init(content: message, isError: true)
+    }
+    let blocks = item["result"]?["content"]?.arrayValue ?? []
+    let text = blocks.compactMap { block in
+      block["type"]?.stringValue == "text" ? block["text"]?.stringValue : nil
+    }
+    .joined(separator: "\n")
+    return .init(content: text, isError: status == "failed")
   }
 
   /// One file of a patch (verified 2026-10-07): an add's diff is the new content, an

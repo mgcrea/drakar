@@ -372,14 +372,22 @@ public struct AgyTranslator: Sendable {
     let firstLocation = locations.first?["path"]?.stringValue
     let content = json["content"]?.arrayValue ?? []
 
+    // An MCP call is named by the tool it runs (`MCPCall`), not "MCP Tool" or "use_tool".
+    let mcpTool =
+      Self.mcpCallNames.contains(rawName)
+      ? MCPCall.parts(input).map { MCPCall.unwrap(tool: $0.tool, arguments: $0.arguments).tool }
+      : nil
     let name =
-      (rawName == "call_mcp_tool" ? AgyMCPCall.tool(input) : nil)
-      ?? displayName(for: rawName) ?? (rawName.isEmpty ? (fallback?.name ?? "Tool") : rawName)
+      mcpTool ?? displayName(for: rawName)
+      ?? (rawName.isEmpty ? (fallback?.name ?? "Tool") : rawName)
     let kind = Self.toolKind(
       rawName: rawName, acpKind: acpKind, title: title, input: input,
       firstLocation: firstLocation, content: content, fallback: fallback?.kind)
     return Transcript.ToolCall(id: callID, name: name, input: input, kind: kind)
   }
+
+  /// Antigravity's MCP call, and Grok Build's.
+  private static let mcpCallNames: Set<String> = ["call_mcp_tool", "use_tool"]
 
   private static func displayName(for rawName: String) -> String? {
     switch rawName {
@@ -438,6 +446,9 @@ public struct AgyTranslator: Sendable {
       return .mcp(
         server: input["ServerName"]?.stringValue ?? "",
         tool: input["ToolName"]?.stringValue ?? "")
+    case "use_tool":
+      // Grok Build's: `tool_name` is "server__tool". One naming no server is left as it was.
+      if let parts = MCPCall.parts(input) { return .mcp(server: parts.server, tool: parts.tool) }
     case "ask_question", "ask_user_question":
       return .question
     default:

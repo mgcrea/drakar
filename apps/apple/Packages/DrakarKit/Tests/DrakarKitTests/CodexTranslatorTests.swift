@@ -346,4 +346,34 @@ struct CodexTranslatorTests {
     #expect(prompt.attachments.last?.name == "notes.txt")
     #expect(prompt.attachments.last?.text == "hi")
   }
+
+  @Test func showsAnMCPCallNamedByItsToolThroughBastionsWrapper() throws {
+    var translator = CodexTranslator()
+    var transcript = Transcript()
+    transcript.addPrompt("Ship it")
+    let started =
+      #"{"method":"item/started","params":{"item":{"type":"mcpToolCall","id":"m1","server":"asc","tool":"bastion_call_write_tool","status":"inProgress","arguments":{"name":"delete_placement","arguments":{"placementId":"p-42"}}}}}"#
+    let completed =
+      #"{"method":"item/completed","params":{"item":{"type":"mcpToolCall","id":"m1","server":"asc","tool":"bastion_call_write_tool","status":"completed","arguments":{"name":"delete_placement","arguments":{"placementId":"p-42"}},"result":{"content":[{"type":"text","text":"{\"deleted\":\"p-42\"}"}]}}}}"#
+    let failed =
+      #"{"method":"item/completed","params":{"item":{"type":"mcpToolCall","id":"m2","server":"asc","tool":"list_apps","status":"failed","arguments":{},"error":{"message":"unauthorized"}}}}"#
+    for line in [started, completed, failed] {
+      for event in translator.translate(try JSONValue.parse(Data(line.utf8)), at: nil) {
+        transcript.apply(event)
+      }
+    }
+    guard case .tool(let call) = transcript.entry(withID: "m1")?.kind,
+      case .tool(let refused) = transcript.entry(withID: "m2")?.kind
+    else {
+      Issue.record("\(transcript.entries.map(\.kind))")
+      return
+    }
+    #expect(call.name == "delete_placement")
+    #expect(call.summary == "asc · p-42")
+    #expect(call.kind == .mcp(server: "asc", tool: "bastion_call_write_tool"))
+    #expect(call.result == .init(content: #"{"deleted":"p-42"}"#, isError: false))
+    #expect(refused.name == "list_apps")
+    #expect(refused.summary == "asc")
+    #expect(refused.result == .init(content: "unauthorized", isError: true))
+  }
 }

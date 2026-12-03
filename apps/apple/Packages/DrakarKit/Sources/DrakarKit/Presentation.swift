@@ -6,17 +6,21 @@ import Foundation
 extension Transcript.ToolCall {
   /// One line saying what the call does: the command, the file, the pattern. What a
   /// collapsed tool card shows next to the tool's name.
-  public var summary: String { kind.presentedSummary(input: input) }
+  public var summary: String { kind.presentedSummary(input: input, name: name) }
 }
 
 extension PermissionRequest {
-  public var summary: String { kind.presentedSummary(input: input) }
+  public var summary: String { kind.presentedSummary(input: input, name: toolName) }
 }
 
 extension ToolKind {
-  /// `summary`, except a plan says its title and a todo list its progress.
-  fileprivate func presentedSummary(input: JSONValue) -> String {
+  /// `summary`, except a plan says its title, a todo list its progress, and an MCP call named
+  /// by its tool alone its server.
+  fileprivate func presentedSummary(input: JSONValue, name: String) -> String {
     switch self {
+    case .mcp(let server, let tool) where !name.hasPrefix("mcp__"):
+      // Not Claude Code's: the title names the tool alone, so the server goes here.
+      return MCPCall.summary(server: server, tool: tool, input: input)
     case .planApproval:
       // Its first line with text, a heading's marks left off.
       let title = (PlanApproval.plan(input) ?? "").split(whereSeparator: \.isNewline).lazy
@@ -28,9 +32,6 @@ extension ToolKind {
       let done = String(localized: "\(TodoList.progress(todos)) done")
       guard let current = TodoList.current(todos) else { return done }
       return "\(done) · \(current.activeForm ?? current.content)"
-    case .mcp where AgyMCPCall.isCall(input):
-      // Antigravity's card is named by the tool: the server goes here, with what it acts on.
-      return AgyMCPCall.summary(input)
     default:
       return summary(input: input)
     }
