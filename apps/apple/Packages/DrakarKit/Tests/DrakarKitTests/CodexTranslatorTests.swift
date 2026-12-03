@@ -376,4 +376,50 @@ struct CodexTranslatorTests {
     #expect(refused.summary == "asc")
     #expect(refused.result == .init(content: "unauthorized", isError: true))
   }
+
+  @Test func drawsWebSearchesToolCallsImageViewsAgentCallsAndPlans() throws {
+    var translator = CodexTranslator()
+    var transcript = Transcript()
+    transcript.addPrompt("Look around")
+    let image = FileManager.default.temporaryDirectory.appending(path: "codex-view-\(UUID()).png")
+    // A 1×1 PNG.
+    let png = Data(
+      base64Encoded:
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
+    )!
+    try png.write(to: image)
+    defer { try? FileManager.default.removeItem(at: image) }
+    let items: [String] = [
+      #"{"type":"webSearch","id":"w1","query":"swift 7","action":{"type":"search","query":"swift 7"},"results":[{"title":"Swift.org","url":"https://swift.org"}]}"#,
+      #"{"type":"webSearch","id":"w2","query":"","action":{"type":"openPage","url":"https://swift.org/blog"}}"#,
+      #"{"type":"dynamicToolCall","id":"d1","tool":"lookup","status":"failed","success":false,"arguments":{"key":"k1"},"contentItems":[{"type":"inputText","text":"no such key"}]}"#,
+      #"{"type":"imageView","id":"i1","path":"\#(image.path)"}"#,
+      #"{"type":"collabAgentToolCall","id":"c1","tool":"spawnAgent","status":"completed","senderThreadId":"t0","receiverThreadIds":["t1"],"prompt":"Review the diff","agentsStates":{"t1":{"status":"running"}}}"#,
+      #"{"type":"plan","id":"p1","text":"Plan:\n1. Do it"}"#,
+    ]
+    for item in items {
+      let line = #"{"method":"item/completed","params":{"item":\#(item)}}"#
+      for event in translator.translate(try JSONValue.parse(Data(line.utf8)), at: nil) {
+        transcript.apply(event)
+      }
+    }
+    func call(_ id: String) -> Transcript.ToolCall? {
+      if case .tool(let call) = transcript.entry(withID: id)?.kind { return call }
+      return nil
+    }
+    #expect(call("w1")?.name == "Web Search")
+    #expect(call("w1")?.kind == .web("swift 7"))
+    #expect(call("w1")?.result?.content == "Swift.org — https://swift.org")
+    #expect(call("w2")?.name == "Open Page")
+    #expect(call("w2")?.summary == "https://swift.org/blog")
+    #expect(call("d1")?.name == "lookup")
+    #expect(call("d1")?.summary == "k1")
+    #expect(call("d1")?.result == .init(content: "no such key", isError: true))
+    #expect(call("i1")?.kind == .read(path: image.path))
+    #expect(call("i1")?.result?.images.count == 1)
+    #expect(call("c1")?.name == "Spawn Agent")
+    #expect(call("c1")?.summary == "Review the diff")
+    #expect(call("c1")?.result == .init(content: "t1: running", isError: false))
+    #expect(transcript.entry(withID: "p1")?.kind == .text("Plan:\n1. Do it"))
+  }
 }

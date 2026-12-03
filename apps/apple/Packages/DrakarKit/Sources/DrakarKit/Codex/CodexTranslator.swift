@@ -243,6 +243,10 @@ public struct CodexTranslator: Sendable {
         events.append(.toolResult(callID: id, result))
       }
       return events
+    case "plan":
+      // The plan Codex proposes in plan mode, drawn as its reply is.
+      let text = item["text"]?.stringValue ?? ""
+      return text.isEmpty ? [] : [placed(.text(text))]
     case "contextCompaction":
       return [
         .compaction(
@@ -250,8 +254,15 @@ public struct CodexTranslator: Sendable {
             ? .finished(note: String(localized: "Conversation compacted"), at: nil) : .started)
       ]
     default:
-      // The rest is unverified.
-      return []
+      guard let card = Self.toolCard(type: type, item: item, completed: completed) else {
+        // The rest is unverified.
+        return []
+      }
+      var events = [
+        placed(.tool(.init(id: id, name: card.name, input: card.input, kind: card.kind)))
+      ]
+      if let result = card.result { events.append(.toolResult(callID: id, result)) }
+      return events
     }
   }
 
