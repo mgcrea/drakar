@@ -4,15 +4,25 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.12.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.13.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 
-## [Unreleased]
+## [1.13.0] - 2026-12-03
+
+**How long a session has run.** The footer says how long ago the session started, and the date and time when you point at it. A closed tool card shows what an MCP tool returned, and an agent can reload the session's connectors on its own.
 
 ### Added
 
+- **How long ago the session started.** The footer shows it, as 5d 3h ago, and the date and time when you point at it. It is read from the first timestamp in the transcript.
+- **A closed MCP tool card shows its result.** JSON is shown as key: value lines, in the order it was written. Text shows its first 3 lines, an error its first 8, and a tool that returned nothing says (no output).
 - **Agents can reload a session's connectors.** A new MCP tool, `drakar_reload_connectors`, does what Reload Connectors does, so an agent that installs a server through Bastion can start using it without you clicking anything. An agent can reload its own session: the reload waits for its turn to end, then the session resumes in a new process and is told to carry on. It needs Allow writes, works for Claude Code sessions on this Mac, and is refused under Remote Control or within a minute of the last reload.
+- **The account picker on the website.** The screenshot gallery shows the toolbar's account picker: your Claude Code accounts, Codex, Grok Build and Antigravity, each with its limits and when they reset.
+
+### Fixed
+
+- **The project sidebar can no longer cover the window.** It stops at 560 points, so its divider stays where you can grab it.
+- **Drakar's tools name all four agents.** They say a session can be Claude Code, Codex, Antigravity or Grok Build, and that starting one covers all four, so an agent stops treating Drakar as Claude Code and Codex only.
 
 ## [1.12.0] - 2026-12-03
 

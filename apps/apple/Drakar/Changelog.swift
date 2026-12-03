@@ -212,7 +212,60 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_12_0, v1_11_0, v1_10_0, v1_9_0, v1_8_0]
+  static let releases: [Release] = [v1_13_0, v1_12_0, v1_11_0, v1_10_0, v1_9_0]
+
+  // swift-format-ignore
+  private static let v1_13_0: Release = Release(
+    version: "1.13.0",
+    date: "2026-12-03",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "How long ago the session started.",
+            body: [
+              "The footer shows it, as 5d 3h ago, and the date and time when you point at it. It is read from the first timestamp in the transcript.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "A closed MCP tool card shows its result.",
+            body: [
+              "JSON is shown as key: value lines, in the order it was written. Text shows its first 3 lines, an error its first 8, and a tool that returned nothing says (no output).",
+            ]),
+          Entry(
+            ordinal: 2,
+            headline: "Agents can reload a session's connectors.",
+            body: [
+              "A new MCP tool, `drakar_reload_connectors`, does what Reload Connectors does, so an agent that installs a server through Bastion can start using it without you clicking anything. An agent can reload its own session: the reload waits for its turn to end, then the session resumes in a new process and is told to carry on. It needs Allow writes, works for Claude Code sessions on this Mac, and is refused under Remote Control or within a minute of the last reload.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: "The account picker on the website.",
+            body: [
+              "The screenshot gallery shows the toolbar's account picker: your Claude Code accounts, Codex, Grok Build and Antigravity, each with its limits and when they reset.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 4,
+            headline: "The project sidebar can no longer cover the window.",
+            body: [
+              "It stops at 560 points, so its divider stays where you can grab it.",
+            ]),
+          Entry(
+            ordinal: 5,
+            headline: "Drakar's tools name all four agents.",
+            body: [
+              "They say a session can be Claude Code, Codex, Antigravity or Grok Build, and that starting one covers all four, so an agent stops treating Drakar as Claude Code and Codex only.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_12_0: Release = Release(
@@ -450,88 +503,6 @@ nonisolated enum Changelog {
             headline: "Drakar for iPhone is readable in dark mode.",
             body: [
               "Tool names, their targets and the Thinking label drew in dim purple on black.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  private static let v1_8_0: Release = Release(
-    version: "1.8.0",
-    date: "2026-11-30",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Drakar for iPhone, reading.",
-            body: [
-              "Pair an iPhone in Settings › iPhone with a QR code, and it sees what your Mac's Drakar holds from anywhere: an Inbox of what your sessions ask you, background sessions included, every session by project with its state, cost and last line, and a session's transcript, live as it streams. Your Mac and your phone talk through Drakar's relay, encrypted end to end: the relay carries what it cannot read. Nothing connects until a phone is paired. Answering and sending from the phone come next.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "An agent can start a session in a permission mode.",
-            body: [
-              "`drakar_start_session` takes `mode`; the modes that let a session do what a prompt would ask need Let agents answer permission prompts. Session rows over the MCP server now carry the conversation's cost and the agent's last line, and `drakar_wait` wakes when a session moves rather than polling every second.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "The agents pill counts the sessions a session started.",
-            body: [
-              "When an agent starts another session through Drakar's MCP server, or you ask for a Review, the composer's agents pill now counts that session while it works, beside the subagents, and its dot turns blue when it waits for your permission or an answer. The agent map lists these sessions in a section of their own, with their agent, title and state (working, waiting for you, idle with a reply ready, in the background, or ended). Click one to go to its tab, Stop to interrupt its turn, or right-click to show the call that started it or to end it. Drakar reads the link from the parent's own transcript, so it is still there after a relaunch. This works for sessions that Claude Code and Antigravity start. Codex sessions don't show their MCP calls yet, so a session that Codex starts isn't counted.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "Sync your branch from the History pane.",
-            body: [
-              "The header counts what to push and to pull (↑3, ↓2, as of the last fetch); click the count to sync: Drakar pulls the upstream's commits if it has any, fast-forward only, then pushes yours. A branch with no upstream gets a cloud button that publishes it to `origin`. A branch that has diverged from its upstream says so and is left for you or an agent to merge or rebase.",
-            ]),
-          Entry(
-            ordinal: 4,
-            headline: "Read a text attachment in place.",
-            body: [
-              "Click a text attachment's chip on a prompt (a `review.md`, a hand-over note) and a sheet shows it, Markdown rendered as the transcript renders it, other text monospaced, with Copy.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 5,
-            headline: "An agent that ends a session over the MCP server can close its tab too.",
-            body: [
-              "`drakar_end_session` takes `close_tab`, which closes the tab as Close Tab does, so a session an agent started and is done with leaves your tabs and is listed with the ended ones; ⇧⌘T brings it back. A tab holding a message you typed and have not sent is never closed that way. A session ended but still in its tab is now listed with the state `ended`, where it read `idle` before.",
-            ]),
-          Entry(
-            ordinal: 6,
-            headline: "The Branches pane tells worktrees from branches.",
-            body: [
-              "Worktrees get a header of their own and an icon of their own.",
-            ]),
-          Entry(
-            ordinal: 7,
-            headline: "Busy background tabs cost less.",
-            body: [
-              "A session's transcript is no longer drawn while its tab is out of sight, and catches up when you show it; the sidebar and the Session menu redraw less while agents stream.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 8,
-            headline: "Drakar opens a project window for an agent even when it started with none.",
-            body: [
-              "An agent over the MCP server got \"Open a Drakar window once, then try again.\" from a Drakar reopened with every window closed; the File menu now hands the window opener over at launch.",
-            ]),
-          Entry(
-            ordinal: 9,
-            headline: "Grok Build sessions load the project's AGENTS.md and skills.",
-            body: [
-              "Grok ignores a folder's AGENTS.md, skills, hooks and MCP servers until you trust it, and it never asked Drakar, so a repository's own skills were missing from every Grok session there. Grok now asks the first time it opens a session in a folder you have not trusted, and Drakar shows the question as a sheet, even in Bypass. Trust it and the session starts again with the folder's instructions and skills; Grok remembers the answer. Agents driving Drakar over MCP cannot answer it for you.",
             ]),
         ]),
     ])
