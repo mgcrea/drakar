@@ -91,4 +91,47 @@ struct ToolOutputTests {
       "The search stopped before it finished, most likely at its time limit, so these results are incomplete: more matches may exist. Search a more specific path or pattern."
     #expect(ToolOutput.searchSummary(of: note + "\n/a\n/b", isFileList: true) == "Found 2 files")
   }
+
+  @Test func anMCPObjectIsItsFieldsInTheOrderWritten() throws {
+    let json =
+      #"{"zeta": "last-sorted", "id": 42, "nested": {"id": 1, "b": [1, "x/y"]}, "ok": true}"#
+    let preview = try #require(ToolOutput.mcpPreview(of: json, lines: 3))
+    #expect(preview.text == "zeta: last-sorted\nid: 42\n" + #"nested: {"b":[1,"x/y"],"id":1}"#)
+    #expect(preview.isClipped)
+    let all = try #require(ToolOutput.mcpPreview(of: json, lines: 8))
+    #expect(all.text.hasSuffix("\nok: true"))
+    #expect(!all.isClipped)
+  }
+
+  @Test func anMCPStringFieldShowsItsFirstLine() throws {
+    let preview = try #require(
+      ToolOutput.mcpPreview(of: #"{"text": "one\ntwo", "key\"q": "a:b"}"#, lines: 3))
+    #expect(preview.text == "text: one\nkey\"q: a:b")
+    #expect(preview.isClipped)
+  }
+
+  @Test func aOneElementMCPArrayIsItsElement() throws {
+    let preview = try #require(
+      ToolOutput.mcpPreview(of: #"[{"name": "a", "size": 3}]"#, lines: 3))
+    #expect(preview.text == "name: a\nsize: 3")
+  }
+
+  @Test func otherMCPJSONIsOneCompactLine() throws {
+    let preview = try #require(
+      ToolOutput.mcpPreview(of: "[\n  {\"a\": 1},\n  {\"a\": 2}\n]", lines: 3))
+    #expect(preview.text == #"[{"a":1},{"a":2}]"#)
+    #expect(!preview.isClipped)
+  }
+
+  @Test func mcpTextIsItsFirstLines() throws {
+    let preview = try #require(ToolOutput.mcpPreview(of: "{not json\nb\nc\nd", lines: 3))
+    #expect(preview.text == "{not json\nb\nc")
+    #expect(preview.isClipped)
+    #expect(ToolOutput.mcpPreview(of: "  \n", lines: 3) == nil)
+  }
+
+  @Test func theCLIsNoOutputLineIsRecognised() {
+    #expect(ToolOutput.isNoOutput("(mcp__srv__tool completed with no output)"))
+    #expect(!ToolOutput.isNoOutput("done"))
+  }
 }
