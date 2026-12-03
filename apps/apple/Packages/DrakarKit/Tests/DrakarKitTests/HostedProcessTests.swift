@@ -381,7 +381,9 @@ import Testing
     await #expect(throws: HostedProcess.Failure.quiet) {
       try await process.replay(quietLimit: .milliseconds(300))
     }
-    #expect(ContinuousClock.now - began < .seconds(3))
+    // The quiet limit is 300 ms. This only rejects a replay that waits out the
+    // first-record limit; a loaded CI runner has taken a little over 3 s here.
+    #expect(ContinuousClock.now - began < .seconds(8))
     #expect(!process.isRunning)
     try await within {
       while !host.sawDetach { try await Task.sleep(for: .milliseconds(10)) }
