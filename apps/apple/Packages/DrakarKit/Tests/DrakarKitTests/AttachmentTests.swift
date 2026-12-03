@@ -218,6 +218,29 @@ struct AttachmentTests {
     transcript.addPrompt("Look", attachments: [image.preview])
     #expect(transcript.entries.last?.attachments == [image.preview])
   }
+
+  /// An image sent mid-turn is saved and named after it, as Claude Code names one that opens
+  /// a turn; other attachments go as they are.
+  @Test func notesWhereEachImageWasSaved() throws {
+    let png = try image(width: 4, height: 4)
+    let jpeg = try image(width: 4, height: 4, type: .jpeg)
+    let sent = [
+      try Attachment.image(png, name: "a.png"), try Attachment.text("notes", name: "n.txt"),
+      try Attachment.image(jpeg, name: "b.jpg"),
+    ]
+    let directory = folder.appending(path: "queued", directoryHint: .isDirectory)
+    let noted = Attachment.withSourceNotes(sent, savedIn: directory)
+    #expect(noted.count == 5)
+    #expect(noted[0] == sent[0])
+    #expect(noted[2] == sent[1])
+    #expect(noted[3] == sent[2])
+    let first = directory.appending(path: "1.png").path
+    let second = directory.appending(path: "2.jpeg").path
+    #expect(noted[1].block["text"]?.stringValue == "[Image: source: \(first)]")
+    #expect(noted[4].block["text"]?.stringValue == "[Image: source: \(second)]")
+    #expect(FileManager.default.contents(atPath: first) == png)
+    #expect(FileManager.default.contents(atPath: second) == jpeg)
+  }
 }
 
 extension Transcript.Entry {

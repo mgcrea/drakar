@@ -1395,15 +1395,28 @@ final class AgentSession {
     let previews = attachments.map(\.preview)
     // Named, so that the CLI's lifecycle lines say when it is taken, and it can be cancelled.
     let uuid = UUID().uuidString.lowercased()
-    let command = AgentCommand.prompt(
-      text: text, context: context, uuid: uuid, attachments: attachments)
     if canQueue {
+      // Claude Code names a pasted image's file only in a prompt that opens a turn, so
+      // Drakar saves one sent mid-turn and names it, for an agent that must copy it. Not on
+      // the runner, whose agent could not read a file on this Mac.
+      let sent =
+        agent == .claude && runner == nil
+        ? Attachment.withSourceNotes(
+          attachments,
+          savedIn: FileManager.default.temporaryDirectory
+            .appendingPathComponent("Queued Images", isDirectory: true)
+            .appendingPathComponent(uuid, isDirectory: true))
+        : attachments
+      let command = AgentCommand.prompt(
+        text: text, context: context, uuid: uuid, attachments: sent)
       let queued = QueuedPrompt(uuid: uuid, text: text, context: label, attachments: previews)
       transcript.queue(queued)
       onPromptSent?()
       write(command, effect: .queued(queued))
       return
     }
+    let command = AgentCommand.prompt(
+      text: text, context: context, uuid: uuid, attachments: attachments)
     let answersTurn = !transcript.entries.isEmpty
     transcript.addPrompt(text, context: label, attachments: previews, uuid: uuid)
     turnOpeningPrompt = uuid

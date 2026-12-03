@@ -37,6 +37,8 @@ enum UserText: Equatable {
       let output = element("local-command-stdout", in: text) ?? ""
       return output.isEmpty ? .hidden : .notice(output)
     }
+    // The file a pasted image was saved to, for the model: the image itself shows.
+    if text.hasPrefix(ToolResultImage.sourcePrefix) { return .hidden }
     if text.hasPrefix("["), text.hasSuffix("]") {
       return .notice(String(text.dropFirst().dropLast()))
     }

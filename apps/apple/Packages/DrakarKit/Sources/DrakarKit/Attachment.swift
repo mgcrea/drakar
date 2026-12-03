@@ -112,6 +112,41 @@ public struct Attachment: Codable, Sendable, Equatable, Identifiable {
       preview: AttachmentPreview(kind: .text, name: name, thumbnail: nil, text: text))
   }
 
+  /// `attachments` with each image saved as a file in `directory` and followed by a
+  /// `[Image: source: <path>]` text block, as Claude Code notes a pasted image itself.
+  /// Claude Code adds that note only to a prompt that opens a turn: one taken mid-turn
+  /// reaches the model with the image alone, and the agent then has no file to copy or
+  /// attach anywhere. An image that cannot be saved goes without its note.
+  public static func withSourceNotes(_ attachments: [Attachment], savedIn directory: URL)
+    -> [Attachment]
+  {
+    var result: [Attachment] = []
+    var number = 0
+    for attachment in attachments {
+      result.append(attachment)
+      guard attachment.kind == .image, let source = attachment.block["source"],
+        let encoded = source["data"]?.stringValue, let data = Data(base64Encoded: encoded)
+      else { continue }
+      number += 1
+      let ext =
+        source["media_type"]?.stringValue.flatMap { UTType(mimeType: $0) }?
+        .preferredFilenameExtension ?? "png"
+      let file = directory.appendingPathComponent("\(number).\(ext)")
+      do {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try data.write(to: file, options: .atomic)
+      } catch { continue }
+      result.append(
+        Attachment(
+          block: .object([
+            "type": .string("text"),
+            "text": .string("\(ToolResultImage.sourcePrefix)\(file.path)]"),
+          ]),
+          preview: attachment.preview))
+    }
+    return result
+  }
+
   private static func isText(_ data: Data) -> Bool {
     !data.prefix(8192).contains(0) && String(data: data, encoding: .utf8) != nil
   }

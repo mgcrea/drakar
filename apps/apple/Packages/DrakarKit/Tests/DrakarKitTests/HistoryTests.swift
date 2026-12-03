@@ -100,6 +100,14 @@ struct HistoryTests {
       ])
   }
 
+  /// The file Drakar names after an image it sent mid-turn is for the model, not the bubble.
+  @Test func hidesAnImageSourceNote() {
+    let transcript = history([
+      #"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"The photo"},{"type":"text","text":"[Image: source: /tmp/Queued Images/a/1.jpg]"}]}}"#
+    ])
+    #expect(transcript.entries.map(\.kind) == [.prompt("The photo")])
+  }
+
   @Test func takesTheNewestTitle() {
     let transcript = history([
       #"{"type":"ai-title","aiTitle":"Draft"}"#,
