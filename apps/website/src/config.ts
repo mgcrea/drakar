@@ -151,9 +151,9 @@ export const PRICING = {
  * page disagree. Both lines are a fixed size, centred, with no wrap: keep them short.
  */
 export const SOCIAL_CARD = {
-  headline: "Claude Code and Codex, in a native Mac window",
-  subhead: "Your installed CLIs · the diffs · an editor beside them",
-  alt: "The Drakar icon, two glass sails on a blue-to-violet plate, above the word Drakar, the line “Claude Code and Codex, in a native Mac window”, and “Your installed CLIs · the diffs · an editor beside them”.",
+  headline: "Claude Code, Codex, Grok Build and Antigravity",
+  subhead: "Your installed CLIs · in a native Mac window",
+  alt: "The Drakar icon, two glass sails on a blue-to-violet plate, above the word Drakar, the line “Claude Code, Codex, Grok Build and Antigravity”, and “Your installed CLIs · in a native Mac window”.",
   width: 1200,
   height: 630,
 } as const;

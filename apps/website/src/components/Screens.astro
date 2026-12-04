@@ -14,6 +14,11 @@
  *
  * Titles and bodies are the config's own captions, made one line. Change them together.
  *
+ * WebP everywhere, including `<Picture>`'s fallback and the thumbnails: left to Astro's
+ * defaults both are PNG, and the captures came to 16 MB of built images instead of 4 MB.
+ * Checking the crossfade with Playwright, take a viewport screenshot: an element screenshot
+ * of #screens shows every caption stacked, though only one is visible in a browser.
+ *
  * The pattern is filiation's (components/home/Screens.astro), dark-only here: every
  * capture is the same window, so a grid reads as one picture printed eight times. One
  * large picture and thumbnails that switch it, as a radio group, so arrow keys move

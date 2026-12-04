@@ -19,11 +19,13 @@ export interface Props {
 }
 
 /**
- * The title tracks the H1, so the tab, the search result and the page make the
- * same promise. It names both agents, because that is what a searcher types.
+ * The title is the tab, the search result and the line under an X card. It
+ * says what Drakar is, then the four agents in AGENTS order: the names are
+ * what a searcher types, and the list alone never said they share one window.
+ * The picture names the same four (SOCIAL_CARD).
  */
 const {
-  title = "Drakar – Claude Code and Codex in a native Mac window",
+  title = "Drakar – One window for Claude Code, Codex, Grok Build and Antigravity",
   description = TAGLINE,
   ogImage = "/og-image.png",
   ogImageAlt = SOCIAL_CARD.alt,
