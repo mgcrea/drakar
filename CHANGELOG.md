@@ -4,9 +4,22 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.13.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.13.1` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
+
+## [1.13.1] - 2026-12-04
+
+**A transcript you come back to.** It draws as soon as it is shown, and stays at the end while the rows settle. Scrolling through it is left alone. An image you send while a turn is running is saved and named, so the agent can copy or attach the photo.
+
+### Fixed
+
+- **A transcript you open again draws at once.** It lays out on the first pass and stays at its end while row heights settle, instead of a blank pane until you scroll. A scroll you are making is not pulled back to the bottom. A row you had left at is returned to only on the next update, then left alone if you have moved on.
+- **An image sent while a turn runs has a file.** For a Claude Code session on this Mac, the image is saved and named the way one that opens a turn is, so the agent can copy or attach the photo. The path stays out of the prompt. A session on the runner is unchanged, because that agent cannot read a file on this Mac.
+
+### Internal
+
+- **A driven copy of Drakar.** A Debug launch with the driving channel re-executes into its own home and preferences, beside the copy you are using, and keeps the app's bundle. Preferences go through a suite of their own.
 
 ## [1.13.0] - 2026-12-03
 
