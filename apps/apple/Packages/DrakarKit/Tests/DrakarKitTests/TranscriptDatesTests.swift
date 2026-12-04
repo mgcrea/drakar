@@ -144,6 +144,18 @@ struct TranscriptDatesTests {
     #expect(stamp("2026-11-20T14:32:00.000Z") == "20 Nov 14:32")
   }
 
+  @Test func aCaptureClockIgnoresTheWallClock() {
+    let launch = date("2026-12-04T12:46:00.000Z")
+    let sent = launch.addingTimeInterval(-11 * 60)
+    let clock = MessageTime.clock(sent, launch: launch)
+    // The formatter puts a narrow no-break space before PM, so match the pieces.
+    #expect(clock.contains("1:49"))
+    #expect(clock.contains("PM"))
+    let later = date("2026-08-01T03:15:00.000Z")
+    #expect(MessageTime.clock(later.addingTimeInterval(-11 * 60), launch: later) == clock)
+    #expect(MessageTime.clock(sent) == sent.formatted(.dateTime.hour().minute()))
+  }
+
   @Test func aSpanIsRoundedForAGlance() {
     #expect(MessageTime.span(0.4) == nil)
     #expect(MessageTime.span(360) != nil)

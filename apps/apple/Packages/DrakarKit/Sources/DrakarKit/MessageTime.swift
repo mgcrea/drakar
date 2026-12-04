@@ -46,6 +46,21 @@ public enum MessageTime {
     return "\(day) \(time)"
   }
 
+  /// The clock under a prompt. With `launch` set, the same offset from 14:00 UTC, so a
+  /// capture's golden does not follow the wall clock or the Mac's time zone. Nil uses the
+  /// message's own time.
+  public static func clock(_ date: Date, launch: Date? = nil) -> String {
+    guard let launch else { return date.formatted(.dateTime.hour().minute()) }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.locale = Locale(identifier: "en_US")
+    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    let base = calendar.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 14))!
+    let shown = base.addingTimeInterval(date.timeIntervalSince(launch))
+    return shown.formatted(
+      Date.FormatStyle(locale: calendar.locale!, calendar: calendar, timeZone: calendar.timeZone)
+        .hour().minute())
+  }
+
   /// How long a turn took, rounded for a glance: "40 s", "6 min", "2 h 5 min". Nil under a
   /// second, which says nothing.
   public static func span(_ seconds: TimeInterval) -> String? {

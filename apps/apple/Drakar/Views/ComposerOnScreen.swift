@@ -50,7 +50,9 @@ private struct ComposerOnScreen: ViewModifier {
 
 extension NSWindow {
   /// Whether the window is where the person can see it: not covered, minimised or hidden.
-  /// A driven copy's always is: it runs under the person's own windows by design
-  /// (`docs/driving.md`), and a check reads what it draws.
-  var isInSight: Bool { DrivenMode.isEnabled || occlusionState.contains(.visible) }
+  /// A second copy's always is. A driven copy and a screenshot capture both sit under the
+  /// person's own windows on purpose, and something reads what they draw: a check, or
+  /// ScreenCaptureKit. A covered capture would otherwise pause the transcript
+  /// (`isDisplayPaused`) and photograph an empty one.
+  var isInSight: Bool { AppEnvironment.isSecondCopy || occlusionState.contains(.visible) }
 }

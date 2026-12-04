@@ -360,8 +360,18 @@
           shown.reveal(call: call)
         }
         if let path = DemoFixture.openedFile(for: stage) {
-          guard project.workspace.open(project.folder.appending(path: path)) != nil else {
-            fail("could not open \(path)")
+          // A click in Changes opens the diff, not the file. Working tree: the fixture
+          // leaves the hero's edits unstaged.
+          let source = ChangesTab.Source(
+            root: project.folder, path: path, side: .workingTree)
+          project.workspace.openChanges(source)
+          _ = await waitFor("the diff of \(path)") { () -> Bool? in
+            guard let tab = project.workspace.activeTab?.changes else { return nil }
+            switch tab.state {
+            case .loaded(let file): return file == nil ? nil : true
+            case .failed(let reason): fail("the diff of \(path) failed: \(reason)")
+            case .loading: return nil
+            }
           }
         }
         if stage == .accounts {

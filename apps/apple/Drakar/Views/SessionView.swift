@@ -868,8 +868,11 @@ private struct StartedLabel: View {
 
   var body: some View {
     TimelineView(.everyMinute) { context in
+      // A capture's minute start would shave the age down by up to a minute and the
+      // golden would flip. The fixture's launch is the clock the offsets were taken from.
+      let now = ScreenshotMode.fixedNow ?? context.date
       Label(
-        String(localized: "\(SessionAge.compact(context.date.timeIntervalSince(started))) ago"),
+        String(localized: "\(SessionAge.compact(now.timeIntervalSince(started))) ago"),
         systemImage: "clock"
       )
       .help(

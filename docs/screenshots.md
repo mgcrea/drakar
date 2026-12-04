@@ -20,6 +20,12 @@ statically, so a screen renamed or dropped in the config fails the site's build.
 `home` is written but left out. The worktree checkouts have no `source/`, so compose from the
 goldens there: `make screenshots-website SOURCE_DIR=$PWD/Screenshots/macos/golden`.
 
+**Accepting one stage.** After `make screenshots-capture SCREENS="x:x" PARTIAL=1`, `source/`
+holds that capture alone, and `appshot accept` refuses it ("The capture may have stopped
+early"). Copy the other goldens in first (`cp -n golden/*~dark.png source/`), then call
+`appshot accept` directly rather than `make screenshots-update`: its compose step would rebuild
+the website folder from the partial `source/`, deleting every other screen's image there.
+
 ## Stages that run a turn
 
 Most stages only open fixture transcripts. `review`, `reviewed` and `moved` (`DemoSeed.stageReview`,
@@ -103,12 +109,16 @@ share the bundle id `io.mgcrea.Drakar`:
   off everything that is not a file under that home: the session host and its live sessions,
   the runner, iCloud settings, the MCP server's port, updates, keep-awake, the `drakar`
   command link and the editor bridge.
+- **It draws while covered.** The capture never comes forward, so its window is occluded.
+  The transcript is drawn only while its composer is in sight, and a covered window is not,
+  which left every resumed session blank. A capture counts as in sight, as a driven copy does.
 
 ## Determinism
 
 - Every date is an offset from the launch, chosen away from a rounding boundary, so relative
   times draw the same on every run. No staged screen shows an absolute time. One that starts
-  to must be pinned.
+  to must be pinned. A prompt's clock is that offset from 14:00 UTC (`MessageTime.clock`),
+  so it matches on another hour and in another time zone.
 - Hover is off in a capture (`hoverTracked`). `--no-activate` leaves the pointer wherever you
   left it, often over the capture's window, and SwiftUI reads the hover state from it.
 - The stage clears the first responder before saying it is ready, so a focused composer's ring

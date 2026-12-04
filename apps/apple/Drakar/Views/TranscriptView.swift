@@ -660,7 +660,7 @@ struct EntryView: View, Equatable {
             entryID: entry.id, messageID: entry.parentToolUseID == nil ? entry.messageID : nil,
             text: text)
           if showsTime, let at = entry.at {
-            Text(at, format: .dateTime.hour().minute())
+            Text(MessageTime.clock(at, launch: ScreenshotMode.fixedNow))
               .font(.caption2)
               .foregroundStyle(.tertiary)
               .padding(.leading, 12)
