@@ -671,6 +671,16 @@ final class AgentSession {
     syncSuggestionsPause()
   }
 
+  /// What streamed or was read while the session was out of sight, drawn now: called as its
+  /// pane comes into the window, before the transcript's first layout. Waiting for the
+  /// window's visibility (`setComposerOnScreen`, a turn of the run loop later) laid the
+  /// transcript out over the stale copy first, then swapped the whole history in under a
+  /// scroll to the bottom, which a lazy stack could leave pointing past the rows it built: a
+  /// blank pane until the person scrolled.
+  func catchUpDisplay() {
+    if isDisplayStale { display() }
+  }
+
   /// Tells the process whether to guess the next prompt, when that changed since it was last
   /// told. Not `write`: a note would have a replay send it again, and a replay's transport
   /// would only keep it.

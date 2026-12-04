@@ -179,7 +179,7 @@ struct AgentCallView: View {
         // Not during the update that put the view in its window.
         Task { @MainActor in
           window = ObjectIdentifier(found)
-          isWindowVisible = found.occlusionState.contains(.visible)
+          isWindowVisible = found.isInSight
         }
       }
     )
@@ -188,7 +188,7 @@ struct AgentCallView: View {
     ) { notification in
       guard let changed = notification.object as? NSWindow, ObjectIdentifier(changed) == window
       else { return }
-      isWindowVisible = changed.occlusionState.contains(.visible)
+      isWindowVisible = changed.isInSight
     }
     .task(
       id: FeedTrigger(

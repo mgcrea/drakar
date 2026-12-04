@@ -90,7 +90,9 @@
         fail("could not prepare the driven home: \(error)")
       }
 
-      let path = home.path(percentEncoded: false)
+      // No trailing slash: Claude Code's folder names and Drakar's paths are built from it.
+      var path = home.path(percentEncoded: false)
+      while path.count > 1, path.hasSuffix("/") { path.removeLast() }
       setenv("HOME", path, 1)
       setenv("CFFIXED_USER_HOME", path, 1)
       setenv(homeVariable, path, 1)

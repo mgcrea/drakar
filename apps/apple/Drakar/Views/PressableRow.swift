@@ -39,6 +39,9 @@ struct PressableRowChrome: ViewModifier {
           .padding(.horizontal, 8)
       )
       .accessibilityAddTraits(isSelected || isMarked ? .isSelected : [])
+      // The gesture is the pointer's only: VoiceOver, and a driven copy's checks
+      // (`docs/driving.md`), press the row through this.
+      .accessibilityAction { action() }
   }
 
   private func contains(_ point: CGPoint) -> Bool {

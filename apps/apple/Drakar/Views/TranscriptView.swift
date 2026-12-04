@@ -66,6 +66,9 @@ struct TranscriptView: View {
   @State private var revisionWhenLeft: Int?
   @State private var thinkingDisclosure = ThinkingDisclosure()
   @State private var revealed: TranscriptReveal?
+  /// The row the transcript was left at, asked for on appear before it was listed: scrolled
+  /// to once a later revision lists it, rather than left where the history landed.
+  @State private var pendingAnchor: String?
 
   /// What the turn is held up by, said instead of a verb.
   private var workingStatus: String? {
@@ -148,6 +151,11 @@ struct TranscriptView: View {
     // A transcript shown again opens at its end rather than its top, which would blink the
     // toolbar's scroll-edge blur off and on as it jumped down.
     .defaultScrollAnchor(.bottom, for: .initialOffset)
+    // While following, the bottom stays put as the rows' estimated heights turn into real
+    // ones: a history landing in one piece otherwise left the offset past the rows the lazy
+    // stack had built, and the pane blank until a scroll. Not while reading further up, where
+    // the rows in view must stay where they are as output arrives below.
+    .defaultScrollAnchor(isFollowing ? .bottom : nil, for: .sizeChanges)
     // Taken in once the layout pass that measured them is over, and only when they changed.
     // Written during it, they laid the scroll view out again in the same pass, its visibility
     // changed again ("ScrollTargetVisibilityChange tried to update multiple times per frame"),
@@ -174,6 +182,7 @@ struct TranscriptView: View {
       guard let anchor else { return }
       isFollowing = false
       position.scrollTo(id: anchor, anchor: .top)
+      if !lists(anchor) { pendingAnchor = anchor }
     }
     .onScrollGeometryChange(for: Bool.self) { geometry in
       geometry.visibleRect.maxY >= geometry.contentSize.height - 40
@@ -206,6 +215,10 @@ struct TranscriptView: View {
       position.scrollTo(id: top, anchor: .top)
     }
     .onChange(of: transcript.revision) {
+      if let pending = pendingAnchor, lists(pending) {
+        pendingAnchor = nil
+        if !isFollowing, !isUserScrolling { position.scrollTo(id: pending, anchor: .top) }
+      }
       if isFollowing && !isUserScrolling { position.scrollTo(edge: .bottom) }
       find?.transcriptChanged()
     }
@@ -355,6 +368,19 @@ struct TranscriptView: View {
   /// (not while the query is typed). A long row is scrolled to about where in it the match is,
   /// rather than to its middle; once what opened has grown, the scroll is made again, unless
   /// another step came since.
+  /// Whether the transcript lists a row of this id yet: one of this session's entries, or of
+  /// an earlier part's (`earlierRows`).
+  private func lists(_ id: String) -> Bool {
+    if transcript.entry(withID: id) != nil { return true }
+    for part in earlier {
+      let key = "earlier:\(part.id):"
+      guard id.hasPrefix(key) else { continue }
+      let rest = String(id.dropFirst(key.count))
+      return rest == "start" || rest == "moved" || part.transcript?.entry(withID: rest) != nil
+    }
+    return false
+  }
+
   private func go(to step: TranscriptFind.Step) {
     let match = step.match
     isFollowing = false

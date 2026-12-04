@@ -1,0 +1,103 @@
+# Driving a Debug Drakar beside the person's
+
+How to check a change in a running Drakar without taking the person's screen or quitting their
+copy: the `drive-debug-build` skill's recipe, and what is particular to Drakar. First measured on
+2026-12-04 (kit 1.31.0, macOS 27).
+
+## Launch
+
+```sh
+make build   # in apps/apple, never make run or make quit: they quit the person's Drakar
+```
+
+Then `apple_desktop_launch` with `path` set to `apps/apple/.build/Build/Products/Debug/Drakar.app`
+and `channel: true`. It answers `channel: true`, a pid and `ready: true`, and starts beside the
+person's Drakar. Put that pid on every verb.
+
+**One driven copy at a time.** A second one refuses to start (`another driven Drakar is
+running`) and exits 75: both would write the same home.
+
+## What a driven copy does differently
+
+A Debug launch with `-DrivingChannel YES` (`DrivenHome`, `DrivenMode`):
+
+- **Re-executes into a home of its own** before anything runs:
+  `~/Library/Caches/io.mgcrea.Drakar.driven/home/`, the screenshot fixture written afresh at each
+  launch, with `seed/` laid over it. `HOME`, `~/.claude`, `~/.codex`, Application Support and the
+  session host's socket are all the copy's. `PATH` is the home's `bin/` and the system's: the
+  fixture's fake `claude`, never the person's. The pid survives the re-exec, and so does the
+  channel.
+- **Keeps the app's bundle and id**, so it runs exactly the code being checked. Its preferences
+  go to the suite `io.mgcrea.Drakar.driven` (`SupportDefaults.store`, swift-support-kit), emptied
+  at each launch. **Settings can be changed freely**: nothing reaches the person's domain.
+  `DrivenDefaultsTests` fails on any code that names the standard defaults again.
+- **Isolated as a capture is** (`AppEnvironment.isIsolated`, `isSecondCopy`): no session host,
+  runner, iCloud settings, MCP server, update check, keep-awake, `drakar` command, editor bridge,
+  notification or Dock badge. The licence gate lets it work.
+- **Reopens none of the person's windows and saves none over them** (`DrivenLaunch`).
+- **Counts its window as in sight** (`NSWindow.isInSight`). It is always under the person's
+  windows, and Drakar stops drawing a covered window's transcript, so without this every
+  transcript stays as it was when the window was first covered.
+- **None of a capture's staging**: no pinned window, no key-window look, hover as usual.
+
+## The seed folder: a check's own transcripts
+
+Anything at `~/Library/Caches/io.mgcrea.Drakar.driven/seed/<path>` is at `home/<path>` once the
+copy starts. A project at `seed/Projects/<name>/` is listed on Home, above the fixture's. To
+check against one of the person's own transcripts, copy it in:
+
+```sh
+apps/apple/scripts/driven-seed.sh ~/.claude/projects/<folder>/<id>.jsonl longread
+apps/apple/scripts/driven-seed.sh --clear
+```
+
+The copy's `cwd` is rewritten to `home/Projects/longread`, so the driven copy lists it under that
+project and never opens the real folder. The original is only read. Its tool cards still name the
+person's real paths: don't click one, it would open the real file in the editor.
+
+## Reaching things
+
+- **Home**: `home.project.<absolute folder>`, pressed by accessibility, opens the project.
+- **Sidebar**: `sessions.header`; the Ended section's heading is `Ended (N)` (an `AXHeading`, pressable);
+  rows are `sessions.ended.<session id>` and `sessions.attached.<tab id>`. A row opens on an
+  accessibility press (its default action, added for this and for VoiceOver). A channel click on
+  a row does nothing: the list ignores a first click in a window that is not key.
+- **Tabs**: `sessions.tab.<session id>` for a session with one, else `sessions.tab.<tab uuid>`
+  (a new session's uuid changes at every launch: look it up). Pressing a tab shows it.
+- **Transcript**: `transcript`, an `AXScrollArea` whose rows are behind SwiftUI's opaque list
+  provider: accessibility lists none of them. Read it by picture (below). Scrolling it through the
+  channel works, in lines or pixels; positive `dy` goes up.
+- **Composer**: `composer.field`, `composer.send`, `composer.mode`, `session.start`.
+
+## Reading back
+
+The transcript has no accessibility rows, so read it from a capture of the driven window alone,
+never by bundle id (both copies' windows are the same size in the same place). Find the window by
+pid with `CGWindowListCopyWindowInfo` (`kCGWindowOwnerPID`, layer 0) and capture it with
+`screencapture -x -o -l <window number>`. It captures the driven window's own content even though
+the person's covers it.
+
+## Traps
+
+- **Keeping a preview tab is out of reach.** A single press opens an Ended row in the preview tab,
+  which the next one replaces. The double click that keeps it, and the row's context menu
+  (Resume in This Window), don't reach a copy that is never active: `show_menu` hangs and
+  opens nothing. So a check holds one ended session open at a time, beside the new-session tab.
+- **Menu shortcuts and SwiftUI commands** are disabled in an app that is never active; reach the
+  same thing by a button.
+- **Quit through the menu**: `press_menu ["Drakar", "Quit Drakar"]` by pid. It quits at once
+  (an isolated launch asks nothing). Then check `ps -p <pid>` is gone and the person's Drakar is
+  still running.
+
+## Measured on 2026-12-04
+
+- Launch by path with the channel, beside the person's 1.13.0: `channel: true`, `ready: true`; the
+  re-exec kept the pid; `ps` showed `-DrivingChannel YES` and `HOME` in the driven home; Home
+  listed the fixture's six projects only; `defaults read io.mgcrea.Drakar.driven` held the
+  copy's own `drakar.projects`.
+- Press (Home project, Ended heading, Ended row, tab), scroll (pixel and line), quit by menu: all
+  reached the copy with `lane: channel` or by accessibility, and the person's app stayed in front.
+- A long seeded transcript (5 MB) opened at its end; switching tabs and back, at the end or
+  scrolled thousands of points up, drew it each time. The blank-on-focus the person reported
+  was not reproduced this way: the deck kept the tab's view built (it keeps 6), and rebuilding one
+  needs seven kept tabs, which the preview trap above prevents.

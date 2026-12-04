@@ -175,6 +175,37 @@ struct AgentSessionStatusTests {
     session.setComposerOnScreen(true)
     #expect(session.displayedTranscript == session.transcript)
   }
+
+  /// A pane coming into the window catches up before its transcript is first laid out, while
+  /// the session still counts as out of sight: drawing nothing more after that until it is
+  /// shown, as before.
+  @Test func aPaneComingIntoTheWindowCatchesUpBeforeItIsShown() async throws {
+    let session = AgentSession(folder: folder)
+    session.executableOverride = fake
+    session.accounts = { [] }
+    session.makeTransport = { AgentProcess($0) }
+    session.displayInterval = .milliseconds(10)
+    defer {
+      session.stop()
+      try? FileManager.default.removeItem(at: folder)
+    }
+    session.setComposerOnScreen(false)
+    session.send("hi")
+    try await waitFor { streamed(session) == "Hello" }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(shown(session) == "")
+
+    session.catchUpDisplay()
+    #expect(session.displayedTranscript == session.transcript)
+    #expect(shown(session) == "Hello")
+
+    try Data().write(to: go)
+    try await waitFor { streamed(session) == "Hello there" }
+    try FileManager.default.removeItem(at: go)
+    try await waitFor { !session.status.isRunning }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(shown(session) == "Hello")
+  }
 }
 
 /// Set from an observation callback, which may not capture a variable.

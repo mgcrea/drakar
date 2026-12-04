@@ -24,7 +24,7 @@ private struct ComposerOnScreen: ViewModifier {
           // Not during the update that put the view in its window.
           Task { @MainActor in
             window = ObjectIdentifier(found)
-            isWindowVisible = found.occlusionState.contains(.visible)
+            isWindowVisible = found.isInSight
           }
         }
       )
@@ -33,13 +33,24 @@ private struct ComposerOnScreen: ViewModifier {
       ) { notification in
         guard let changed = notification.object as? NSWindow, ObjectIdentifier(changed) == window
         else { return }
-        isWindowVisible = changed.occlusionState.contains(.visible)
+        isWindowVisible = changed.isInSight
       }
       .onChange(of: isSelected && isWindowVisible, initial: true) { _, shown in
         session.setComposerOnScreen(shown)
       }
       // A tab let go of by the deck, or closed; and put back.
       .onDisappear { session.setComposerOnScreen(false) }
-      .onAppear { session.setComposerOnScreen(isSelected && isWindowVisible) }
+      .onAppear {
+        // The shown tab draws its whole transcript from its first layout, not a stale copy.
+        if isSelected { session.catchUpDisplay() }
+        session.setComposerOnScreen(isSelected && isWindowVisible)
+      }
   }
+}
+
+extension NSWindow {
+  /// Whether the window is where the person can see it: not covered, minimised or hidden.
+  /// A driven copy's always is: it runs under the person's own windows by design
+  /// (`docs/driving.md`), and a check reads what it draws.
+  var isInSight: Bool { DrivenMode.isEnabled || occlusionState.contains(.visible) }
 }
