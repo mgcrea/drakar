@@ -291,7 +291,9 @@
       theme.title("Add a dark theme to Settings")
       theme.user(
         "Add a Theme picker to the Settings page: System, Light, Dark.",
-        at: date(-2 * 3600 - 40 * 60))
+        // Twenty seconds inside the minute. The file keeps milliseconds, and an offset
+        // that lands on one draws the minute before.
+        at: date(-2 * 3600 - 40 * 60 - 20))
       theme.tool(
         "Read", ["file_path": "\(cwd)/src/settings/SettingsPage.tsx"],
         result: Lumen.numbered(Lumen.settings), at: date(-2 * 3600 - 39 * 60))
@@ -790,7 +792,9 @@
         "/usr/bin/sqlite3",
         [codex.appending(path: "state_5.sqlite").path(percentEncoded: false), sql])
 
-      let start = Int(date(-36 * 60).timeIntervalSince1970 * 1000)
+      // Twenty seconds inside the minute. `startedAtMs` keeps milliseconds, and an offset
+      // that lands on one draws 1:23 one run and 1:24 the next.
+      let start = Int(date(-36 * 60 - 20).timeIntervalSince1970 * 1000)
       func item(_ offset: Int, _ item: [String: Any]) -> [String: Any] {
         [
           "turnId": "turn-1", "startedAtMs": start + offset * 1000,

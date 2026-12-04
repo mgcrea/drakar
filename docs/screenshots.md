@@ -118,7 +118,10 @@ share the bundle id `io.mgcrea.Drakar`:
 - Every date is an offset from the launch, chosen away from a rounding boundary, so relative
   times draw the same on every run. No staged screen shows an absolute time. One that starts
   to must be pinned. A prompt's clock is that offset from 14:00 UTC (`MessageTime.clock`),
-  so it matches on another hour and in another time zone.
+  so it matches on another hour and in another time zone. Stored times keep milliseconds,
+  and an offset that lands on a minute draws the one before, so those offsets sit twenty
+  seconds inside it. The session-age footer reads this launch too: the minute `TimelineView`
+  starts on can be a minute earlier.
 - Hover is off in a capture (`hoverTracked`). `--no-activate` leaves the pointer wherever you
   left it, often over the capture's window, and SwiftUI reads the hover state from it.
 - The stage clears the first responder before saying it is ready, so a focused composer's ring
