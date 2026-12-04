@@ -121,6 +121,10 @@ The marketing screenshots are captured from fixtures by a second, isolated Draka
 own (`make screenshots-capture`, then `screenshots-check`); how it keeps off your sessions and
 preferences is in [docs/screenshots.md](docs/screenshots.md).
 
+To see a change working in the real app, drive a Debug Drakar beside your own, in a home and
+preferences of its own, rather than `make run`, which quits yours:
+[docs/driving.md](docs/driving.md) is the recipe and its traps.
+
 A release is a commit, a signed `app-v<version>` tag, and CI's `release-app` job, which
 builds, signs, notarizes, verifies and publishes it; [docs/releasing.md](docs/releasing.md)
 is the runbook. The same targets rehearse it locally:
