@@ -49,7 +49,7 @@ public enum CodexInput {
     case ("document", "text"):
       guard let content = source?["data"]?.stringValue else { return nil }
       let name = block["title"]?.stringValue ?? "attachment"
-      return text("<attachment name=\"\(name)\">\n\(content)\n</attachment>")
+      return text(Attachment.inline(content, name: name))
     default:
       return nil
     }

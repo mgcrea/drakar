@@ -39,6 +39,8 @@ enum UserText: Equatable {
     }
     // The file a pasted image was saved to, for the model: the image itself shows.
     if text.hasPrefix(ToolResultImage.sourcePrefix) { return .hidden }
+    // A text file Drakar sent inline, which a prompt's history shows as an attachment.
+    if AttachmentPreview(inline: text) != nil { return .hidden }
     if text.hasPrefix("["), text.hasSuffix("]") {
       return .notice(String(text.dropFirst().dropLast()))
     }

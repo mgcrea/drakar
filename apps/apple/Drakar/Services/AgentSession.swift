@@ -1408,15 +1408,19 @@ final class AgentSession {
     if canQueue {
       // Claude Code names a pasted image's file only in a prompt that opens a turn, so
       // Drakar saves one sent mid-turn and names it, for an agent that must copy it. Not on
-      // the runner, whose agent could not read a file on this Mac.
-      let sent =
-        agent == .claude && runner == nil
-        ? Attachment.withSourceNotes(
-          attachments,
-          savedIn: FileManager.default.temporaryDirectory
-            .appendingPathComponent("Queued Images", isDirectory: true)
-            .appendingPathComponent(uuid, isDirectory: true))
-        : attachments
+      // the runner, whose agent could not read a file on this Mac. A text file goes inline:
+      // a prompt taken mid-turn keeps its text blocks only.
+      var sent = attachments
+      if agent == .claude {
+        sent = Attachment.withTextInline(sent)
+        if runner == nil {
+          sent = Attachment.withSourceNotes(
+            sent,
+            savedIn: FileManager.default.temporaryDirectory
+              .appendingPathComponent("Queued Images", isDirectory: true)
+              .appendingPathComponent(uuid, isDirectory: true))
+        }
+      }
       let command = AgentCommand.prompt(
         text: text, context: context, uuid: uuid, attachments: sent)
       let queued = QueuedPrompt(uuid: uuid, text: text, context: label, attachments: previews)

@@ -292,7 +292,12 @@ extension ClaudeTranslator {
       guard case .user(let user)? = try? StreamMessage(json: json) else { return events }
       var prompt: [String] = []
       var context: [String] = []
+      var attachments = user.attachments
       for case .text(let text) in user.content {
+        if let inline = AttachmentPreview(inline: text) {
+          attachments.append(inline)
+          continue
+        }
         switch UserText.classify(text) {
         case .prompt(let part): prompt.append(part)
         case .notice(let note):
@@ -305,13 +310,13 @@ extension ClaudeTranslator {
         case .hidden: break
         }
       }
-      if !prompt.isEmpty || !user.attachments.isEmpty {
+      if !prompt.isEmpty || !attachments.isEmpty {
         events.append(
           .prompt(
             .init(
               text: prompt.joined(separator: "\n\n"),
               context: context.isEmpty ? nil : context.joined(separator: ", "),
-              attachments: user.attachments, uuid: json["uuid"]?.stringValue),
+              attachments: attachments, uuid: json["uuid"]?.stringValue),
             running: false))
       }
       // Tool results go through the live path, which pairs them with their calls.

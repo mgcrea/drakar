@@ -112,6 +112,29 @@ public struct Attachment: Codable, Sendable, Equatable, Identifiable {
       preview: AttachmentPreview(kind: .text, name: name, thumbnail: nil, text: text))
   }
 
+  /// A text file inline in a prompt's text, as Codex and Antigravity get one and
+  /// `AttachmentPreview(inline:)` reads back.
+  public static func inline(_ text: String, name: String) -> String {
+    "<attachment name=\"\(name)\">\n\(text)\n</attachment>"
+  }
+
+  /// `attachments` with each text document turned into a text block holding it inline.
+  /// Claude Code takes a prompt sent mid-turn into the running turn with its text blocks
+  /// only: a `document` block is dropped, and the agent is told of a file it never gets
+  /// (seen on 2.1.335, a review's `review.md`). Its text blocks all reach the model.
+  public static func withTextInline(_ attachments: [Attachment]) -> [Attachment] {
+    attachments.map { attachment in
+      guard attachment.block["type"]?.stringValue == "document",
+        attachment.block["source"]?["type"]?.stringValue == "text",
+        let text = attachment.block["source"]?["data"]?.stringValue
+      else { return attachment }
+      let name = attachment.block["title"]?.stringValue ?? "attachment"
+      return Attachment(
+        block: .object(["type": .string("text"), "text": .string(inline(text, name: name))]),
+        preview: attachment.preview)
+    }
+  }
+
   /// `attachments` with each image saved as a file in `directory` and followed by a
   /// `[Image: source: <path>]` text block, as Claude Code notes a pasted image itself.
   /// Claude Code adds that note only to a prompt that opens a turn: one taken mid-turn

@@ -108,6 +108,16 @@ struct HistoryTests {
     #expect(transcript.entries.map(\.kind) == [.prompt("The photo")])
   }
 
+  /// A text file Drakar sent inline mid-turn shows as the prompt's attachment, not its text.
+  @Test func readsAnInlineTextFileAsAnAttachment() {
+    let transcript = history([
+      #"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Read the review"},{"type":"text","text":"<attachment name=\"review.md\">\n1. A finding\n</attachment>"}]}}"#
+    ])
+    #expect(transcript.entries.map(\.kind) == [.prompt("Read the review")])
+    #expect(transcript.entries.first?.attachments.map(\.name) == ["review.md"])
+    #expect(transcript.entries.first?.attachments.map(\.text) == ["1. A finding"])
+  }
+
   @Test func takesTheNewestTitle() {
     let transcript = history([
       #"{"type":"ai-title","aiTitle":"Draft"}"#,

@@ -219,6 +219,26 @@ struct AttachmentTests {
     #expect(transcript.entries.last?.attachments == [image.preview])
   }
 
+  /// A text file sent mid-turn goes inline, as a text block that reads back as the file;
+  /// images and PDFs go as they are.
+  @Test func putsTextFilesInline() throws {
+    let png = try image(width: 4, height: 4)
+    let sent = [
+      try Attachment.text("# Verdict\n\nsound", name: "review.md"),
+      try Attachment.image(png, name: "a.png"),
+    ]
+    let inlined = Attachment.withTextInline(sent)
+    #expect(inlined.count == 2)
+    #expect(inlined[1] == sent[1])
+    #expect(inlined[0].preview == sent[0].preview)
+    #expect(inlined[0].block["type"]?.stringValue == "text")
+    let text = try #require(inlined[0].block["text"]?.stringValue)
+    #expect(text == "<attachment name=\"review.md\">\n# Verdict\n\nsound\n</attachment>")
+    let back = AttachmentPreview(inline: text)
+    #expect(back?.name == "review.md")
+    #expect(back?.text == "# Verdict\n\nsound")
+  }
+
   /// An image sent mid-turn is saved and named after it, as Claude Code names one that opens
   /// a turn; other attachments go as they are.
   @Test func notesWhereEachImageWasSaved() throws {
