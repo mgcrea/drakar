@@ -2,6 +2,7 @@ import DrakarKit
 import Foundation
 import MCPKitUI
 import MCPKitWiring
+import SupportKit
 
 extension MCPSetup {
   /// Writes Drakar's server into the MCP clients on this Mac, and keeps them current: the kit's
@@ -20,7 +21,7 @@ extension MCPSetup {
   /// The port in Settings, not the one bound, so the address matches the listener the switch
   /// will start.
   private static var storedPort: Int {
-    UserDefaults.standard.object(forKey: MCPSettingsKey.port) as? Int
+    SupportDefaults.store.object(forKey: MCPSettingsKey.port) as? Int
       ?? MCPServerController.defaultPort
   }
 

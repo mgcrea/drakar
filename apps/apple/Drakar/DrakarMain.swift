@@ -17,6 +17,9 @@ enum DrakarMain {
       // person's: it re-executes the process and never comes back here.
       DemoSeed.enterFixtureHome()
       DemoSeed.forgetEarlierCaptures()
+      // A driven copy (`docs/driving.md`) does the same, keeping the app's bundle.
+      DrivenHome.enter()
+      DrivenHome.forgetEarlierRuns()
     #endif
     DrakarApp.main()
   }

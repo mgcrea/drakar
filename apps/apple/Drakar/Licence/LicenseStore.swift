@@ -1,4 +1,5 @@
 import Foundation
+import SupportKit
 
 /// Where this Mac's licence key lives, and whether it is any good.
 ///
@@ -22,7 +23,7 @@ nonisolated enum LicenseStore {
   /// The stored key as typed, or nil. Kept separate from `check` so the entry
   /// field can show what is there even when it is being refused.
   static var raw: String? {
-    UserDefaults.standard.string(forKey: defaultsKey)
+    SupportDefaults.store.string(forKey: defaultsKey)
   }
 
   static var check: LicenseCheck { LicenseKey.check(raw) }
@@ -41,12 +42,12 @@ nonisolated enum LicenseStore {
     let compact = key.filter { !$0.isWhitespace }
     let result = LicenseKey.check(compact)
     if case .valid = result {
-      UserDefaults.standard.set(compact, forKey: defaultsKey)
+      SupportDefaults.store.set(compact, forKey: defaultsKey)
     }
     return result
   }
 
   static func clear() {
-    UserDefaults.standard.removeObject(forKey: defaultsKey)
+    SupportDefaults.store.removeObject(forKey: defaultsKey)
   }
 }

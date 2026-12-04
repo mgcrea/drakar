@@ -67,18 +67,34 @@ struct ScreenshotAccountsTrigger: ViewModifier {
   }
 }
 
+/// Whether this launch is a driven copy (`DrivenHome`), asked from anywhere. The constant
+/// `false` in a Release build, as `ScreenshotMode` is.
+nonisolated enum DrivenMode {
+  static let isEnabled: Bool = {
+    #if DEBUG
+      DrivenHome.isEnabled
+    #else
+      false
+    #endif
+  }()
+}
+
 /// Whether this process must keep off everything that is the person's: the session host and
 /// its live sessions, the runner, iCloud settings, the MCP server's port, the update check,
 /// the `drakar` command link, the editor bridge and keep-awake.
 ///
-/// Two kinds of launch: a hosted test run, which runs under the app's own bundle id, and a
-/// screenshot capture, which is a second Drakar beside the person's own. Every guard asks
-/// this one question, so a capture takes exactly the path the hosted tests already take.
+/// Three kinds of launch: a hosted test run, which runs under the app's own bundle id, and a
+/// screenshot capture or a driven copy, each a second Drakar beside the person's own. Every
+/// guard asks this one question, so both take exactly the path the hosted tests already take.
 nonisolated enum AppEnvironment {
   static let isHostingTests =
     ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
-  static let isIsolated = isHostingTests || ScreenshotMode.isEnabled
+  /// A second Drakar running beside the person's, in a home of its own: a capture or a
+  /// driven copy. It reaches no session host, reads no login shell, posts no notification.
+  static let isSecondCopy = ScreenshotMode.isEnabled || DrivenMode.isEnabled
+
+  static let isIsolated = isHostingTests || isSecondCopy
 }
 
 /// A capture's window: pinned to one size on the display asked for, its controls drawn as

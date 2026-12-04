@@ -1,6 +1,7 @@
 import AppKit
 import DrakarKit
 import Foundation
+import SupportKit
 
 /// The project windows open at the last quit, reopened by Drakar itself when macOS restores
 /// none: quitting closes windows unless the user turned that off in System Settings, and
@@ -33,7 +34,7 @@ final class ReopenedWindows {
   /// The window reopened last: the next one joins it when it is a tab.
   private weak var previous: NSWindow?
 
-  init(defaults: UserDefaults = .standard) {
+  init(defaults: UserDefaults = SupportDefaults.store) {
     self.defaults = defaults
   }
 

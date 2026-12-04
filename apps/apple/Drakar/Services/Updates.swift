@@ -2,6 +2,7 @@ import AppKit
 import OSLog
 import Observation
 import Sparkle
+import SupportKit
 import SwiftUI
 
 /// The update check: the one connection Drakar makes of its own, and the single named
@@ -81,7 +82,7 @@ final class UpdateController: NSObject {
   var showsConsentCard: Bool { !isDevelopmentBuild && !hasAnswered }
 
   init(
-    defaults: UserDefaults = .standard,
+    defaults: UserDefaults = SupportDefaults.store,
     isDevelopmentBuild: Bool = UpdateController.compiledAsDevelopmentBuild
   ) {
     self.defaults = defaults

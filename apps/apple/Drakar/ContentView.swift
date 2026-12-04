@@ -1,5 +1,6 @@
 import AppKit
 import DrakarKit
+import SupportKit
 import SwiftUI
 
 /// A window: the session picker until a project is chosen, then the project's sessions
@@ -299,7 +300,7 @@ struct ContentView: View {
   private static var isDebugLaunch: Bool {
     #if DEBUG
       ["drakar.debugFolder", "drakar.debugResume"].contains {
-        UserDefaults.standard.string(forKey: $0) != nil
+        SupportDefaults.store.string(forKey: $0) != nil
       }
     #else
       false
@@ -509,7 +510,7 @@ struct ContentView: View {
   /// Debug builds only.
   private func openFromLaunchArguments() {
     #if DEBUG
-      let defaults = UserDefaults.standard
+      let defaults = SupportDefaults.store
       guard project == nil, route?.folder == nil else { return }
       // A screenshot stage's project, its tabs opened by the stage.
       if DemoSeed.isEnabled {

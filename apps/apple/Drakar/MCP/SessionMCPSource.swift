@@ -1,6 +1,7 @@
 import DrakarKit
 import DrakarMCP
 import Foundation
+import SupportKit
 
 /// The MCP tools' `SessionSource`, answered from what the app already holds: its windows'
 /// sessions (`OpenSessions`), the processes its session hosts keep with no window (this Mac's
@@ -33,7 +34,7 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
   /// Tests give a scratch `defaults`, their own windows and a monitor of their own.
   @MainActor
   init(
-    defaults: UserDefaults = .standard, openSessions: OpenSessions = .shared,
+    defaults: UserDefaults = SupportDefaults.store, openSessions: OpenSessions = .shared,
     monitor: SessionMonitor = .shared
   ) {
     self.defaults = defaults

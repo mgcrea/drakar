@@ -3,6 +3,7 @@ import DrakarKit
 import DrakarMCP
 import DrakarRemote
 import Foundation
+import SupportKit
 import os
 
 /// Drakar for iPhone on the Mac (spec §5.2): pairs phones through the relay, keeps one end
@@ -51,7 +52,8 @@ import os
   private static let log = Logger(subsystem: "io.mgcrea.Drakar", category: "Remote")
 
   init(
-    source: any SessionSource, store: RemoteStore = .shared, defaults: UserDefaults = .standard
+    source: any SessionSource, store: RemoteStore = .shared,
+    defaults: UserDefaults = SupportDefaults.store
   ) {
     self.source = source
     self.store = store
@@ -358,7 +360,7 @@ import os
   static var agentColors: [String: String] {
     var colors: [String: String] = [:]
     for agent in AgentKind.allCases {
-      if let value = UserDefaults.standard.string(forKey: PreferenceKey.agentColor(agent)),
+      if let value = SupportDefaults.store.string(forKey: PreferenceKey.agentColor(agent)),
         !value.isEmpty
       {
         colors[agent.rawValue] = value

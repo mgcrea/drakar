@@ -2,6 +2,8 @@ import AppKit
 import DrakarKit
 import Foundation
 import Observation
+import SupportKit
+import SupportKitUI
 import SwiftUI
 
 /// Drakar as the editor of `claude` sessions run in a terminal: the lock files that
@@ -391,7 +393,8 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
     window.identifier = NSUserInterfaceItemIdentifier("review")
     window.isReleasedWhenClosed = false
     window.delegate = self
-    window.contentViewController = NSHostingController(rootView: ReviewView(bridge: bridge))
+    window.contentViewController = NSHostingController(
+      rootView: ReviewView(bridge: bridge).supportDefaults())
     window.setFrameAutosaveName("drakar.reviewWindow")
     window.center()
     return window

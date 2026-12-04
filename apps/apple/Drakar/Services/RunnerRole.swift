@@ -1,6 +1,7 @@
 import DrakarKit
 import Foundation
 import OSLog
+import SupportKit
 
 /// Whether this Mac takes sessions started from another Mac (spec §2): Settings › Runner's
 /// "Let my other Macs start sessions here", off by default, in the app's own defaults domain,
@@ -33,7 +34,8 @@ import OSLog
   private static let log = Logger(subsystem: "io.mgcrea.Drakar", category: "runner")
 
   /// `defaults`, `directory` and `host` are for tests.
-  init(defaults: UserDefaults = .standard, directory: URL?, host: SessionHost = .shared) {
+  init(defaults: UserDefaults = SupportDefaults.store, directory: URL?, host: SessionHost = .shared)
+  {
     self.defaults = defaults
     self.directory = directory
     self.host = host

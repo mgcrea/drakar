@@ -1,6 +1,7 @@
 import DrakarKit
 import Foundation
 import Observation
+import SupportKit
 
 /// The projects home lists, app-wide: every window sees the same list, kept in
 /// `UserDefaults`. A folder is tracked when it is added, when a suggestion is accepted, and
@@ -15,7 +16,7 @@ final class ProjectList {
   private(set) var tracked: TrackedProjects
   @ObservationIgnored private let defaults: UserDefaults
 
-  init(defaults: UserDefaults = .standard) {
+  init(defaults: UserDefaults = SupportDefaults.store) {
     self.defaults = defaults
     tracked = TrackedProjects.decode(defaults.data(forKey: Self.key))
   }

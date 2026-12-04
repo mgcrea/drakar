@@ -12,6 +12,7 @@
 		A510ED304D6F4B14A1000001 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = A510ED304D6F4B14A1000002 /* SwiftTerm */; };
 		3E80B7BA135636AC4B745378 /* DrakarKit in Frameworks */ = {isa = PBXBuildFile; productRef = 809EA92470DEDB18D477D24C /* DrakarKit */; };
 		F1C9B657C93050E3F977D0BD /* SupportKit in Frameworks */ = {isa = PBXBuildFile; productRef = C279DA30D7E3D3646465C3FF /* SupportKit */; };
+		44BF45B4A1D0AD5DD67CD068 /* SupportKitDriving in Frameworks */ = {isa = PBXBuildFile; productRef = 62FFEFBCF475B96E3A110690 /* SupportKitDriving */; };
 		64C74DC5A1E47ABDC1D6D619 /* SupportKitUI in Frameworks */ = {isa = PBXBuildFile; productRef = 24E6378434F4CE00BE121D77 /* SupportKitUI */; };
 		C12D79D19C8932BB5DDA1C56 /* SupportKitSettings in Frameworks */ = {isa = PBXBuildFile; productRef = 20A2A3B33FD206E5D7B00920 /* SupportKitSettings */; };
 		0CC424A04C743F231ED77367 /* DrakarKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5829524B3BA986FB6681C1E6 /* DrakarKit */; };
@@ -126,6 +127,7 @@
 				F1C9B657C93050E3F977D0BD /* SupportKit in Frameworks */,
 				64C74DC5A1E47ABDC1D6D619 /* SupportKitUI in Frameworks */,
 				C12D79D19C8932BB5DDA1C56 /* SupportKitSettings in Frameworks */,
+				44BF45B4A1D0AD5DD67CD068 /* SupportKitDriving in Frameworks */,
 				5B78266CDE749C6924B00318 /* DrakarMCP in Frameworks */,
 				145F8515814BDB53DF7C16D3 /* DrakarRemote in Frameworks */,
 				9DF4A1EA800A713D3CC3DECB /* MCPKit in Frameworks */,
@@ -247,6 +249,7 @@
 				C279DA30D7E3D3646465C3FF /* SupportKit */,
 				24E6378434F4CE00BE121D77 /* SupportKitUI */,
 				20A2A3B33FD206E5D7B00920 /* SupportKitSettings */,
+				62FFEFBCF475B96E3A110690 /* SupportKitDriving */,
 				AA2A0436CCC6549F07E5AFF0 /* DrakarMCP */,
 				42EAB795CAC6178592F6F5E5 /* DrakarRemote */,
 				59DFAC694ADF704DD1AD01D4 /* MCPKit */,
@@ -873,7 +876,7 @@
 			repositoryURL = "https://github.com/mgcrea/swift-support-kit.git";
 			requirement = {
 				kind = upToNextMinorVersion;
-				minimumVersion = 1.24.0;
+				minimumVersion = 1.31.0;
 			};
 		};
 		3ED43B2421854EB5C52BFD70 /* XCRemoteSwiftPackageReference "swift-mcp-kit" */ = {
@@ -920,6 +923,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = DDA411622527A1114A78C853 /* XCRemoteSwiftPackageReference "swift-support-kit" */;
 			productName = SupportKit;
+		};
+		62FFEFBCF475B96E3A110690 /* SupportKitDriving */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DDA411622527A1114A78C853 /* XCRemoteSwiftPackageReference "swift-support-kit" */;
+			productName = SupportKitDriving;
 		};
 		24E6378434F4CE00BE121D77 /* SupportKitUI */ = {
 			isa = XCSwiftPackageProductDependency;

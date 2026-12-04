@@ -1,4 +1,5 @@
 import DrakarKit
+import SupportKit
 import SupportKitSettings
 import SwiftUI
 
@@ -213,7 +214,7 @@ enum ClaudeChoice {
 
   /// Where the choices are read from and the folder picks written to.
   static var defaults: UserDefaults {
-    testSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
+    testSuite.flatMap(UserDefaults.init(suiteName:)) ?? SupportDefaults.store
   }
 
   /// The `claude` picked in Settings; nil to run the shell's.
@@ -449,7 +450,7 @@ enum AttentionFeedback: String, CaseIterable {
 
 enum AttentionChoice {
   /// Where the choices are read from; a scratch suite in tests, never the real one.
-  static var defaults = UserDefaults.standard
+  static var defaults = SupportDefaults.store
 
   static var recognisesAsks: Bool {
     _ = AttentionDefaults.shared.revision
@@ -507,7 +508,7 @@ enum EditorScope: String, CaseIterable {
   case off
 
   static var current: EditorScope {
-    UserDefaults.standard.string(forKey: PreferenceKey.editorScope).flatMap(EditorScope.init)
+    SupportDefaults.store.string(forKey: PreferenceKey.editorScope).flatMap(EditorScope.init)
       ?? .openFolders
   }
 }
@@ -871,7 +872,7 @@ private struct CommandLineSection: View {
     }
     installed = CommandLineTool.isInstalled(script: script, in: directory)
     // Linked by hand counts as linked once: a launch never puts back one removed since.
-    if installed { UserDefaults.standard.set(true, forKey: PreferenceKey.commandLinked) }
+    if installed { SupportDefaults.store.set(true, forKey: PreferenceKey.commandLinked) }
   }
 }
 

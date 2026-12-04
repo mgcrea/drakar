@@ -116,7 +116,7 @@ final class Attention: NSObject, UNUserNotificationCenterDelegate {
   func refresh() {
     let elsewhere = elsewhere()
     let count = waitingCount(elsewhere: elsewhere)
-    NSApp.dockTile.badgeLabel = count == 0 || ScreenshotMode.isEnabled ? nil : String(count)
+    NSApp.dockTile.badgeLabel = count == 0 || AppEnvironment.isSecondCopy ? nil : String(count)
     notifyElsewhere(elsewhere)
     let answered = asking.filter { id in
       if let (_, item) = OpenSessions.shared.locate(id) { return item.urgency == nil }
@@ -248,9 +248,10 @@ final class Attention: NSObject, UNUserNotificationCenterDelegate {
 
   private func post(title: String, body: String, sessionID: String, wantsAnswer: Bool) {
     if wantsAnswer { asking.insert(sessionID) }
-    // A capture's attention stage asks for a permission behind the person's work: neither
-    // macOS's notification prompt nor a banner of it belongs on their screen.
-    guard !ScreenshotMode.isEnabled else { return }
+    // A capture's attention stage, or a driven copy, asks for a permission behind the
+    // person's work: neither macOS's notification prompt nor a banner of it belongs on their
+    // screen.
+    guard !AppEnvironment.isSecondCopy else { return }
     let center = UNUserNotificationCenter.current()
     let asked =
       authorization

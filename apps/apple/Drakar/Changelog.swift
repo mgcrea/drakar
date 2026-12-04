@@ -1,3 +1,4 @@
+import SupportKit
 import SwiftUI
 
 /// What changed, in the build you are running.
@@ -135,13 +136,13 @@ nonisolated enum Changelog {
   /// indicator does nothing until the *next* release; the alternative costs every
   /// new user a false badge.
   static func markSeenIfUnset() {
-    guard UserDefaults.standard.string(forKey: seenKey) == nil else { return }
+    guard SupportDefaults.store.string(forKey: seenKey) == nil else { return }
     markSeen()
   }
 
   /// Record that the notes for this build have been read.
   static func markSeen() {
-    UserDefaults.standard.set(marketingVersion, forKey: seenKey)
+    SupportDefaults.store.set(marketingVersion, forKey: seenKey)
   }
 
   /// Releases newer than the last one whose notes were read.
@@ -149,7 +150,7 @@ nonisolated enum Changelog {
   /// Empty rather than everything when the key is unset — see
   /// `markSeenIfUnset()`.
   static var unseen: [Release] {
-    guard let seen = UserDefaults.standard.string(forKey: seenKey), !seen.isEmpty else { return [] }
+    guard let seen = SupportDefaults.store.string(forKey: seenKey), !seen.isEmpty else { return [] }
     return releases.filter { isVersion($0.version, newerThan: seen) }
   }
 

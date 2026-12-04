@@ -1,6 +1,7 @@
 import DrakarKit
 import Foundation
 import Observation
+import SupportKit
 
 /// Claude Code transcripts and liveness for the picker and project windows, plus ended
 /// sessions from the other providers for project sidebars. Shared by the app's windows.
@@ -13,8 +14,8 @@ final class SessionMonitor {
         : SessionSummaryCache.file(
           bundleID: Bundle.main.bundleIdentifier ?? "io.mgcrea.Drakar",
           home: FileManager.default.homeDirectoryForCurrentUser))
-    monitor.archiveDefaults = .standard
-    monitor.archived = Set(UserDefaults.standard.stringArray(forKey: archivePreference) ?? [])
+    monitor.archiveDefaults = SupportDefaults.store
+    monitor.archived = Set(SupportDefaults.store.stringArray(forKey: archivePreference) ?? [])
     return monitor
   }()
 

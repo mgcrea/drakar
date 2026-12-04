@@ -1,5 +1,6 @@
 import DrakarKit
 import Foundation
+import SupportKit
 import Synchronization
 
 /// The app's way to the session host (spec §1, §5): finds the host on its socket, starts the
@@ -29,12 +30,16 @@ import Synchronization
   static var runner: SessionHost? =
     AppEnvironment.isIsolated
     ? nil
-    : RunnerSettings.current.map { SessionHost(endpoint: .runner($0), keptIn: .standard) }
+    : RunnerSettings.current.map {
+      SessionHost(endpoint: .runner($0), keptIn: SupportDefaults.store)
+    }
 
   /// The runner Settings › Runner saved in `defaults`, nil for none. The host stays the one
   /// the sessions on it hold, whatever the runner is renamed or retargeted to (`retarget`);
   /// only no runner closes it, for good. Never two runners reached at once.
-  static func useRunner(_ settings: RunnerSettings?, keptIn defaults: UserDefaults = .standard) {
+  static func useRunner(
+    _ settings: RunnerSettings?, keptIn defaults: UserDefaults = SupportDefaults.store
+  ) {
     guard let settings else {
       runner?.close()
       runner = nil
@@ -547,8 +552,9 @@ import Synchronization
   private var directory: URL? {
     guard !isRunner else { return nil }
     if AppEnvironment.isHostingTests { return underTests }
-    // A capture is a second Drakar beside the person's: it reaches no host, theirs least of all.
-    if ScreenshotMode.isEnabled { return nil }
+    // A capture or a driven copy is a second Drakar beside the person's: it reaches no host,
+    // theirs least of all.
+    if AppEnvironment.isSecondCopy { return nil }
     return Self.hostDirectory
   }
 

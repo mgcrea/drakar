@@ -1,5 +1,5 @@
 {
-  "originHash" : "71e6878a0d96dd9c3ec95db7e3511c269c37dbe742ee94de8b93d80961afa34e",
+  "originHash" : "ef010d73f995ce2beb157c6add157bdf8980cdc8335bbb920a4ac7b5721d9005",
   "pins" : [
     {
       "identity" : "h",
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/mgcrea/swift-support-kit.git",
       "state" : {
-        "revision" : "a5d8405884af4db9f1e523d23489d9019e11d6a8",
-        "version" : "1.24.0"
+        "revision" : "0df5a5e18f28d76b7150a74668fc95f491f49153",
+        "version" : "1.31.0"
       }
     },
     {

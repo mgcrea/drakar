@@ -1,5 +1,6 @@
 import DrakarKit
 import Foundation
+import SupportKit
 import SwiftUI
 
 /// What Settings › Runner edits (remote sessions spec §2, §3): this Mac's opt-in to be a
@@ -62,7 +63,7 @@ import SwiftUI
   /// `SessionHost.runner` (nil: `useRunner` with `defaults`, kept connected as at launch),
   /// `open` reaches the runner.
   init(
-    defaults: UserDefaults = .standard, role: RunnerRole = .shared,
+    defaults: UserDefaults = SupportDefaults.store, role: RunnerRole = .shared,
     install: (@MainActor (RunnerSettings?) -> Void)? = nil,
     open:
       @escaping @MainActor (RunnerSettings) async throws(RunnerFailure) -> RunnerConnection.Opened =

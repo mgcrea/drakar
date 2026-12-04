@@ -1,5 +1,6 @@
 import DrakarKit
 import Foundation
+import SupportKit
 
 /// `Drakar --relay`, the runner's end of a remote session (spec §1). sshd starts it for the
 /// Mac's `ssh`: it states the runner's facts in one line on stdout, makes sure the runner's
@@ -80,7 +81,8 @@ nonisolated enum RelayCommand {
   }
 
   private static func relay(_ options: Options) async -> Exit {
-    let defaults = options.defaultsSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
+    let defaults =
+      options.defaultsSuite.flatMap(UserDefaults.init(suiteName:)) ?? SupportDefaults.store
     guard defaults.bool(forKey: RunnerRole.acceptsKey) else {
       say(
         "This Mac does not take sessions from other Macs. To let it, open Drakar there and turn on “Let my other Macs start sessions here” in Settings › Runner."

@@ -1,4 +1,5 @@
 import Foundation
+import SupportKit
 
 /// The other Mac this one runs sessions on (spec §3), as Settings › Runner names it: what to
 /// call it, the `ssh` destination that reaches it, and where Drakar is there. No destination
@@ -43,7 +44,7 @@ struct RunnerSettings: Codable, Equatable {
   static var sshExecutable = URL(filePath: "/usr/bin/ssh")
 
   /// The runner in the app's own defaults, nil when none is set.
-  static var current: RunnerSettings? { read(from: .standard) }
+  static var current: RunnerSettings? { read(from: SupportDefaults.store) }
 
   /// Nil when nothing is kept, it does not read, or its destination is empty.
   static func read(from defaults: UserDefaults) -> RunnerSettings? {

@@ -1,11 +1,12 @@
 import AppKit
 import DrakarKit
+import SupportKit
 import SwiftUI
 
 /// Match Case, Whole Word and Regular Expression, shared by every find box and kept across
 /// launches, as VS Code keeps them.
 @Observable final class FindOptions {
-  static let shared = FindOptions(defaults: .standard, sharesFindPasteboard: true)
+  static let shared = FindOptions(defaults: SupportDefaults.store, sharesFindPasteboard: true)
 
   @ObservationIgnored private let defaults: UserDefaults
   /// Whether queries go to and come from the system's find pasteboard: not in a test, which

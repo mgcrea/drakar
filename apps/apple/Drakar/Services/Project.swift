@@ -2,6 +2,7 @@ import AppKit
 import DrakarKit
 import Foundation
 import Observation
+import SupportKit
 import os
 
 /// A skill put in the composer rather than sent: the text it put there, and what it takes.
@@ -523,14 +524,14 @@ enum ProjectMemory {
 
   /// `runner`: the runner the folder is on, nil for this Mac's.
   static func stored(
-    for folder: URL, runner: String? = nil, in defaults: UserDefaults = .standard
+    for folder: URL, runner: String? = nil, in defaults: UserDefaults = SupportDefaults.store
   ) -> StoredProject? {
     all(in: defaults)[path(of: folder, runner: runner)]
   }
 
   static func remember(
     _ stored: StoredProject, for folder: URL, runner: String? = nil,
-    in defaults: UserDefaults = .standard
+    in defaults: UserDefaults = SupportDefaults.store
   ) {
     var all = all(in: defaults)
     all[path(of: folder, runner: runner)] = stored.isEmpty ? nil : stored
@@ -593,7 +594,7 @@ final class Project {
   /// Stands in for the located binary in every session this window makes, in tests.
   @ObservationIgnored var executableOverride: URL?
   /// Where `ProviderMoveLinks` are kept; tests use their own.
-  @ObservationIgnored var moveLinks: UserDefaults = .standard
+  @ObservationIgnored var moveLinks: UserDefaults = SupportDefaults.store
   /// Where the sessions this window doesn't hold are listed from; tests give it their own.
   @ObservationIgnored var monitor = SessionMonitor.shared
   /// Where the window's sessions run and come back from: this Mac's host, or a runner

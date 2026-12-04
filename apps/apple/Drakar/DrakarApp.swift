@@ -1,5 +1,7 @@
 import AppKit
 import DrakarKit
+import SupportKit
+import SupportKitDriving
 import SupportKitTestHost
 import SupportKitUI
 import SwiftUI
@@ -9,9 +11,19 @@ import UserNotifications
 struct DrakarApp: App {
   @NSApplicationDelegateAdaptor private var delegate: AppDelegate
   // Settings › MCP Server, watched here so the server follows them with no window open.
-  @AppStorage(MCPSettingsKey.enabled) private var isEnabled = false
-  @AppStorage(MCPSettingsKey.allowsWrites) private var allowsWrites = false
-  @AppStorage(MCPSettingsKey.port) private var port = MCPServerController.defaultPort
+  // Every `@AppStorage` in this file names its store: neither the App nor a command menu's
+  // views get the environment `themed()` gives a scene's root.
+  @AppStorage(MCPSettingsKey.enabled, store: SupportDefaults.store) private var isEnabled = false
+  @AppStorage(MCPSettingsKey.allowsWrites, store: SupportDefaults.store) private var allowsWrites =
+    false
+  @AppStorage(MCPSettingsKey.port, store: SupportDefaults.store) private var port =
+    MCPServerController.defaultPort
+
+  /// A driven copy (`docs/driving.md`) reopens none of the windows the person's saved: the
+  /// two share the bundle id. Before AppKit restores anything; nothing on any other launch.
+  init() {
+    DrivenLaunch.prepare()
+  }
 
   private var mcpConfiguration: MCPServerController.Configuration {
     .init(isEnabled: isEnabled, allowsWrites: allowsWrites, port: port)
@@ -90,7 +102,7 @@ private struct NewWindowCommand: View {
   @FocusedValue(\.closeProject) private var closeProject
   @FocusedValue(\.project) private var project
   /// The runner Settings › Runner keeps, read here only so the menu follows it.
-  @AppStorage(RunnerSettings.key) private var runner: Data?
+  @AppStorage(RunnerSettings.key, store: SupportDefaults.store) private var runner: Data?
 
   var body: some View {
     // The menu is built at launch, before any window: the scene's action is handed over
@@ -148,7 +160,8 @@ private struct FilesCommand: View {
 /// View › Move Editor to the Left (⌥⌘E): the editor's side of the session, in every window,
 /// as Settings › Appearance › Files open sets it.
 private struct EditorSideCommand: View {
-  @AppStorage(PreferenceKey.editorLeads) private var editorLeads = false
+  @AppStorage(PreferenceKey.editorLeads, store: SupportDefaults.store) private var editorLeads =
+    false
 
   var body: some View {
     Button(editorLeads ? "Move Editor to the Right" : "Move Editor to the Left") {
@@ -160,7 +173,8 @@ private struct EditorSideCommand: View {
 
 /// View › Show Timeline: the rail beside every transcript, as Settings › Appearance sets it.
 private struct TimelineCommand: View {
-  @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
+  @AppStorage(PreferenceKey.showsTimeline, store: SupportDefaults.store) private var showsTimeline =
+    true
 
   var body: some View {
     Button(showsTimeline ? "Hide Timeline" : "Show Timeline") { showsTimeline.toggle() }
@@ -196,7 +210,8 @@ private struct TerminalCommand: View {
 /// The Session menu: what acts on the focused project's sessions.
 private struct SessionCommands: View {
   @FocusedValue(\.project) private var project
-  @AppStorage(PreferenceKey.defaultAgent) private var defaultAgentRaw = AgentKind.claude.rawValue
+  @AppStorage(PreferenceKey.defaultAgent, store: SupportDefaults.store) private
+    var defaultAgentRaw = AgentKind.claude.rawValue
   private var defaultAgent: AgentKind { AgentKind(rawValue: defaultAgentRaw) ?? .claude }
   private var otherAgent: AgentKind { defaultAgent.other }
   private var extraAgents: [AgentKind] {
@@ -395,11 +410,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// run takes neither the screen nor the keyboard of whoever is at the Mac; else nothing.
   func applicationWillFinishLaunching(_ notification: Notification) {
     TestHost.stayInBackground()
+    // A driven copy's windows save no state over the person's.
+    DrivenLaunch.keepWindowsFromSaving()
   }
 
+  /// The driving channel, open for the life of the process on a launch that asked for it
+  /// (`-DrivingChannel YES`); nil on any other, and in every Release build.
+  private var driving: Driving?
+
   func applicationDidFinishLaunching(_ notification: Notification) {
+    driving = Driving.startIfRequested()
     #if DEBUG
       DemoSeed.launched()
+      DrivenHome.launched()
     #endif
     // Before any view reads `Changelog.hasUnseen`, or a fresh install draws the
     // What's New count on its very first launch.
@@ -444,7 +467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private static func linkCommand() async {
     guard let script = CommandLineTool.bundledScript else { return }
     let path = (await AgentSession.environment.value)["PATH"]
-    let defaults = UserDefaults.standard
+    let defaults = SupportDefaults.store
     let outcome = CommandLineTool.linkAtLaunch(
       script: script, path: path, home: FileManager.default.homeDirectoryForCurrentUser,
       offeredBefore: defaults.bool(forKey: PreferenceKey.commandLinked))

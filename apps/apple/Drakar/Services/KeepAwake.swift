@@ -1,6 +1,7 @@
 import DrakarKit
 import Foundation
 import IOKit.pwr_mgt
+import SupportKit
 
 /// Keeps the Mac from idle sleep while an agent works, as `caffeinate -i` would: from a
 /// prompt to the end of its turn, unless Settings › General turns it off. Not while it waits
@@ -20,7 +21,7 @@ final class KeepAwake {
 
   /// Whether Settings has it on; on unless turned off.
   static var isOn: Bool {
-    UserDefaults.standard.object(forKey: PreferenceKey.keepsAwake) as? Bool ?? true
+    SupportDefaults.store.object(forKey: PreferenceKey.keepsAwake) as? Bool ?? true
   }
 
   private var assertion: IOPMAssertionID?

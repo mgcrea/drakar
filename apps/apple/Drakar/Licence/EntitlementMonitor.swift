@@ -93,7 +93,7 @@ final class EntitlementMonitor {
     guard self === Self.shared else { return }
     if isEntitled {
       // Not for a capture: a second Drakar advertising itself to terminal sessions.
-      if !ScreenshotMode.isEnabled { IDEBridge.shared.start() }
+      if !AppEnvironment.isSecondCopy { IDEBridge.shared.start() }
       for project in OpenSessions.shared.projects.values { project.resumeFanOuts() }
     } else {
       IDEBridge.shared.stopListening()

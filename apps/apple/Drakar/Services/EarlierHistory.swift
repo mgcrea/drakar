@@ -1,5 +1,6 @@
 import DrakarKit
 import Foundation
+import SupportKit
 
 /// A conversation a session continues after it moved from another provider: shown read-only
 /// above the session's own transcript, as it stood when it moved.
@@ -39,7 +40,7 @@ enum ProviderMoveLinks {
     var date: Date
   }
 
-  static func earlier(of sessionID: String, in defaults: UserDefaults = .standard)
+  static func earlier(of sessionID: String, in defaults: UserDefaults = SupportDefaults.store)
     -> [ResumeTarget]
   {
     all(in: defaults)[sessionID]?.earlier ?? []
@@ -47,7 +48,7 @@ enum ProviderMoveLinks {
 
   static func remember(
     _ earlier: [ResumeTarget], for sessionID: String, now: Date = .now,
-    in defaults: UserDefaults = .standard
+    in defaults: UserDefaults = SupportDefaults.store
   ) {
     var links = all(in: defaults)
     guard links[sessionID]?.earlier != earlier else { return }

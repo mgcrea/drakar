@@ -2,6 +2,7 @@ import DrakarKit
 import Foundation
 import Observation
 import Security
+import SupportKit
 
 /// Settings › General › iCloud › Sync settings with iCloud: the settings that are a matter of
 /// taste follow the person to every Mac signed in to the same iCloud account, through iCloud's
@@ -19,8 +20,14 @@ import Security
 @MainActor @Observable
 final class SettingsSync {
   static let shared = SettingsSync(
-    defaults: .standard, domain: Bundle.main.bundleIdentifier ?? "",
-    makeCloud: SettingsSync.makeCloud)
+    defaults: SupportDefaults.store, domain: storeDomain, makeCloud: SettingsSync.makeCloud)
+
+  /// The domain `SupportDefaults.store` keeps its values in: the app's, or a driven copy's
+  /// suite, which never syncs (`AppEnvironment.isIsolated`) but must never read the person's.
+  private static var storeDomain: String {
+    let bundle = Bundle.main.bundleIdentifier ?? ""
+    return SupportDefaults.isSeparate ? SupportDefaults.drivenSuiteName(for: bundle) : bundle
+  }
 
   enum Status: Equatable {
     case off
