@@ -55,9 +55,11 @@ extension Tools {
       MCPTool(
         name: StartedSession.toolName,
         description:
-          "Start a session in a project folder and send it its first prompt. It opens in the "
-          + "folder's project window without taking the keyboard: a window already open gets "
-          + "a tab it does not switch to, and a window opened for it stays behind. Returns "
+          "Start a session in a project folder and send it its first prompt. It opens "
+          + "without taking the keyboard: started by a session in a Drakar window on this Mac, "
+          + "as a tab beside that session, in its window, running in the folder given; "
+          + "otherwise in the folder's project window, as a tab it does not switch to, a "
+          + "window opened for it staying behind. Returns "
           + "once the session has an id, with its row as drakar_list_sessions gives it. "
           + "drakar_list_projects lists the folders and the runner. To hand it work and get "
           + "the answer, call drakar_wait with until turn_end on its id, which gives its reply, "

@@ -133,6 +133,40 @@ struct SessionMCPWritesTests {
     #expect(started.session.status.firstPrompt == "Write the tests")
   }
 
+  /// Started by a session in a window, the new tab goes right of that session, in its
+  /// window, running in the folder asked for, which has no window of its own.
+  @Test func startGoesBesideTheSessionCalling() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let elsewhere = try folder()
+    let use =
+      #"{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_9","#
+      + #""name":"mcp__local-drakar__drakar_start_session","input":{"folder":""#
+      + elsewhere.path(percentEncoded: false) + #"","prompt":"Review both listings"}}]}}"#
+    let (caller, _) = try await session("s-caller", [use], in: project) {
+      StartedSession.isCalling(in: $0.transcript, prompt: "Review both listings")
+    }
+    let last = project.newSession(agent: .claude)
+    project.executableOverride = try fake([Self.initLine("s-child")])
+
+    let id = try await source(open).start(
+      StartRequest(
+        folder: elsewhere.path(percentEncoded: false), prompt: "Review both listings",
+        agent: .claude))
+
+    #expect(id == "s-child")
+    let ids = project.sessions.map(\.id)
+    let child = try #require(project.sessions.first { $0.sessionID == "s-child" })
+    #expect(ids.firstIndex(of: child.id) == ids.firstIndex(of: caller.id).map { $0 + 1 })
+    #expect(ids.last == last.id)
+    #expect(
+      ProjectPath.normalize(child.session.folder) == ProjectPath.normalize(elsewhere))
+    #expect(project.selectedID == last.id)
+  }
+
   /// A read-only start sets the new session up as a reviewer is, its reads unasked only when
   /// the request says so.
   @Test func startReadOnlyIsAReviewersFooting() async throws {

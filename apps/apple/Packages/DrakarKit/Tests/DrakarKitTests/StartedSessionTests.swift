@@ -124,4 +124,24 @@ struct StartedSessionTests {
     #expect(feed.startedSessions.map(\.sessionID) == ["01a2282f"])
     #expect(feed.startedSessions.first?.startedAt != nil)
   }
+
+  /// The session calling is the one whose start for this prompt has not been answered yet.
+  @Test func aRunningStartForThePromptNamesTheCaller() {
+    var transcript = Transcript()
+    transcript.addPrompt("Get help")
+    let asking = call("c1", input: .object(["prompt": .string("Review the listing")]))
+    transcript.apply(.itemStarted(.init(id: "c1", parent: nil, kind: .tool(asking))))
+    #expect(StartedSession.isCalling(in: transcript, prompt: "Review the listing"))
+    #expect(!StartedSession.isCalling(in: transcript, prompt: "Something else"))
+
+    // Answered, it no longer is.
+    transcript.apply(.toolResult(callID: "c1", result(Self.claudeResult)))
+    #expect(!StartedSession.isCalling(in: transcript, prompt: "Review the listing"))
+
+    // Another tool with the same input is not a start.
+    let other = call(
+      "c2", tool: "drakar_send_message", input: .object(["prompt": .string("Review the listing")]))
+    transcript.apply(.itemStarted(.init(id: "c2", parent: nil, kind: .tool(other))))
+    #expect(!StartedSession.isCalling(in: transcript, prompt: "Review the listing"))
+  }
 }

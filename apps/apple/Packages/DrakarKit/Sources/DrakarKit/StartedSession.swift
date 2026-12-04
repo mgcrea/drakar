@@ -58,6 +58,22 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
       title: row?["title"]?.stringValue ?? prompt, startedAt: time)
   }
 
+  /// Whether `transcript` holds a `drakar_start_session` call still waiting on its answer
+  /// that asks for `prompt`: the session making the call Drakar is answering now, as no
+  /// header on the wire names it. Read from the newest entries back, a call being their last.
+  public static func isCalling(in transcript: Transcript, prompt: String) -> Bool {
+    for entry in transcript.entries.reversed().prefix(Self.callScan) {
+      guard case .tool(let call) = entry.kind, call.result == nil,
+        case .mcp(_, let tool) = call.kind, tool == toolName
+      else { continue }
+      if call.input["prompt"]?.stringValue == prompt { return true }
+    }
+    return false
+  }
+
+  /// How far back `isCalling` looks: calls made in parallel sit side by side at the end.
+  static let callScan = 200
+
   /// The `session` object of the answer's data. Claude Code keeps only the structured
   /// content, serialized, as the result; a 2025-06-18 client gets it as a second text block
   /// after the lede.

@@ -138,15 +138,24 @@ extension SessionMCPSource {
   /// How long a session started has to report its id.
   static let sessionIDLimit = Duration.seconds(30)
 
-  /// A new session in the folder's project window, sent its first prompt: the window's own
-  /// blank row when the window was opened for it, else a new tab it does not switch to.
+  /// A new session sent its first prompt: beside the session calling, in its window, when
+  /// one is found; else in the folder's project window, the window's own blank row when the
+  /// window was opened for it, else a new tab it does not switch to.
   @MainActor private func startOnMain(_ request: StartRequest) async throws -> String {
     if !allowsWork() { throw SessionError(LockedComposerCard.refusal) }
     let route =
       try request.runner.map { try runnerRoute(request.folder, runner: $0) }
       ?? localRoute(request.folder)
-    let wasOpen = openSessions.project(for: route) != nil
-    let project = try await windowed(route)
+    // The tab goes beside the session asking for it, in that session's window, running in
+    // the folder asked for; a call no session in a window here makes gets the folder's own.
+    let caller = request.runner == nil ? await caller(asking: request.prompt) : nil
+    let wasOpen = caller != nil || openSessions.project(for: route) != nil
+    let project: Project
+    if let caller {
+      project = caller.project
+    } else {
+      project = try await windowed(route)
+    }
     try ensureOpen(project)
     // Opening a window can take seconds, in which the trial may have ended: checked again
     // before a row is made for a prompt that would not be sent.
@@ -162,7 +171,9 @@ extension SessionMCPSource {
     let blank = wasOpen ? nil : project.blankRow()
     let item =
       blank.flatMap { agent == nil || $0.session.agent == agent ? $0 : nil }
-      ?? project.newSession(agent: agent, select: false)
+      ?? project.newSession(
+        agent: agent, folder: caller.flatMap { _ in route.folder }, select: false,
+        at: caller.map { $0.index + 1 })
     guard item.session.canSend else { throw SessionError(sendRefusal(item, in: project)) }
     if let mode = request.mode {
       let offered = SessionPills.offeredModes(item.session, models: nil)
@@ -182,6 +193,31 @@ extension SessionMCPSource {
     return try await sessionID(
       of: item, in: project,
       startedIn: route.folder?.path(percentEncoded: false) ?? request.folder)
+  }
+
+  /// How long a start looks for the session making it: its call can reach the server a
+  /// moment before the line naming it is read from the agent's output.
+  static let callerLimit = Duration.seconds(1)
+
+  /// The local window holding the session whose running `drakar_start_session` call asks
+  /// for `prompt`, and that session's tab index; nil when no such session, or more than
+  /// one, is found within `callerLimit`.
+  @MainActor private func caller(asking prompt: String) async -> (project: Project, index: Int)? {
+    let deadline = ContinuousClock.now + Self.callerLimit
+    while true {
+      let found = openSessions.projects.values.filter { $0.runner == nil }.flatMap { project in
+        project.sessions.enumerated().compactMap { index, item in
+          StartedSession.isCalling(in: item.session.transcript, prompt: prompt)
+            ? (project: project, index: index) : nil
+        }
+      }
+      if found.count == 1 { return found[0] }
+      // Two sessions asking alike: which one called is not known, so neither window is used.
+      if found.count > 1 { return nil }
+      guard ContinuousClock.now < deadline,
+        (try? await Task.sleep(for: .milliseconds(50))) != nil
+      else { return nil }
+    }
   }
 
   /// This Mac's folder, `~` being this Mac's home; refused when it is not a folder here.
