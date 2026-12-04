@@ -4,9 +4,21 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.13.1` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.13.2` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
+
+## [1.13.2] - 2026-12-04
+
+**A file sent mid-turn reaches the agent.** A text file you attach while a Claude Code turn is running now arrives with the prompt, instead of being dropped on the way.
+
+### Fixed
+
+- **A text file sent while a turn runs reaches the agent.** Claude Code keeps only the text of a prompt that joins a running turn, so a file attached to it was dropped and the agent got your one line without it, such as a review sent back without its `review.md`. Drakar now puts the file's text inline in the prompt, as it already does for Codex and Antigravity, and the history still shows it as the prompt's attachment.
+
+### Internal
+
+- **Screenshots that hold still.** A capture draws while other windows cover it, and pins its message times, its session age and its diff stage, so the goldens stop flipping. The website's title and social card name all four agents.
 
 ## [1.13.1] - 2026-12-04
 

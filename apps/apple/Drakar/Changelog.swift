@@ -213,7 +213,25 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_13_1, v1_13_0, v1_12_0, v1_11_0, v1_10_0]
+  static let releases: [Release] = [v1_13_2, v1_13_1, v1_13_0, v1_12_0, v1_11_0]
+
+  // swift-format-ignore
+  private static let v1_13_2: Release = Release(
+    version: "1.13.2",
+    date: "2026-12-04",
+    sections: [
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "A text file sent while a turn runs reaches the agent.",
+            body: [
+              "Claude Code keeps only the text of a prompt that joins a running turn, so a file attached to it was dropped and the agent got your one line without it, such as a review sent back without its `review.md`. Drakar now puts the file's text inline in the prompt, as it already does for Codex and Antigravity, and the history still shows it as the prompt's attachment.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_13_1: Release = Release(
@@ -376,52 +394,6 @@ nonisolated enum Changelog {
             headline: "Timeline hover labels keep the timestamp visible.",
             body: [
               "The timestamp stays inside the label when a prompt wraps onto two lines.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  private static let v1_10_0: Release = Release(
-    version: "1.10.0",
-    date: "2026-12-02",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "A changed file's diff in a tab.",
-            body: [
-              "Click a file in the Changes pane to see the whole file in a tab, its removed and added lines in place, on the side of the section you clicked it in: Staged, Working Tree, Untracked or Merge Conflict. The tab keeps up as the file changes. Click a line's number to open the file at that line, or Open File to open it at the first change. Open File in the row's menu opens the file itself, as a click used to.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Sort Tabs by Name.",
-            body: [
-              "In a tab's context menu, it sorts the window's tabs once, as Finder sorts names (\"task 2\" before \"task 10\"), untitled tabs last. A title the agent picks later moves nothing.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 2,
-            headline: "Fork conversation from here works during a turn.",
-            body: [
-              "Right-click the running turn's prompt, or an earlier one, to fork without waiting for the turn to end; the fork keeps only the finished turns. A message sent during the turn, and the code rewinds, stay disabled until it ends.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 3,
-            headline: "A link to a PDF opens it.",
-            body: [
-              "A file link to a PDF, an image or another file that isn't text opens in its own app. It used to fail, with no word at all when no file was open in the editor; a file that can't open now says so there too.",
             ]),
         ]),
     ])
