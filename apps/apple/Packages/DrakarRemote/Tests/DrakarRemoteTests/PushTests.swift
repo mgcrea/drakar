@@ -190,6 +190,45 @@ struct PushTests {
     #expect(PushRegistration.environment(provision: Data([0x01, 0x02])) == "development")
   }
 
+  @Test("The extension shows a current alert whole, and the placeholder for anything else")
+  func content() throws {
+    let pairing = PhonePairing(
+      relayHost: "relay.example", macID: macID, macPublicKey: macKey.publicKey.rawRepresentation,
+      macName: "Studio", deviceID: deviceID, deviceToken: "t",
+      deviceKey: deviceKey.rawRepresentation)
+    let sent = Date(timeIntervalSince1970: 1_800_000_000)
+    let payload: [AnyHashable: Any] = [
+      "aps": ["alert": ["title": "Drakar"]], "d": try seal(alert()).base64URL,
+    ]
+    let shown = try #require(
+      PushContent.make(payload: payload, pairing: pairing, now: sent.addingTimeInterval(60)))
+    #expect(shown.title == "drakar · Fix the build")
+    #expect(shown.body == "Bash: rm -rf .build")
+    #expect(shown.category == .permission)
+    #expect(shown.thread == "3f2a9c1e-session")
+    #expect(shown.badge == 3)
+    #expect(
+      shown.userInfo == ["session": "3f2a9c1e-session", "kind": "permission", "request": "req-1"])
+
+    var asked = alert(question: "Which one?")
+    asked.title = ""
+    let reply = PushContent(asked)
+    #expect(reply.title == "drakar")
+    #expect(reply.userInfo["question"] == "Which one?")
+
+    #expect(PushContent.make(payload: payload, pairing: nil, now: sent) == nil)
+    #expect(PushContent.make(payload: ["aps": [:]], pairing: pairing, now: sent) == nil)
+    #expect(PushContent.make(payload: ["d": "!!"], pairing: pairing, now: sent) == nil)
+    #expect(
+      PushContent.make(payload: payload, pairing: pairing, now: sent.addingTimeInterval(7200))
+        == nil)
+    let other = PhonePairing(
+      relayHost: "relay.example", macID: macID, macPublicKey: macKey.publicKey.rawRepresentation,
+      macName: "Studio", deviceID: .random(), deviceToken: "t",
+      deviceKey: StaticPrivateKey().rawRepresentation)
+    #expect(PushContent.make(payload: payload, pairing: other, now: sent) == nil)
+  }
+
   @Test("A pairing opens its own alerts")
   func pairing() throws {
     let pairing = PhonePairing(

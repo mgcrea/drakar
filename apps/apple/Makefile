@@ -261,6 +261,7 @@ run: build quit ## Build and launch the app (ARGS='-drakar.settingsPane about')
 SWIFT_SRC := \
 	Drakar \
 	DrakarMobile \
+	DrakarNotifications \
 	DrakarTests \
 	$(KIT)/Package.swift \
 	$(KIT)/Sources \

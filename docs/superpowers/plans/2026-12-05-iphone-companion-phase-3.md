@@ -266,21 +266,21 @@ development`; Xcode writes `production` on export).
 Files: new `apps/apple/DrakarNotifications/{NotificationService.swift,Info.plist,
 DrakarNotifications.entitlements}`; `Drakar.xcodeproj`.
 
-- [ ] Create the target with Xcode's Notification Service Extension template (the Xcode MCP's
+- [x] Create the target with Xcode's Notification Service Extension template (the Xcode MCP's
       `XcodeNewTarget`, or by hand in Xcode), then read the pbxproj diff: iOS 26, Swift 6,
       `io.mgcrea.Drakar.mobile.notifications`, team 75QE9PRT3V, automatic signing, links
       `DrakarRemote` only, embedded in DrakarMobile. `MARKETING_VERSION` and
       `CURRENT_PROJECT_VERSION` are the app's (App Store validation refuses an extension
       whose versions differ); `archive-ios` already passes the build number on the command
       line, which reaches both.
-- [ ] Entitlements: `keychain-access-groups` = the shared group, alone.
-- [ ] `NotificationService`: reads `d`, then `PairingStore.load()` and `PushSeal.open`. An
+- [x] Entitlements: `keychain-access-groups` = the shared group, alone.
+- [x] `NotificationService`: reads `d`, then `PairingStore.load()` and `PushSeal.open`. An
       alert sent within the hour sets the title, body, `categoryIdentifier`,
       `threadIdentifier` (the session), `badge` and `userInfo` (session, request, question,
       kind). Anything else (no pairing, no key, unreadable, old, unknown version) keeps the
       placeholder, category `other`. `serviceExtensionTimeWillExpire` delivers the
       placeholder. No logging of content.
-- [ ] A signed device build: `codesign -d --entitlements :-` on the `.appex` shows
+- [x] A signed device build: `codesign -d --entitlements :-` on the `.appex` shows
       `application-identifier` starting `75QE9PRT3V.` (the legacy-prefix trap,
       `docs/remote.md`).
 
