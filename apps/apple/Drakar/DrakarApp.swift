@@ -335,17 +335,17 @@ private struct SelectedSessionCommands: View {
   }
 }
 
-/// Session > Next Session Needing You (⌘J, for jump), apart: it reads every row's state in every
-/// project window, the sessions elsewhere included, which change as they stream. This
-/// window's come first at a level; past them, another window comes forward.
+/// Session > Next Session Needing You (⌘J, for jump), apart: whether there is one comes from
+/// every row's state in every project window, the sessions elsewhere included, which change
+/// as they stream (`Project.anyProjectAttention`). This window's come first at a level; past
+/// them, another window comes forward.
 private struct NextNeedingYouCommand: View {
   let project: Project?
 
   var body: some View {
-    let next = project?.nextNeedingAttentionInAnyProject()
-    Button("Next Session Needing You") { next?.show() }
+    Button("Next Session Needing You") { project?.nextNeedingAttentionInAnyProject()?.show() }
       .keyboardShortcut("j")
-      .disabled(next == nil)
+      .disabled(project?.anyProjectAttention.hasNext != true)
   }
 }
 

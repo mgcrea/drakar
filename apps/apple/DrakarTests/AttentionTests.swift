@@ -86,6 +86,35 @@ struct AttentionTests {
     #expect(b.selectedID == b2.id)
   }
 
+  /// The toolbar's answer follows a change after the delay, from one read for the whole
+  /// burst, without a view asking. Its window is not registered: the test waits, and a
+  /// registered window's unread rows would show in the other tests' rings meanwhile.
+  @Test func theToolbarsAnswerFollowsChanges() async throws {
+    let project = try project()
+    let a = project.newSession()
+    let b = project.newSession()
+    let c = project.newSession()
+    project.select(a)
+    let attention = AnyProjectAttention(project: project, delay: .milliseconds(20))
+    #expect(!attention.hasNext)
+    b.isUnread = true
+    c.isUnread = true
+    // Not before the delay: the burst is read once, after it.
+    #expect(!attention.hasNext)
+    try await eventually { attention.hasNext }
+    #expect(project.nextNeedingAttentionInAnyProject()?.stop.item?.id == b.id)
+    b.isUnread = false
+    c.isUnread = false
+    try await eventually { !attention.hasNext }
+  }
+
+  private func eventually(_ condition: () -> Bool) async throws {
+    for _ in 0..<200 where !condition() {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(condition())
+  }
+
   @Test func theBadgeCountsNothingWhenNothingWaits() throws {
     let project = try project()
     _ = project.newSession()

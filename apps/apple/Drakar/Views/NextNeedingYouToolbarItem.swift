@@ -16,9 +16,10 @@ struct NextNeedingYouToolbarItem: View {
   }
 
   private var next: some View {
-    let (next, waiting) = project.attentionInAnyProject()
+    let attention = project.anyProjectAttention
+    let waiting = attention.waiting
     return Button {
-      next?.show()
+      project.nextNeedingAttentionInAnyProject()?.show()
     } label: {
       HStack(spacing: 3) {
         Image(systemName: "arrow.down.circle")
@@ -33,7 +34,7 @@ struct NextNeedingYouToolbarItem: View {
       }
       .fixedSize()
     }
-    .disabled(next == nil)
+    .disabled(!attention.hasNext)
     .help(Self.help(waiting: waiting))
     .accessibilityLabel("Next Session Needing You")
     .accessibilityValue(waiting == 0 ? "" : Self.help(waiting: waiting))

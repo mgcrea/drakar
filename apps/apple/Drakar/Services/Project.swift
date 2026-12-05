@@ -2576,8 +2576,13 @@ final class Project {
   /// The sessions besides the shown one, in any project window, at a level that counts.
   var waitingInAnyProject: Int { attentionInAnyProject().waiting }
 
+  /// What the toolbar and the Session menu show of `attentionInAnyProject`, kept and read
+  /// again after changes rather than walked in their bodies on every line an agent writes.
+  @ObservationIgnored private(set) lazy var anyProjectAttention = AnyProjectAttention(
+    project: self)
+
   /// `nextNeedingAttentionInAnyProject` and `waitingInAnyProject` from one reading of every
-  /// window, for the toolbar, which redraws as any of them streams.
+  /// window, for `anyProjectAttention`.
   func attentionInAnyProject() -> (next: Destination?, waiting: Int) {
     let ring = attentionRing(ownRowsOnly: false)
     let counts = { AttentionChoice.isOn($0, .counts) }
