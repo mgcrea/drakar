@@ -131,7 +131,7 @@ final class Attention: NSObject, UNUserNotificationCenterDelegate {
   func refresh() {
     let elsewhere = elsewhere()
     let count = waitingCount(elsewhere: elsewhere)
-    NSApp.dockTile.badgeLabel = count == 0 || AppEnvironment.isSecondCopy ? nil : String(count)
+    NSApp.dockTile.badgeLabel = count == 0 || AppEnvironment.isIsolated ? nil : String(count)
     notifyElsewhere(elsewhere)
     let answered = asking.filter { id in
       if let (_, item) = OpenSessions.shared.locate(id) { return item.urgency == nil }
@@ -139,6 +139,7 @@ final class Attention: NSObject, UNUserNotificationCenterDelegate {
     }
     guard !answered.isEmpty else { return }
     asking.subtract(answered)
+    guard !AppEnvironment.isIsolated else { return }
     UNUserNotificationCenter.current().removeDeliveredNotifications(
       withIdentifiers: Array(answered))
   }
@@ -263,10 +264,11 @@ final class Attention: NSObject, UNUserNotificationCenterDelegate {
 
   private func post(title: String, body: String, sessionID: String, wantsAnswer: Bool) {
     if wantsAnswer { asking.insert(sessionID) }
-    // A capture's attention stage, or a driven copy, asks for a permission behind the
-    // person's work: neither macOS's notification prompt nor a banner of it belongs on their
-    // screen.
-    guard !AppEnvironment.isSecondCopy else { return }
+    // A hosted test run, a capture's attention stage or a driven copy asks for a permission
+    // behind the person's work: tests run under the app's own bundle id, so their banners
+    // came up as Drakar's. Neither macOS's notification prompt nor a banner belongs on the
+    // person's screen.
+    guard !AppEnvironment.isIsolated else { return }
     let center = UNUserNotificationCenter.current()
     let asked =
       authorization
