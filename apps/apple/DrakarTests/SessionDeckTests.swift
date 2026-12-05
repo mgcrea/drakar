@@ -142,6 +142,9 @@ struct SessionDeckTests {
     await wait { hasKeys(host(a)) }
     let b = project.newSession()
     await wait { hasKeys(host(b)) }
+    // b's switch done: its deck still gives its composer the keys a turn after showing it,
+    // which, after the move below, took them back from the field outside.
+    await settle()
     window.makeFirstResponder(outside)
     project.workspace.focusedPane = .sessions
     project.select(a, focusingComposer: false)
