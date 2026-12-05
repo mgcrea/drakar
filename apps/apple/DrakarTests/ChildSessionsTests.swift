@@ -1,4 +1,5 @@
 import DrakarKit
+import DrakarMCP
 import Foundation
 import Testing
 
@@ -81,6 +82,33 @@ struct ChildSessionsTests {
       #expect(children[1].agent == .codex)
       #expect(children[1].readOnly)
       #expect(children[1].state == .ended)
+    }
+  }
+
+  /// A child a session host keeps with no tab (its tab closed mid-turn, or started in a
+  /// folder with no window) is Background, or Waiting when it waits on the person, under the
+  /// title its row has: never Ended while its process runs.
+  @Test func aChildTheHostKeepsIsInTheBackground() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      let item = project.attach(try parent("p1", starting: ["held-a", "held-b", "gone"]))
+      await item.session.loadHistory()
+      let open = OpenSessions()
+      open.register(project, window: UUID())
+      func held(_ id: String, _ state: SessionState) -> Fleet.Entry {
+        Fleet.Entry(
+          bucket: state == .waiting ? .needsYou : .sleeping,
+          row: SessionRow(
+            id: id, title: "Row \(id)", agent: .grok, folder: "/tmp", state: state,
+            place: .background))
+      }
+
+      let children = project.children(
+        of: item, in: open, held: [held("held-a", .idle), held("held-b", .waiting)])
+      #expect(children.map(\.state) == [.background, .waiting, .ended])
+      #expect(children.map(\.title) == ["Row held-a", "Row held-b", "Part 2"])
     }
   }
 

@@ -120,12 +120,12 @@ beyond the ask; strike it to keep the slice to MCP starts.
 
 ## Known gaps at landing (review, 2026-11-30)
 
-- **A child held by the session host with no tab reads Ended.** A child is Background only when
-  Claude Code's registry lists it live and an open window's Elsewhere shows it, so a Grok or
-  Antigravity child whose tab closed mid-turn, or a child in a folder with no window open,
-  reads Ended though it still works, and can't be opened from the map. The fix needs the app to
-  know what the host holds without asking it each redraw: an observable list of held session
-  ids, refreshed as the host's processes come and go (the host reports nothing of that today).
+- **A child held by the session host with no tab reads Ended.** Fixed 2026-12-05: the pill
+  reads what the toolbar's fleet last listed (`Fleet.entries`, read every 10 s and on any
+  change a window shows), so a child a host keeps with no tab is Background (Waiting when it
+  waits on the person), and a click takes it back into its project's window as the fleet's
+  list does. It can still lag up to 10 s behind a host's change, and End is still not offered
+  on it.
 - **A start made inside a Claude Code subagent is lost after a relaunch.** Live, a foreground
   subagent's results arrive with `parent_tool_use_id` and link. On disk they are in
   `subagents/agent-<id>.jsonl`, which the history does not read, so a relaunch or reattach

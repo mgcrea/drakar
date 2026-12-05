@@ -1,5 +1,6 @@
 import AppKit
 import DrakarKit
+import DrakarMCP
 
 /// A session another one set going: one its agent started through Drakar's MCP server
 /// (`StartedSession`, read from its transcript), or its Review's reviewer. Its agents pill
@@ -94,9 +95,13 @@ struct ChildSessionActions {
 extension Project {
   /// The sessions `item` set going, oldest first: those its agent started, then its
   /// reviewers.
-  func children(of item: ProjectSession, in open: OpenSessions = .shared) -> [ChildSession] {
+  /// `held`: what the toolbar's fleet last read, the sessions a host keeps with no window.
+  func children(
+    of item: ProjectSession, in open: OpenSessions = .shared,
+    held: [Fleet.Entry] = Fleet.shared.entries
+  ) -> [ChildSession] {
     let started = item.session.status.startedSessions.map { started in
-      let place = Self.place(of: started.sessionID, in: open)
+      let place = Self.place(of: started.sessionID, in: open, held: held)
       var child = ChildSession(
         id: started.sessionID, origin: .started(callID: started.callID),
         title: started.title ?? String(localized: "Session"),
@@ -110,6 +115,9 @@ extension Project {
       case .elsewhere(_, let summary):
         child.state = .background
         if let title = summary.title { child.title = title }
+      case .held(let entry):
+        child.state = entry.row.state == .waiting ? .waiting : .background
+        if let title = entry.row.title { child.title = title }
       case nil:
         break
       }
@@ -143,15 +151,28 @@ extension Project {
 
   private enum Place {
     case window(Project, ProjectSession)
+    /// Kept by this Mac's or the runner's session host with no window: a tab closed while
+    /// it worked, or a start in a folder with no window open.
+    case held(Fleet.Entry)
     case elsewhere(Project, SessionSummary)
   }
 
-  /// A window's own row first; else a project listing it live elsewhere, which can open it.
+  /// A window's own row first; else one a session host keeps with no window, as the
+  /// toolbar's fleet last read it (every few seconds, and on any change a window shows);
+  /// else a project listing it live elsewhere, which can open it.
   /// Only a session a process holds is listed live (`SessionSummary.live`), so the windows'
   /// groups, dear to work out, are looked through for those alone: an ended child, the usual
   /// end of a hand-off, costs a redraw of the pill no more than its id's lookup.
-  private static func place(of sessionID: String, in open: OpenSessions = .shared) -> Place? {
+  private static func place(
+    of sessionID: String, in open: OpenSessions = .shared,
+    held: [Fleet.Entry] = Fleet.shared.entries
+  ) -> Place? {
     if let (owner, tab) = open.locate(sessionID) { return .window(owner, tab) }
+    if let entry = held.first(where: {
+      $0.id == sessionID && $0.row.place == .background
+    }) {
+      return .held(entry)
+    }
     guard SessionMonitor.shared.liveSessions.contains(where: { $0.sessionID == sessionID })
     else { return nil }
     for project in open.projects.values {
@@ -179,8 +200,10 @@ extension Project {
 
   private func canOpen(_ child: ChildSession, of item: ProjectSession) -> Bool {
     if tab(of: child, from: item) != nil { return true }
-    if case .elsewhere? = Self.place(of: child.id) { return true }
-    return false
+    switch Self.place(of: child.id) {
+    case .elsewhere?, .held?: return true
+    case .window?, nil: return false
+    }
   }
 
   /// Its tab shown and its window brought forward, as a notification's click does; one
@@ -193,6 +216,10 @@ extension Project {
     } else if case .elsewhere(let owner, let summary)? = Self.place(of: child.id) {
       owner.openElsewhere(summary)
       project = owner
+    } else if case .held(let entry)? = Self.place(of: child.id) {
+      // Taken back into its project's window and brought forward, as the fleet's list does.
+      Fleet.shared.show(entry)
+      return
     } else {
       return
     }
