@@ -64,6 +64,14 @@ struct IdleCompactionTests {
         == 200_000)
   }
 
+  @Test func tooSmallSaysHowFarUnderTheFloor() {
+    #expect(
+      IdleCompaction.smallNote(tokens: 147_243, floor: 200_000)
+        == "Not compacted: 147k tokens, under the 200k Drakar compacts from. Your next message will likely re-cache them."
+    )
+    #expect(IdleCompaction.smallNote(tokens: nil, floor: 100_000).contains("100k tokens"))
+  }
+
   // MARK: whether
 
   private func refusal(

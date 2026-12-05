@@ -49,6 +49,22 @@ public enum IdleCompaction {
     if (contextTokens ?? 0) < floor { return .small }
     return nil
   }
+
+  /// What an idle session too small to compact says when its time comes: the next message
+  /// sends it all again, uncached.
+  public static func smallNote(tokens: Int?, floor: Int) -> String {
+    let under = PromptCache.tokens(floor)
+    guard let tokens else {
+      return String(
+        localized:
+          "Not compacted: the context's size is unknown, and Drakar compacts from \(under) tokens. Your next message will likely re-cache the conversation."
+      )
+    }
+    return String(
+      localized:
+        "Not compacted: \(PromptCache.tokens(tokens)) tokens, under the \(under) Drakar compacts from. Your next message will likely re-cache them."
+    )
+  }
 }
 
 /// A compaction Drakar starts, idle or asked for, with the command Settings runs before it

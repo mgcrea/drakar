@@ -1547,11 +1547,20 @@ final class AgentSession {
     guard compactsIdle, agent == .claude, process != nil, phase == .ready,
       canSend, compaction == nil, !status.isWaitingOnPerson, status.backgroundWork.isEmpty,
       transcript.queuedPrompts.isEmpty, let due = IdleCompaction.due(cache),
-      let anchor = cache.anchor,
-      IdleCompaction.refusal(
-        at: now, due: due, contextTokens: status.contextUsage?.total,
-        autoCompacts: reportedContext?.autoCompactThreshold != nil, floor: floor) == nil
+      let anchor = cache.anchor
     else { return }
+    let tokens = status.contextUsage?.total
+    switch IdleCompaction.refusal(
+      at: now, due: due, contextTokens: tokens,
+      autoCompacts: reportedContext?.autoCompactThreshold != nil, floor: floor)
+    {
+    case nil: break
+    case .small?:
+      // Said, so a session that stays as it is does not look like one the timer missed.
+      transcript.addNotice(IdleCompaction.smallNote(tokens: tokens, floor: floor))
+      return
+    case .autoCompactOff?, .early?, .lapsed?: return
+    }
     let idle = PromptCache.idle(now.timeIntervalSince(anchor))
     let run = CompactionRun(first: ClaudeChoice.compactionFirst, idle: true)
     transcript.addNotice(

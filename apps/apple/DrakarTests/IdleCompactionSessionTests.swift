@@ -158,6 +158,28 @@ struct IdleCompactionSessionTests {
     await fire(small, at: try due(small), floor: 400_000)
     try await Task.sleep(for: .milliseconds(300))
     #expect(prompts() == ["hi", "hi"])
+    // Too small says so, once its time came; turned off says nothing.
+    let notices = { (session: AgentSession) in
+      session.transcript.entries.compactMap {
+        if case .notice(let text) = $0.kind, text.hasPrefix("Not compacted") { text } else { nil }
+      }
+    }
+    #expect(
+      notices(small) == [
+        "Not compacted: 250k tokens, under the 400k Drakar compacts from. Your next message will likely re-cache them."
+      ])
+    #expect(notices(off).isEmpty)
+  }
+
+  /// Before its time, a session too small to compact says nothing yet.
+  @Test func belowTheFloorSaysNothingBeforeItsTime() async throws {
+    let session = try await idleSession()
+    defer { session.stop() }
+    await fire(session, at: try due(session).addingTimeInterval(-60), floor: 400_000)
+    #expect(
+      !session.transcript.entries.contains {
+        if case .notice(let text) = $0.kind { text.hasPrefix("Not compacted") } else { false }
+      })
   }
 
   /// The person came back to answer: what comes next is theirs to say, and a note says why
