@@ -144,8 +144,14 @@ extension Project {
         self?.tab(of: child, from: item)?.tab.session.interrupt()
       },
       end: { [weak self] child in
-        guard let (owner, tab) = self?.tab(of: child, from: item) else { return }
-        owner.end(tab)
+        if let (owner, tab) = self?.tab(of: child, from: item) {
+          owner.end(tab)
+        } else if case .held? = Self.place(of: child.id) {
+          Task {
+            if await !SessionMCPSource().endHeld(child.id) { NSSound.beep() }
+            await Fleet.shared.read()
+          }
+        }
       })
   }
 

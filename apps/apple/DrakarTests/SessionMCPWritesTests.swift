@@ -328,6 +328,34 @@ struct SessionMCPWritesTests {
     }
   }
 
+  /// A session this Mac's host keeps with no window ends there, by its host id, and no
+  /// window is opened for it; one no host keeps is not ended.
+  @Test func endHeldEndsItWhereItIs() async throws {
+    var meta = SessionMeta(
+      start: AgentStart(
+        folder: URL(filePath: "/w/drakar"), environment: [:], executableOverride: nil,
+        allowsBypass: false),
+      windowFolder: "/w/drakar", history: .none)
+    meta.sessionID = "s-held"
+    let held = HeldProcess(
+      id: "h7", meta: try JSONEncoder().encode(meta), running: true, logLength: 0)
+    let open = OpenSessions()
+    let source = source(open)
+    source.listHosts = { HostListings(local: [held], runner: nil) }
+    var terminated: [String] = []
+    source.terminateHeld = { hostID, runner in
+      #expect(runner == nil)
+      terminated.append(hostID)
+      return true
+    }
+
+    #expect(await source.endHeld("s-held"))
+    #expect(terminated == ["h7"])
+    #expect(open.projects.isEmpty)
+    #expect(await !source.endHeld("s-nowhere"))
+    #expect(terminated == ["h7"])
+  }
+
   /// Taking a session into its window refuses what a write to it refuses: here, a runner
   /// that can't be reached.
   @Test func takeIntoWindowRefusesAnUnreachableRunner() async throws {

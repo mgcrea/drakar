@@ -47,6 +47,18 @@ struct ComposerKeyChordTests {
     #expect(!recorded.matches(try key(.command, code: UInt16(kVK_ANSI_K), characters: "k")))
   }
 
+  /// ⌥ added to a chord is the same chord only when asked: what forks a shortcut bound to
+  /// another agent. A chord recorded with ⌥ still needs it.
+  @Test func anExtraOptionMatchesOnlyWhenAsked() throws {
+    let chord = ComposerKeyChord(key: "k", command: true)
+    let optioned = try key([.command, .option], code: UInt16(kVK_ANSI_K), characters: "k")
+    #expect(!chord.matches(optioned))
+    #expect(chord.matches(optioned, allowingExtraOption: true))
+    let requiresOption = ComposerKeyChord(key: "k", command: true, option: true)
+    let plain = try key(.command, code: UInt16(kVK_ANSI_K), characters: "k")
+    #expect(!requiresOption.matches(plain, allowingExtraOption: true))
+  }
+
   /// Shift added to a chord that does not include it is a different chord, unless the
   /// caller is reading Shift as the close-after-turn switch.
   @Test func anExtraShiftMatchesOnlyWhenAsked() throws {
