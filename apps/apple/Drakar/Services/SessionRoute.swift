@@ -57,6 +57,10 @@ struct ResumeTarget: Codable, Hashable {
   /// The agent that writes it. Optional so that a target stored before Codex arrived still
   /// decodes, as Claude Code's.
   var agent: AgentKind?
+  /// The folder the session worked in before Move to Project or Fork into Project took it
+  /// here: its next prompt tells the agent (`AgentSession.folderNote`). Never stored, the
+  /// session taking it off at once.
+  var movedFrom: String?
 
   init(
     sessionID: String, cwd: String, file: String, accountDirectory: String,

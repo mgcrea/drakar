@@ -49,7 +49,8 @@ struct SessionMenu: View {
     let accountCandidate = SessionMoves.candidate(for: item)
     let accountTargets = accountCandidate.map { SessionMoves.destinations(from: $0.account) } ?? []
     let offersProvider = project.offersProviderMove(for: item)
-    if offersProvider || !accountTargets.isEmpty {
+    let offersFolder = project.offersFolderMove(item)
+    if offersProvider || !accountTargets.isEmpty || offersFolder {
       Divider()
       if offersProvider {
         let isStarted = item.session.isStarted
@@ -66,6 +67,9 @@ struct SessionMenu: View {
             Text(refusal)
           }
         }
+      }
+      if offersFolder {
+        FolderMenus(item: item, project: project)
       }
       if let candidate = accountCandidate, !accountTargets.isEmpty {
         Menu("Move to") {
@@ -173,5 +177,50 @@ struct SessionMenu: View {
       }
     }
     project.closeTab(item)
+  }
+}
+
+/// Move to Project and Fork into Project (`FolderMoves`): the other project windows and
+/// Home's projects, then any folder.
+private struct FolderMenus: View {
+  let item: ProjectSession
+  let project: Project
+
+  var body: some View {
+    let folders = FolderMoves.destinations(from: project)
+    let moveRefusal = project.folderMoveRefusal(for: item)
+    Menu("Move to Project") {
+      entries(folders, refusal: moveRefusal, choosing: String(localized: "Move the session to:")) {
+        folder in
+        Task { await project.moveToFolder(item, folder) }
+      }
+    }
+    let forkRefusal = project.folderForkRefusal(for: item)
+    Menu("Fork into Project") {
+      entries(folders, refusal: forkRefusal, choosing: String(localized: "Fork the session into:"))
+      {
+        folder in
+        project.forkIntoFolder(item, folder)
+      }
+    }
+  }
+
+  @ViewBuilder private func entries(
+    _ folders: [URL], refusal: String?, choosing title: String,
+    action: @escaping (URL) -> Void
+  ) -> some View {
+    ForEach(folders, id: \.self) { folder in
+      Button(folder.lastPathComponent) { action(folder) }
+        .disabled(refusal != nil)
+    }
+    if !folders.isEmpty { Divider() }
+    Button("Other Folder…") {
+      if let folder = FolderMoves.chooseFolder(title: title) { action(folder) }
+    }
+    .disabled(refusal != nil)
+    if let refusal {
+      Divider()
+      Text(refusal)
+    }
   }
 }

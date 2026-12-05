@@ -86,10 +86,11 @@ final class ClaudeBackend: AgentBackend {
 
   private func encode(_ command: AgentCommand) -> (ClientMessage, String?) {
     switch command {
-    case .prompt(let text, let context, let uuid, let attachments):
+    case .prompt(let text, let context, let uuid, let attachments, let reminder):
+      let notes = reminder.map { ["<system-reminder>\n\($0)\n</system-reminder>"] } ?? []
       return (
         .prompt(
-          text, context: context.map(\.promptContext), uuid: uuid,
+          text, context: notes + context.map(\.promptContext), uuid: uuid,
           attachments: attachments.map(\.block)), nil
       )
     case .answer(let id, let decision):

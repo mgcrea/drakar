@@ -460,6 +460,11 @@ final class AgentSession {
     account: ClaudeAccount? = nil, backend: AgentBackend? = nil
   ) {
     self.folder = folder
+    var resuming = resuming
+    folderNote = resuming?.movedFrom.map {
+      Self.folderNote(from: $0, to: folder.path(percentEncoded: false))
+    }
+    resuming?.movedFrom = nil
     self.resuming = resuming
     accountPick = account
     self.backend = backend ?? (agent ?? resuming?.agentKind ?? .claude).makeBackend()
@@ -1387,6 +1392,14 @@ final class AgentSession {
     self.follower = follower
   }
 
+  /// What the next prompt tells the agent of a move to another folder (Move to Project, Fork
+  /// into Project): its history names paths in the folder it came from. Sent once.
+  private(set) var folderNote: String?
+
+  static func folderNote(from old: String, to new: String) -> String {
+    "This conversation started in \(old) and continues in \(new), its working directory now. Paths earlier in the conversation are in \(old); work in \(new) from here unless asked otherwise."
+  }
+
   /// `context` is the editor's open file or selections, sent ahead of the text as the
   /// extension's chat sends it, and `attachments` after it. Starts the process when there is
   /// none. A prompt of attachments alone needs no text.
@@ -1407,6 +1420,9 @@ final class AgentSession {
     guard canSend || canQueue, !text.isEmpty || !attachments.isEmpty else { return }
     let label = context.isEmpty ? nil : context.map(\.label).joined(separator: ", ")
     let previews = attachments.map(\.preview)
+    // The person's next prompt carries it; a compaction's `/compact` carries nothing.
+    let reminder = byPerson && agent == .claude ? folderNote : nil
+    if reminder != nil { folderNote = nil }
     // Named, so that the CLI's lifecycle lines say when it is taken, and it can be cancelled.
     let uuid = UUID().uuidString.lowercased()
     if canQueue {
@@ -1426,7 +1442,7 @@ final class AgentSession {
         }
       }
       let command = AgentCommand.prompt(
-        text: text, context: context, uuid: uuid, attachments: sent)
+        text: text, context: context, uuid: uuid, attachments: sent, reminder: reminder)
       let queued = QueuedPrompt(uuid: uuid, text: text, context: label, attachments: previews)
       transcript.queue(queued)
       onPromptSent?()
@@ -1434,7 +1450,7 @@ final class AgentSession {
       return
     }
     let command = AgentCommand.prompt(
-      text: text, context: context, uuid: uuid, attachments: attachments)
+      text: text, context: context, uuid: uuid, attachments: attachments, reminder: reminder)
     let answersTurn = !transcript.entries.isEmpty
     transcript.addPrompt(text, context: label, attachments: previews, uuid: uuid)
     turnOpeningPrompt = uuid
@@ -2708,7 +2724,7 @@ final class AgentSession {
     switch effect {
     case .prompt(let text, let context, let attachments):
       let uuid: String? =
-        if case .prompt(_, _, let uuid, _)? = command { uuid } else { nil }
+        if case .prompt(_, _, let uuid, _, _)? = command { uuid } else { nil }
       transcript.addPrompt(
         text, context: context, attachments: attachments, uuid: uuid, at: time)
     case .queued(let prompt):

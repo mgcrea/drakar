@@ -69,7 +69,11 @@ struct AgentLaunch {
 
 /// What the person does, in no agent's words.
 enum AgentCommand: Codable, Equatable {
-  case prompt(text: String, context: [EditorSelection], uuid: String, attachments: [Attachment])
+  /// `reminder`: a note for the agent alone, sent as a `<system-reminder>` block ahead of
+  /// the rest, which the transcript never shows as the person's (Claude Code only).
+  case prompt(
+    text: String, context: [EditorSelection], uuid: String, attachments: [Attachment],
+    reminder: String? = nil)
   case answer(requestID: String, decision: PermissionDecision)
   /// Its note keeps the action alone (`NotedAnswer`), never what was typed.
   case answerElicitation(requestID: String, NotedAnswer)

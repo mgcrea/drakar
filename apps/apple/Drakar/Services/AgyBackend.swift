@@ -119,10 +119,10 @@ final class AgyBackend: AgentBackend {
     switch command {
     // Their own command, which they find only at the start of the prompt: no editor context
     // before it.
-    case .prompt(let text, _, let uuid, _) where CompactionRun.isCompact(text):
+    case .prompt(let text, _, let uuid, _, _) where CompactionRun.isCompact(text):
       .compact(
         input: AgyInput.make(text: text, context: [], attachments: []), uuid: uuid)
-    case .prompt(let text, let context, let uuid, let attachments):
+    case .prompt(let text, let context, let uuid, let attachments, _):
       .prompt(
         input: AgyInput.make(text: text, context: context, attachments: attachments), uuid: uuid)
     case .answer(let id, let decision):

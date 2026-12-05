@@ -144,3 +144,75 @@ private final class RefusesTranscripts: FileManager, @unchecked Sendable {
     try super.moveItem(at: srcURL, to: dstURL)
   }
 }
+
+@Suite("Moving a session's files to another folder")
+struct SessionFolderMoverTests {
+  private let account: ClaudeAccount
+  private let id = "11111111-2222-3333-4444-555555555555"
+
+  init() throws {
+    let root = FileManager.default.temporaryDirectory.appending(
+      path: "drakar-folder-move-\(UUID().uuidString)", directoryHint: .isDirectory)
+    account = ClaudeAccount(
+      directory: root.appending(path: ".claude", directoryHint: .isDirectory), isDefault: false)
+    try FileManager.default.createDirectory(
+      at: account.directory, withIntermediateDirectories: true)
+  }
+
+  private func write(cwd: String, lines: [String], subagent: String? = nil) throws -> URL {
+    let folder = account.directory.appending(
+      path: "projects/\(ProjectPath.transcriptFolderName(for: cwd))", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let transcript = folder.appending(path: "\(id).jsonl")
+    try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: transcript)
+    if let subagent {
+      let subagents = folder.appending(path: "\(id)/subagents", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: subagents, withIntermediateDirectories: true)
+      try Data(subagent.utf8).write(to: subagents.appending(path: "agent-1.jsonl"))
+    }
+    return transcript
+  }
+
+  private func text(_ url: URL) throws -> String {
+    try String(contentsOf: url, encoding: .utf8)
+  }
+
+  @Test func theTranscriptMovesWithItsCwdRewritten() throws {
+    let transcript = try write(
+      cwd: "/work/a",
+      lines: [
+        #"{"type":"user","cwd":"/work/a","message":"look at /work/a/x"}"#,
+        #"{"type":"user","cwd":"/work/a/.claude/worktrees/w"}"#,
+      ],
+      subagent: #"{"cwd":"/work/a"}"#)
+    let outcome = SessionFolderMover.move(
+      transcript: transcript, in: account, from: "/work/a", to: "/work/b")
+    #expect(outcome == .moved)
+    let moved = SessionFolderMover.destination(of: transcript, in: account, cwd: "/work/b")
+    #expect(moved.deletingLastPathComponent().lastPathComponent == "-work-b")
+    #expect(!FileManager.default.fileExists(atPath: transcript.path(percentEncoded: false)))
+    // Only the field: what was said, and another cwd, stay as they were.
+    #expect(
+      try text(moved)
+        == #"{"type":"user","cwd":"/work/b","message":"look at /work/a/x"}"# + "\n"
+        + #"{"type":"user","cwd":"/work/a/.claude/worktrees/w"}"# + "\n")
+    let subagent = moved.deletingPathExtension().appending(path: "subagents/agent-1.jsonl")
+    #expect(try text(subagent) == #"{"cwd":"/work/b"}"#)
+  }
+
+  @Test func aTranscriptAlreadyThereIsNotOverwritten() throws {
+    let transcript = try write(cwd: "/work/a", lines: [#"{"cwd":"/work/a"}"#])
+    let other = try write(cwd: "/work/b", lines: [#"{"cwd":"/work/b","mine":true}"#])
+    let outcome = SessionFolderMover.move(
+      transcript: transcript, in: account, from: "/work/a", to: "/work/b")
+    #expect(outcome == .skipped(.alreadyThere))
+    #expect(try text(transcript) == #"{"cwd":"/work/a"}"# + "\n")
+    #expect(try text(other).contains("mine"))
+  }
+
+  @Test func pathsAreEscapedAsTheCLIWritesThem() {
+    let line = Data(#"{"cwd":"/a \"b\"\\c/é","x":1}"#.utf8)
+    let rewritten = SessionFolderMover.replacingCwd(in: line, from: #"/a "b"\c/é"#, to: "/n")
+    #expect(String(decoding: rewritten, as: UTF8.self) == #"{"cwd":"/n","x":1}"#)
+  }
+}
