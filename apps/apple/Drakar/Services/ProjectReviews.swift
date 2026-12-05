@@ -304,6 +304,7 @@ extension Project {
   /// from the host), the other side pointed at `item`.
   func carryReview(from row: ProjectSession, to item: ProjectSession) {
     item.planFeedback = row.planFeedback
+    item.startedBy = row.startedBy
     if let link = row.review {
       item.review = link
       sessions.first { $0.id == link.reviewerID }?.reviewOf = item.id

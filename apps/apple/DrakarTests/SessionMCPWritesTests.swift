@@ -165,6 +165,8 @@ struct SessionMCPWritesTests {
     #expect(
       ProjectPath.normalize(child.session.folder) == ProjectPath.normalize(elsewhere))
     #expect(project.selectedID == last.id)
+    // Its tab names the session that started it.
+    #expect(child.startedBy?.sessionID == "s-caller")
   }
 
   /// A read-only start sets the new session up as a reviewer is, its reads unasked only when

@@ -110,8 +110,10 @@ final class AgentSession {
     let changed = status != self.status
     if changed {
       let tasksEnded = !self.status.backgroundWork.isEmpty && status.backgroundWork.isEmpty
+      let startedChanged = status.startedSessions != self.status.startedSessions
       self.status = status
       if tasksEnded, !status.isRunning, !isReplaying { backgroundTasksEnded() }
+      if startedChanged { onStartedSessionsChanged?() }
     }
     if transcript.suggestedPrompt != suggestedPrompt {
       suggestedPrompt = transcript.suggestedPrompt
@@ -266,6 +268,8 @@ final class AgentSession {
   /// For the window's attention: a turn ended, a permission request or an MCP server's
   /// question arrived, the process stopped on its own.
   @ObservationIgnored var onTurnEnded: (() -> Void)?
+  /// The sessions this one started through Drakar's MCP server changed: one more answered.
+  @ObservationIgnored var onStartedSessionsChanged: (() -> Void)?
   @ObservationIgnored var onPermissionRequested: (() -> Void)?
   @ObservationIgnored var onStopped: (() -> Void)?
   /// A start that failed before any process ran (folder gone, no CLI): no stop is reported.

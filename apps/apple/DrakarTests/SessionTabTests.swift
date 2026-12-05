@@ -76,15 +76,15 @@ struct SessionTabTests {
     var closed = 0
     let one = SessionTab(
       title: "Fix the build", status: .working, agent: .claude, isSelected: true,
-      isMarked: false, isPreview: false, tooltip: "Working", select: { selected += 1 },
+      isMarked: false, isPreview: false, parent: nil, tooltip: "Working", select: { selected += 1 },
       close: { closed += 1 })
     let other = SessionTab(
       title: "Fix the build", status: .working, agent: .claude, isSelected: true,
-      isMarked: false, isPreview: false, tooltip: "Working", select: {}, close: {})
+      isMarked: false, isPreview: false, parent: nil, tooltip: "Working", select: {}, close: {})
     #expect(one == other)
     let finished = SessionTab(
       title: "Fix the build", status: .unread, agent: .claude, isSelected: true,
-      isMarked: false, isPreview: false, tooltip: "Working", select: {}, close: {})
+      isMarked: false, isPreview: false, parent: nil, tooltip: "Working", select: {}, close: {})
     #expect(one != finished)
     #expect(selected == 0 && closed == 0)
   }

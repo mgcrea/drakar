@@ -278,10 +278,12 @@ private struct SessionTabCell: View {
   @State private var isTargeted = false
 
   var body: some View {
+    let parent = project.parent(of: item)
     SessionTab(
       title: item.displayTitle, status: TabStatus.of(item), agent: item.session.agent,
       isSelected: isSelected, isMarked: isMarked, isPreview: item.isWatching,
-      tooltip: tooltip, select: clicked, close: { TabClosing.request(item, in: project) }
+      parent: parent?.line, tooltip: tooltip(parent: parent), select: clicked,
+      close: { TabClosing.request(item, in: project) }
     )
     .equatable()
     .overlay {
@@ -312,13 +314,14 @@ private struct SessionTabCell: View {
     project.click(item, click)
   }
 
-  /// What the row showed that the tab has no room for: the name in full, what the session
-  /// is doing or wants, its account when not the window's, the subfolder it runs in.
-  private var tooltip: String {
+  /// What the row showed that the tab has no room for: the name in full, the session that
+  /// set it going, what it is doing or wants, its account when not the window's, the
+  /// subfolder it runs in.
+  private func tooltip(parent: SessionParent?) -> String {
     let session = item.session
-    var lines = [
-      item.displayTitle, item.wants ?? item.limitLine ?? item.stopReason ?? RowState(item).label,
-    ]
+    var lines = [item.displayTitle]
+    if let parent { lines.append(parent.line) }
+    lines.append(item.wants ?? item.limitLine ?? item.stopReason ?? RowState(item).label)
     if session.features.showsAccount, !session.isOnRunner, project.runner == nil,
       let account = session.effectiveAccount,
       account.key != AccountStore.shared.windowAccount(for: project.folder).key
@@ -345,6 +348,9 @@ struct SessionTab: View, Equatable {
   let isMarked: Bool
   /// The window's one preview tab: its name in italics, replaced by the next row opened.
   let isPreview: Bool
+  /// Set going by another session, a reviewer or one started through the MCP server: what
+  /// its tab says of it (`SessionParent.line`), behind a mark of its own.
+  let parent: String?
   let tooltip: String
   let select: () -> Void
   let close: () -> Void
@@ -355,12 +361,17 @@ struct SessionTab: View, Equatable {
   nonisolated static func == (a: SessionTab, b: SessionTab) -> Bool {
     a.title == b.title && a.status == b.status && a.agent == b.agent
       && a.isSelected == b.isSelected && a.isMarked == b.isMarked && a.isPreview == b.isPreview
-      && a.tooltip == b.tooltip
+      && a.parent == b.parent && a.tooltip == b.tooltip
   }
 
   var body: some View {
     HStack(spacing: 5) {
       mark.frame(width: 10)
+      if parent != nil {
+        Image(systemName: "arrow.turn.down.right")
+          .font(.system(size: 9, weight: .semibold))
+          .foregroundStyle(.tertiary)
+      }
       AgentIcon(agent: agent)
         .font(.caption)
         .foregroundStyle(.secondary)
@@ -446,6 +457,6 @@ struct SessionTab: View, Equatable {
       case .unread: String(localized: "Unread")
       case .none: nil
       }
-    return [title, state].compactMap(\.self).joined(separator: ", ")
+    return [title, parent, state].compactMap(\.self).joined(separator: ", ")
   }
 }
