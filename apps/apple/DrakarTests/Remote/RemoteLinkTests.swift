@@ -27,6 +27,7 @@ struct RemoteLinkTests {
     link = RemoteLink(source: source, store: store, defaults: defaults)
     let relay = relay
     link.makeTransport = { _, _ in relay }
+    link.makePresence = { PresenceStandIn() }
   }
 
   /// A phone that scanned the link's code, paired, and opened its channel.
@@ -279,6 +280,26 @@ struct RemoteLinkTests {
       try await ask(.start(WireStart(folder: "/w", mode: .plan, prompt: "Go")), from: phone, id: 33)
         == .started(sessionID: "s-new"))
     #expect(source.started.map(\.mode) == [.plan])
+  }
+
+  /// A prompt or a start from the phone is remembered with where the session's activity
+  /// stood, so its turn's end notifies (phase 3 plan, Task 3).
+  @Test func aPhoneSentTurnIsRemembered() async throws {
+    let before = Date(timeIntervalSince1970: 1_800_000_000)
+    source.rows = [
+      SessionRow(
+        id: "s-1", agent: .claude, folder: "/w", state: .idle, lastActivity: before,
+        place: .window)
+    ]
+    let phone = try await pairedPhone()
+    #expect(
+      try await ask(.send(sessionID: "s-1", text: "Go"), from: phone, id: 50)
+        == .sent(queued: false))
+    #expect(link.notifier?.core.phoneTurns["s-1"] == .some(before))
+    #expect(
+      try await ask(.start(WireStart(folder: "/w", mode: .plan, prompt: "Go")), from: phone, id: 51)
+        == .started(sessionID: "s-new"))
+    #expect(link.notifier?.core.phoneTurns["s-new"] != nil)
   }
 
   @Test func refusesInTheMacsSentenceWithoutMCPsHint() async throws {
@@ -605,7 +626,8 @@ final class StubSource: SessionSource, @unchecked Sendable {
       ?? SessionRow(id: id, agent: .claude, folder: "/w", state: .waiting, place: .window)
     return SessionDetail(row: row, pending: pending[id] ?? [])
   }
-  func attention(includeBackground: Bool) async -> [AttentionItem] { [] }
+  var items: [AttentionItem] = []
+  func attention(includeBackground: Bool) async -> [AttentionItem] { items }
   func transcript(of id: String) async throws -> Transcript {
     guard let transcript = transcripts[id] else { throw SessionError("none") }
     return transcript

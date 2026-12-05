@@ -180,9 +180,9 @@ Files: new `Drakar/Remote/{AwayNotifier,Presence}.swift`; `RemoteLink.swift`,
 `RemoteMapping.swift`, `RemoteStore.swift`; tests in `DrakarTests/Remote/AwayNotifierTests.swift`
 and `RemoteLinkTests`.
 
-- [ ] `Presence` (protocol): `isAway(after: Duration) -> Bool`, `changes` (screen locked and
+- [x] `Presence` (protocol): `isAway(after: Duration) -> Bool`, `changes` (screen locked and
       unlocked); `SystemPresence` from `CGEventSource` and `DistributedNotificationCenter`.
-- [ ] `AwayNotifier` (main actor) takes the `SessionSource`, a `Presence`, a clock and a
+- [x] `AwayNotifier` (main actor) takes the `SessionSource`, a `Presence`, a clock and a
       `post(AttentionItem or turn end)` closure. It reads
       `Tools.ticks(on: source.changes(), every: .seconds(30), …)`, as `Peer.startEvents()`
       does (`RemoteLink.swift:669`). Nothing observes a host's background sessions, and
@@ -195,13 +195,13 @@ and `RemoteLinkTests`.
       notified are kept until the item leaves the Inbox. Becoming away posts what still
       waits un-notified. On `.sessions`, a session in `phoneTurns` whose turn has ended (Decisions)
       posts a turn end unless it has an attention item, and leaves the set either way.
-- [ ] `RemoteLink`: records the session and its `lastActivity` in `phoneTurns` on a phone's
+- [x] `RemoteLink`: records the session and its `lastActivity` in `phoneTurns` on a phone's
       `send` and `start`. It
       runs the notifier while a device is paired. `notify(_:)` maps the item to one
       `PushAlert` per device, seals each, and sends
       `Frame(kind: .notify, peer: device, body: PushRequest)`. Reads
       `control .push` into `devices[i].lastPush` (status, date), kept in memory only.
-- [ ] `RemoteMapping.alert(for:device:inboxCount:)`: the title "project · session title",
+- [x] `RemoteMapping.alert(for:device:inboxCount:)`: the title "project · session title",
       the body per kind, and the actions by the rules in Decisions. A permission uses
       `RemoteMapping.text(of:)`, "Bash: rm -rf .build". A question uses
       `UserQuestion.list(request.input).first?.question`, plus "and N more" when there are
@@ -211,9 +211,9 @@ and `RemoteLinkTests`.
       with no `pending` (a background or elsewhere session's, from `elsewhereItem`) uses
       `item.text ?? item.session.waitingFor`, else the kind's label ("Wants a permission"),
       with Open only.
-- [ ] Settings in `UserDefaults`: `drakar.remote.notify` (`away`, `always`, `never`),
+- [x] Settings in `UserDefaults`: `drakar.remote.notify` (`away`, `always`, `never`),
       `drakar.remote.notifyDelay` (minutes), `drakar.remote.notifyOffers`.
-- [ ] Tests on a fake source, a fake presence and a test clock: nothing while present,
+- [x] Tests on a fake source, a fake presence and a test clock: nothing while present,
       then the waiting item on going away; Always and Never; one alert for a burst of three
       prompts in one session, the newest; a second session notifies on its own; an answered
       item that comes back notifies again; offers off and on; a turn end only for a

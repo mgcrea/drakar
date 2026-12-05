@@ -173,12 +173,99 @@ nonisolated enum RemoteMapping {
         $0.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
       }
       return first.map { String($0.prefix(200)) } ?? String(localized: "A plan to approve")
+    case .permission(_, let request) where request.isChoice:
+      // The question asked, not the tool's name, which `summary` would give: it reads no array.
+      let questions = UserQuestion.list(request.input)
+      guard let first = questions.first else { return String(localized: "A question for you") }
+      let text = String(first.question.prefix(200))
+      return questions.count > 1
+        ? String(localized: "\(text) and \(questions.count - 1) more") : text
     case .permission(_, let request):
       let name = request.displayName ?? request.toolName
       let target = ToolKind.other.summary(input: request.input)
       return target.isEmpty ? name : "\(name): \(String(target.prefix(200)))"
     case .elicitation(_, let elicitation):
       return "\(elicitation.serverName): \(String(elicitation.message.prefix(200)))"
+    }
+  }
+
+  // MARK: - Notifications
+
+  /// The alert `notice` makes for `device` (phase 3 plan, Decisions): what it says, and the
+  /// actions this Mac would take from that phone, so the phone offers no button it would
+  /// refuse. A background or elsewhere session's item opens the app only.
+  static func alert(
+    for notice: Notice, device: PairedDevice, inboxCount: Int, sent: Date = Date()
+  ) -> PushAlert {
+    let row = notice.session
+    let project = URL(fileURLWithPath: row.folder).lastPathComponent
+    // Sending to it from the phone takes it as the window's own composer would.
+    let reachable = row.place == .window && !row.followedOnly
+    switch notice {
+    case .turnEnd(_, let offer):
+      return PushAlert(
+        kind: .turnEnd, sessionID: row.id, project: project, title: row.title ?? "",
+        body: offer ?? row.lastLine ?? String(localized: "Finished its turn."),
+        actions: reachable && device.sendsWork ? [.reply] : [], inboxCount: inboxCount,
+        sent: sent)
+    case .item(let item):
+      var actions: [PushAlert.Action] = []
+      var question: String?
+      if item.answerable, case .permission(_, let request)? = item.pending {
+        switch item.kind {
+        case .permission where !request.isChoice && !request.isFolderTrust && !request.isPlan:
+          if device.answersPermissions { actions = [.allow, .deny] }
+        case .question:
+          // A Reply answers one question, as typed text: the question must take it.
+          let questions = UserQuestion.list(request.input)
+          if questions.count == 1, let only = questions.first, only.allowsOther, !only.isSecret {
+            actions = [.reply]
+            question = only.question
+          }
+        default: break
+        }
+      }
+      if item.kind == .askedInText, reachable, device.sendsWork { actions = [.reply] }
+      return PushAlert(
+        kind: kind(item.kind), sessionID: row.id,
+        requestID: item.pending.map { RequestID($0).description }, question: question,
+        project: project, title: row.title ?? "", body: body(of: item), actions: actions,
+        inboxCount: inboxCount, sent: sent)
+    }
+  }
+
+  static func kind(_ kind: AttentionKind) -> PushAlert.Kind {
+    switch kind {
+    case .permission: .permission
+    case .question: .question
+    case .plan: .plan
+    case .elicitation: .form
+    case .askedInText: .ask
+    case .offeredInText: .offer
+    }
+  }
+
+  /// An alert's body: the request in one line, the plan's notice, the form's message, the
+  /// ask's text; for an item with no request at hand (a background session's), what its row
+  /// says it waits for.
+  static func body(of item: AttentionItem) -> String {
+    switch (item.kind, item.pending) {
+    case (.plan, _):
+      return String(localized: "Plan ready to review")
+    case (_, .elicitation(_, let elicitation)?):
+      return elicitation.message
+    case (_, let pending?):
+      return text(of: pending)
+    case (_, nil):
+      if let text = item.text ?? item.session.waitingFor, !text.isEmpty { return text }
+      return switch item.kind {
+      case .permission: String(localized: "Wants a permission")
+      case .question: String(localized: "Has a question")
+      case .plan: String(localized: "Plan ready to review")
+      case .elicitation: String(localized: "An MCP server needs an answer")
+      case .askedInText: String(localized: "Asked you something")
+      case .offeredInText: String(localized: "Offered to do more")
+      }
     }
   }
 

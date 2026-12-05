@@ -33,6 +33,13 @@ import os
   private(set) var connected: Set<RemoteID> = []
   /// The last thing that went wrong, for the pane.
   private(set) var problem: String?
+  /// How each phone's last notification went, as the relay said: in memory only.
+  private(set) var pushes: [RemoteID: LastPush] = [:]
+
+  struct LastPush: Equatable {
+    var status: PushStatus
+    var date: Date
+  }
 
   @ObservationIgnored let store: RemoteStore
   @ObservationIgnored let source: any SessionSource
@@ -45,6 +52,10 @@ import os
   @ObservationIgnored private var identity: RemoteIdentity?
   @ObservationIgnored private var peers: [RemoteID: Peer] = [:]
   @ObservationIgnored private var pairingExpiry: Task<Void, Never>?
+  /// What tells the phones that a session wants the person; running while one is paired.
+  @ObservationIgnored private(set) var notifier: AwayNotifier?
+  /// Whether the person is at this Mac; tests give a stand-in.
+  @ObservationIgnored var makePresence: () -> any Presence = { SystemPresence() }
 
   static let pairingLifetime: TimeInterval = 10 * 60
   static let relayHostKey = "drakar.remote.relayHost"
@@ -81,6 +92,21 @@ import os
   func startIfPaired() {
     devices = store.devices()
     if !devices.isEmpty || !store.pendingRevokes().isEmpty { connect() }
+    updateNotifier()
+  }
+
+  /// The notifier runs while a phone is paired, and only then.
+  private func updateNotifier() {
+    if devices.isEmpty {
+      notifier?.stop()
+      notifier = nil
+    } else if notifier == nil {
+      let notifier = AwayNotifier(
+        source: source, presence: makePresence(), defaults: defaults
+      ) { [weak self] notice, count in self?.notify(notice, inboxCount: count) }
+      self.notifier = notifier
+      notifier.start()
+    }
   }
 
   private func connect() {
@@ -174,6 +200,7 @@ import os
     pairingExpiry?.cancel()
     sendControl(.confirm(device: device))
     Self.log.notice("paired a phone")
+    updateNotifier()
     if let answer = try? PairingSeal.seal(
       PairAccepted(macName: ThisMac.name), with: pairing.code.pairKey, mac: identity.macID,
       device: device)
@@ -189,7 +216,9 @@ import os
     store.savePendingRevokes(Array(Set(store.pendingRevokes() + [device])))
     dropPeer(device)
     devices.removeAll { $0.id == device }
+    pushes[device] = nil
     save()
+    updateNotifier()
     if status == .connected { flushRevokes() } else { connect() }
   }
 
@@ -213,7 +242,9 @@ import os
     store.savePendingRevokes([])
     for id in Array(peers.keys) { dropPeer(id) }
     devices = []
+    pushes = [:]
     save()
+    updateNotifier()
     pairing = nil
     transport?.stop()
     transport = nil
@@ -252,6 +283,8 @@ import os
         startPeer(peer)
       case .offline(let peer, _):
         dropPeer(peer)
+      case .push(let peer, let status) where devices.contains(where: { $0.id == peer }):
+        pushes[peer] = LastPush(status: status, date: Date())
       case .limited(let reason):
         // A frame of ours was dropped, sealed already: each channel may be a frame short, and
         // would fail at the next. Each starts again with a fresh hello.
@@ -274,6 +307,34 @@ import os
   @discardableResult private func sendControl(_ control: Control) -> Bool {
     guard let body = try? JSONEncoder().encode(control) else { return false }
     return transport?.send(Frame(kind: .control, peer: .mac, body: body)) ?? false
+  }
+
+  // MARK: - Notifications
+
+  /// One alert per paired phone, each sealed for that phone alone, with the actions this Mac
+  /// would take from it. Dropped while the relay is out of reach: a notification late is
+  /// worse than none, and the Inbox has it.
+  func notify(_ notice: Notice, inboxCount: Int) {
+    guard let identity, let transport, status == .connected else { return }
+    let collapse = CollapseID.make(sessionID: notice.session.id, macKey: identity.privateKey)
+    for device in devices {
+      guard let key = device.key else { continue }
+      let alert = RemoteMapping.alert(for: notice, device: device, inboxCount: inboxCount)
+      do {
+        let sealed = try PushSeal.seal(
+          alert, from: identity.privateKey, to: key, macID: identity.macID, deviceID: device.id)
+        let body = try JSONEncoder().encode(PushRequest(collapse: collapse, sealed: sealed))
+        transport.send(Frame(kind: .notify, peer: device.id, body: body))
+      } catch {
+        Self.log.notice("a notification could not be sealed")
+      }
+    }
+  }
+
+  /// The phone sent `sessionID` work while its activity was at `lastActivity`: the turn's
+  /// end notifies.
+  fileprivate func phoneTurn(_ sessionID: String, lastActivity: Date?) {
+    notifier?.phoneTurn(sessionID, lastActivity: lastActivity)
   }
 
   // MARK: - Peers
@@ -512,9 +573,19 @@ import os
     if body.sendsWork, !paired.sendsWork { return respond(.refused(RemoteLink.workOff)) }
     let source = link.source
     let answersPermissions = paired.answersPermissions
-    Task<Void, Never> {
+    Task<Void, Never> { [weak link] in
       do {
-        respond(try await Self.perform(body, on: source, answersPermissions: answersPermissions))
+        // Where the session's activity stood before the phone's prompt: its turn has ended
+        // once the activity moves past it.
+        var turn: (id: String, lastActivity: Date?)?
+        if case .send(let id, _) = body {
+          turn = (id, await source.detail(of: id)?.row.lastActivity)
+        }
+        let result = try await Self.perform(
+          body, on: source, answersPermissions: answersPermissions)
+        if case .started(let id) = result { turn = (id, Date()) }
+        if let turn { link?.phoneTurn(turn.id, lastActivity: turn.lastActivity) }
+        respond(result)
       } catch let error as SessionError {
         respond(.refused(error.message))
       } catch {
