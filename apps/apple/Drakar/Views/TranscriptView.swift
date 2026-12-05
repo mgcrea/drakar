@@ -109,6 +109,7 @@ struct TranscriptView: View {
           EntryView(
             entry: entry, children: children, task: transcript.agentTasks[entry.id],
             childTasks: EntryView.tasks(of: children, in: transcript.agentTasks),
+            subagentModel: transcript.subagentModels[entry.id],
             isAsked: asked.contains(entry.id), showsTime: showsTimes,
             startsDay: days[""]?.contains(entry.id) == true
           )
@@ -609,6 +610,8 @@ struct EntryView: View, Equatable {
   var task: AgentTask?
   /// On a subagent's call, the same for the calls it made, by call.
   var childTasks: [String: AgentTask] = [:]
+  /// On a subagent's call, the model its newest streamed request ran on.
+  var subagentModel: String?
   /// On a call, that a request about it waits on the person now.
   var isAsked = false
   /// On a prompt, that it shows when it was sent (Settings › Appearance).
@@ -687,7 +690,9 @@ struct EntryView: View, Equatable {
       case .tool(let call) where call.kind == .todos:
         TodoCallView(call: call)
       case .tool(let call) where call.kind.isSubagent:
-        AgentCallView(call: call, task: task, children: children, childTasks: childTasks)
+        AgentCallView(
+          call: call, task: task, children: children, childTasks: childTasks,
+          streamedModel: subagentModel)
       case .tool(let call):
         if case .mcp = call.kind {
           MCPCallView(call: call)

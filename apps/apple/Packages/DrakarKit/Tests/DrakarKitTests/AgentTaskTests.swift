@@ -244,6 +244,14 @@ struct AgentTaskTests {
     #expect(transcript.agentTasks["toolu_01Ak2ftyoHCTnMr2dWQvwd3F"]?.status == .stopped)
   }
 
+  /// Its streamed requests name the model it runs on, before its result does; the session's
+  /// own context model stays the main thread's.
+  @Test func itsStreamedRequestsNameItsModel() throws {
+    let transcript = try transcript()
+    #expect(transcript.subagentModels[agentID] == "claude-haiku-4-5-20251001")
+    #expect(transcript.subagentModels.count == 1)
+  }
+
   /// An `Agent` result names the model it ran on, already when it goes to the background.
   @Test func aReportKeepsItsModel() throws {
     let json = try JSONDecoder().decode(

@@ -123,6 +123,11 @@ public struct ClaudeTranslator: Sendable {
         .usage(
           .init(messageID: assistant.messageID, usage: usage, model: assistant.model, at: time)))
     }
+    if let parent = assistant.parentToolUseID, let model = assistant.model,
+      model != TranscriptTail.syntheticModel
+    {
+      events.append(.subagentModel(callID: parent, model: model))
+    }
     if assistant.parentToolUseID == nil, assistant.stopReason == "end_turn" {
       events.append(.turnOutcome(.completed))
     }
