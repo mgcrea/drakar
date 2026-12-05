@@ -9,10 +9,11 @@ struct APIErrorNoteTests {
     {"type":"assistant","isSidechain":false,"uuid":"u1","timestamp":"2026-11-30T10:36:25.026Z","message":{"id":"33057c05","model":"<synthetic>","role":"assistant","stop_reason":"stop_sequence","usage":{"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"content":[{"type":"text","text":"You've hit your 5-hour limit · resets 1:10pm (Europe/Paris)"}]},"apiError":"usage_limit_reached","apiErrorParams":{"rate_limit_info":{"status":"rejected","resetsAt":1796040600,"rateLimitType":"five_hour"}},"error":"rate_limit","isApiErrorMessage":true,"apiErrorStatus":429}
     """#
 
-  private func events(_ json: String...) throws -> [AgentEvent] {
+  /// `json` translated as written `at`; nil is now.
+  private func events(_ json: String..., at written: Date? = nil) throws -> [AgentEvent] {
     var translator = ClaudeTranslator()
     return try json.flatMap {
-      translator.translate(try StreamMessage(line: Data($0.utf8)), at: nil)
+      translator.translate(try StreamMessage(line: Data($0.utf8)), at: written)
     }
   }
 
@@ -40,7 +41,9 @@ struct APIErrorNoteTests {
   @Test func aStreamLineTakesItsResetFromTheRejection() throws {
     let events = try events(
       #"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day","unifiedWindows":{"seven_day":{"utilization":1,"resetsAt":1796450400}}}}"#,
-      #"{"type":"assistant","error":"rate_limit","message":{"id":"m","model":"<synthetic>","content":[{"type":"text","text":"You've hit your weekly limit · resets Dec 5 at 6am (Europe/Paris)"}]}}"#
+      #"{"type":"assistant","error":"rate_limit","message":{"id":"m","model":"<synthetic>","content":[{"type":"text","text":"You've hit your weekly limit · resets Dec 5 at 6am (Europe/Paris)"}]}}"#,
+      // Before the reset: written now, once it passed, the rejection reads as stale.
+      at: Date(timeIntervalSince1970: 1_796_198_400)  // 2026-12-02 07:00 in Paris
     )
     let error = try #require(notes(events).first?.apiError)
     #expect(error.window == .sevenDay)
