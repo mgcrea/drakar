@@ -23,6 +23,10 @@ struct SessionMenu: View {
     }
     Button("Rename…") { RenameSessionPrompt.run(for: item) }
       .disabled(!project.canRename(item))
+    if project.parent(of: item) != nil {
+      Button("Show Parent Session") { project.showParent(of: item) }
+        .disabled(project.parentTab(of: item) == nil)
+    }
     // Hidden for an agent that cannot fork (Codex), disabled while a turn runs.
     if project.offersFork(item), (item.session.resuming ?? item.session.savedTarget) != nil {
       Button("Fork a Copy") { project.fork(item) }

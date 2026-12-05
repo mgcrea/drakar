@@ -124,6 +124,8 @@ final class ProjectSession: Identifiable {
   var review: ReviewLink?
   /// The session this one reviews, when it is a reviewer.
   var reviewOf: ProjectSession.ID?
+  /// The session whose `drakar_start_session` call started this one (`SessionParent`).
+  var startedBy: StartedBy?
   /// A review is being prepared: its history read, its folder's changes looked at.
   var isStartingReview = false
   /// What a review put in the waiting plan's feedback field.
@@ -498,6 +500,9 @@ struct StoredProject: Codable, Equatable {
   /// The reviews open between restored tabs (`StoredReview`). Optional so that a window
   /// stored before reviews still decodes.
   var reviews: [StoredReview]? = nil
+  /// Each started session's parent, by the child's session id (`StartedBy`). Optional so
+  /// that a window stored before it existed still decodes.
+  var startedBy: [String: StartedBy]? = nil
 
   /// Nothing worth bringing back: no session, no tab, no batch, and no sort or switch chosen.
   var isEmpty: Bool {
@@ -697,6 +702,7 @@ final class Project {
       let item = make(AgentSession(folder: folder, resuming: target))
       item.dismissedAsk = stored?.dismissedQuestions?[target.sessionID]
       item.restoredTitle = stored?.titles?[target.sessionID]
+      item.startedBy = stored?.startedBy?[target.sessionID]
       sessions.append(item)
     }
     // Each its own row, though it shares its original's session id until its first turn.
@@ -1139,6 +1145,7 @@ final class Project {
     } else {
       ProviderMoveLinks.remember(item.earlier.compactMap(\.target), for: id, in: moveLinks)
     }
+    relinkChildren(to: item)
   }
 
   /// `linkEarlier`, then the histories of what `item` continues that are not held yet, each
@@ -3046,6 +3053,7 @@ final class Project {
     let sessionID = item.session.sessionID
     let hostID = item.session.hostID
     let closed = sessionID.map { ClosedTab(item, sessionID: $0) }
+    if let sessionID, let link = item.startedBy { closedStartedBy[sessionID] = link }
     let onRunner = item.session.isOnRunner
     var marked = false
     drop(item) { marked = $0.closeTab() }
@@ -3080,6 +3088,9 @@ final class Project {
 
   /// The tabs closed in this window, the last closed last; kept while the window is open.
   private(set) var closedTabs: [ClosedTab] = []
+  /// The parents of the started sessions whose tabs closed in this window, by the child's
+  /// session id: a tab opened on one again, however, names its parent again (`make`).
+  @ObservationIgnored private var closedStartedBy: [String: StartedBy] = [:]
 
   private static let closedTabsKept = 20
 
@@ -3240,6 +3251,7 @@ final class Project {
       return StoredFork(target: target, name: session.name, draft: item.draft)
     }
     let reviews = storedReviews
+    let startedBy = storedStartedBy
     let titles = held.compactMap { item -> (String, String)? in
       guard let id = item.session.savedTarget?.sessionID, let title = item.knownTitle else {
         return nil
@@ -3261,7 +3273,8 @@ final class Project {
       fanOuts: batches.isEmpty ? nil : batches,
       pendingForks: forks.isEmpty ? nil : forks,
       titles: titles.isEmpty ? nil : Dictionary(titles, uniquingKeysWith: { first, _ in first }),
-      reviews: reviews.isEmpty ? nil : reviews)
+      reviews: reviews.isEmpty ? nil : reviews,
+      startedBy: startedBy.isEmpty ? nil : startedBy)
   }
 
   /// Closes `item`'s tab once the turn a shortcut with Auto-close sent finishes cleanly,
@@ -3288,6 +3301,8 @@ final class Project {
   private func turnEnded(_ item: ProjectSession) {
     // A moved session has its id by the end of its first turn.
     linkEarlier(item)
+    // Its children's tabs take its title again: it may have been named since the start.
+    if !item.session.status.startedSessions.isEmpty { linkStarted(by: item) }
     // A reviewer whose review went back by itself is closed: nothing more to say of it.
     if item.reviewOf != nil, reviewerTurnEnded(item) { return Attention.shared.refresh() }
     if !item.session.status.backgroundWork.isEmpty {
@@ -3326,9 +3341,16 @@ final class Project {
     // Asked again at each spawn: the runner may be reached by then, though it was not now.
     if runner != nil { session.currentHost = { [weak self] in self?.sessionHost } }
     let item = ProjectSession(session: session)
+    if let id = session.resuming?.sessionID ?? session.sessionID, let link = closedStartedBy[id] {
+      item.startedBy = link
+    }
     session.onTurnEnded = { [weak self, weak item] in
       guard let self, let item else { return }
       self.turnEnded(item)
+    }
+    session.onStartedSessionsChanged = { [weak self, weak item] in
+      guard let self, let item else { return }
+      self.linkStarted(by: item)
     }
     session.onBackgroundTasksEnded = { [weak self, weak item] in
       guard let self, let item, item.turnEndAwaitsTasks else { return }

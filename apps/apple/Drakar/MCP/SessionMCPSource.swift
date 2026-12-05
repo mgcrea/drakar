@@ -175,6 +175,11 @@ extension SessionMCPSource {
         agent: agent, folder: caller.flatMap { _ in route.folder }, select: false,
         at: caller.map { $0.index + 1 })
     guard item.session.canSend else { throw SessionError(sendRefusal(item, in: project)) }
+    // Its tab names the session that started it from the start; a caller not told apart is
+    // named once its call answers (`Project.linkStarted`).
+    if let caller, let parentID = caller.item.sessionID {
+      item.startedBy = StartedBy(sessionID: parentID, title: caller.item.knownTitle)
+    }
     if let mode = request.mode {
       let offered = SessionPills.offeredModes(item.session, models: nil)
       guard offered.contains(mode) else {
@@ -202,13 +207,15 @@ extension SessionMCPSource {
   /// The local window holding the session whose running `drakar_start_session` call asks
   /// for `prompt`, and that session's tab index; nil when no such session, or more than
   /// one, is found within `callerLimit`.
-  @MainActor private func caller(asking prompt: String) async -> (project: Project, index: Int)? {
+  @MainActor private func caller(
+    asking prompt: String
+  ) async -> (project: Project, index: Int, item: ProjectSession)? {
     let deadline = ContinuousClock.now + Self.callerLimit
     while true {
       let found = openSessions.projects.values.filter { $0.runner == nil }.flatMap { project in
         project.sessions.enumerated().compactMap { index, item in
           StartedSession.isCalling(in: item.session.transcript, prompt: prompt)
-            ? (project: project, index: index) : nil
+            ? (project: project, index: index, item: item) : nil
         }
       }
       if found.count == 1 { return found[0] }

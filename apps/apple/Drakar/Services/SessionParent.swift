@@ -1,0 +1,107 @@
+import AppKit
+import DrakarKit
+
+/// The session that started this one through Drakar's MCP server (`drakar_start_session`),
+/// kept on the child's tab and with its window, so that the tab still says so once the
+/// parent's tab is closed. Its title is the parent's when last seen: the tab reads it alone,
+/// as looking the parent up would read every session's status and redraw the tab with any.
+struct StartedBy: Codable, Equatable {
+  var sessionID: String
+  var title: String?
+}
+
+/// What a child's tab says of the session that set it going: its reviewer's origin, or the
+/// session whose `drakar_start_session` call started it.
+struct SessionParent: Equatable {
+  enum Kind: Equatable {
+    case review
+    case started
+  }
+
+  var kind: Kind
+  /// The parent's title; nil when it is closed and its title was never seen.
+  var title: String?
+
+  /// The tab's tooltip line, and its accessibility label's.
+  var line: String {
+    switch (kind, title) {
+    case (.review, let title?): String(localized: "Review of “\(title)”")
+    case (.review, nil): String(localized: "Review")
+    case (.started, let title?): String(localized: "Started by “\(title)”")
+    case (.started, nil): String(localized: "Started by another session")
+    }
+  }
+}
+
+extension Project {
+  /// The session that set `item` going, as its tab names it; nil for one the person started.
+  func parent(of item: ProjectSession) -> SessionParent? {
+    if let originID = item.reviewOf {
+      let origin = sessions.first { $0.id == originID }
+      return SessionParent(kind: .review, title: origin?.knownTitle)
+    }
+    return item.startedBy.map { SessionParent(kind: .started, title: $0.title) }
+  }
+
+  /// The tab holding `item`'s parent, in this window or another.
+  func parentTab(
+    of item: ProjectSession, in open: OpenSessions = .shared
+  ) -> (owner: Project, tab: ProjectSession)? {
+    if let originID = item.reviewOf, let origin = sessions.first(where: { $0.id == originID }) {
+      return (self, origin)
+    }
+    guard let startedBy = item.startedBy, let (owner, tab) = open.locate(startedBy.sessionID)
+    else { return nil }
+    return (owner, tab)
+  }
+
+  /// Shows `item`'s parent's tab and brings its window forward.
+  func showParent(of item: ProjectSession) {
+    guard let (owner, tab) = parentTab(of: item) else { return }
+    owner.select(tab)
+    NSApp.activate()
+    owner.workspace.window?.makeKeyAndOrderFront(nil)
+  }
+
+  /// Names `parent` on the tabs of the sessions it started, its title as now: a child not
+  /// linked yet (a start whose caller was not told apart, two asking alike) gets the link,
+  /// and one linked to it takes its title again. Run as its started sessions change, its
+  /// history read included, and as its turns end.
+  func linkStarted(by parent: ProjectSession, in open: OpenSessions = .shared) {
+    guard let parentID = parent.sessionID else { return }
+    let link = StartedBy(sessionID: parentID, title: parent.knownTitle)
+    for started in parent.session.status.startedSessions {
+      guard let (_, child) = open.locate(started.sessionID), child !== parent,
+        child.startedBy == nil || child.startedBy?.sessionID == parentID,
+        child.startedBy != link
+      else { continue }
+      child.startedBy = link
+    }
+  }
+
+  /// Points the children of what `item` continues (a provider move's earlier sessions) at
+  /// `item`'s own id, once it has one.
+  func relinkChildren(to item: ProjectSession, in open: OpenSessions = .shared) {
+    guard let id = item.sessionID else { return }
+    let earlier = Set(item.earlier.compactMap { $0.target?.sessionID })
+    guard !earlier.isEmpty else { return }
+    for project in open.projects.values {
+      for child in project.sessions {
+        guard let link = child.startedBy, earlier.contains(link.sessionID) else { continue }
+        child.startedBy = StartedBy(sessionID: id, title: item.knownTitle ?? link.title)
+      }
+    }
+  }
+
+  /// The links to keep between launches, by the child's session id.
+  var storedStartedBy: [String: StartedBy] {
+    var links: [String: StartedBy] = [:]
+    for item in held {
+      guard let id = item.session.savedTarget?.sessionID, let link = item.startedBy else {
+        continue
+      }
+      links[id] = link
+    }
+    return links
+  }
+}

@@ -109,6 +109,82 @@ struct ChildSessionsTests {
     }
   }
 
+  /// A child's tab names its parent: a reviewer its origin, a started session the one whose
+  /// call answered with its id, linked once the parent's history is read.
+  @Test func aChildsTabNamesItsParent() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      let item = project.attach(try parent("p1", starting: ["open-child"]))
+      let tab = project.attach(try finished("open-child", prompt: "Part zero"))
+      let reviewer = project.attach(try finished("r1", prompt: "Review it"), showing: false)
+      await item.session.loadHistory()
+      await tab.session.loadHistory()
+      let open = OpenSessions()
+      open.register(project, window: UUID())
+      #expect(project.parent(of: tab) == nil)
+      #expect(project.parent(of: item) == nil)
+
+      project.linkStarted(by: item, in: open)
+      #expect(tab.startedBy == StartedBy(sessionID: "p1", title: "Hand it off"))
+      let started = try #require(project.parent(of: tab))
+      #expect(started == SessionParent(kind: .started, title: "Hand it off"))
+      #expect(started.line == "Started by “Hand it off”")
+      #expect(project.parentTab(of: tab, in: open)?.tab === item)
+      // The parent names itself no parent; a link to it takes its title again, and a link
+      // to another session is left alone.
+      #expect(item.startedBy == nil)
+      tab.startedBy = StartedBy(sessionID: "p1", title: "Older title")
+      project.linkStarted(by: item, in: open)
+      #expect(tab.startedBy?.title == "Hand it off")
+      tab.startedBy = StartedBy(sessionID: "other", title: "Kept")
+      project.linkStarted(by: item, in: open)
+      #expect(tab.startedBy == StartedBy(sessionID: "other", title: "Kept"))
+
+      reviewer.reviewOf = item.id
+      #expect(
+        project.parent(of: reviewer) == SessionParent(kind: .review, title: "Hand it off")
+      )
+      #expect(project.parentTab(of: reviewer, in: open)?.tab === item)
+    }
+  }
+
+  /// A parent closed: its tab is gone, so the title kept with the link names it, and the
+  /// link goes with the window, by the child's session id.
+  @Test func aChildKeepsItsParentOnceItsTabCloses() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      let tab = project.attach(try finished("open-child", prompt: "Part zero"))
+      await tab.session.loadHistory()
+      tab.startedBy = StartedBy(sessionID: "gone-parent", title: "Hand it off")
+      let open = OpenSessions()
+      open.register(project, window: UUID())
+
+      #expect(
+        project.parent(of: tab) == SessionParent(kind: .started, title: "Hand it off"))
+      #expect(project.parentTab(of: tab, in: open) == nil)
+      #expect(
+        project.storedStartedBy
+          == ["open-child": StartedBy(sessionID: "gone-parent", title: "Hand it off")])
+      #expect(SessionParent(kind: .started, title: nil).line == "Started by another session")
+
+      let restored = Project(folder: folder, restoring: project.stored)
+      defer { restored.stopAll() }
+      let again = try #require(restored.sessions.first { $0.sessionID == "open-child" })
+      #expect(again.startedBy == StartedBy(sessionID: "gone-parent", title: "Hand it off"))
+
+      // Closed and opened again in the window, it names its parent again.
+      project.closeTab(tab)
+      project.reopenClosedTab()
+      let reopened = try #require(project.sessions.first { $0.sessionID == "open-child" })
+      #expect(reopened !== tab)
+      #expect(reopened.startedBy == StartedBy(sessionID: "gone-parent", title: "Hand it off"))
+    }
+  }
+
   private func child(_ state: ChildSession.State) -> ChildSession {
     ChildSession(
       id: UUID().uuidString, origin: .review, title: "x", agent: nil, readOnly: false, state: state)
