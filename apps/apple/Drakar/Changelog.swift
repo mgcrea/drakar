@@ -213,7 +213,77 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_14_0, v1_13_2, v1_13_1, v1_13_0, v1_12_0]
+  static let releases: [Release] = [v1_15_0, v1_14_0, v1_13_2, v1_13_1, v1_13_0]
+
+  // swift-format-ignore
+  private static let v1_15_0: Release = Release(
+    version: "1.15.0",
+    date: "2026-12-06",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Move to Project and Fork into Project.",
+            body: [
+              "Right-click a session's row or tab to move a Claude Code session to another project's folder, or to fork it there and leave the original as it is. Its conversation, its picks of mode, model and effort, and its draft come along, it opens in that folder's window, and your next prompt tells the agent the folder it came from.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "A shortcut can run with another agent.",
+            body: [
+              "Set Run with on a composer shortcut, Grok for `/commit-task` say. In a new tab it switches the tab to that agent and runs there. In a session that has already started it runs in the session as before, and with ⌥ held (on the button or its keys), or when the session lacks that skill, it opens a tab of that agent beside the session, hands it the conversation so far, and runs there, leaving the session as it was.",
+            ]),
+          Entry(
+            ordinal: 2,
+            headline: "Archive old ended sessions from the header.",
+            body: [
+              "Hover Ended's header for an archive menu: sessions older than 24 hours, older than a week, or all of them, each with its count. It was only in the header's context menu, all or nothing.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: "A subagent's card names its model.",
+            body: [
+              "The card shows the model the subagent runs on and the effort its call set, Opus 5.5 · high say, while it runs, not only once it has ended.",
+            ]),
+        ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 4,
+            headline: "Shortcuts work during a turn.",
+            body: [
+              "A shortcut pressed while the agent is working is queued behind the turn, as a prompt typed then is, instead of being greyed out. One bound to another agent still waits for the turn to end before it hands the conversation over.",
+            ]),
+          Entry(
+            ordinal: 5,
+            headline: "An idle session too small to compact says so.",
+            body: [
+              "When its cache is about to expire, a session under the size Drakar compacts from now shows a note saying so, with its size, instead of nothing, which looked like a timer that missed.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 6,
+            headline: "A started session kept in the background reads Background, not Ended.",
+            body: [
+              "A Grok Build or Antigravity session another session started, whose tab was closed mid-turn, shows as Background or Waiting in its parent's agents pill, opens from the agent map, and End Session there ends it.",
+            ]),
+          Entry(
+            ordinal: 7,
+            headline: "Drakar's MCP tools say where a session runs.",
+            body: [
+              "A session running in another folder than its project's, a worktree say, lists that folder, and filtering by folder finds it by either.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_14_0: Release = Release(
@@ -352,41 +422,6 @@ nonisolated enum Changelog {
             headline: "Drakar's tools name all four agents.",
             body: [
               "They say a session can be Claude Code, Codex, Antigravity or Grok Build, and that starting one covers all four, so an agent stops treating Drakar as Claude Code and Codex only.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  private static let v1_12_0: Release = Release(
-    version: "1.12.0",
-    date: "2026-12-03",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "More Codex activity in the transcript.",
-            body: [
-              "Web searches, dynamic tool calls, image views and calls to other agents appear as cards. Proposed plans appear as text.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Screenshot gallery on the website.",
-            body: [
-              "Browse seven screenshots of Drakar, including review, session moves and the Changes pane.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 2,
-            headline: "MCP cards identify the tool.",
-            body: [
-              "Calls from Antigravity, Grok Build and Codex show the tool name, server and first argument. Drakar reads through Bastion's wrapper to show the underlying tool.",
             ]),
         ]),
     ])

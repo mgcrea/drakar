@@ -4,19 +4,30 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.14.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.15.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 
-## [Unreleased]
+## [1.15.0] - 2026-12-06
+
+**Carry a session into another project.** Move a Claude Code session to another folder's window, or fork it there, and it carries on where it was. Shortcuts can run with another agent and work during a turn, and a subagent's card names its model.
 
 ### Added
 
+- **Move to Project and Fork into Project.** Right-click a session's row or tab to move a Claude Code session to another project's folder, or to fork it there and leave the original as it is. Its conversation, its picks of mode, model and effort, and its draft come along, it opens in that folder's window, and your next prompt tells the agent the folder it came from.
 - **A shortcut can run with another agent.** Set Run with on a composer shortcut, Grok for `/commit-task` say. In a new tab it switches the tab to that agent and runs there. In a session that has already started it runs in the session as before, and with ⌥ held (on the button or its keys), or when the session lacks that skill, it opens a tab of that agent beside the session, hands it the conversation so far, and runs there, leaving the session as it was.
+- **Archive old ended sessions from the header.** Hover Ended's header for an archive menu: sessions older than 24 hours, older than a week, or all of them, each with its count. It was only in the header's context menu, all or nothing.
+- **A subagent's card names its model.** The card shows the model the subagent runs on and the effort its call set, Opus 5.5 · high say, while it runs, not only once it has ended.
 
 ### Changed
 
 - **Shortcuts work during a turn.** A shortcut pressed while the agent is working is queued behind the turn, as a prompt typed then is, instead of being greyed out. One bound to another agent still waits for the turn to end before it hands the conversation over.
+- **An idle session too small to compact says so.** When its cache is about to expire, a session under the size Drakar compacts from now shows a note saying so, with its size, instead of nothing, which looked like a timer that missed.
+
+### Fixed
+
+- **A started session kept in the background reads Background, not Ended.** A Grok Build or Antigravity session another session started, whose tab was closed mid-turn, shows as Background or Waiting in its parent's agents pill, opens from the agent map, and End Session there ends it.
+- **Drakar's MCP tools say where a session runs.** A session running in another folder than its project's, a worktree say, lists that folder, and filtering by folder finds it by either.
 
 ## [1.14.0] - 2026-12-05
 
