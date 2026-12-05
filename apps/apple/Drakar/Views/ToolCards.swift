@@ -40,6 +40,8 @@ struct AgentCallView: View {
   let children: [Transcript.Entry]
   /// What the CLI reported of the tasks its calls run as (a long Bash of its own), by call.
   var childTasks: [String: AgentTask] = [:]
+  /// The model its newest streamed request ran on, in a session this app runs.
+  var streamedModel: String?
   @State private var isExpanded = false
   /// Made when the card is first opened, never for one kept closed.
   @State private var feed: SubagentFeed?
@@ -65,9 +67,14 @@ struct AgentCallView: View {
 
   /// Under the description: the model it runs on, then its progress while it runs, else what
   /// it used.
+  ///
+  /// The model is its result's; before that, what its streamed requests or its open card's
+  /// file ran on (a request names the model it ran on, not its alias); else what its call
+  /// asked for.
   private var detail: String? {
+    let ran = report?.model ?? streamedModel ?? feed?.transcript?.contextModelID
     let model = ModelName.subagent(
-      resolved: report?.model, requested: call.input["model"]?.stringValue,
+      resolved: ran, requested: call.input["model"]?.stringValue,
       effort: call.input["effort"]?.stringValue)
     let parts = [model, progress].compactMap(\.self)
     return parts.isEmpty ? nil : parts.joined(separator: " · ")
@@ -124,7 +131,8 @@ struct AgentCallView: View {
           ForEach(shown) { entry in
             EntryView(
               entry: entry, children: drawn.children[entry.id] ?? [],
-              task: own.agentTasks[entry.id] ?? childTasks[entry.id]
+              task: own.agentTasks[entry.id] ?? childTasks[entry.id],
+              subagentModel: own.subagentModels[entry.id]
             )
             .equatable()
           }

@@ -231,6 +231,8 @@ public struct Transcript: Sendable, Equatable {
   public private(set) var todos: [Todo]?
   /// Subagents, by the `Agent` call that started each.
   public private(set) var agentTasks: [String: AgentTask] = [:]
+  /// The model each subagent's newest streamed request ran on, by the call it runs under.
+  public private(set) var subagentModels: [String: String] = [:]
   /// The tasks running in the background, as the agent last listed them.
   public private(set) var backgroundTasks: [BackgroundTask] = []
   /// The sessions this one started through Drakar's MCP server, in the order their starts
@@ -537,6 +539,8 @@ public struct Transcript: Sendable, Equatable {
       pendingElicitations.append(pending)
     case .requestSent(let at):
       requestAt = at
+    case .subagentModel(let callID, let model):
+      if subagentModels[callID] != model { subagentModels[callID] = model }
     case .usage(let sample):
       // A reply came: whatever limit refused the request before has lifted.
       usageLimit = nil

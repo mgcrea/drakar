@@ -39,6 +39,9 @@ public enum AgentEvent: Sendable, Equatable {
   case compaction(Compaction)
   case todos([Todo])
   case agentTask(callID: String, AgentTaskUpdate)
+  /// A subagent's request named its model: what the card of the call it runs under says it
+  /// runs on, before its result does.
+  case subagentModel(callID: String, model: String)
   /// Every task running in the background now, the whole set: one missing from it has gone.
   case backgroundTasks([BackgroundTask])
   case queue(id: String, QueueChange)
