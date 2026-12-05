@@ -37,6 +37,7 @@ struct HomeView: View {
 
   private var monitor: SessionMonitor { .shared }
   private var list: ProjectList { .shared }
+  private var counts: HomeCounts { .shared }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -68,7 +69,11 @@ struct HomeView: View {
       open(folders)
       return !folders.isEmpty
     }
-    .onAppear { resort() }
+    .onAppear {
+      counts.show()
+      resort()
+    }
+    .onDisappear { counts.hide() }
     .task(id: monitor.liveSessions) { held = await SessionHost.shared.heldIfRunning() }
     // Nothing tells the Mac what the runner's host holds as it changes: it is asked while home
     // is on screen, and only while a runner is set up.
@@ -82,9 +87,14 @@ struct HomeView: View {
     .onChange(of: query) { resort() }
     .onChange(of: list.tracked.paths) { resort() }
     .onChange(of: monitor.isLoaded) { resort() }
-    .onChange(of: monitor.folders.isEmpty) { resort() }
+    // The first count after launch, when the folders were not read yet at the first sort.
+    .onChange(of: counts.hasFolders) { resort() }
     .onChange(of: sort) { resort() }
-    .onChange(of: appearsActive) { if appearsActive { resort() } }
+    .onChange(of: appearsActive) {
+      guard appearsActive else { return }
+      counts.refresh()
+      resort()
+    }
     .confirmationDialog(
       "This session is open in \(openElsewhere.map { monitor.host(of: $0) } ?? "")",
       isPresented: Binding(get: { openElsewhere != nil }, set: { if !$0 { openElsewhere = nil } }),
@@ -194,14 +204,16 @@ struct HomeView: View {
   }
 
   private var content: some View {
-    // Once a pass, not once a row: each walks every transcript folder, and the rows' closures
-    // run again whenever the list updates.
-    let (stats, own, background, openFolders) = (
-      self.stats, self.own, self.background, self.openFolders
+    // Once a pass, not once a row: the rows' closures run again whenever the list updates.
+    let (stats, own, background, openFolders, missing) = (
+      counts.stats, self.own, self.background, self.openFolders, counts.missing
     )
     let filteredSuggestions = self.filteredSuggestions
     let shownSuggestions =
       showsAllSuggestions ? filteredSuggestions : Array(filteredSuggestions.prefix(8))
+    // Each walks every session read, so once a pass, and only while searching.
+    let matchingSessions = query.isEmpty ? [] : self.matchingSessions
+    let showsAccounts = query.isEmpty ? false : self.showsAccounts
     return List {
       if !projects.isEmpty {
         Section("Projects") {
@@ -212,7 +224,8 @@ struct HomeView: View {
               ProjectRow(
                 entry: entry, stats: stats[entry.path] ?? ProjectStats(),
                 own: own[entry.path] ?? (0, 0), background: background[entry.path] ?? 0,
-                isOpen: openFolders.contains(entry.path))
+                isOpen: openFolders.contains(entry.path),
+                exists: !missing.contains(entry.path))
             }
             .buttonStyle(.plain)
             .contextMenu { menu(for: entry) }
@@ -265,12 +278,6 @@ struct HomeView: View {
 
   // MARK: Projects
 
-  private var stats: [String: ProjectStats] {
-    ProjectStats.compute(
-      projects: list.tracked.paths, folders: monitor.folders, live: monitor.liveSessions,
-      checkout: monitor.checkout(of:))
-  }
-
   /// Drakar's own sessions waiting and running, by tracked project: the registry leaves
   /// Drakar's children out, so these come from its windows.
   private var own: [String: (waiting: Int, running: Int)] {
@@ -306,7 +313,7 @@ struct HomeView: View {
   }
 
   private func resort() {
-    let stats = self.stats
+    let stats = counts.stats
     let recent = list.tracked.ordered(by: stats).map(\.path)
     guard sort == .activeSessions else {
       order = recent
@@ -339,11 +346,7 @@ struct HomeView: View {
 
   // MARK: Suggestions
 
-  private var suggestions: [FolderSuggestion] {
-    FolderSuggestions.compute(
-      folders: monitor.folders, tracked: list.tracked.paths, hidden: list.tracked.hidden,
-      now: .now)
-  }
+  private var suggestions: [FolderSuggestion] { counts.suggestions }
 
   private var filteredSuggestions: [FolderSuggestion] {
     suggestions.filter { query.isEmpty || $0.path.localizedCaseInsensitiveContains(query) }
@@ -387,7 +390,7 @@ extension TrackedProjects.Entry {
 }
 
 /// A tracked project: its name and path, what wants the person, how many sessions it
-/// has, when it was last worked in, and its newest session's context.
+/// has, and when it was last worked in.
 private struct ProjectRow: View {
   let entry: TrackedProjects.Entry
   let stats: ProjectStats
@@ -395,10 +398,7 @@ private struct ProjectRow: View {
   /// Kept by the session host between turns, with no window showing them.
   let background: Int
   let isOpen: Bool
-
-  private var monitor: SessionMonitor { .shared }
-
-  private var exists: Bool { FileManager.default.fileExists(atPath: entry.path) }
+  let exists: Bool
 
   var body: some View {
     HStack(spacing: 10) {
@@ -450,36 +450,16 @@ private struct ProjectRow: View {
             .foregroundStyle(.secondary)
             .frame(minWidth: 70, alignment: .trailing)
         }
-        Group {
-          if let gauge { ContextGaugeView(gauge: gauge) } else { Color.clear }
-        }
-        .frame(width: 36)
       }
       .font(.callout.monospacedDigit())
     }
     .padding(.vertical, 4)
     .contentShape(Rectangle())
     .opacity(exists ? 1 : 0.55)
-    .task(id: stats.newest) {
-      if let file = stats.newest, let account = stats.newestAccount {
-        await monitor.load(file, account: account)
-      }
-    }
   }
 
   private var waiting: Int { stats.waiting + own.waiting }
   private var running: Int { stats.running + own.running }
-
-  private var gauge: ContextGauge? {
-    guard let file = stats.newest, let summary = monitor.summary(forFile: file) else {
-      return nil
-    }
-    return ContextGauge.make(
-      usage: summary.context?.usage, reportedLimit: nil, initModelID: nil,
-      attachmentModelID: summary.modelID,
-      accountModelID: monitor.accountModel(for: summary.account),
-      messageModelID: summary.context?.modelID)
-  }
 
   private func count(
     _ value: Int, symbol: String, tint: Color, help: LocalizedStringKey

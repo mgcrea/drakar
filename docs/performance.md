@@ -70,6 +70,14 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
 - **Nothing O(n) in a `ForEach` row.** Home read a computed `stats` that walked every
   transcript folder once per row: 13 rows × 42 ms a redraw. Compute once above the list and
   let the rows read the result.
+- **Home's counts are worked out outside its body.** `HomeCounts` computes the projects'
+  stats, the suggested folders and the missing folders once per change of
+  `SessionMonitor.folders`, `liveSessions` or the project list, only while a home is on
+  screen, for every window at once. Measured on 122 folders and 35 projects (Debug): 3 ms for
+  the stats, 2 ms for the suggestions, which the body used to run four times a redraw. Home's
+  rows had a context gauge for each project's newest session, read through
+  `summary(forFile:)`, so every row observed `byFile` and was drawn again on every line any
+  agent wrote; it was dropped (2026-12-05) rather than fed per folder.
 
 - **Observe per folder, never all transcripts.** `SessionMonitor.byFile` changes on every
   line any agent on the Mac writes. A body reading it (through `summaries(under:)`, or the
