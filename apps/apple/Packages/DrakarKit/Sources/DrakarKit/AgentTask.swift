@@ -218,6 +218,8 @@ public struct AgentReport: Sendable, Equatable {
   public var totalTokens: Int?
   public var toolUses: Int?
   public var durationMS: Int?
+  /// The model id it ran on (`resolvedModel`), which a background launch already says.
+  public var model: String?
 
   public var isBackgrounded: Bool { status == "async_launched" }
 
@@ -232,5 +234,6 @@ public struct AgentReport: Sendable, Equatable {
     totalTokens = json["totalTokens"]?.intValue
     toolUses = json["totalToolUseCount"]?.intValue
     durationMS = json["totalDurationMs"]?.intValue
+    model = json["resolvedModel"]?.stringValue
   }
 }

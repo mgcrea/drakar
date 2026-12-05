@@ -7,6 +7,28 @@ public enum ModelName {
   /// The family and version of a `claude-` id, with " · 1M" for the extended context
   /// window; any other id as it is. A trailing release date is dropped, and the old order
   /// (`claude-3-5-sonnet-…`) reads like the new.
+  /// What a subagent runs on, as its card says it: the model its result names, else the one
+  /// its call asked for (`sonnet`, until a foreground run reports), with the effort the call
+  /// set. Nil when the call left both to the session and no result says yet.
+  public static func subagent(resolved: String?, requested: String?, effort: String?) -> String? {
+    let model: String? =
+      if let resolved, !resolved.isEmpty {
+        display(resolved)
+      } else if let requested, !requested.isEmpty, requested != "inherit" {
+        requested.hasPrefix("claude-")
+          ? display(requested) : requested.prefix(1).uppercased() + requested.dropFirst()
+      } else {
+        nil
+      }
+    let effort = effort.flatMap { $0.isEmpty ? nil : $0 }
+    switch (model, effort) {
+    case (let model?, let effort?): return "\(model) · \(effort)"
+    case (let model?, nil): return model
+    case (nil, let effort?): return String(localized: "\(effort) effort")
+    case (nil, nil): return nil
+    }
+  }
+
   public static func display(_ id: String) -> String {
     let extended = id.hasSuffix(extendedSuffix)
     let base = extended ? String(id.dropLast(extendedSuffix.count)) : id
