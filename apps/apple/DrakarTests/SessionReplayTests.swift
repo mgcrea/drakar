@@ -537,8 +537,16 @@ struct SessionReplayTests {
   }
 
   /// A new thread, its turn interrupted: replayed whole, the same conversation; cut mid-turn,
-  /// a session whose own interrupt is the one the live session wrote, ids and all.
+  /// a session whose own interrupt is the one the live session wrote, ids and all. Under
+  /// scratch Settings: a default model picked on this Mac goes into the live thread/start,
+  /// and the replay, whose meta picks none, would write it without.
   @Test func codexReplayRebuildsTheThread() async throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    try await ClaudeChoice.$testSuite.withValue(suite) { try await codexReplay() }
+  }
+
+  private func codexReplay() async throws {
     let codex = try codexStandIn()
     let live = AgentSession(folder: folder, agent: .codex)
     defer { live.stop() }

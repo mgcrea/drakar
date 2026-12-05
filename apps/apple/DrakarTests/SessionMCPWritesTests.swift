@@ -388,7 +388,8 @@ struct SessionMCPWritesTests {
   // MARK: - Ended and elsewhere
 
   /// An ended session is resumed by a message (here, refused only for want of a window to
-  /// open), and refused an interrupt or an end; one live in a terminal is only followed.
+  /// open), and refused an interrupt or an end; one live in a terminal is only followed. A
+  /// refusal names each by its title, its first prompt.
   @Test func endedAndElsewhereSessions() async throws {
     let home = FileManager.default.temporaryDirectory.appending(path: "mcp-writes-\(UUID())")
     defer { try? FileManager.default.removeItem(at: home) }
@@ -416,21 +417,19 @@ struct SessionMCPWritesTests {
     }
     let source = source(OpenSessions(), monitor: monitor)
 
-    await #expect(throws: SessionError("s-old has ended.", hint: "drakar_send_message resumes it."))
-    {
+    await #expect(throws: SessionError("go has ended.", hint: "drakar_send_message resumes it.")) {
       try await source.interrupt("s-old")
     }
-    await #expect(throws: SessionError("s-old has ended.", hint: "drakar_send_message resumes it."))
-    {
+    await #expect(throws: SessionError("go has ended.", hint: "drakar_send_message resumes it.")) {
       try await source.end("s-old", closingTab: false)
     }
     await #expect(throws: SessionError("Open a Drakar window once, then try again.")) {
       _ = try await source.send(to: "s-old", text: "Again")
     }
-    await #expect(throws: SessionError("s-else runs in a terminal; Drakar only follows it.")) {
+    await #expect(throws: SessionError("go runs in a terminal; Drakar only follows it.")) {
       _ = try await source.send(to: "s-else", text: "Hi")
     }
-    await #expect(throws: SessionError("s-else runs in a terminal; Drakar only follows it.")) {
+    await #expect(throws: SessionError("go runs in a terminal; Drakar only follows it.")) {
       try await source.end("s-else", closingTab: false)
     }
   }

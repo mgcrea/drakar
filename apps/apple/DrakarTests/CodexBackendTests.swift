@@ -64,7 +64,7 @@ struct CodexBackendTests {
       .prompt(text: "hi", context: [], uuid: "p-1", attachments: []), to: process)
     let thread = backend.receive(
       try line(
-        #"{"id":4,"result":{"thread":{"id":"t-1","cwd":"/p","cliVersion":"0.160.1","path":"/home/.codex/sessions/r.jsonl"},"model":"gpt-6-astra"}}"#
+        #"{"id":5,"result":{"thread":{"id":"t-1","cwd":"/p","cliVersion":"0.160.1","path":"/home/.codex/sessions/r.jsonl"},"model":"gpt-6-astra"}}"#
       ), from: process, at: .now)
     #expect(thread.signals == [.modeAdopted("acceptEdits")])
     #expect(thread.events.contains { if case .sessionStarted = $0 { true } else { false } })
@@ -87,15 +87,15 @@ struct CodexBackendTests {
     _ = try backend.send(
       .prompt(text: "one", context: [], uuid: "p-1", attachments: []), to: process)
     _ = backend.receive(
-      try line(#"{"id":4,"result":{"thread":{"id":"t-1","cwd":"/p"},"model":"m"}}"#),
+      try line(#"{"id":5,"result":{"thread":{"id":"t-1","cwd":"/p"},"model":"m"}}"#),
       from: process, at: .now)
     let started = backend.receive(
-      try line(#"{"id":5,"result":{"turn":{"id":"turn-1"}}}"#), from: process, at: .now)
+      try line(#"{"id":6,"result":{"turn":{"id":"turn-1"}}}"#), from: process, at: .now)
     #expect(!started.signals.contains(.queueChanged))
     _ = try backend.send(
       .prompt(text: "two", context: [], uuid: "p-2", attachments: []), to: process)
     let refused = backend.receive(
-      try line(#"{"id":6,"error":{"code":-32600,"message":"expected turn mismatch"}}"#),
+      try line(#"{"id":7,"error":{"code":-32600,"message":"expected turn mismatch"}}"#),
       from: process, at: .now)
     #expect(refused.events == [.queue(id: "p-2", .dropped(agent: "Codex"))])
     #expect(refused.signals == [.queueChanged])

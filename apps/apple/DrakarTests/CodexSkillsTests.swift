@@ -387,7 +387,7 @@ struct CodexSkillsTests {
     _ = try backend.send(
       .prompt(text: "/deploy now", context: [], uuid: "p-1", attachments: []), to: process)
     _ = backend.receive(
-      try line(#"{"id":4,"result":{"thread":{"id":"t-1","cwd":"/p"},"model":"m"}}"#),
+      try line(#"{"id":5,"result":{"thread":{"id":"t-1","cwd":"/p"},"model":"m"}}"#),
       from: process, at: .now)
     var input: JSONValue?
     reading: for await event in stream {
