@@ -60,7 +60,10 @@ struct RewindOfferTests {
   /// Made afresh on each session view update, the action is equal for the same row: the
   /// prompts reading it don't redraw.
   @Test func theActionIsEqualPerRow() {
-    let project = Project(folder: FileManager.default.temporaryDirectory)
+    // Not the temporary folder itself, whose many files a project would list.
+    let project = Project(
+      folder: FileManager.default.temporaryDirectory.appending(
+        path: "drakar-rewind-\(UUID().uuidString)", directoryHint: .isDirectory))
     let a = project.newSession()
     let b = project.newSession()
     #expect(

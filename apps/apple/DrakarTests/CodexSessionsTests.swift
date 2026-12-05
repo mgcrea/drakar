@@ -42,7 +42,15 @@ private final class UnusableBackend: AgentBackend {
 @MainActor
 @Suite("Codex sessions in a project")
 struct CodexSessionsTests {
-  private let folder = FileManager.default.temporaryDirectory
+  /// A folder of its own, never the temporary folder itself: a project lists its folder's
+  /// files on the main actor, and the temporary folder holds every test run's leftovers, which
+  /// took seconds and stalled the suites running beside it.
+  private let folder = FileManager.default.temporaryDirectory.appending(
+    path: "drakar-codex-sessions-\(UUID().uuidString)", directoryHint: .isDirectory)
+
+  init() throws {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  }
 
   @Test func aSessionTakesItsAgentFromItsTarget() {
     let target = ResumeTarget(
