@@ -3097,6 +3097,12 @@ final class Project {
     TabSignposts.closeTab { closingTab(item) }
   }
 
+  /// `item` gone with nothing to come back to here: its process stopped, if any, and kept
+  /// out of Reopen Closed Tab (Move to Project, `FolderMoves`).
+  func removeWithoutRemembering(_ item: ProjectSession) {
+    drop(item) { $0.stop() }
+  }
+
   private func closingTab(_ item: ProjectSession) {
     let sessionID = item.session.sessionID
     let hostID = item.session.hostID

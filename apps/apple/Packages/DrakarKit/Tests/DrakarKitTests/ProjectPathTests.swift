@@ -83,4 +83,21 @@ struct ProjectPathTests {
         "-Users-me-Développement-app", "-Users-me-D-veloppement-app",
       ])
   }
+
+  /// The CLI's own name for a folder, checked against its `RW` run under Node (2.1.335).
+  @Test func theTranscriptFolderNameIsTheCLIs() {
+    #expect(ProjectPath.transcriptFolderName(for: "/private/tmp/drk-a") == "-private-tmp-drk-a")
+    #expect(
+      ProjectPath.transcriptFolderName(for: "/Users/me/my.app_2") == "-Users-me-my-app-2")
+    let long = "/Users/me/" + String(repeating: "a", count: 250)
+    #expect(
+      ProjectPath.transcriptFolderName(for: long)
+        == String(("-Users-me-" + String(repeating: "a", count: 250)).prefix(200)) + "-ctfcht")
+    // An accent is one UTF-16 unit, an emoji two: each unit a dash.
+    let wide = "/Users/me/Développement/" + String(repeating: "é😀", count: 80)
+    let name = ProjectPath.transcriptFolderName(for: wide)
+    #expect(name.hasSuffix("-qp4trw"))
+    #expect(name.hasPrefix("-Users-me-D-veloppement---"))
+    #expect(name.utf16.count == 200 + 7)
+  }
 }

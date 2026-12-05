@@ -349,7 +349,7 @@ struct ContentView: View {
     // What the session picker sent is this Mac's.
     if runner == nil {
       for target in OpenSessions.shared.takePending(for: folder.path(percentEncoded: false)) {
-        project.attach(target)
+        FolderMoves.takeCarried(for: target, into: project.attach(target))
       }
     }
     if project.sessions.isEmpty { project.newSession() }

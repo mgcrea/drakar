@@ -120,6 +120,30 @@ public enum ProjectPath {
     return slashes == alphanumeric ? [slashes] : [slashes, alphanumeric]
   }
 
+  /// The name Claude Code gives the transcript folder of a session whose `cwd` is `cwd`,
+  /// exactly (2.1.335, `RW`): every UTF-16 unit but an ASCII letter or digit a `-`, and a
+  /// name over 200 units cut there and followed by `-` and the whole path's hash in base 36.
+  /// `cwd` as the CLI records it, links resolved (`resolved`).
+  public static func transcriptFolderName(for cwd: String) -> String {
+    let units = cwd.utf16.map { unit -> UInt16 in
+      switch unit {
+      case 0x30...0x39, 0x41...0x5A, 0x61...0x7A: unit
+      default: 0x2D
+      }
+    }
+    let name = String(decoding: units, as: UTF16.self)
+    guard units.count > nameLimit else { return name }
+    return String(decoding: units.prefix(nameLimit), as: UTF16.self) + "-"
+      + String(cliHash(cwd).magnitude, radix: 36)
+  }
+
+  /// The CLI's `vhe`: `h = (h << 5) - h + unit`, kept to 32 bits, over UTF-16 units.
+  static func cliHash(_ text: String) -> Int32 {
+    text.utf16.reduce(Int32(0)) { hash, unit in
+      (hash &<< 5) &- hash &+ Int32(unit)
+    }
+  }
+
   /// Where Claude Code cuts a transcript folder's name (`K_e`, in 2.1.308).
   private static let nameLimit = 200
 }

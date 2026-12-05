@@ -104,7 +104,8 @@ final class CodexBackend: AgentBackend {
   }
 
   private func captureTitlePrompt(from command: AgentCommand) {
-    guard titleConfiguration != nil, titlePrompt == nil, case .prompt(let text, _, _, _) = command
+    guard titleConfiguration != nil, titlePrompt == nil,
+      case .prompt(let text, _, _, _, _) = command
     else { return }
     titlePrompt = text
   }
@@ -154,9 +155,9 @@ final class CodexBackend: AgentBackend {
     switch command {
     // Codex runs no slash command typed in a prompt: its own compaction is a method. What
     // follows `/compact` has nowhere to go.
-    case .prompt(let text, _, let uuid, _) where CompactionRun.isCompact(text):
+    case .prompt(let text, _, let uuid, _, _) where CompactionRun.isCompact(text):
       .compact(uuid: uuid)
-    case .prompt(let text, let context, let uuid, let attachments):
+    case .prompt(let text, let context, let uuid, let attachments, _):
       .prompt(
         input: CodexInput.make(
           text: text, context: context, attachments: attachments,
