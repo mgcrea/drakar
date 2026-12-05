@@ -1040,6 +1040,12 @@ final class AgentSession {
     transcript.addNotice(String(localized: "Couldn't start the review: \(reason)"))
   }
 
+  /// A shortcut bound to `providerName` was not handed to a new tab of it, and why.
+  func noteNotForked(to providerName: String, reason: String) {
+    transcript.addNotice(
+      String(localized: "Couldn't run the shortcut with \(providerName): \(reason)"))
+  }
+
   func noteNotMoved(to providerName: String) {
     transcript.addNotice(
       String(localized: "Couldn't move to \(providerName): \(agent.name) did not quit in time."))

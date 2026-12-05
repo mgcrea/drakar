@@ -56,11 +56,14 @@ struct ComposerShortcut: Codable, Identifiable {
   var closeAfterTurn: CloseAfterTurn = .off
   /// The keys that run this shortcut in the session window. None until one is recorded.
   var keyChord: ComposerKeyChord? = nil
+  /// The agent that runs it, when not the shown session's own (`ShortcutRoute`).
+  var agent: AgentKind? = nil
 
   init(
     id: UUID = UUID(), label: String = "", icon: String = "", isEnabled: Bool = true,
     kind: Kind = .prompt, skill: String = "", prompt: String = "", autoSend: Bool = false,
-    closeAfterTurn: CloseAfterTurn = .off, keyChord: ComposerKeyChord? = nil
+    closeAfterTurn: CloseAfterTurn = .off, keyChord: ComposerKeyChord? = nil,
+    agent: AgentKind? = nil
   ) {
     self.id = id
     self.label = label
@@ -72,6 +75,7 @@ struct ComposerShortcut: Codable, Identifiable {
     self.autoSend = autoSend
     self.closeAfterTurn = closeAfterTurn
     self.keyChord = keyChord
+    self.agent = agent
   }
 
   init(from decoder: Decoder) throws {
@@ -93,6 +97,8 @@ struct ComposerShortcut: Codable, Identifiable {
       closeAfterTurn = wasOn ? .always : .off
     }
     keyChord = try container.decodeIfPresent(ComposerKeyChord.self, forKey: .keyChord)
+    // An agent this build does not know runs as unbound, rather than losing every shortcut.
+    agent = (try? container.decodeIfPresent(AgentKind.self, forKey: .agent)) ?? nil
   }
 
   private enum BoolCloseKey: String, CodingKey {
@@ -125,6 +131,27 @@ struct ComposerShortcut: Codable, Identifiable {
   var skillName: String {
     let name = skill.trimmingCharacters(in: .whitespacesAndNewlines)
     return name.hasPrefix("/") ? String(name.dropFirst()) : name
+  }
+}
+
+/// Where a shortcut runs (`ComposerShortcut.agent`). Unbound, or bound to the session's own
+/// agent, it runs here. Bound to another: a tab that has not started becomes that agent's
+/// in place; a started one runs it itself, unless ⌥ is held or it cannot (a skill it does
+/// not have), when a new tab of that agent beside it takes the conversation and runs it.
+enum ShortcutRoute: Equatable {
+  case here
+  case switchTab(AgentKind)
+  case fork(AgentKind)
+
+  /// `canLeave`: the session may hand work to another agent (not on a runner, not while
+  /// prompts go to marked sessions). `runsHere`: the session itself can run the shortcut.
+  static func of(
+    _ shortcut: ComposerShortcut, sessionAgent: AgentKind, isUnstarted: Bool,
+    optionHeld: Bool, runsHere: Bool, canLeave: Bool
+  ) -> ShortcutRoute {
+    guard let agent = shortcut.agent, agent != sessionAgent, canLeave else { return .here }
+    if isUnstarted { return .switchTab(agent) }
+    return optionHeld || !runsHere ? .fork(agent) : .here
   }
 }
 
@@ -273,7 +300,7 @@ struct ShortcutsPane: View {
         }
       } footer: {
         Text(
-          "Enabled shortcuts appear to the right of the effort level. Choose up to \(ComposerToolbarPins.limit) to show as buttons. Further ones stay in the shortcuts menu. A shortcut with an icon shows only the icon. Record a keyboard shortcut with ⌘, ⌥ or ⌃. It runs in the key session window while the composer is empty. ⌫ clears it. Close after the turn can stay off, always arm, or follow whether Shift is held when the shortcut runs."
+          "Enabled shortcuts appear to the right of the effort level. Choose up to \(ComposerToolbarPins.limit) to show as buttons. Further ones stay in the shortcuts menu. A shortcut with an icon shows only the icon. Record a keyboard shortcut with ⌘, ⌥ or ⌃. It runs in the key session window while the composer is empty. ⌫ clears it. Close after the turn can stay off, always arm, or follow whether Shift is held when the shortcut runs. Run with picks the agent: a new session switches to it, and ⌥ hands a started one’s conversation to a new tab of it."
         )
       }
 
@@ -285,6 +312,17 @@ struct ShortcutsPane: View {
           }
           Toggle("Enabled", isOn: $shortcut.isEnabled)
           Toggle("Send immediately", isOn: $shortcut.autoSend)
+          Picker("Run with", selection: $shortcut.agent) {
+            Text("This session’s agent").tag(AgentKind?.none)
+            Divider()
+            ForEach(AgentKind.allCases, id: \.self) { agent in
+              Text(agent.name).tag(AgentKind?.some(agent))
+            }
+          }
+          .help(
+            "In a session that has not started, the tab switches to this agent first. In one that has, the session runs it, or a new tab of this agent takes the conversation and runs it when ⌥ is held."
+          )
+          .accessibilityIdentifier("composerShortcut.agent")
           Picker("Close conversation after turn", selection: $shortcut.closeAfterTurn) {
             Text("Off").tag(ComposerShortcut.CloseAfterTurn.off)
             Text("Always").tag(ComposerShortcut.CloseAfterTurn.always)
@@ -515,13 +553,18 @@ struct ComposerKeyChord: Codable, Equatable {
   /// Whether this event is the chord. Caps Lock is ignored. A special key matches by its
   /// key code; a letter matches the character, so the layout the person types with is the
   /// one that was recorded. `allowingExtraShift` also accepts Shift held on a chord that
-  /// does not include it, which is how a close mode can follow Shift.
-  func matches(_ event: NSEvent, allowingExtraShift: Bool = false) -> Bool {
+  /// does not include it, which is how a close mode can follow Shift; `allowingExtraOption`
+  /// the same for ⌥, which forks a shortcut bound to another agent.
+  func matches(
+    _ event: NSEvent, allowingExtraShift: Bool = false, allowingExtraOption: Bool = false
+  ) -> Bool {
     let held = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(
       .capsLock)
     let shiftHeld = held.contains(.shift)
     let shiftMatches = shiftHeld == shift || (allowingExtraShift && !shift && shiftHeld)
-    guard held.contains(.command) == command, held.contains(.option) == option,
+    let optionHeld = held.contains(.option)
+    let optionMatches = optionHeld == option || (allowingExtraOption && !option && optionHeld)
+    guard held.contains(.command) == command, optionMatches,
       held.contains(.control) == control, shiftMatches
     else { return false }
     if let token = Self.token(for: event.keyCode) { return token == key }

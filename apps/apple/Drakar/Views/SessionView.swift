@@ -290,7 +290,8 @@ struct SessionView: View {
               broadcast: project.broadcastLabel.map { label in
                 BroadcastChip(label: label) { project.clearMarks() }
               },
-              suggestion: toMarked ? nil : session.suggestedPrompt
+              suggestion: toMarked ? nil : session.suggestedPrompt,
+              shortcutAgents: toMarked ? nil : project.shortcutAgents(for: item)
             )
             .padding(.horizontal, timelineInset)
             // The menu's list comes from a short probe, read once the first `/` is typed.

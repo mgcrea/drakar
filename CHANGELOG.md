@@ -8,6 +8,12 @@ Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.14.0
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 
+## [Unreleased]
+
+### Added
+
+- **A shortcut can run with another agent.** Set Run with on a composer shortcut, Grok for `/commit-task` say. In a new tab it switches the tab to that agent and runs there. In a session that has already started it runs in the session as before, and with ⌥ held (on the button or its keys), or when the session lacks that skill, it opens a tab of that agent beside the session, hands it the conversation so far, and runs there, leaving the session as it was.
+
 ## [1.14.0] - 2026-12-05
 
 **See which session started which.** A session another session starts, a reviewer or one started through Drakar's MCP tools, opens as a tab beside the session that started it and is marked as such. Drakar also stays light with many agents writing at once.
