@@ -65,6 +65,9 @@ struct ComposerView: View {
   var broadcast: BroadcastChip? = nil
   /// The agent's guess at the next prompt (`AgentSession.suggestedPrompt`).
   var suggestion: String? = nil
+  /// Where shortcuts bound to another agent go; nil where every shortcut runs here (a
+  /// runner's session, prompts going to marked sessions).
+  var shortcutAgents: ShortcutAgents? = nil
 
   @AppStorage(PreferenceKey.composerShortcuts) private var shortcutsData = Data()
   @AppStorage(PreferenceKey.favoriteComposerShortcut) private var toolbarPins = ""
@@ -194,6 +197,9 @@ struct ComposerView: View {
     }
     .onChange(of: needsShortcutCommands, initial: true) { _, needsCommands in
       if needsCommands { loadCommands() }
+    }
+    .onChange(of: boundSkillAgents, initial: true) { _, agents in
+      for agent in agents { shortcutAgents?.load(agent) }
     }
     // ⌘V with files or a screenshot on the clipboard attaches them; text pastes as usual.
     .background(
@@ -340,8 +346,22 @@ struct ComposerView: View {
     broadcast == nil && shortcuts.contains { $0.kind == .skill && !$0.skillName.isEmpty }
   }
 
+  /// The other agents whose skills bound shortcuts run, so their lists are read.
+  private var boundSkillAgents: [AgentKind] {
+    guard let shortcutAgents else { return [] }
+    let agents = shortcuts.compactMap { shortcut -> AgentKind? in
+      guard shortcut.kind == .skill, !shortcut.skillName.isEmpty,
+        let agent = shortcut.agent, agent != shortcutAgents.sessionAgent
+      else { return nil }
+      return agent
+    }
+    return AgentKind.allCases.filter(agents.contains)
+  }
+
+  /// While a turn runs too: a shortcut that sends is queued behind it, as a typed prompt
+  /// is (`canSend` covers queueing).
   private var canInsertShortcut: Bool {
-    canSend && !isRunning && text.isEmpty && attachments.isEmpty
+    canSend && text.isEmpty && attachments.isEmpty
   }
 
   private var currentContext: [EditorSelection] {
@@ -353,13 +373,36 @@ struct ComposerView: View {
     return commands.first { $0.name == shortcut.skillName }
   }
 
-  @ViewBuilder private var shortcutControls: some View {
-    let available = shortcuts.filter { shortcut in
-      switch shortcut.kind {
-      case .skill: command(for: shortcut) != nil
-      case .prompt: !shortcut.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      }
+  /// The skill in the agent `shortcut` is bound to, when that is not this session's.
+  private func boundCommand(for shortcut: ComposerShortcut) -> SkillEntry? {
+    guard let shortcutAgents, let agent = shortcut.agent, agent != shortcutAgents.sessionAgent
+    else { return nil }
+    return shortcutAgents.commands(agent).first { $0.name == shortcut.skillName }
+  }
+
+  /// This session can run `shortcut` itself.
+  private func runsHere(_ shortcut: ComposerShortcut) -> Bool {
+    switch shortcut.kind {
+    case .skill: command(for: shortcut) != nil
+    case .prompt: !shortcut.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+  }
+
+  /// Offered: this session runs it, or the agent it is bound to has its skill.
+  private func isAvailable(_ shortcut: ComposerShortcut) -> Bool {
+    runsHere(shortcut) || (shortcut.kind == .skill && boundCommand(for: shortcut) != nil)
+  }
+
+  private func route(for shortcut: ComposerShortcut, optionHeld: Bool) -> ShortcutRoute {
+    guard let shortcutAgents else { return .here }
+    return ShortcutRoute.of(
+      shortcut, sessionAgent: shortcutAgents.sessionAgent,
+      isUnstarted: shortcutAgents.isUnstarted, optionHeld: optionHeld,
+      runsHere: runsHere(shortcut), canLeave: true)
+  }
+
+  @ViewBuilder private var shortcutControls: some View {
+    let available = shortcuts.filter(isAvailable)
     let pinnedIDs = ComposerToolbarPins.ids(in: toolbarPins)
     let pinned = pinnedIDs.compactMap { id in available.first { $0.id.uuidString == id } }
     let shown = Set(pinned.map(\.id))
@@ -412,6 +455,12 @@ struct ComposerView: View {
     var notes: [String] = []
     if let chord = shortcut.keyChord { notes.append(chord.display) }
     if shortcut.autoSend { notes.append(String(localized: "sends immediately")) }
+    if let agent = shortcut.agent, let shortcutAgents, agent != shortcutAgents.sessionAgent {
+      notes.append(String(localized: "runs with \(agent.name)"))
+      if !shortcutAgents.isUnstarted {
+        notes.append(String(localized: "⌥ hands the conversation to a new \(agent.name) tab"))
+      }
+    }
     if let note = shortcut.closeAfterTurn.helpNote { notes.append(note) }
     guard !notes.isEmpty else { return shortcut.displayTitle }
     return "\(shortcut.displayTitle) (\(notes.joined(separator: ", ")))"
@@ -426,29 +475,37 @@ struct ComposerView: View {
       return event
     }
     let shiftHeld = event.modifierFlags.contains(.shift)
+    let optionHeld = event.modifierFlags.contains(.option)
     let shortcut =
-      shortcut(matching: event, allowingExtraShift: false)
-      ?? (shiftHeld ? shortcut(matching: event, allowingExtraShift: true) : nil)
+      shortcut(matching: event, allowingExtras: false)
+      ?? (shiftHeld || optionHeld ? shortcut(matching: event, allowingExtras: true) : nil)
     guard let shortcut else { return event }
-    insert(shortcut, shiftHeld: shiftHeld)
+    // ⌥ forks only when added to the chord: one recorded with ⌥ runs as any other.
+    let extraOption = optionHeld && shortcut.keyChord?.option != true
+    insert(shortcut, shiftHeld: shiftHeld, optionHeld: extraOption)
     return nil
   }
 
-  private func shortcut(matching event: NSEvent, allowingExtraShift: Bool) -> ComposerShortcut? {
-    shortcuts.first { shortcut in
+  /// `allowingExtras`: also the chord with Shift added, for a close mode that follows
+  /// Shift, or ⌥ added, for a shortcut bound to another agent.
+  private func shortcut(matching event: NSEvent, allowingExtras: Bool) -> ComposerShortcut? {
+    let held = event.modifierFlags
+    return shortcuts.first { shortcut in
       guard let chord = shortcut.keyChord,
-        chord.matches(event, allowingExtraShift: allowingExtraShift)
+        chord.matches(
+          event, allowingExtraShift: allowingExtras, allowingExtraOption: allowingExtras)
       else { return false }
-      if allowingExtraShift, !shortcut.closeAfterTurn.followsShift { return false }
-      switch shortcut.kind {
-      case .skill: return command(for: shortcut) != nil
-      case .prompt:
-        return !shortcut.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      if held.contains(.shift), !chord.shift, !shortcut.closeAfterTurn.followsShift {
+        return false
       }
+      if held.contains(.option), !chord.option, shortcut.agent == nil { return false }
+      return isAvailable(shortcut)
     }
   }
 
-  private func insert(_ shortcut: ComposerShortcut, shiftHeld: Bool? = nil) {
+  private func insert(
+    _ shortcut: ComposerShortcut, shiftHeld: Bool? = nil, optionHeld: Bool? = nil
+  ) {
     // A chord on the toolbar button is app-wide. A window that is not key ignores it, so
     // Settings or another project does not run this session's shortcut.
     guard shortcutMonitor.window == nil || shortcutMonitor.window?.isKeyWindow == true else {
@@ -457,6 +514,12 @@ struct ComposerView: View {
     guard canInsertShortcut else { return }
     let closes = shortcut.closeAfterTurn.closes(
       whenShiftHeld: shiftHeld ?? NSEvent.modifierFlags.contains(.shift))
+    let route = route(
+      for: shortcut, optionHeld: optionHeld ?? NSEvent.modifierFlags.contains(.option))
+    if route != .here, let shortcutAgents, let agent = shortcut.agent {
+      shortcutAgents.run(run(shortcut, with: agent, closes: closes), route)
+      return
+    }
     let prompt: String
     switch shortcut.kind {
     case .skill:
@@ -482,6 +545,29 @@ struct ComposerView: View {
     send(prompt, currentContext)
     text = ""
     isFocused = true
+  }
+
+  /// `shortcut` as another agent's tab takes it: its skill as that agent lists it.
+  private func run(_ shortcut: ComposerShortcut, with agent: AgentKind, closes: Bool)
+    -> ShortcutRun
+  {
+    switch shortcut.kind {
+    case .skill:
+      let name = shortcut.skillName
+      let command = boundCommand(for: shortcut) ?? command(for: shortcut)
+      let waits = !shortcut.autoSend
+      let text = waits ? "/\(name) " : "/\(name)"
+      let prefill =
+        waits && command?.takesArguments == true
+        ? SkillPrefill(text: text, hint: command?.argumentHint ?? "") : nil
+      return ShortcutRun(
+        agent: agent, text: text, prefill: prefill, sends: shortcut.autoSend, closes: closes,
+        title: shortcut.displayTitle)
+    case .prompt:
+      return ShortcutRun(
+        agent: agent, text: shortcut.prompt, prefill: nil, sends: shortcut.autoSend,
+        closes: closes, title: shortcut.displayTitle)
+    }
   }
 
   @ViewBuilder private var button: some View {

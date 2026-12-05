@@ -103,6 +103,8 @@ final class ProjectSession: Identifiable {
   var armedAutoClose = false
   /// Closes this tab once its running turn ends cleanly.
   var closesAfterTurn = false
+  /// A shortcut forked to this tab, run once the turn reading the handover ends.
+  var followUp: ShortcutRun?
   /// Its last turn ended with tasks still running in the background: the session is done
   /// only once they are.
   var turnEndAwaitsTasks = false
@@ -991,7 +993,7 @@ final class Project {
   }
 
   /// Whether `item` has not started a conversation or process yet.
-  private func isUnstarted(_ item: ProjectSession) -> Bool {
+  func isUnstarted(_ item: ProjectSession) -> Bool {
     !item.session.isStarted
   }
 
@@ -1093,7 +1095,7 @@ final class Project {
     return moved
   }
 
-  @discardableResult private func replaceTab(
+  @discardableResult func replaceTab(
     _ item: ProjectSession, with agent: AgentKind, handover: TranscriptHandover?,
     earlier: [EarlierPart] = [], title: String? = nil
   ) -> Bool {
@@ -1180,7 +1182,7 @@ final class Project {
     }
   }
 
-  private static func compatibleMode(from session: AgentSession, to agent: AgentKind)
+  static func compatibleMode(from session: AgentSession, to agent: AgentKind)
     -> PermissionMode?
   {
     guard let mode = session.modePick else { return nil }
@@ -1264,10 +1266,27 @@ final class Project {
     guard session.features.slashCommands else { return [] }
     // A runner session's are what its own process listed: none before it has.
     if session.isOnRunner { return session.reportedCommands ?? [] }
-    switch session.agent {
+    return slashCommands(of: session.agent, in: session.folder)
+  }
+
+  /// What `agent`'s `/` menu offers in `folder`, before any session of it runs there: a
+  /// shortcut bound to another agent than the shown session's looks its skill up here.
+  func slashCommands(of agent: AgentKind, in folder: URL) -> [SkillEntry] {
+    guard agent.features.slashCommands else { return [] }
+    switch agent {
     case .claude: return capabilities.lists.commands ?? capabilities.lists.skills ?? []
-    case .codex: return codexSkills(for: session).skills ?? []
-    case .agy, .grok: return agySkills(for: session, agent: session.agent).skills ?? []
+    case .codex: return CodexSkillStore.shared.skills(for: folder).skills ?? []
+    case .agy, .grok: return AgySkillStore.shared.skills(for: folder, agent: agent).skills ?? []
+    }
+  }
+
+  /// Reads `agent`'s list for `folder`, once.
+  func loadSlashCommands(of agent: AgentKind, in folder: URL) {
+    guard runner == nil, agent.features.slashCommands else { return }
+    switch agent {
+    case .claude: capabilities.loadIfNeeded()
+    case .codex: CodexSkillStore.shared.skills(for: folder).loadIfNeeded()
+    case .agy, .grok: AgySkillStore.shared.skills(for: folder, agent: agent).loadIfNeeded()
     }
   }
 
@@ -3322,6 +3341,8 @@ final class Project {
     if !item.session.status.startedSessions.isEmpty { linkStarted(by: item) }
     // A reviewer whose review went back by itself is closed: nothing more to say of it.
     if item.reviewOf != nil, reviewerTurnEnded(item) { return Attention.shared.refresh() }
+    // A forked shortcut's handover was read: the shortcut's own turn starts.
+    if followUpTurnEnded(item) { return Attention.shared.refresh() }
     if !item.session.status.backgroundWork.isEmpty {
       item.turnEndAwaitsTasks = true
       guard item.urgency != nil else { return Attention.shared.refresh() }
