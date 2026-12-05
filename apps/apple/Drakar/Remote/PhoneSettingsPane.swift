@@ -1,4 +1,5 @@
 import DrakarRemote
+import SupportKit
 import SwiftUI
 
 /// Settings › iPhone (spec §2, §8): pair a phone with a QR code, see which are paired and
@@ -7,6 +8,11 @@ import SwiftUI
 struct PhoneSettingsPane: View {
   @State private var relayDraft = ""
   @State private var confirmingForget = false
+  @AppStorage(NotifySettings.modeKey, store: SupportDefaults.store)
+  private var notifyMode = NotifySettings.Mode.away
+  @AppStorage(NotifySettings.delayKey, store: SupportDefaults.store) private var notifyDelay = 2
+  @AppStorage(NotifySettings.offersKey, store: SupportDefaults.store) private var notifyOffers =
+    false
   private var link: RemoteLink { .shared }
 
   var body: some View {
@@ -44,6 +50,11 @@ struct PhoneSettingsPane: View {
               )
               .font(.caption)
               .foregroundStyle(.secondary)
+              if let push = Self.pushSentence(link.pushes[device.id]) {
+                Text(push)
+                  .font(.caption)
+                  .foregroundStyle(.secondary)
+              }
             }
             Spacer()
             Button("Revoke", role: .destructive) { link.revoke(device.id) }
@@ -67,6 +78,8 @@ struct PhoneSettingsPane: View {
           )
         }
       }
+
+      if !link.devices.isEmpty { notifySection }
 
       Section {
         LabeledContent("Relay") {
@@ -92,6 +105,58 @@ struct PhoneSettingsPane: View {
       Button("Forget All", role: .destructive) { link.forgetAll() }
     } message: {
       Text("Each phone will have to be paired again.")
+    }
+  }
+
+  /// When the phones are told that a session wants the person (phase 3 plan, Decisions).
+  private var notifySection: some View {
+    Section {
+      Picker("Notify", selection: $notifyMode) {
+        Text("When I'm away from this Mac").tag(NotifySettings.Mode.away)
+        Text("Always").tag(NotifySettings.Mode.always)
+        Text("Never").tag(NotifySettings.Mode.never)
+      }
+      if notifyMode == .away {
+        Stepper(value: $notifyDelay, in: NotifySettings.delayRange) {
+          Text(Self.delaySentence(minutes: notifyDelay))
+        }
+      }
+      Toggle("When a session offers something", isOn: $notifyOffers)
+        .disabled(notifyMode == .never)
+    } header: {
+      Text("Notifications")
+    } footer: {
+      Text(Self.notifyFooter)
+    }
+  }
+
+  nonisolated static let notifyFooter = String(
+    localized:
+      "Your phone is told when a session asks permission, asks a question, has a plan to review or an MCP server's form to fill in, ends its turn asking you something, or ends a turn you sent from the phone. The text is encrypted for the phone alone. A relay other than Drakar's sends no notifications."
+  )
+
+  nonisolated static func delaySentence(minutes: Int) -> String {
+    minutes == 1
+      ? String(localized: "Away after 1 minute without input, or when the screen locks")
+      : String(localized: "Away after \(minutes) minutes without input, or when the screen locks")
+  }
+
+  /// How a phone's last notification went, for its row; nil before any.
+  static func pushSentence(_ push: RemoteLink.LastPush?, now: Date = Date()) -> String? {
+    guard let push else { return nil }
+    switch push.status {
+    case .sent:
+      let when =
+        Calendar.current.isDate(push.date, inSameDayAs: now)
+        ? push.date.formatted(date: .omitted, time: .shortened)
+        : push.date.formatted(date: .abbreviated, time: .shortened)
+      return String(localized: "Last notification at \(when).")
+    case .noToken: return String(localized: "Notifications are off on this phone.")
+    case .limited: return String(localized: "Too many notifications today; more tomorrow.")
+    case .refused: return String(localized: "The last notification didn't go through.")
+    case .unavailable:
+      return String(localized: "Drakar's relay sends notifications; this one doesn't.")
+    case .unknown: return nil
     }
   }
 

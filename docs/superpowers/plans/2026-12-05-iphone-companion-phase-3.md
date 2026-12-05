@@ -229,13 +229,13 @@ and `RemoteLinkTests`.
 
 File: `Drakar/Remote/PhoneSettingsPane.swift`.
 
-- [ ] A Notify section: the mode picker, the delay stepper (shown in the away mode), the
+- [x] A Notify section: the mode picker, the delay stepper (shown in the away mode), the
       offers toggle. The footer says what always notifies and that a relay other than
       Drakar's sends none.
-- [ ] Each device's row: its last push status in a sentence ("Notifications are off on this
+- [x] Each device's row: its last push status in a sentence ("Notifications are off on this
       phone." for `noToken`, "Last notification at 14:02.", "Drakar's relay sends
       notifications; this one doesn't." for `unavailable`).
-- [ ] A new hosted test for the pane's Notify section and the device row's sentence.
+- [x] A new hosted test for the pane's Notify section and the device row's sentence.
       `SettingsPaneTests` only lists the panes and has nothing for `PhoneSettingsPane`'s
       contents to extend.
 
