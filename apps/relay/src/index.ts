@@ -1,11 +1,12 @@
 // drakar-relay: the front door. It checks the path's shape and hands the upgrade to the Mac's
 // Durable Object, which checks the token: the object holds the hashes. Spec §3.
+import type { APNsEnv } from "./apns";
 import { parseID } from "./frame";
 import { MacRelay } from "./relay";
 
 export { MacRelay };
 
-export interface Env {
+export interface Env extends APNsEnv {
   RELAY: DurableObjectNamespace<MacRelay>;
 }
 

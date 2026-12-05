@@ -2,8 +2,9 @@
 // Durable Object. What it must never do: let in a wrong token, deliver to the wrong peer,
 // queue a frame, or keep a revoked phone. Spec §3; plan Task 6.
 import { env, runInDurableObject } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
+import { type Fetcher, resetProviderToken } from "../src/apns";
 import {
   control,
   decodeFrame,
@@ -15,7 +16,7 @@ import {
   toBase64URL,
 } from "../src/frame";
 import worker from "../src/index";
-import { CLOSE_REVOKED, MAX_DEVICES } from "../src/relay";
+import { CLOSE_REVOKED, MacRelay, MAX_DEVICES, MAX_PUSHES_A_DAY } from "../src/relay";
 
 const randomID = (): Uint8Array => crypto.getRandomValues(new Uint8Array(16));
 const randomToken = (): string => toBase64URL(crypto.getRandomValues(new Uint8Array(32)));
@@ -60,7 +61,9 @@ const peer = (response: Response): Peer => {
       void data.arrayBuffer().then((buffer) => frames.push(new Uint8Array(buffer)));
     else frames.push(new Uint8Array(data));
   });
-  ws.addEventListener("close", (event) => (state.closed = { code: event.code }));
+  ws.addEventListener("close", (event) => {
+    state.closed = { code: event.code };
+  });
   return state;
 };
 
@@ -324,11 +327,139 @@ describe("routing", () => {
     await settle();
     expect(phone.frames).toHaveLength(0);
   });
+});
 
-  it("answers a notification it cannot send yet", async () => {
-    const { mac, deviceBytes } = await pairedMac();
-    mac.ws.send(encodeFrame({ kind: Kind.notify, peer: deviceBytes, body: new Uint8Array([1]) }));
-    expect(controlBody(await mac.next()).type).toBe("limited");
+// Notifications: the Mac's alerts and a stand-in for Apple.
+const sealed = "c2VhbGVkLWJ5LXRoZS1tYWM";
+const collapse = "Y29sbGFwc2UtaWQ";
+const notify = (body: unknown) =>
+  new TextEncoder().encode(typeof body === "string" ? body : JSON.stringify(body));
+
+/** APNs answering `status` (and a reason) to every request, the requests kept. */
+const apple = (status = 200, reason?: string) => {
+  const sent: Array<{ url: string; init: RequestInit }> = [];
+  const fetcher: Fetcher = async (url, init) => {
+    sent.push({ url, init });
+    return new Response(reason ? JSON.stringify({ reason }) : null, { status });
+  };
+  MacRelay.apnsFetch = fetcher;
+  return sent;
+};
+
+/** A paired phone that registered `token` for notifications. */
+const registered = async (token = "cd".repeat(32), environment = "production") => {
+  const paired = await pairedMac();
+  paired.phone.ws.send(control(MAC, { type: "register", apnsToken: token, environment }));
+  await settle();
+  return paired;
+};
+
+const tokenOf = async (macID: string, device: string) =>
+  runInDurableObject(
+    env.RELAY.get(env.RELAY.idFromName(macID)),
+    (_, state) =>
+      state.storage.sql.exec(`SELECT apns_token FROM device WHERE id = ?`, device).one().apns_token,
+  );
+
+describe("notifications", () => {
+  afterEach(() => {
+    MacRelay.apnsFetch = undefined;
+    resetProviderToken();
+  });
+
+  it("hands the sealed alert to APNs for the phone's token, and tells the Mac", async () => {
+    const sent = apple();
+    const { mac, device, deviceBytes, phone } = await registered();
+    mac.ws.send(
+      encodeFrame({ kind: Kind.notify, peer: deviceBytes, body: notify({ collapse, sealed }) }),
+    );
+    expect(controlBody(await mac.next())).toEqual({ type: "push", peer: device, status: "sent" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe(`https://api.push.apple.com/3/device/${"cd".repeat(32)}`);
+    expect((sent[0]!.init.headers as Record<string, string>)["apns-collapse-id"]).toBe(collapse);
+    expect(JSON.parse(sent[0]!.init.body as string).d).toBe(sealed);
+    // The phone's socket carries nothing of it: the notification goes through Apple.
+    await settle();
+    expect(phone.frames).toHaveLength(0);
+  });
+
+  it("says noToken for a phone that never registered, without asking Apple", async () => {
+    const sent = apple();
+    const { mac, device, deviceBytes } = await pairedMac();
+    mac.ws.send(
+      encodeFrame({ kind: Kind.notify, peer: deviceBytes, body: notify({ collapse, sealed }) }),
+    );
+    expect(controlBody(await mac.next())).toEqual({
+      type: "push",
+      peer: device,
+      status: "noToken",
+    });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("forgets a token Apple says is gone", async () => {
+    apple(410, "Unregistered");
+    const { macID, mac, device, deviceBytes } = await registered();
+    mac.ws.send(
+      encodeFrame({ kind: Kind.notify, peer: deviceBytes, body: notify({ collapse, sealed }) }),
+    );
+    expect(controlBody(await mac.next()).status).toBe("noToken");
+    expect(await tokenOf(macID, device)).toBeNull();
+  });
+
+  it("takes a notification from the Mac only, and well formed", async () => {
+    const sent = apple();
+    const { mac, phone, deviceBytes } = await registered();
+    phone.ws.send(
+      encodeFrame({ kind: Kind.notify, peer: MAC, body: notify({ collapse, sealed }) }),
+    );
+    expect(controlBody(await phone.next())).toEqual({ type: "limited", reason: "not handled" });
+    for (const body of ["{", { collapse: "has space", sealed }, { collapse, sealed: 4 }]) {
+      mac.ws.send(encodeFrame({ kind: Kind.notify, peer: deviceBytes, body: notify(body) }));
+      expect(controlBody(await mac.next())).toEqual({ type: "limited", reason: "malformed" });
+    }
+    expect(sent).toHaveLength(0);
+  });
+
+  it("stops at the day's cap", async () => {
+    const sent = apple();
+    const { macID, mac, deviceBytes } = await registered();
+    await runInDurableObject(env.RELAY.get(env.RELAY.idFromName(macID)), (_, state) => {
+      state.storage.sql.exec(
+        `INSERT INTO push_day (day, count) VALUES (?, ?)`,
+        new Date().toISOString().slice(0, 10),
+        MAX_PUSHES_A_DAY,
+      );
+    });
+    mac.ws.send(
+      encodeFrame({ kind: Kind.notify, peer: deviceBytes, body: notify({ collapse, sealed }) }),
+    );
+    expect(controlBody(await mac.next()).status).toBe("limited");
+    expect(sent).toHaveLength(0);
+  });
+
+  it("ignores a register from a phone the Mac has not confirmed", async () => {
+    const { macID, mac } = await pairedMac();
+    const claim = crypto.getRandomValues(new Uint8Array(32));
+    mac.ws.send(
+      control(MAC, {
+        type: "expect",
+        claimHash: await sha256Bytes(claim),
+        expires: Date.now() + 60_000,
+      }),
+    );
+    await settle();
+    const device = toBase64URL(randomID());
+    const pending = peer(
+      await connect(`/v1/claim/${macID}/${device}`, toBase64URL(claim), {
+        "x-drakar-device-token": randomToken(),
+      }),
+    );
+    pending.ws.send(
+      control(MAC, { type: "register", apnsToken: "ef".repeat(32), environment: "development" }),
+    );
+    await settle();
+    expect(await tokenOf(macID, device)).toBeNull();
   });
 });
 

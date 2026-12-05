@@ -11,5 +11,9 @@
   "workers_dev": false,
   "durable_objects": { "bindings": [{ "name": "RELAY", "class_name": "MacRelay" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MacRelay"] }],
+  // APNs: the team and the app the notifications are for. The key itself, APNS_KEY (the .p8's
+  // PEM) and APNS_KEY_ID, are secrets set with `wrangler secret put`; without them the relay
+  // answers every notification `unavailable`, as a self-hosted one does.
+  "vars": { "APNS_TEAM_ID": "75QE9PRT3V", "APNS_TOPIC": "io.mgcrea.Drakar.mobile" },
   "observability": { "enabled": true }
 }

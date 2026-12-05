@@ -149,28 +149,28 @@ Files: new `apps/relay/src/apns.ts`; `src/relay.ts`, `src/index.ts` (`Env`), `wr
 (`vars`: `APNS_TEAM_ID`, `APNS_TOPIC`), `worker-configuration.d.ts` (`wrangler types`),
 `vitest.config.ts` (test bindings), `test/relay.test.ts`, new `test/apns.test.ts`.
 
-- [ ] `providerToken(env, now)`: ES256 JWT (`{alg, kid}`, `{iss: team, iat}`) signed with
+- [x] `providerToken(env, now)`: ES256 JWT (`{alg, kid}`, `{iss: team, iat}`) signed with
       WebCrypto from the PEM's PKCS#8, as the spike did; cached at module scope for 50 minutes
       and dropped after an `ExpiredProviderToken`.
-- [ ] `sendAlert(env, {token, environment, collapse, sealed}, fetcher = fetch)`: `POST
+- [x] `sendAlert(env, {token, environment, collapse, sealed}, fetcher = fetch)`: `POST
       https://api.push.apple.com` or `api.sandbox.push.apple.com` `/3/device/<token>`,
       headers `apns-topic: io.mgcrea.Drakar.mobile`, `apns-push-type: alert`,
       `apns-priority: 10`, `apns-expiration: now + 3600`, `apns-collapse-id`; body
       `{"aps": {"alert": {"title": "Drakar", "body": "A session needs you."}, "sound":
       "default", "mutable-content": 1}, "d": sealed}`. Retries once after a 403
       `ExpiredProviderToken`.
-- [ ] `MacRelay`: `notify` from the Mac only, to a confirmed device; replaces the "later
+- [x] `MacRelay`: `notify` from the Mac only, to a confirmed device; replaces the "later
       version" refusal. No token → `noToken`. 400 `BadDeviceToken`, 400
       `DeviceTokenNotForTopic` and 410 clear the stored token, then `noToken`. Over 2,000 a day
       per Mac (a `push_day (day, count)` table) → `limited`. 429 or another error →
       `refused`. No `APNS_KEY` → `unavailable`. Each answers the Mac
       `control {type: "push", peer, status}`.
-- [ ] `register` from a confirmed device only.
-- [ ] Logs: `push <status code>` and nothing else from the push.
-- [ ] Tests (`fetch` stubbed, a test P-256 key bound through `vitest.config.ts`): the request's
+- [x] `register` from a confirmed device only.
+- [x] Logs: `push <status code>` and nothing else from the push.
+- [x] Tests (`MacRelay.apnsFetch` stands in for APNs; `vitest.config.ts` makes a throwaway P-256 key per run in Node and binds it): the request's
       host per environment, headers and body, with nothing but the placeholder in clear; the
       JWT verifies with the test public key and is reused, then remade after 50 minutes
-      (`vi.setSystemTime`); 410 clears the token; a phone's `notify` is refused; an
+      (`now` passed in); 410 clears the token; a phone's `notify` is refused; an
       unconfirmed device's `register` is ignored; the day's cap; `unavailable` without the
       key; storage keeps the token, never a payload.
 

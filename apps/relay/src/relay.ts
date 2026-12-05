@@ -4,6 +4,7 @@
 // so an idle Mac connected all day costs no duration.
 import { DurableObject } from "cloudflare:workers";
 
+import { type APNsEnv, type Fetcher, type PushStatus, sendAlert } from "./apns";
 import {
   control,
   decodeFrame,
@@ -28,15 +29,20 @@ export const BURST = 200;
 /** WebSocket close codes the apps read. */
 export const CLOSE_REVOKED = 4001;
 export const CLOSE_REPLACED = 4002;
+/** Notifications one Mac may send a day, across its phones (spec §3). */
+export const MAX_PUSHES_A_DAY = 2000;
 
 type Attachment = { role: "mac" } | { role: "device"; id: string };
 
-export class MacRelay extends DurableObject {
+export class MacRelay extends DurableObject<APNsEnv> {
+  /** How the objects reach APNs: `fetch`, or the tests' stand-in. */
+  static apnsFetch: Fetcher | undefined;
+
   private tokens = BURST;
   private refilled = Date.now();
 
-  constructor(ctx: DurableObjectState, env: unknown) {
-    super(ctx, env as never);
+  constructor(ctx: DurableObjectState, env: APNsEnv) {
+    super(ctx, env);
     ctx.storage.sql.exec(
       `CREATE TABLE IF NOT EXISTS mac (token_hash TEXT NOT NULL, last_seen INTEGER)`,
     );
@@ -46,6 +52,10 @@ export class MacRelay extends DurableObject {
     );
     ctx.storage.sql.exec(
       `CREATE TABLE IF NOT EXISTS claim (hash TEXT NOT NULL, expires INTEGER NOT NULL)`,
+    );
+    // How many notifications went to APNs on each UTC day, for the daily cap.
+    ctx.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS push_day (day TEXT PRIMARY KEY, count INTEGER NOT NULL)`,
     );
     // A phone that claimed is pending (0) until the Mac confirms it (1): only confirmed phones
     // count toward MAX_DEVICES, and pending ones go with the next pairing. Rows from before
@@ -174,10 +184,7 @@ export class MacRelay extends DurableObject {
     }
     this.touch(from);
     if (frame.kind === Kind.control) return this.handleControl(ws, from, frame.body);
-    if (frame.kind === Kind.notify) {
-      ws.send(control(MAC, { type: "limited", reason: "notifications arrive in a later version" }));
-      return;
-    }
+    if (frame.kind === Kind.notify) return this.notify(ws, from, frame.peer, frame.body);
     if (from.role === "mac") {
       if (isMac(frame.peer)) return;
       const to = toBase64URL(frame.peer);
@@ -235,7 +242,7 @@ export class MacRelay extends DurableObject {
       const environment = value.environment === "production" ? "production" : "development";
       if (!token) return;
       this.ctx.storage.sql.exec(
-        `UPDATE device SET apns_token = ?, apns_environment = ? WHERE id = ?`,
+        `UPDATE device SET apns_token = ?, apns_environment = ? WHERE id = ? AND confirmed = 1`,
         token,
         environment,
         from.id,
@@ -243,6 +250,77 @@ export class MacRelay extends DurableObject {
     } else {
       ws.send(control(MAC, { type: "limited", reason: "not handled" }));
     }
+  }
+
+  /**
+   * A notification from the Mac for one of its phones: a sealed alert and a collapse id the
+   * relay cannot read, handed to APNs with a placeholder. The Mac hears how it went.
+   */
+  private async notify(
+    ws: WebSocket,
+    from: Attachment,
+    peer: Uint8Array,
+    body: Uint8Array,
+  ): Promise<void> {
+    if (from.role !== "mac" || isMac(peer)) {
+      ws.send(control(MAC, { type: "limited", reason: "not handled" }));
+      return;
+    }
+    let request: { collapse?: unknown; sealed?: unknown };
+    try {
+      request = JSON.parse(new TextDecoder().decode(body));
+    } catch {
+      request = {};
+    }
+    const { collapse, sealed } = request;
+    if (
+      typeof collapse !== "string" ||
+      !/^[A-Za-z0-9_-]{1,64}$/.test(collapse) ||
+      typeof sealed !== "string" ||
+      !/^[A-Za-z0-9_-]{1,4000}$/.test(sealed)
+    ) {
+      ws.send(control(MAC, { type: "limited", reason: "malformed" }));
+      return;
+    }
+    const device = toBase64URL(peer);
+    const tell = (status: PushStatus) =>
+      ws.send(control(peer, { type: "push", peer: device, status }));
+    const row = this.ctx.storage.sql
+      .exec(
+        `SELECT apns_token, apns_environment FROM device WHERE id = ? AND confirmed = 1`,
+        device,
+      )
+      .toArray()[0];
+    const token = row?.apns_token as string | null | undefined;
+    if (!token) return tell("noToken");
+    const day = new Date().toISOString().slice(0, 10);
+    this.ctx.storage.sql.exec(`DELETE FROM push_day WHERE day <> ?`, day);
+    const sent =
+      (this.ctx.storage.sql.exec(`SELECT count FROM push_day WHERE day = ?`, day).toArray()[0]
+        ?.count as number | undefined) ?? 0;
+    if (sent >= MAX_PUSHES_A_DAY) return tell("limited");
+    const outcome = await sendAlert(
+      this.env,
+      {
+        token,
+        environment: row?.apns_environment === "production" ? "production" : "development",
+        collapse,
+        sealed,
+      },
+      MacRelay.apnsFetch,
+    );
+    if (outcome.status !== "unavailable") {
+      this.ctx.storage.sql.exec(
+        `INSERT INTO push_day (day, count) VALUES (?, 1)
+          ON CONFLICT(day) DO UPDATE SET count = count + 1`,
+        day,
+      );
+    }
+    if (outcome.clearToken) {
+      this.ctx.storage.sql.exec(`UPDATE device SET apns_token = NULL WHERE id = ?`, device);
+    }
+    console.log(`push ${outcome.code}`);
+    tell(outcome.status);
   }
 
   override async webSocketClose(ws: WebSocket, code: number): Promise<void> {
