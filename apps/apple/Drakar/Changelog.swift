@@ -213,7 +213,53 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_13_2, v1_13_1, v1_13_0, v1_12_0, v1_11_0]
+  static let releases: [Release] = [v1_14_0, v1_13_2, v1_13_1, v1_13_0, v1_12_0]
+
+  // swift-format-ignore
+  private static let v1_14_0: Release = Release(
+    version: "1.14.0",
+    date: "2026-12-05",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "A started tab says who started it.",
+            body: [
+              "A reviewer, and a session started through `drakar_start_session`, show a mark on their tab, “Review of …” or “Started by …” in its tooltip, and Show Parent Session in its menu. The link survives closing and reopening the tab, and moving either session to another provider.",
+            ]),
+        ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 1,
+            headline: "A session an agent starts opens beside it.",
+            body: [
+              "It opens as a tab in the starting session's window, running in the folder the agent asked for, instead of in a window of its own behind the others. When Drakar cannot tell which session asked, the folder's own window takes it as before.",
+            ]),
+          Entry(
+            ordinal: 2,
+            headline: "Home's project rows no longer show a context gauge.",
+            body: [
+              "It redrew every row each time any agent wrote a line.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 3,
+            headline: "Drakar no longer holds a core at 100% with many sessions running.",
+            body: [
+              "Next Session Needing You, in the toolbar and on ⌘J, re-read every project's sessions on each line any agent wrote, in every window. It now checks once per burst of changes. Home counts its sessions once per change, not on every redraw, the Dock badge waits for the end of a burst of writes, and the banner of a session running elsewhere watches only its own transcript.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_13_2: Release = Release(
@@ -341,59 +387,6 @@ nonisolated enum Changelog {
             headline: "MCP cards identify the tool.",
             body: [
               "Calls from Antigravity, Grok Build and Codex show the tool name, server and first argument. Drakar reads through Bastion's wrapper to show the underlying tool.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  private static let v1_11_0: Release = Release(
-    version: "1.11.0",
-    date: "2026-12-02",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Continue When It Resets.",
-            body: [
-              "A usage limit appears in the transcript with a countdown when Claude Code supplies a reset time. Choose Continue When It Resets to send the composer's message a minute after the reset, or send “continue” if the composer is empty. You can cancel and get your draft back.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Switch Claude accounts across projects.",
-            body: [
-              "The toolbar account picker can switch every project at once and offers to move eligible open Claude sessions to the selected account.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "Sort Project Tabs by Name.",
-            body: [
-              "The Window menu sorts the current window's project tabs in Finder order, with Home tabs last.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 3,
-            headline: "Large media files open in their own apps.",
-            body: [
-              "File links to videos and other binary files over 8 MB open in the associated app.",
-            ]),
-          Entry(
-            ordinal: 4,
-            headline: "File links name a disconnected drive or share.",
-            body: [
-              "If the file's volume is disconnected, Drakar tells you which volume to reconnect.",
-            ]),
-          Entry(
-            ordinal: 5,
-            headline: "Timeline hover labels keep the timestamp visible.",
-            body: [
-              "The timestamp stays inside the label when a prompt wraps onto two lines.",
             ]),
         ]),
     ])

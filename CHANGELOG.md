@@ -4,9 +4,26 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.13.2` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.14.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
+
+## [1.14.0] - 2026-12-05
+
+**See which session started which.** A session another session starts, a reviewer or one started through Drakar's MCP tools, opens as a tab beside the session that started it and is marked as such. Drakar also stays light with many agents writing at once.
+
+### Added
+
+- **A started tab says who started it.** A reviewer, and a session started through `drakar_start_session`, show a mark on their tab, “Review of …” or “Started by …” in its tooltip, and Show Parent Session in its menu. The link survives closing and reopening the tab, and moving either session to another provider.
+
+### Changed
+
+- **A session an agent starts opens beside it.** It opens as a tab in the starting session's window, running in the folder the agent asked for, instead of in a window of its own behind the others. When Drakar cannot tell which session asked, the folder's own window takes it as before.
+- **Home's project rows no longer show a context gauge.** It redrew every row each time any agent wrote a line.
+
+### Fixed
+
+- **Drakar no longer holds a core at 100% with many sessions running.** Next Session Needing You, in the toolbar and on ⌘J, re-read every project's sessions on each line any agent wrote, in every window. It now checks once per burst of changes. Home counts its sessions once per change, not on every redraw, the Dock badge waits for the end of a burst of writes, and the banner of a session running elsewhere watches only its own transcript.
 
 ## [1.13.2] - 2026-12-04
 
