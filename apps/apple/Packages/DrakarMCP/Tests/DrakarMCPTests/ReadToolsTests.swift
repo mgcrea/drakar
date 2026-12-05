@@ -122,6 +122,25 @@ struct ReadToolsTests {
     #expect(result.text.contains("working, waiting, idle"))
   }
 
+  @Test("A session outside its project says where; the folder filter matches either")
+  func cwdIsListedAndFiltered() async throws {
+    source.sessions = [
+      Self.row("aaaaaaaa-1"),
+      SessionRow(
+        id: "bbbbbbbb-1", agent: .grok, folder: "/Users/me/app", cwd: "/Users/me", state: .idle,
+        place: .window),
+    ]
+    var result = await call("drakar_list_sessions", ["folder": "/Users/me/"])
+    var rows = try #require(result.structuredContent?["sessions"]?.arrayValue)
+    #expect(rows.map { $0["id"] } == ["bbbbbbbb-1"])
+    #expect(rows[0]["cwd"] == "/Users/me")
+
+    result = await call("drakar_list_sessions", ["folder": "/Users/me/app"])
+    rows = try #require(result.structuredContent?["sessions"]?.arrayValue)
+    #expect(rows.map { $0["id"] } == ["aaaaaaaa-1", "bbbbbbbb-1"])
+    #expect(rows[0]["cwd"] == nil)
+  }
+
   @Test("A row carries every field, context left out when unknown")
   func rowFields() {
     let row = SessionRow(

@@ -78,7 +78,9 @@ public enum Tools {
           "List the sessions Drakar knows of that are live: in a project window, held in the "
           + "background by this Mac's or the runner's session host, or running elsewhere (a "
           + "terminal's or VS Code's) and followed by Drakar. Each: id, title, agent (claude, "
-          + "codex, agy, grok), folder, runner (null for this Mac), state (working, waiting, idle, "
+          + "codex, agy, grok), folder (its project's), cwd (where it runs, only when not "
+          + "folder: a worktree, or a folder it was started in beside a session of another "
+          + "project), runner (null for this Mac), state (working, waiting, idle, "
           + "reconnecting, unreachable, ended), waitingFor (what it waits on, as Drakar shows "
           + "it), model, context (tokens used and limit), lastActivity, where (window, "
           + "background, elsewhere), followedOnly (Drakar only follows it: another app or "
@@ -91,7 +93,7 @@ public enum Tools {
           "folder": [
             "type": "string",
             "description":
-              "Only sessions in this folder: an absolute path, the runner's own for a runner session.",
+              "Only sessions in this folder, as their folder or cwd: an absolute path, the runner's own for a runner session.",
           ],
           "runner": [
             "type": "string",
@@ -130,7 +132,7 @@ public enum Tools {
       var endedKept = 0
       let rows = fetched.filter { row in
         guard
-          folder.map({ folderKey(row.folder) == $0 }) ?? true,
+          folder.map({ folderKey(row.folder) == $0 || row.cwd.map(folderKey) == $0 }) ?? true,
           runner.map({ matches(row.runner, runner: $0) }) ?? true,
           state.map({ row.state == $0 }) ?? true
         else { return false }

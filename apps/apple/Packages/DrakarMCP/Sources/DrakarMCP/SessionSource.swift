@@ -26,7 +26,11 @@ public struct SessionRow: Sendable, Equatable {
   public var id: String
   public var title: String?
   public var agent: Agent
+  /// The project it belongs to: its window's folder.
   public var folder: String
+  /// Where it runs when that is not `folder`: a worktree, or the folder an agent started it
+  /// in from a session of another project. Nil when it runs in `folder`.
+  public var cwd: String?
   /// The runner's display name; nil for this Mac.
   public var runner: String?
   public var state: SessionState
@@ -52,8 +56,8 @@ public struct SessionRow: Sendable, Equatable {
   public static let lastLineLimit = 140
 
   public init(
-    id: String, title: String? = nil, agent: Agent, folder: String, runner: String? = nil,
-    state: SessionState, waitingFor: String? = nil, model: String? = nil,
+    id: String, title: String? = nil, agent: Agent, folder: String, cwd: String? = nil,
+    runner: String? = nil, state: SessionState, waitingFor: String? = nil, model: String? = nil,
     contextUsed: Int? = nil, contextLimit: Int? = nil, lastActivity: Date? = nil,
     place: SessionPlace, followedOnly: Bool = false, readOnly: Bool = false,
     heldBy: String? = nil, costUSD: Double? = nil, lastLine: String? = nil
@@ -62,6 +66,7 @@ public struct SessionRow: Sendable, Equatable {
     self.title = title
     self.agent = agent
     self.folder = folder
+    self.cwd = cwd
     self.runner = runner
     self.state = state
     self.waitingFor = waitingFor
