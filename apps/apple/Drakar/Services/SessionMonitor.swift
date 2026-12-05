@@ -85,6 +85,9 @@ final class SessionMonitor {
   /// window observes its own folder's list, so that a session writing elsewhere does not
   /// redraw it, nor make it look at every transcript on disk again.
   @ObservationIgnored private var underFolder: [String: FolderSummaries] = [:]
+  /// `summary(ofSession:)` by id, each kept up to date as transcripts are written: a
+  /// session's banner observes its own transcript, not every one on the Mac.
+  @ObservationIgnored private var bySession: [String: SessionEntry] = [:]
   @ObservationIgnored private var folderScan: Task<Void, Never>?
   /// Whether the registries were read once: before that, no id is known to be live.
   @ObservationIgnored private(set) var hasReadRegistries = false
@@ -172,11 +175,20 @@ final class SessionMonitor {
   /// under, each published once for the batch.
   private func apply(_ changes: [(key: String, summary: SessionSummary?)]) {
     var changed: [(key: String, summary: SessionSummary?)] = []
+    var touchedIDs: Set<String> = []
     for (key, summary) in changes where byFile[key] != summary {
+      for id in [byFile[key]?.sessionID, summary?.sessionID].compactMap(\.self) {
+        touchedIDs.insert(id)
+      }
       byFile[key] = summary
       changed.append((key, summary))
     }
     guard !changed.isEmpty else { return }
+    for id in touchedIDs {
+      guard let entry = bySession[id] else { continue }
+      let summary = newest(withID: id)
+      if entry.summary != summary { entry.summary = summary }
+    }
     for entry in underFolder.values {
       let updates = changed.compactMap { key, summary -> (key: String, summary: SessionSummary?)? in
         let isUnder = summary.map { belongs($0, to: entry) } ?? false
@@ -202,6 +214,20 @@ final class SessionMonitor {
 
   /// The summary of `file`, when it is among those read.
   func summary(forFile file: URL) -> SessionSummary? { byFile[key(file)] }
+
+  /// The newest transcript's summary with the session id `id`, as `all.first` finds it,
+  /// without sorting every transcript on the Mac or redrawing the view that asks when
+  /// another session writes.
+  func summary(ofSession id: String) -> SessionSummary? {
+    if let kept = bySession[id] { return kept.summary }
+    let entry = SessionEntry(summary: newest(withID: id))
+    bySession[id] = entry
+    return entry.summary
+  }
+
+  private func newest(withID id: String) -> SessionSummary? {
+    byFile.values.filter { $0.sessionID == id }.max { $0.modified < $1.modified }
+  }
 
   /// Reads `file`'s summary when the newest 500 did not include it: a project row's gauge
   /// is its newest session's, however old.
@@ -523,6 +549,16 @@ final class SessionMonitor {
       sessions.values.contains { !LiveSession.isAlive($0.pid) }
     }
     if dead { readRegistries() }
+  }
+}
+
+/// One session's newest summary, for `summary(ofSession:)`: observed on its own.
+@Observable
+private final class SessionEntry {
+  var summary: SessionSummary?
+
+  init(summary: SessionSummary?) {
+    self.summary = summary
   }
 }
 

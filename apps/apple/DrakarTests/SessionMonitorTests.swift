@@ -116,6 +116,47 @@ struct SessionMonitorTests {
     monitor.stop()
   }
 
+  /// A session's banner watches its own transcript: another session writing neither
+  /// changes its summary nor tells a view reading it to redraw; its own does, and so does
+  /// its removal.
+  @Test func aSessionsSummaryFollowsItsOwnTranscriptOnly() async throws {
+    let (home, account, projects) = try fixture()
+    defer { try? FileManager.default.removeItem(at: home) }
+    let file = projects.appending(path: "mine.jsonl")
+    try Data(Self.line.utf8).write(to: file)
+    let monitor = SessionMonitor(accounts: [account])
+    await monitor.start()
+    #expect(monitor.summary(ofSession: "mine")?.sessionID == "mine")
+    #expect(monitor.summary(ofSession: "nobody") == nil)
+    let redrawn = Flag()
+    withObservationTracking {
+      _ = monitor.summary(ofSession: "mine")
+    } onChange: {
+      redrawn.set()
+    }
+
+    try Data(Self.line.utf8).write(to: projects.appending(path: "other.jsonl"))
+    for _ in 0..<40 where monitor.summary(ofSession: "other") == nil {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    #expect(monitor.summary(ofSession: "other") != nil)
+    #expect(!redrawn.isSet)
+
+    try Data((Self.line + "\n" + #"{"type":"ai-title","aiTitle":"Again"}"#).utf8).write(to: file)
+    for _ in 0..<40 where monitor.summary(ofSession: "mine")?.title != "Again" {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    #expect(monitor.summary(ofSession: "mine")?.title == "Again")
+    #expect(redrawn.isSet)
+
+    try FileManager.default.removeItem(at: file)
+    for _ in 0..<40 where monitor.summary(ofSession: "mine") != nil {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    #expect(monitor.summary(ofSession: "mine") == nil)
+    monitor.stop()
+  }
+
   private final class Flag: @unchecked Sendable {
     private(set) var isSet = false
     func set() { isSet = true }

@@ -407,7 +407,7 @@ struct SessionView: View {
 
   private var elsewhereSummary: SessionSummary? {
     guard let id = item.sessionID else { return nil }
-    return SessionMonitor.shared.all.first { $0.sessionID == id }
+    return SessionMonitor.shared.summary(ofSession: id)
   }
 
   /// Where the session is open, from the registry, for the banner.

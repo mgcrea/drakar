@@ -221,7 +221,7 @@ final class OpenSessions {
         item.preview = summary
       }
     }
-    Attention.shared.refresh()
+    Attention.shared.refreshSoon()
   }
 
   /// The ids live in other processes now. A session listed here that another process has

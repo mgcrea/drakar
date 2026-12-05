@@ -112,6 +112,21 @@ final class Attention: NSObject, UNUserNotificationCenterDelegate {
     appIsActive && windowIsKey && rowIsSelected
   }
 
+  private var pendingRefresh: Task<Void, Never>?
+
+  /// `refresh` once for a burst: transcripts are written a line at a time, and each read
+  /// of them regroups every window's sessions listed elsewhere. What wants an answer now (a
+  /// permission, a question) calls `refresh` itself.
+  func refreshSoon(after delay: Duration = .milliseconds(250)) {
+    guard pendingRefresh == nil else { return }
+    pendingRefresh = Task { [weak self] in
+      try? await Task.sleep(for: delay)
+      guard let self else { return }
+      pendingRefresh = nil
+      refresh()
+    }
+  }
+
   /// The badge follows, and a notification whose session no longer wants anything goes.
   func refresh() {
     let elsewhere = elsewhere()
@@ -212,7 +227,7 @@ final class Attention: NSObject, UNUserNotificationCenterDelegate {
   /// way: said unless it is in front of the person, where the banner says it.
   func continuedElsewhere(_ item: ProjectSession, in project: Project) {
     guard !inView(item, in: project), let id = item.sessionID,
-      let summary = SessionMonitor.shared.all.first(where: { $0.sessionID == id })
+      let summary = SessionMonitor.shared.summary(ofSession: id)
     else { return }
     let host = SessionMonitor.shared.host(of: summary, excluding: project)
     post(

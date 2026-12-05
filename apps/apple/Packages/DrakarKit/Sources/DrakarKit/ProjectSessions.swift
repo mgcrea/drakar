@@ -22,9 +22,23 @@ public enum ProjectSessions {
     _ summaries: [SessionSummary], folder: String, otherFolders: [String],
     attached: Set<String>, inOtherWindows: Set<String>, checkout: (String) -> String = { $0 }
   ) -> ProjectGroups {
-    let folders = [folder] + otherFolders
+    group(
+      summaries, folder: folder, owners: owners(folder: folder, otherFolders: otherFolders),
+      attached: attached, inOtherWindows: inOtherWindows, checkout: checkout)
+  }
+
+  /// What `group` decides ownership by, for a caller keeping it while the open folders stay
+  /// the same: building it resolves every folder's links on disk.
+  public static func owners(folder: String, otherFolders: [String]) -> ProjectPath.Owners {
+    ProjectPath.Owners([folder] + otherFolders)
+  }
+
+  /// `group(_:folder:otherFolders:…)` with `owners` from `owners(folder:otherFolders:)`.
+  public static func group(
+    _ summaries: [SessionSummary], folder: String, owners: ProjectPath.Owners,
+    attached: Set<String>, inOtherWindows: Set<String>, checkout: (String) -> String = { $0 }
+  ) -> ProjectGroups {
     let own = ProjectPath.normalize(folder)
-    let owners = ProjectPath.Owners(folders)
     var newest: [String: SessionSummary] = [:]
     for summary in summaries where !attached.contains(summary.sessionID) {
       guard let cwd = summary.cwd, owners.owner(of: checkout(cwd)) == own else {

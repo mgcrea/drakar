@@ -798,12 +798,24 @@ final class Project {
       attached: attached,
       inOtherWindows: inOtherWindows)
     if let keptGroups, keptGroups.key == key { return keptGroups.groups }
+    // Kept apart from the groups: every line a session here writes regroups, the open
+    // folders seldom change, and building the owners resolves each one's links on disk.
+    let folders = [folder] + others
+    let owners =
+      if let keptOwners, keptOwners.folders == folders {
+        keptOwners.owners
+      } else {
+        ProjectSessions.owners(folder: folder, otherFolders: others)
+      }
+    keptOwners = (folders, owners)
     let groups = ProjectSessions.group(
-      summaries, folder: folder, otherFolders: others,
+      summaries, folder: folder, owners: owners,
       attached: attached, inOtherWindows: inOtherWindows, checkout: monitor.checkout(of:))
     keptGroups = (key, groups)
     return groups
   }
+
+  @ObservationIgnored private var keptOwners: (folders: [String], owners: ProjectPath.Owners)?
 
   /// What `groups` is made from.
   private struct GroupsKey: Equatable {
