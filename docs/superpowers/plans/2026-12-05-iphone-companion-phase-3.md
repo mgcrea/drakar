@@ -246,7 +246,7 @@ Files: `DrakarMobile/DrakarMobileApp.swift` (`@UIApplicationDelegateAdaptor`), n
 `Views/MobileSettingsView.swift`, `DrakarMobile.entitlements` (`aps-environment:
 development`; Xcode writes `production` on export).
 
-- [ ] At launch when paired, and after pairing, read `notificationSettings()`. If
+- [x] At launch when paired, and after pairing, read `notificationSettings()`. If
       `.notDetermined`, ask for alerts, sounds and badges. If authorized (now or before),
       call `registerForRemoteNotifications` on every launch, since the token can change.
       The token is sent in hex, with the environment from `embedded.mobileprovision`
@@ -254,12 +254,12 @@ development`; Xcode writes `production` on export).
       changes. The relay takes `register` on the device's own socket, so a phone registers
       while its Mac is offline. Waiting for the channel's `.open`, which needs the Mac's
       handshake, would not.
-- [ ] Categories at launch: `permission` (Allow, Deny `.destructive`), `reply`
+- [x] Categories at launch: `permission` (Allow, Deny `.destructive`), `reply`
       (`UNTextInputNotificationAction` "Reply"), `other`. Every action
       `authenticationRequired`, none `foreground`.
-- [ ] Settings: a Notifications section with the system's state, Open Settings when denied,
+- [x] Settings: a Notifications section with the system's state, Open Settings when denied,
       and the footer "What notifies is set on your Mac, in Settings › iPhone."
-- [ ] The demo never asks and never registers.
+- [x] The demo never asks and never registers.
 
 ## Task 6: Phone — the notification extension
 

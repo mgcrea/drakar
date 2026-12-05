@@ -5,6 +5,8 @@ struct MobileSettingsView: View {
   @Environment(AppModel.self) private var model
   @Environment(AppLock.self) private var lock
   @State private var confirmingUnpair = false
+  @Environment(\.scenePhase) private var phase
+  private var notifications: Notifications { .shared }
 
   var body: some View {
     NavigationStack {
@@ -16,6 +18,7 @@ struct MobileSettingsView: View {
             LabeledContent("Relay", value: pairing.relayHost)
           }
         }
+        if !model.isDemo { notificationsSection }
         Section {
           Toggle(
             "App Lock",
@@ -38,12 +41,34 @@ struct MobileSettingsView: View {
         }
       }
       .navigationTitle("Settings")
+      // Back from the system's Settings, where they may have been turned on or off.
+      .task(id: phase) { if phase == .active { await notifications.refresh() } }
       .confirmationDialog(
         "Unpair this phone from \(model.macName)?", isPresented: $confirmingUnpair,
         titleVisibility: .visible
       ) {
         Button("Unpair", role: .destructive) { Task { await model.unpair() } }
       }
+    }
+  }
+
+  private var notificationsSection: some View {
+    Section {
+      switch notifications.authorization {
+      case .authorized, .provisional, .ephemeral:
+        LabeledContent("Notifications", value: String(localized: "On"))
+      case .denied:
+        LabeledContent("Notifications", value: String(localized: "Off"))
+        Button("Open Settings") {
+          if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+            UIApplication.shared.open(url)
+          }
+        }
+      default:
+        Button("Turn On Notifications") { Task { await notifications.enable() } }
+      }
+    } footer: {
+      Text("What notifies is set on your Mac, in Settings › iPhone.")
     }
   }
 

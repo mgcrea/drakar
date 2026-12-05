@@ -49,7 +49,22 @@ import UIKit
     } else if let pairing = PairingStore.load() {
       self.pairing = pairing
       use(RelayMacConnection(pairing: pairing))
+      enableNotifications()
     }
+  }
+
+  /// Paired with a real Mac: asks for notifications once, registers at each launch, and
+  /// tells the relay the token on each connection. The sample never asks.
+  private func enableNotifications() {
+    guard !isDemo else { return }
+    let notifications = Notifications.shared
+    notifications.onToken = { [weak self] token in self?.register(token) }
+    Task { await notifications.enable() }
+  }
+
+  private func register(_ token: String) {
+    guard !isDemo, pairing != nil else { return }
+    connection?.register(apnsToken: token, environment: PushRegistration.current)
   }
 
   // MARK: - Pairing
@@ -90,6 +105,7 @@ import UIKit
       stopDemo()
       self.pairing = pairing
       use(RelayMacConnection(pairing: pairing))
+      enableNotifications()
     } catch {
       pairingError = error.localizedDescription
     }
@@ -100,6 +116,7 @@ import UIKit
     connection?.stop()
     connection = nil
     PairingStore.forget()
+    if pairing != nil { Notifications.shared.forget() }
     pairing = nil
     isDemo = false
     clear()
@@ -134,6 +151,7 @@ import UIKit
     connection.onStatus = { [weak self] status in self?.statusChanged(status) }
     connection.onEvent = { [weak self] event in self?.received(event) }
     connection.start()
+    if let token = Notifications.shared.token { register(token) }
     statusChanged(connection.status)
   }
 

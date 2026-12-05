@@ -166,6 +166,30 @@ struct PushTests {
     #expect(Data(base64URL: decoded.sealed) == sealed)
   }
 
+  @Test("The token goes as lowercase hex; the environment is read from the provision")
+  func registration() {
+    #expect(PushRegistration.hex(Data([0x00, 0xAB, 0x7F, 0xFF])) == "00ab7fff")
+    func provision(_ environment: String?) -> Data {
+      let entitlements =
+        environment.map {
+          "<key>aps-environment</key><string>\($0)</string>"
+        } ?? ""
+      // Binary on either side, as the CMS envelope is.
+      return Data([0x30, 0x82, 0xFF, 0x00])
+        + Data(
+          """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyLists-1.0.dtd">
+          <plist version="1.0"><dict><key>Entitlements</key><dict>\(entitlements)</dict></dict></plist>
+          """.utf8) + Data([0xA0, 0x00, 0xFE])
+    }
+    #expect(PushRegistration.environment(provision: nil) == "production")
+    #expect(PushRegistration.environment(provision: provision("development")) == "development")
+    #expect(PushRegistration.environment(provision: provision("production")) == "production")
+    #expect(PushRegistration.environment(provision: provision(nil)) == "development")
+    #expect(PushRegistration.environment(provision: Data([0x01, 0x02])) == "development")
+  }
+
   @Test("A pairing opens its own alerts")
   func pairing() throws {
     let pairing = PhonePairing(

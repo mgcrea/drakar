@@ -24,6 +24,9 @@ enum ConnectionStatus: Equatable {
   func start()
   func stop()
   func request(_ body: RequestBody) async throws -> ResponseResult
+  /// Tells the relay where to notify this phone, now if its socket is up, else once it is,
+  /// and again on every connection.
+  func register(apnsToken: String, environment: String)
 }
 
 struct ConnectionError: LocalizedError, Equatable {

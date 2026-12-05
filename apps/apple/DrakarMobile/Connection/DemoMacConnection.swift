@@ -16,6 +16,8 @@ import Foundation
   }
 
   func stop() {}
+  /// The sample is never notified.
+  func register(apnsToken: String, environment: String) {}
 
   private var sessions = DemoMacConnection.sessions
   private var attention = DemoMacConnection.attention

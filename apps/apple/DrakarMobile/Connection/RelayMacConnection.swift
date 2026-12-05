@@ -28,6 +28,10 @@ import os
   private var nextID: UInt32 = 1
   private var running = false
   private var foreground: NSObjectProtocol?
+  /// The APNs token and environment the relay is told on each connection.
+  private var registration: (token: String, environment: String)?
+  /// Whether this connection's socket has heard from the relay: it is up.
+  private var socketUp = false
   private static let log = Logger(subsystem: "io.mgcrea.Drakar.mobile", category: "Relay")
 
   init(pairing: PhonePairing) {
@@ -76,6 +80,22 @@ import os
     }
   }
 
+  func register(apnsToken: String, environment: String) {
+    registration = (apnsToken, environment)
+    if socketUp { sendRegistration() }
+  }
+
+  /// On the device's own socket, not the channel: the relay takes it while the Mac is
+  /// offline too, and needs no handshake.
+  private func sendRegistration() {
+    guard let registration, let task,
+      let body = try? JSONEncoder().encode(
+        Control.register(apnsToken: registration.token, environment: registration.environment)),
+      let frame = try? Frame(kind: .control, peer: .mac, body: body).encoded()
+    else { return }
+    task.send(.data(frame)) { _ in }
+  }
+
   static func sentence(for status: ConnectionStatus) -> String {
     switch status {
     case .connecting: String(localized: "Connecting to your Mac…")
@@ -106,6 +126,7 @@ import os
     let task = session.webSocketTask(with: request)
     task.maximumMessageSize = Frame.maximumSize
     self.task = task
+    socketUp = false
     resetChannel()
     status = .connecting
     task.resume()
@@ -192,6 +213,11 @@ import os
 
   private func received(_ data: Data) {
     guard let frame = try? Frame(decoding: data) else { return }
+    // The relay says whether the Mac is online as each socket opens: from then, it is up.
+    if !socketUp {
+      socketUp = true
+      sendRegistration()
+    }
     switch frame.kind {
     case .control:
       switch try? JSONDecoder().decode(Control.self, from: frame.body) {
