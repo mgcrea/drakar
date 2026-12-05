@@ -23,7 +23,8 @@ extension SessionMCPSource {
       accountModel: session.resuming.flatMap { monitor.accountModel(for: $0.account) })
     var row = SessionRow(
       id: id, title: item.knownTitle, agent: Self.mcpAgent(session.agent),
-      folder: ProjectPath.normalize(project.folder), runner: project.runnerName,
+      folder: ProjectPath.normalize(project.folder),
+      cwd: Self.cwd(session.folder, apartFrom: project.folder), runner: project.runnerName,
       state: Self.state(of: session), waitingFor: item.waitingFor ?? item.closingAsk?.text,
       model: session.runningModel ?? item.preview?.modelID, contextUsed: gauge?.used,
       contextLimit: gauge?.window.limit, lastActivity: item.lastActivity, place: .window,
@@ -42,6 +43,12 @@ extension SessionMCPSource {
       row.waitingFor = level(of: followed, dismissed: dismissed)?.wants(of: followed)
     }
     return row
+  }
+
+  /// `folder` as a row's cwd: nil when it is the project's own.
+  static func cwd(_ folder: URL, apartFrom project: URL) -> String? {
+    let path = ProjectPath.normalize(folder)
+    return path == ProjectPath.normalize(project) ? nil : path
   }
 
   /// The first line of the last text the agent wrote in the main conversation, not a
@@ -175,7 +182,9 @@ extension SessionMCPSource {
       let row = SessionRow(
         id: id, title: meta.name ?? summary.flatMap(Self.title(of:)),
         agent: Self.mcpAgent(meta.agent),
-        folder: ProjectPath.normalize(meta.windowFolder), runner: runner, state: state,
+        folder: ProjectPath.normalize(meta.windowFolder),
+        cwd: Self.cwd(meta.start.folder, apartFrom: URL(filePath: meta.windowFolder)),
+        runner: runner, state: state,
         waitingFor: state == .waiting ? live?.waitingFor : nil,
         model: meta.modelPick ?? summary?.modelID, contextUsed: gauge?.used,
         contextLimit: gauge?.window.limit,

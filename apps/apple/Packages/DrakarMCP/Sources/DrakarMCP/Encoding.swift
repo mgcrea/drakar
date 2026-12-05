@@ -44,6 +44,7 @@ enum Encoding {
     if row.contextUsed != nil || row.contextLimit != nil {
       fields["context"] = ["used": int(row.contextUsed), "limit": int(row.contextLimit)]
     }
+    if let cwd = row.cwd { fields["cwd"] = .string(cwd) }
     if let cost = row.costUSD { fields["costUSD"] = .double(cost) }
     if let line = row.lastLine { fields["lastLine"] = .string(line) }
     return .object(fields)

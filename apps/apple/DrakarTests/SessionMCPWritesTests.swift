@@ -167,6 +167,11 @@ struct SessionMCPWritesTests {
     #expect(project.selectedID == last.id)
     // Its tab names the session that started it.
     #expect(child.startedBy?.sessionID == "s-caller")
+    // Its row names the project it is listed under and the folder it runs in.
+    let rows = await source(open).sessions(includeEnded: false, endedLimit: 1)
+    let row = try #require(rows.first { $0.id == "s-child" })
+    #expect(row.folder == ProjectPath.normalize(project.folder))
+    #expect(row.cwd == ProjectPath.normalize(elsewhere))
   }
 
   /// A read-only start sets the new session up as a reviewer is, its reads unasked only when
