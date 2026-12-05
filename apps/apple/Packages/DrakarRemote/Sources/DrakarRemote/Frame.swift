@@ -11,7 +11,7 @@ public struct Frame: Equatable, Sendable {
 
   public enum Kind: UInt8, Sendable {
     case data = 1
-    /// For a phone's notification, which the relay hands to APNs (phase 3).
+    /// A phone's notification, from the Mac: a `PushRequest` the relay hands to APNs.
     case notify = 2
     case control = 3
   }
@@ -68,7 +68,7 @@ public enum Control: Equatable, Sendable {
   case confirm(device: RemoteID)
   /// From the Mac: the pairing shown is cancelled; its claim and any device pending go.
   case withdraw
-  /// From a phone: where its notifications go (phase 3).
+  /// From a phone: where its notifications go.
   case register(apnsToken: String, environment: String)
   /// From the relay: the frame's addressee is not connected, and was last seen then.
   case offline(peer: RemoteID, since: Date?)
@@ -79,13 +79,15 @@ public enum Control: Equatable, Sendable {
   /// From the relay: `peer`'s socket opened. The Mac starts a fresh channel with that phone,
   /// a phone expects the Mac's fresh hello.
   case online(peer: RemoteID)
+  /// From the relay to the Mac: how the notification it sent `peer` went.
+  case push(peer: RemoteID, status: PushStatus)
   /// A word this side does not know: ignored.
   case unknown(String)
 }
 
 extension Control: Codable {
   private enum CodingKeys: String, CodingKey {
-    case type, claimHash, expires, device, apnsToken, environment, peer, since, reason
+    case type, claimHash, expires, device, apnsToken, environment, peer, since, reason, status
   }
 
   public init(from decoder: Decoder) throws {
@@ -112,6 +114,10 @@ extension Control: Codable {
     case "limited": self = .limited(reason: try c.decode(String.self, forKey: .reason))
     case "claimed": self = .claimed(device: try c.decode(RemoteID.self, forKey: .device))
     case "online": self = .online(peer: try c.decode(RemoteID.self, forKey: .peer))
+    case "push":
+      self = .push(
+        peer: try c.decode(RemoteID.self, forKey: .peer),
+        status: PushStatus(rawValue: try c.decode(String.self, forKey: .status)))
     default: self = .unknown(type)
     }
   }
@@ -150,6 +156,10 @@ extension Control: Codable {
     case .online(let peer):
       try c.encode("online", forKey: .type)
       try c.encode(peer, forKey: .peer)
+    case .push(let peer, let status):
+      try c.encode("push", forKey: .type)
+      try c.encode(peer, forKey: .peer)
+      try c.encode(status.rawValue, forKey: .status)
     case .unknown(let type):
       try c.encode(type, forKey: .type)
     }

@@ -1,3 +1,4 @@
+import DrakarRemote
 import SwiftUI
 
 struct MobileSettingsView: View {

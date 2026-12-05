@@ -34,8 +34,8 @@ the audit). Phases 1 and 2's plans have the global constraints, all still in for
   The Mac refuses a stale `requestID` anyway.
 - **The `notify` frame's body is a small clear JSON** the relay reads,
   `{"collapse": "<id>", "sealed": "<base64url>"}`, as `control`'s is. The sealed part is capped
-  so the APNs payload stays under 4 KB: `PushAlert` trims its body until the seal fits 3,000
-  bytes.
+  so the APNs payload stays under 4 KB: `PushSeal` shortens the alert until the seal fits 2,800
+  bytes (about 3,734 characters of base64url, room left for the placeholder).
 - **The relay says how each push went:** `control {type: "push", peer, status}`, with
   `sent`, `noToken`, `limited`, `refused` or `unavailable` (a relay without the APNs key: a
   self-hosted one). Settings › iPhone shows it on the device's row ("Notifications not turned
@@ -104,9 +104,9 @@ the audit). Phases 1 and 2's plans have the global constraints, all still in for
 
 ## Task 0: Branch and the APNs key
 
-- [ ] `git worktree add .claude/worktrees/iphone-phase-3 -b iphone-phase-3 main` (check
+- [x] `git worktree add .claude/worktrees/iphone-phase-3 -b iphone-phase-3 main` (check
       `.claude/worktrees` is ignored).
-- [ ] `make -C apps/apple build build-mobile` and `make relay-test` green before any change.
+- [x] `make -C apps/apple build build-mobile` and `make relay-test` green before any change.
 - [ ] **Needs the person:** an APNs auth key (`.p8`, team 75QE9PRT3V, both environments).
       Either the one the 2026-11-30 spike used, or a new one from Certificates, Identifiers &
       Profiles › Keys. Apple has no API that creates one, and Apple shows the file only once.
@@ -118,27 +118,28 @@ the audit). Phases 1 and 2's plans have the global constraints, all still in for
 Files: new `Packages/DrakarRemote/Sources/DrakarRemote/{PushAlert,PushSeal,PhonePairing}.swift`;
 `Frame.swift`; tests in `DrakarRemoteTests/PushTests.swift`.
 
-- [ ] `PushAlert: Codable`: `version` (1), `kind` (`permission`, `question`, `plan`, `form`,
+- [x] `PushAlert: Codable`: `version` (1), `kind` (`permission`, `question`, `plan`, `form`,
       `ask`, `offer`, `turnEnd`, `unknown`), `sessionID`, `requestID?`, `question?` (the key
       a Reply answers, for a single question), `project`, `title`, `body` (at most 200
       characters), `actions: [PushAction]` (`allow`, `deny`, `reply`; Open is the tap),
       `inboxCount`, `sent: Date`. `category` derives from `actions`: `permission` (allow,
       deny), `reply`, `other`.
-- [ ] `PushSeal.seal(_:from: macKey, to: devicePublicKey, macID:, deviceID:) -> Data`:
+- [x] `PushSeal.seal(_:from: macKey, to: devicePublicKey, macID:, deviceID:) -> Data`:
       encapsulated key (length first, as the channel's first frame) and ciphertext;
       `PushSeal.open(_:at: deviceKey, from: macPublicKey, macID:, deviceID:) -> PushAlert`.
-      `PushSeal.fitting(_ alert:)` shortens `body` with an ellipsis until the sealed size is
-      at most 3,000 bytes.
-- [ ] `CollapseID.for(sessionID:, macKey:)`: HMAC-SHA256 under
+      `PushSeal.seal` fits the alert first: a question too long to carry whole loses its
+      Reply, then the longest of body, title and project halves until the seal is at most
+      2,800 bytes.
+- [x] `CollapseID.make(sessionID:, macKey:)`: HMAC-SHA256 under
       `HKDF(macKey.rawRepresentation, "drakar-collapse")`, base64url, 32 characters (APNs
       takes at most 64 bytes). The relay cannot get the session id back from it.
-- [ ] `Control.push(peer:, status:)` decoded; `PushRequest` (`collapse`, `sealed`) as the
+- [x] `Control.push(peer:, status:)` decoded; `PushRequest` (`collapse`, `sealed`) as the
       `notify` frame's body.
-- [ ] Move `PhonePairing` and `PairingStore` from `DrakarMobile/Connection/PhonePairing.swift`
+- [x] Move `PhonePairing` and `PairingStore` from `DrakarMobile/Connection/PhonePairing.swift`
       (public, with their own `PairingStoreError`). `ConnectionError` stays in the app.
-- [ ] Tests: the round trip; another device's key, another Mac's id, a flipped byte all
+- [x] Tests: the round trip; another device's key, another Mac's id, a flipped byte all
       fail; a channel frame does not open as an alert and an alert does not open on a
-      channel; `fitting` trims a 4,000-character body and keeps a short one whole; the
+      channel; the worst case (every field escaped by JSON) fits APNs's 4,096 bytes, a 4,000-character body is cut to 200, and keeps a short one whole; the
       collapse id is stable per session and differs per Mac; an unknown kind and version 2
       decode without failing; the new control and the request round-trip.
 
