@@ -334,7 +334,8 @@ private struct ChildSessionRow: View {
 
   var body: some View {
     let canOpen = actions?.canOpen(child) ?? false
-    let isOpen = child.state != .ended && child.state != .background
+    // A child the host keeps with no tab ends there too, without being opened first.
+    let isOpen = child.state != .ended
     HStack(spacing: 8) {
       Circle().fill(state.tint).frame(width: 7, height: 7).help(state.label)
       if let agent = child.agent {

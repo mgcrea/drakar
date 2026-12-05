@@ -24,6 +24,14 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
   @MainActor private var lastHeld: [HostListings.Key: [HeldProcess]] = [:]
   /// The runner set up now; tests give their own.
   @MainActor var runnerHost: () -> SessionHost? = { SessionHost.runner }
+  /// Tells this Mac's host (runner nil) or the runner's to stop a process and forget it;
+  /// false when that host can't be told. Tests give their own.
+  @MainActor var terminateHeld: @MainActor (_ hostID: String, _ runner: String?) async -> Bool = {
+    hostID, runner in
+    let host = runner == nil ? SessionHost.shared : SessionHost.runner
+    guard let client = await host?.client() else { return false }
+    return (try? client.send(.terminate(id: hostID, forget: true))) != nil
+  }
   /// How a project's window is opened when none is (`MCPWindows`): the scene's action, kept
   /// from the File menu at launch (`WindowTabs.adoptAtLaunch`); tests give their own.
   @MainActor var openWindow: () -> ((WindowRoute) -> Void)? = { MCPWindows.openWindow }
@@ -928,6 +936,15 @@ extension SessionMCPSource {
   /// there would: one in the background taken back into the window first, one another
   /// process runs shown there as one of its Elsewhere rows. False when it could not be: gone
   /// since, on a runner out of reach, or its host or window slow to answer.
+  /// Ends a session a host keeps with no window where it is, without taking it into one
+  /// first: the host stops its process and forgets it, as End Idle Sessions does on the
+  /// runner; its conversation stays on disk to resume. False when no host keeps it, or the
+  /// host could not be told.
+  @MainActor func endHeld(_ id: String) async -> Bool {
+    guard case .background(let background) = await find(id) else { return false }
+    return await terminateHeld(background.hostID, background.runnerID)
+  }
+
   @MainActor func reveal(_ id: String) async -> Bool {
     switch await find(id) {
     case .window(let project, let item, _):

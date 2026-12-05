@@ -124,8 +124,9 @@ beyond the ask; strike it to keep the slice to MCP starts.
   reads what the toolbar's fleet last listed (`Fleet.entries`, read every 10 s and on any
   change a window shows), so a child a host keeps with no tab is Background (Waiting when it
   waits on the person), and a click takes it back into its project's window as the fleet's
-  list does. It can still lag up to 10 s behind a host's change, and End is still not offered
-  on it.
+  list does. It can still lag up to 10 s behind a host's change. End on it (2026-12-05) has
+  its host stop the process and forget it where it is, as End Idle Sessions does on the
+  runner, without opening it in a window first.
 - **A start made inside a Claude Code subagent is lost after a relaunch.** Live, a foreground
   subagent's results arrive with `parent_tool_use_id` and link. On disk they are in
   `subagents/agent-<id>.jsonl`, which the history does not read, so a relaunch or reattach
