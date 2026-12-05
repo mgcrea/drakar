@@ -63,8 +63,17 @@ struct AgentCallView: View {
     TaskCardState.of(result: call.result, task: task, isBackground: isBackground)
   }
 
-  /// Under the description: its progress while it runs, else what it used.
+  /// Under the description: the model it runs on, then its progress while it runs, else what
+  /// it used.
   private var detail: String? {
+    let model = ModelName.subagent(
+      resolved: report?.model, requested: call.input["model"]?.stringValue,
+      effort: call.input["effort"]?.stringValue)
+    let parts = [model, progress].compactMap(\.self)
+    return parts.isEmpty ? nil : parts.joined(separator: " · ")
+  }
+
+  private var progress: String? {
     if state == .stopped { return String(localized: "Stopped") }
     if state == .running, isBackground, task?.progressLine == nil {
       return String(localized: "Running in the background")

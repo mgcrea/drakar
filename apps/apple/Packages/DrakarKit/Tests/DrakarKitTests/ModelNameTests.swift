@@ -17,6 +17,17 @@ struct ModelNameTests {
     #expect(ModelName.display(id) == name)
   }
 
+  /// A subagent's card names what its result says it ran on, else what its call asked for.
+  @Test func namesASubagentsModel() {
+    #expect(
+      ModelName.subagent(resolved: "claude-opus-5-5", requested: "sonnet", effort: "high")
+        == "Opus 5.5 · high")
+    #expect(ModelName.subagent(resolved: nil, requested: "sonnet", effort: nil) == "Sonnet")
+    #expect(ModelName.subagent(resolved: nil, requested: "inherit", effort: nil) == nil)
+    #expect(ModelName.subagent(resolved: nil, requested: nil, effort: "low") == "low effort")
+    #expect(ModelName.subagent(resolved: nil, requested: nil, effort: nil) == nil)
+  }
+
   /// Not a Claude id: shown as it is rather than guessed at.
   @Test func leavesOtherIDsAlone() {
     #expect(ModelName.display("gpt-5") == "gpt-5")

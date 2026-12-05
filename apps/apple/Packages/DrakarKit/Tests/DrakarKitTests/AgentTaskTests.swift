@@ -244,6 +244,15 @@ struct AgentTaskTests {
     #expect(transcript.agentTasks["toolu_01Ak2ftyoHCTnMr2dWQvwd3F"]?.status == .stopped)
   }
 
+  /// An `Agent` result names the model it ran on, already when it goes to the background.
+  @Test func aReportKeepsItsModel() throws {
+    let json = try JSONDecoder().decode(
+      JSONValue.self,
+      from: Data(
+        #"{"agentId":"a1","status":"async_launched","resolvedModel":"claude-sonnet-5-5"}"#.utf8))
+    #expect(AgentReport(json)?.model == "claude-sonnet-5-5")
+  }
+
   /// An `Agent` result names the subagent it ran.
   @Test func aReportKeepsItsAgentID() throws {
     let transcript = try transcript()
