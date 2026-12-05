@@ -577,13 +577,16 @@ import os
       do {
         // Where the session's activity stood before the phone's prompt: its turn has ended
         // once the activity moves past it.
+        // A start's, before it is made: it returns only once the session has an id, by which
+        // point a short turn may have ended.
         var turn: (id: String, lastActivity: Date?)?
         if case .send(let id, _) = body {
           turn = (id, await source.detail(of: id)?.row.lastActivity)
         }
+        let startedAt = Date()
         let result = try await Self.perform(
           body, on: source, answersPermissions: answersPermissions)
-        if case .started(let id) = result { turn = (id, Date()) }
+        if case .started(let id) = result { turn = (id, startedAt) }
         if let turn { link?.phoneTurn(turn.id, lastActivity: turn.lastActivity) }
         respond(result)
       } catch let error as SessionError {

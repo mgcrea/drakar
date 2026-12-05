@@ -3500,14 +3500,15 @@ final class Project {
     }
   }
 
-  /// A row's last activity where nothing watches the agent's files, as a Claude row's comes
-  /// with its transcript's summary: a Codex rollout file's date, read off the main thread, and
-  /// for Grok Build and Antigravity, whose metadata can lag the turn, the moment it ended.
-  /// Read again when a turn ends, by which point Codex has written the turn.
+  /// A row's last activity where nothing watches the agent's files: a Codex rollout file's
+  /// date, read off the main thread, and for the others the moment the turn ended. A Claude
+  /// row's also comes with its watched transcript's summary, but FSEvents can bring that after
+  /// the row rests, and a runner's transcript is not watched at all: the phone's turn-end
+  /// notification reads this. Read again when a turn ends, by which point Codex has written
+  /// the turn.
   private func noteActivity(_ item: ProjectSession) {
     switch item.session.agent {
-    case .claude: return
-    case .grok, .agy:
+    case .claude, .grok, .agy:
       if item.session.sessionID != nil { item.activityDate = .now }
       return
     case .codex: break

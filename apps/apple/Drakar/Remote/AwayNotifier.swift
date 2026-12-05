@@ -81,6 +81,9 @@ nonisolated struct NotifyCore: Sendable {
   private var armed: [String: Date] = [:]
   /// The sessions whose turn the phone sent, with their `lastActivity` when it was sent.
   private(set) var phoneTurns: [String: Date?] = [:]
+  /// Phone-sent turns that ended while nothing could notify (the person not yet away): told
+  /// once they are, unless the session moves on first.
+  private(set) var endedTurns: [String: Notice] = [:]
 
   /// The phone sent `sessionID` a prompt, or started it, when its activity was at
   /// `lastActivity`.
@@ -89,7 +92,9 @@ nonisolated struct NotifyCore: Sendable {
   }
 
   /// Whether an item waits that no alert told yet.
-  var hasUnnotified: Bool { firstSeen.keys.contains { !notified.contains($0) } }
+  var hasUnnotified: Bool {
+    !endedTurns.isEmpty || firstSeen.keys.contains { !notified.contains($0) }
+  }
 
   /// When the next debounce ends after `now`: the next moment a look may post with nothing
   /// else having moved. One already over waits on the person leaving, which the idle poll
@@ -139,19 +144,34 @@ nonisolated struct NotifyCore: Sendable {
         phoneTurns[id] = nil
         continue
       }
-      // Ended once the row rests and its activity moved past the prompt's: seeing it working
-      // is not needed, as the 1 s coalescing can hide a short turn.
-      guard [.idle, .waiting, .ended].contains(row.state), let last = row.lastActivity,
-        sent.map({ last > $0 }) ?? true
-      else { continue }
-      phoneTurns[id] = nil
+      guard [.idle, .waiting, .ended].contains(row.state) else { continue }
       let items = attention.filter { $0.session.id == id }
       // A turn that ends on a prompt or an ask notifies as that item.
-      guard !items.contains(where: { $0.kind != .offeredInText }), allowed else { continue }
+      if items.contains(where: { $0.kind != .offeredInText }) {
+        phoneTurns[id] = nil
+        continue
+      }
+      // Ended once the row rests and its activity moved past the prompt's: seeing it working
+      // is not needed, as the 1 s coalescing can hide a short turn.
+      guard let last = row.lastActivity, sent.map({ last > $0 }) ?? true else { continue }
+      phoneTurns[id] = nil
       if let offer = items.first {
-        if !settings.offers { notices.append(.turnEnd(row, offer: offer.text)) }
+        if !settings.offers { endedTurns[id] = .turnEnd(row, offer: offer.text) }
       } else {
-        notices.append(.turnEnd(row, offer: nil))
+        endedTurns[id] = .turnEnd(row, offer: nil)
+      }
+    }
+
+    // A turn's end waits for the person to leave, as an item does; it goes once the session
+    // works again, asks something, or is gone.
+    for (id, notice) in endedTurns {
+      let row = sessions.first { $0.id == id }
+      let asks = attention.contains { $0.session.id == id && $0.kind != .offeredInText }
+      if settings.mode == .never || row == nil || row?.state == .working || asks {
+        endedTurns[id] = nil
+      } else if allowed {
+        notices.append(notice)
+        endedTurns[id] = nil
       }
     }
     return notices

@@ -233,6 +233,32 @@ struct AwayNotifierTests {
         == [.turnEnd(ended, offer: "Want me to open a PR?")])
   }
 
+  @Test("A turn that ends before the person counts as away is told once they are")
+  func turnEndWaitsForAway() {
+    let ended = Self.row(state: .idle, lastActivity: after(1))
+    var core = NotifyCore()
+    core.phoneTurn("s-1", lastActivity: t0)
+    #expect(
+      core.step(attention: [], sessions: [ended], settings: away, away: false, now: after(1))
+        .isEmpty)
+    #expect(core.hasUnnotified)
+    #expect(
+      core.step(attention: [], sessions: [ended], settings: away, away: true, now: after(120))
+        == [.turnEnd(ended, offer: nil)])
+    #expect(!core.hasUnnotified)
+
+    // Unless the session moved on first.
+    var moved = NotifyCore()
+    moved.phoneTurn("s-1", lastActivity: t0)
+    _ = moved.step(attention: [], sessions: [ended], settings: away, away: false, now: after(1))
+    _ = moved.step(
+      attention: [], sessions: [Self.row(state: .working, lastActivity: after(30))],
+      settings: away, away: false, now: after(30))
+    #expect(
+      moved.step(attention: [], sessions: [ended], settings: away, away: true, now: after(120))
+        .isEmpty)
+  }
+
   // MARK: - What it says and offers
 
   @Test("Allow and Deny only for an answerable prompt on a phone allowed to answer")
