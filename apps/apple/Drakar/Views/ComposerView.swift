@@ -358,8 +358,10 @@ struct ComposerView: View {
     return AgentKind.allCases.filter(agents.contains)
   }
 
+  /// While a turn runs too: a shortcut that sends is queued behind it, as a typed prompt
+  /// is (`canSend` covers queueing).
   private var canInsertShortcut: Bool {
-    canSend && !isRunning && text.isEmpty && attachments.isEmpty
+    canSend && text.isEmpty && attachments.isEmpty
   }
 
   private var currentContext: [EditorSelection] {

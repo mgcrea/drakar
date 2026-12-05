@@ -300,7 +300,7 @@ struct ShortcutsPane: View {
         }
       } footer: {
         Text(
-          "Enabled shortcuts appear to the right of the effort level. Choose up to \(ComposerToolbarPins.limit) to show as buttons. Further ones stay in the shortcuts menu. A shortcut with an icon shows only the icon. Record a keyboard shortcut with ⌘, ⌥ or ⌃. It runs in the key session window while the composer is empty. ⌫ clears it. Close after the turn can stay off, always arm, or follow whether Shift is held when the shortcut runs. Run with picks the agent: a new session switches to it, and ⌥ hands a started one’s conversation to a new tab of it."
+          "Enabled shortcuts appear to the right of the effort level. Choose up to \(ComposerToolbarPins.limit) to show as buttons. Further ones stay in the shortcuts menu. A shortcut with an icon shows only the icon. Record a keyboard shortcut with ⌘, ⌥ or ⌃. It runs in the key session window while the composer is empty, and during a turn a shortcut that sends immediately is queued behind it. ⌫ clears it. Close after the turn can stay off, always arm, or follow whether Shift is held when the shortcut runs. Run with picks the agent: a new session switches to it, and ⌥ hands a started one’s conversation to a new tab of it."
         )
       }
 

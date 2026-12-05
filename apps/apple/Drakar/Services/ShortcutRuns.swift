@@ -66,6 +66,12 @@ extension Project {
     -> ProjectSession?
   {
     let session = item.session
+    // The handover would stop mid-answer: it waits for the turn, which a move says as a move.
+    if session.status.isRunning {
+      session.noteNotForked(
+        to: run.agent.name, reason: String(localized: "wait for the turn to end, or stop it."))
+      return nil
+    }
     if let refusal = providerMoveRefusal(for: item) {
       session.noteNotForked(to: run.agent.name, reason: refusal)
       return nil

@@ -14,6 +14,10 @@ from this file, which is the curated summary. `### Internal` sections are left o
 
 - **A shortcut can run with another agent.** Set Run with on a composer shortcut, Grok for `/commit-task` say. In a new tab it switches the tab to that agent and runs there. In a session that has already started it runs in the session as before, and with ⌥ held (on the button or its keys), or when the session lacks that skill, it opens a tab of that agent beside the session, hands it the conversation so far, and runs there, leaving the session as it was.
 
+### Changed
+
+- **Shortcuts work during a turn.** A shortcut pressed while the agent is working is queued behind the turn, as a prompt typed then is, instead of being greyed out. One bound to another agent still waits for the turn to end before it hands the conversation over.
+
 ## [1.14.0] - 2026-12-05
 
 **See which session started which.** A session another session starts, a reviewer or one started through Drakar's MCP tools, opens as a tab beside the session that started it and is marked as such. Drakar also stays light with many agents writing at once.
