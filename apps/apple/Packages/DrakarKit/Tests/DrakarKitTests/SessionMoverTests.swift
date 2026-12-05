@@ -200,6 +200,27 @@ struct SessionFolderMoverTests {
     #expect(try text(subagent) == #"{"cwd":"/work/b"}"#)
   }
 
+  /// A large output the CLI saved under the sidecar is named by its full path: the path
+  /// follows the file.
+  @Test func pathsIntoTheSidecarFollowIt() throws {
+    let folder = account.directory.appending(path: "projects/-work-a", directoryHint: .isDirectory)
+    let saved = folder.appending(path: "\(id)/tool-results/out.txt").path(percentEncoded: false)
+    let transcript = try write(
+      cwd: "/work/a",
+      lines: [#"{"cwd":"/work/a","persistedOutputPath":"\#(saved)"}"#],
+      subagent: #"{"text":"saved to \#(saved)"}"#)
+    #expect(
+      SessionFolderMover.move(transcript: transcript, in: account, from: "/work/a", to: "/work/b")
+        == .moved)
+    let moved = SessionFolderMover.destination(of: transcript, in: account, cwd: "/work/b")
+    let newSaved = moved.deletingPathExtension().appending(path: "tool-results/out.txt")
+      .path(percentEncoded: false)
+    #expect(try text(moved).contains(newSaved))
+    #expect(!(try text(moved).contains(saved)))
+    let subagent = moved.deletingPathExtension().appending(path: "subagents/agent-1.jsonl")
+    #expect(try text(subagent).contains(newSaved))
+  }
+
   @Test func aTranscriptAlreadyThereIsNotOverwritten() throws {
     let transcript = try write(cwd: "/work/a", lines: [#"{"cwd":"/work/a"}"#])
     let other = try write(cwd: "/work/b", lines: [#"{"cwd":"/work/b","mine":true}"#])

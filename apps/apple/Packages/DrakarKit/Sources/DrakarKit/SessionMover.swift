@@ -94,8 +94,10 @@ public enum SessionFolderMover {
   }
 
   /// Nothing is overwritten: a transcript already there skips the session. The transcript
-  /// goes last, written whole before its source goes, so a move cut short leaves the
-  /// session where it was.
+  /// goes last, written whole before its source goes, and a sidecar moved before a failure
+  /// goes back, so a move cut short leaves the session where it was. Paths into the sidecar
+  /// (a large output saved to `<id>/tool-results/`, which the agent may read again) follow
+  /// it.
   public static func move(
     transcript: URL, in account: ClaudeAccount, from oldCwd: String, to newCwd: String,
     fileManager: FileManager = .default
@@ -114,38 +116,63 @@ public enum SessionFolderMover {
     }
     let sidecar = transcript.deletingPathExtension()
     let sidecarDestination = destination.deletingPathExtension()
+    let replacements = [
+      (field(oldCwd), field(newCwd)),
+      (
+        sidecar.path(percentEncoded: false) + "/",
+        sidecarDestination.path(percentEncoded: false) + "/"
+      ),
+    ]
+    // The sidecar is rewritten as a copy and swapped in only once whole.
+    let staging = destination.deletingLastPathComponent()
+      .appending(path: ".\(sidecar.lastPathComponent).moving", directoryHint: .isDirectory)
+    var sidecarMoved = false
     do {
       try fileManager.createDirectory(
         at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
       if exists(sidecar), !exists(sidecarDestination) {
-        try fileManager.moveItem(at: sidecar, to: sidecarDestination)
-        let files = fileManager.enumerator(
-          at: sidecarDestination, includingPropertiesForKeys: nil)
+        try? fileManager.removeItem(at: staging)
+        try fileManager.copyItem(at: sidecar, to: staging)
+        let files = fileManager.enumerator(at: staging, includingPropertiesForKeys: nil)
         while let file = files?.nextObject() as? URL {
-          if file.pathExtension == "jsonl" { try rewrite(file, to: file, from: oldCwd, to: newCwd) }
+          if file.pathExtension == "jsonl" {
+            try rewrite(file, to: file, replacing: replacements)
+          }
         }
+        try fileManager.moveItem(at: staging, to: sidecarDestination)
+        sidecarMoved = true
       }
-      try rewrite(transcript, to: destination, from: oldCwd, to: newCwd)
+      try rewrite(transcript, to: destination, replacing: replacements)
       try fileManager.removeItem(at: transcript)
+      if sidecarMoved { try? fileManager.removeItem(at: sidecar) }
       return .moved
     } catch {
+      try? fileManager.removeItem(at: staging)
+      if sidecarMoved { try? fileManager.removeItem(at: sidecarDestination) }
+      // Still in place: any copy written at the destination goes.
+      if exists(transcript) { try? fileManager.removeItem(at: destination) }
       return .failed(error.localizedDescription)
     }
   }
 
-  private static func rewrite(_ source: URL, to target: URL, from oldCwd: String, to newCwd: String)
+  private static func rewrite(_ source: URL, to target: URL, replacing pairs: [(String, String)])
     throws
   {
-    let data = try Data(contentsOf: source)
-    try replacingCwd(in: data, from: oldCwd, to: newCwd).write(to: target, options: .atomic)
+    var data = try Data(contentsOf: source)
+    for (old, new) in pairs { data = replacing(old, with: new, in: data) }
+    try data.write(to: target, options: .atomic)
   }
 
   /// `data` with each `"cwd":"<from>"` a `"cwd":"<to>"`, the paths written as the CLI's JSON
   /// writes them. Any other `cwd` (a worktree the session went into) stays.
   public static func replacingCwd(in data: Data, from oldCwd: String, to newCwd: String) -> Data {
-    let old = Data(field(oldCwd).utf8)
-    let new = Data(field(newCwd).utf8)
-    guard old != new else { return data }
+    replacing(field(oldCwd), with: field(newCwd), in: data)
+  }
+
+  static func replacing(_ oldText: String, with newText: String, in data: Data) -> Data {
+    let old = Data(oldText.utf8)
+    let new = Data(newText.utf8)
+    guard old != new, !old.isEmpty else { return data }
     var result = Data()
     result.reserveCapacity(data.count)
     var start = data.startIndex

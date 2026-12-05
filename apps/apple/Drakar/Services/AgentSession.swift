@@ -461,7 +461,12 @@ final class AgentSession {
   ) {
     self.folder = folder
     var resuming = resuming
-    folderNote = resuming?.movedFrom.map {
+    // A moved session's is also kept by its id until sent; a fork's only here, its own id
+    // still to come.
+    let movedFrom =
+      resuming?.movedFrom
+      ?? resuming.flatMap { $0.forks == true ? nil : FolderNotes.from(sessionID: $0.sessionID) }
+    folderNote = movedFrom.map {
       Self.folderNote(from: $0, to: folder.path(percentEncoded: false))
     }
     resuming?.movedFrom = nil
@@ -1422,7 +1427,10 @@ final class AgentSession {
     let previews = attachments.map(\.preview)
     // The person's next prompt carries it; a compaction's `/compact` carries nothing.
     let reminder = byPerson && agent == .claude ? folderNote : nil
-    if reminder != nil { folderNote = nil }
+    if reminder != nil {
+      folderNote = nil
+      if let resuming, resuming.forks != true { FolderNotes.clear(sessionID: resuming.sessionID) }
+    }
     // Named, so that the CLI's lifecycle lines say when it is taken, and it can be cancelled.
     let uuid = UUID().uuidString.lowercased()
     if canQueue {
@@ -2371,6 +2379,10 @@ final class AgentSession {
   /// `message` nil keeps the reason already in `phase`.
   private func fail(_ message: String?) {
     if let message { phase = .failed(message) }
+    // A prompt that never went out takes its folder note back, for the next one.
+    if case .prompt(_, _, _, _, let reminder?)? = pendingPrompt, folderNote == nil {
+      folderNote = reminder
+    }
     pendingPrompt = nil
     pendingEffect = .none
     endRemoteControl()
