@@ -1551,9 +1551,21 @@ final class Project {
   }
 
   /// Archives every ended row, those past the first 20 too; while searching, those that match.
-  func archiveAllEnded() {
-    monitor.setArchived(shownGroups.ended, to: true)
-    if markedSection == .ended { markedSummaries = [] }
+  func archiveAllEnded() { archiveEnded(shownGroups.ended) }
+
+  /// The rows of `ended` whose last activity is more than `age` ago: what Ended's archive
+  /// menu offers to put away, so a session resumed yesterday stays out of "older than a week".
+  static func ended(
+    _ ended: [SessionSummary], olderThan age: TimeInterval, now: Date = .now
+  ) -> [SessionSummary] {
+    ended.filter { now.timeIntervalSince($0.modified) > age }
+  }
+
+  /// Archives `rows` and drops them from the marked rows.
+  func archiveEnded(_ rows: [SessionSummary]) {
+    guard !rows.isEmpty else { return }
+    monitor.setArchived(rows, to: true)
+    if markedSection == .ended { markedSummaries.subtract(rows.map(\.id)) }
   }
 
   /// The marked rows still held, in the tabs' order.

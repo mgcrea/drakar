@@ -328,10 +328,7 @@ struct SessionListView: View {
               .buttonStyle(.link)
           }
         } header: {
-          Text("Ended (\(groups.ended.count))")
-            .contextMenu {
-              Button("Archive All Ended") { project.archiveAllEnded() }
-            }
+          EndedHeader(project: project, ended: groups.ended)
         }
       }
       let archived = lists.archived
@@ -614,6 +611,62 @@ private struct FanOutBanner: View {
       }
     }
     .accessibilityIdentifier("sessions.fanout.\(batch.skillName)")
+  }
+}
+
+/// Ended's header, with an archive menu shown while the pointer is over it: the rows older
+/// than a day, older than a week, or all of them. Its own view, so the hover redraws the
+/// header alone and not the session list. `ended` is the list's own rows (those matching
+/// the search while searching), so the counts cost a date comparison per row.
+private struct EndedHeader: View {
+  let project: Project
+  let ended: [SessionSummary]
+  @State private var isHovered = false
+
+  private var count: Int { ended.count }
+
+  private static let ages: [(title: String, age: TimeInterval)] = [
+    (String(localized: "Older Than 24 Hours"), 24 * 3600),
+    (String(localized: "Older Than a Week"), 7 * 24 * 3600),
+  ]
+
+  var body: some View {
+    HStack {
+      Text("Ended (\(count))")
+      Spacer()
+      Menu {
+        menuItems
+      } label: {
+        Label("Archive", systemImage: "archivebox")
+      }
+      .menuStyle(.borderlessButton)
+      .menuIndicator(.hidden)
+      .labelStyle(.iconOnly)
+      .fixedSize()
+      .foregroundStyle(.secondary)
+      .help(
+        project.isSearchingSessions ? "Archive matching ended sessions" : "Archive ended sessions"
+      )
+      .opacity(isHovered ? 1 : 0)
+      .accessibilityIdentifier("sessions.ended.archive")
+    }
+    // The whole header's width, so the pointer anywhere on it shows the button.
+    .contentShape(Rectangle())
+    .onHover { isHovered = $0 }
+    .contextMenu { menuItems }
+  }
+
+  @ViewBuilder private var menuItems: some View {
+    let now = Date.now
+    ForEach(Self.ages, id: \.age) { choice in
+      let rows = Project.ended(ended, olderThan: choice.age, now: now)
+      Button("\(choice.title) (\(rows.count))") { project.archiveEnded(rows) }
+        .disabled(rows.isEmpty)
+    }
+    Divider()
+    Button(project.isSearchingSessions ? "All \(count) Matching" : "All \(count)") {
+      project.archiveAllEnded()
+    }
   }
 }
 

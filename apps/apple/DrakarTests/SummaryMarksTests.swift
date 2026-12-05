@@ -190,4 +190,24 @@ struct SummaryMarksTests {
     #expect(project.listedGroups.ended.isEmpty)
     #expect(project.archivedEnded.count == 22)
   }
+
+  /// The archive menu's "older than" picks rows by their last activity, and archiving them
+  /// leaves the newer ones in Ended and unmarks only those it took.
+  @Test func archiveOlderTakesOnlyStaleRows() async throws {
+    let (project, rows) = try await project(ended: ["a", "b", "c"])
+    let now = Date.now
+    let fresh = try #require(rows.first { $0.sessionID == "b" })
+    let stale = rows.filter { $0.sessionID != "b" }.map {
+      var row = $0
+      row.modified = now.addingTimeInterval(-2 * 24 * 3600)
+      return row
+    }
+    let older = Project.ended(stale + [fresh], olderThan: 24 * 3600, now: now)
+    #expect(Set(ids(older)) == ["a", "c"])
+    project.click(stale[0], in: .ended, .toggle)
+    project.click(fresh, in: .ended, .toggle)
+    project.archiveEnded(older)
+    #expect(ids(project.listedGroups.ended) == ["b"])
+    #expect(project.markedSummaries == [fresh.id])
+  }
 }
