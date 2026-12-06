@@ -1,6 +1,7 @@
 import AppKit
 import DrakarKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// What a tab's mark says, one thing at a time, the most pressing first (session tabs spec,
 /// The strip).
@@ -37,6 +38,8 @@ nonisolated enum TabStatus: Equatable {
 struct SessionTabStrip: View {
   let project: Project
   @FocusState private var isFocused: Bool
+  /// Files are over the strip: dropped, they open a new session after the last tab.
+  @State private var isDropTargeted = false
 
   nonisolated static let spacing: CGFloat = 2
   nonisolated static let inset: CGFloat = 6
@@ -84,8 +87,16 @@ struct SessionTabStrip: View {
       NewSessionTabButton(project: project)
     }
     .contentShape(Rectangle())
-    // Dropped past the last tab: the tab goes to the end.
-    .dropDestination(for: String.self) { ids, _ in Self.drop(ids, onto: nil, in: project) }
+    // Dropped past the last tab: a tab goes to the end, files open a new session there.
+    .onDrop(
+      of: [.utf8PlainText] + AttachmentIntake.dropTypes,
+      delegate: NewSessionDropDelegate(
+        project: project, isTargeted: $isDropTargeted, index: { project.tabs.count },
+        moveTab: { Self.drop([$0], onto: nil, in: project) })
+    )
+    .overlay {
+      NewSessionDropHighlight(isTargeted: isDropTargeted, showsLabel: false).padding(.vertical, 3)
+    }
     .focusable()
     .focused($isFocused)
     .focusEffectDisabled()

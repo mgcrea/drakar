@@ -42,6 +42,28 @@ struct SessionTabTests {
     }
   }
 
+  /// Files dropped on a "+" open a new session after the last tab, shown, with them
+  /// attached and nothing sent; nothing dropped opens nothing.
+  @Test func filesDroppedOnPlusOpenANewSessionWithThem() async throws {
+    let project = Project(folder: folder)
+    defer { project.stopAll() }
+    let first = project.newSession(agent: .claude)
+    let note = folder.appending(path: "note.txt")
+    try Data("hello".utf8).write(to: note)
+
+    project.newSession(attaching: [], otherAgent: false, at: project.tabs.count)
+    #expect(project.tabs.count == 1)
+
+    project.newSession(attaching: [.file(note)], otherAgent: false, at: project.tabs.count)
+    #expect(project.tabs.count == 2)
+    let made = try #require(project.tabs.last)
+    #expect(made.id != first.id)
+    #expect(project.selectedID == made.id)
+    try await eventually { !made.attachments.isEmpty }
+    #expect(made.attachments.map(\.preview.name) == ["note.txt"])
+    #expect(!made.session.isStarted)
+  }
+
   @Test func statusPrefersWhatNeedsYou() async throws {
     _ = await AgentSession.environment.value
     let project = Project(folder: folder)

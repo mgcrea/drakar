@@ -974,6 +974,14 @@ final class Project {
     return item
   }
 
+  /// A new session, shown, with `sources` attached and its composer taking the keys: files
+  /// dropped on a "+". `otherAgent` starts the agent that is not the folder's default.
+  func newSession(attaching sources: [AttachmentSource], otherAgent: Bool, at index: Int?) {
+    guard !sources.isEmpty else { return }
+    let agent = otherAgent ? ClaudeChoice.agent(forNewSessionIn: folder).other : nil
+    newSession(agent: agent, at: index).attach(sources)
+  }
+
   /// `item`, made by `make`, as a tab at `index`, not shown.
   func insertSession(_ item: ProjectSession, at index: Int) {
     sessions.insert(item, at: min(max(index, 0), sessions.count))

@@ -119,6 +119,8 @@ struct SessionListView: View {
   /// composer.
   @FocusState private var isFocused: Bool
   @FocusState private var searchFocused: Bool
+  /// Files are over the header: dropped, they open a new session.
+  @State private var isDropTargeted = false
   private var monitor: SessionMonitor { .shared }
 
   var body: some View {
@@ -214,6 +216,13 @@ struct SessionListView: View {
       }
       .accessibilityIdentifier("sessions.new")
     }
+    // The whole row, not the "+" alone: files dropped on it open a new session.
+    .onDrop(
+      of: AttachmentIntake.dropTypes,
+      delegate: NewSessionDropDelegate(
+        project: project, isTargeted: $isDropTargeted)
+    )
+    .overlay { NewSessionDropHighlight(isTargeted: isDropTargeted).padding(.vertical, 2) }
   }
 
   /// The search field under the header: the list narrows as the person types. ↑ and ↓ move
