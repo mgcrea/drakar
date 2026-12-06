@@ -8,6 +8,12 @@ Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.15.0
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 
+## [Unreleased]
+
+### Added
+
+- **Drakar for iPhone notifies you.** When a session asks for a permission, asks a question, wants a plan approved or ends a turn you sent from the phone, your iPhone is notified, by default once you have been away from your Mac for 2 minutes or locked its screen. Allow, Deny and Reply work from the notification, after Face ID, without opening the app; tapping it opens the session. What notifies is set in Settings › iPhone › Notifications: when you're away, always or never, the delay, and whether a session's offers count. Each phone's row says how its last notification went. Notifications go from Drakar's relay to Apple with a placeholder, and your phone decrypts the real text.
+
 ## [1.15.0] - 2026-12-06
 
 **Carry a session into another project.** Move a Claude Code session to another folder's window, or fork it there, and it carries on where it was. Shortcuts can run with another agent and work during a turn, and a subagent's card names its model.

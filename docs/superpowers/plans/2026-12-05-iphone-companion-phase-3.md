@@ -337,12 +337,12 @@ Files: `scripts/audit-network.sh`, the root `Makefile`, `apps/apple/Makefile`.
 
 ## Task 9: Docs, checks, review, ship
 
-- [ ] `docs/remote.md`: What notifies (the rules, away, the settings), the `notify` and
+- [x] `docs/remote.md`: What notifies (the rules, away, the settings), the `notify` and
       `push` rows of the protocol table, the APNs secrets, and that a self-hosted relay sends
       no notifications. `SECURITY.md:48` loses "(once notifications come)". The spec's
       "Departures in the build (phase 3)". `PLAN.md`'s phase line. The CHANGELOG's Unreleased.
       The privacy page already describes the placeholder: check it still matches.
-- [ ] `swift test` in DrakarRemote, `make relay-test`, the hosted Remote tests,
+- [x] `swift test` in DrakarRemote, `make relay-test`, the hosted Remote tests,
       `make -C apps/apple build build-mobile`, `make audit`. Then the full suites once,
       comparing failures with the known flakes.
 - [ ] One review pass over the full diff, `model: opus`, `effort: high`; fix findings inline.

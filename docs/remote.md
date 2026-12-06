@@ -2,8 +2,9 @@
 
 Drakar for iPhone sees what the Mac's Drakar holds, from anywhere: what the sessions ask the
 person, every session, and a session's transcript as it streams, and it answers and steers
-them: permission prompts, questions, plans, MCP forms, the composer, a new session. Notifications
-follow (phase 3). The design is
+them: permission prompts, questions, plans, MCP forms, the composer, a new session. It is
+notified when a session needs the person away from the Mac, and answers from the notification
+(phase 3). The design is
 `docs/superpowers/specs/2026-11-29-iphone-companion-design.md`; this is what was built.
 
 ## The pieces
@@ -11,8 +12,9 @@ follow (phase 3). The design is
 | Where | What |
 | --- | --- |
 | `apps/apple/Packages/DrakarRemote` | The wire (messages, frames, control words), the end to end channel, the handshake, pairing. macOS and iOS, no dependency beyond Foundation and CryptoKit, no socket. |
-| `apps/apple/Drakar/Remote/` | The Mac: `RemoteLink` (pairing, one channel per phone, answers from `SessionMCPSource`), `RelayConnection` (the one socket), `RemoteStore` (identity in the login Keychain, phones in a 0600 file), `RemoteMapping`, Settings › iPhone. |
-| `apps/apple/DrakarMobile` | The iPhone app: `RelayMacConnection`, `DemoMacConnection`, `AppModel`, the screens. |
+| `apps/apple/Drakar/Remote/` | The Mac: `RemoteLink` (pairing, one channel per phone, answers from `SessionMCPSource`), `RelayConnection` (the one socket), `RemoteStore` (identity in the login Keychain, phones in a 0600 file), `RemoteMapping`, `AwayNotifier` and `Presence` (what notifies), Settings › iPhone. |
+| `apps/apple/DrakarMobile` | The iPhone app: `RelayMacConnection`, `DemoMacConnection`, `AppModel`, `Notifications` (permission, APNs token, categories), `NotificationResponder` (a notification's tap and buttons), the screens. |
+| `apps/apple/DrakarNotifications` | The notification service extension (`io.mgcrea.Drakar.mobile.notifications`): opens the Mac's sealed alert with the pairing from the shared Keychain group. |
 | `apps/relay` | The Worker at `relay.drakar.mgcrea.io`: one Durable Object per Mac. `make relay-deploy`, `make relay-test`. CI deploys it on every push to `main`, so a relay change goes live when it lands, before any app that uses it ships. |
 
 ## Pairing
@@ -61,8 +63,42 @@ A `notify` from the Mac (`{"collapse", "sealed"}`, the alert sealed for one phon
 under the placeholder "Drakar / A session needs you.", and the Mac hears
 `push(peer, status)`: `sent`, `noToken`, `limited` (2,000 a day per Mac), `refused`, or
 `unavailable` when the Worker has no `APNS_KEY` / `APNS_KEY_ID` secret, as a self-hosted relay
-has not. A phone's `register` counts only once the Mac confirmed it. Apple takes 4,096 bytes of
+has not: only Drakar's relay sends notifications. The two secrets are the team's APNs key, set
+from `apps/relay` with `wrangler secret put APNS_KEY` (the `.p8`'s PEM) and
+`wrangler secret put APNS_KEY_ID`; never in the repository. A phone's `register` counts only once the Mac confirmed it. Apple takes 4,096 bytes of
 payload, so a sealed alert is capped at 2,800 bytes before base64url (`PushSeal.maximumSize`).
+
+## Notifications
+
+**What notifies** is the Mac's choice, in Settings › iPhone › Notifications: When I'm away from
+this Mac (the default), Always, or Never; the away delay, 1 to 15 minutes (2); and When a
+session offers something (off). Away is no keyboard or mouse input for the delay, or the screen
+locked. A session's newest waiting item notifies once its 5 s settle is over, one per session,
+and not again until it leaves the Inbox. An item that came while the person was at the Mac, and
+still waits when they leave, notifies then. A turn the phone sent (`send` or `start`) notifies
+when it ends: the row rests and its `lastActivity` moved past where it stood when the prompt
+went. A turn that ends on a prompt or an ask notifies as that item. Background sessions'
+items notify too, with Open only. `AwayNotifier` drives `NotifyCore`, a value state machine the
+tests step through.
+
+**The alert** (`PushAlert`) is sealed for each phone apart (`PushSeal`: HPKE with the label
+`drakar-notify/1`, so it never opens as channel traffic), with its kind, the session, the text,
+the Inbox count as the badge, its date, and the actions the Mac would take from that phone:
+Allow and Deny for an answerable permission on a phone with Answer permission prompts on (never
+folder trust or a plan); Reply for a question asking exactly one free-text, non-secret question;
+Reply for an ask or a turn's end on a phone with Send work on. One collapse id per session, so a
+newer alert replaces the older one.
+
+**On the phone**, the extension opens the alert and shows its text, buttons, thread and badge; one
+it cannot open, or older than an hour, stays the placeholder with Open only. Every action asks
+to unlock the phone. A tap opens the session (the Inbox once it has gone). Allow, Deny and Reply
+answer without opening the app: `NotificationResponder` wakes the connection (pinging one that
+says open), waits for the handshake, and sends within 25 s; a refusal, or no answer in time,
+comes back as a notification in the same thread. In the foreground nothing shows. When the app
+hears the Inbox, delivered notifications whose item left it are removed and the badge is set.
+The phone registers its token with the relay on its own socket after each connection, with the
+push environment read from its `embedded.mobileprovision`. The sample Mac sends no
+notifications.
 
 ## What the phone asks
 

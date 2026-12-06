@@ -603,6 +603,25 @@ Results first; the questions as they were asked follow.
 - **End keeps the Mac's tab** (`closingTab: false`).
 - **Grok's folder trust and an MCP link** stay the Mac's, as for MCP.
 
+## Departures in the build (phase 3, 2026-12-06)
+
+- **A notification is sealed apart from the channel**, single-shot HPKE under
+  `drakar-notify/1`, with its date; the extension shows anything over an hour old as the
+  placeholder. The Mac picks each alert's actions per phone from that phone's switches.
+- **A turn's end is read from activity**, not a state change: the row's `lastActivity` moving
+  past its mark at the phone's prompt, so a sub-second turn the 1 s coalescing hides still
+  counts. A phone turn whose session is not listed yet waits a minute for it.
+- **Going away notifies what still waits**, one per session, after a 5 s settle.
+- **No silent pushes, no Time Sensitive, no Live Activity.** A notification answered at the Mac
+  leaves the phone when the app next hears the Inbox.
+- **The relay reports each push** (`control push`), shown on the phone's row in Settings ›
+  iPhone, and answers `unavailable` without the APNs secrets: a self-hosted relay sends none.
+- **No wire minor bump**: `PushAlert` carries its own version.
+- **One `AppModel` owned by the app delegate**, since a notification's action can launch the
+  app in the background before any scene.
+- **Still no `DrakarMobileTests`**: the action mapping and the removal rule are tested in
+  `DrakarRemote` (`PushAnswer`).
+
 ## Settled with the person
 
 - An iPhone companion reaching the Mac through a relay, end to end encrypted, rather than

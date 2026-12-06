@@ -45,7 +45,7 @@ In detail:
   What crosses it is end to end encrypted between your Mac and your phone (HPKE, keys made
   on each and exchanged by the QR code), so the relay reads none of it: not a session, a
   transcript, a title or a folder. It sees that your Mac and a phone talk, when, how much,
-  from which addresses, and (once notifications come) your phone's push token. It keeps
+  from which addresses, and your phone's push token, which it needs to notify the phone. It keeps
   hashes of the tokens that let each side in, and no frame. The relay is open source, in
   `apps/relay`.
 - **The session host's socket** is a Unix socket in a 0700 folder, made 0600 before it
