@@ -83,6 +83,8 @@ import UserNotifications
     content.body = sentence
     content.threadIdentifier = thread
     content.categoryIdentifier = PushAlert.Category.other.rawValue
+    // Its session, for a tap to open; no kind, so the Inbox moving never removes it.
+    if !thread.isEmpty { content.userInfo = [PushContent.Key.session: thread] }
     return UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
   }
 }

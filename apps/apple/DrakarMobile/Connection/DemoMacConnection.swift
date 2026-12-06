@@ -33,7 +33,7 @@ import Foundation
 
   private func items(_ id: String) -> [Item] { transcripts[id] ?? Self.transcript(id) }
 
-  func wake() {}
+  func wake() async {}
 
   func request(_ body: RequestBody, timeout: Duration?) async throws -> ResponseResult {
     switch body {

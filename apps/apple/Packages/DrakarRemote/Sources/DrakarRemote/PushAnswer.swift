@@ -47,15 +47,28 @@ public enum PushAnswer {
       let waits: Bool
       if let requestID = info[PushContent.Key.request] as? String {
         waits = items.contains { $0.requestID == requestID }
+      } else if let listed = kind.attentionKind {
+        // A background session's request carries no id: matched by its kind.
+        waits = items.contains { $0.kind == listed }
       } else {
-        switch kind {
-        case .ask: waits = items.contains { $0.kind == .askedInText }
-        case .offer: waits = items.contains { $0.kind == .offeredInText }
-        case .turnEnd, .unknown: waits = true
-        default: waits = !items.isEmpty
-        }
+        waits = true
       }
       return waits ? nil : notification.id
+    }
+  }
+}
+
+extension PushAlert.Kind {
+  /// The Inbox's name for this kind of item; nil for a turn's end, never listed there.
+  var attentionKind: WireAttentionKind? {
+    switch self {
+    case .permission: .permission
+    case .question: .question
+    case .plan: .plan
+    case .form: .elicitation
+    case .ask: .askedInText
+    case .offer: .offeredInText
+    case .turnEnd, .unknown: nil
     }
   }
 }

@@ -1,4 +1,5 @@
 import DrakarRemote
+import Foundation
 import UserNotifications
 
 /// Opens what the Mac sealed for this phone (spec §7): the relay and APNs carried a
@@ -6,6 +7,9 @@ import UserNotifications
 /// from the pairing the app keeps in the shared Keychain group. Anything it cannot open, or
 /// too old, stays the placeholder with Open only. Nothing here logs what an alert says.
 final class NotificationService: UNNotificationServiceExtension {
+  /// The system may call `serviceExtensionTimeWillExpire` on another thread while
+  /// `didReceive` still reads the Keychain: the handler is taken under this lock, once.
+  private let lock = NSLock()
   private var contentHandler: ((UNNotificationContent) -> Void)?
   private var placeholder: UNNotificationContent?
 
@@ -13,8 +17,10 @@ final class NotificationService: UNNotificationServiceExtension {
     _ request: UNNotificationRequest,
     withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
   ) {
-    self.contentHandler = contentHandler
-    placeholder = Self.placeholder(of: request.content)
+    lock.withLock {
+      self.contentHandler = contentHandler
+      placeholder = Self.placeholder(of: request.content)
+    }
     let content = Self.placeholder(of: request.content)
     guard
       let opened = PushContent.make(
@@ -33,12 +39,15 @@ final class NotificationService: UNNotificationServiceExtension {
 
   /// Out of time: the placeholder goes, never nothing.
   override func serviceExtensionTimeWillExpire() {
-    if let placeholder { deliver(placeholder) }
+    if let placeholder = lock.withLock({ placeholder }) { deliver(placeholder) }
   }
 
   private func deliver(_ content: UNNotificationContent) {
-    contentHandler?(content)
-    contentHandler = nil
+    let handler = lock.withLock {
+      defer { contentHandler = nil }
+      return contentHandler
+    }
+    handler?(content)
   }
 
   /// What APNs brought, with Open only and without the ciphertext.

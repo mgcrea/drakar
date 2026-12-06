@@ -18,7 +18,10 @@ struct DrakarMobileApp: App {
         .overlay { if lock.isLocked { LockCover() } }
         .environment(delegate.model)
         .environment(lock)
-        .onChange(of: phase, initial: true) { _, phase in lock.phaseChanged(to: phase) }
+        .onChange(of: phase, initial: true) { _, phase in
+          lock.phaseChanged(to: phase)
+          if phase == .active { delegate.model.becameActive() }
+        }
         // A link from outside pairs only once the person says so: anyone can make one.
         .onOpenURL { url in delegate.model.offer(url) }
     }

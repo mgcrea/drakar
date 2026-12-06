@@ -44,18 +44,50 @@ import os
     foreground = NotificationCenter.default.addObserver(
       forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated { self?.wake() }
+      MainActor.assumeIsolated { _ = Task { await self?.wake() } }
     }
     connect()
   }
 
-  /// Back from the background, or answering from a notification, with no connection up or
-  /// on its way: tries at once. Not while one is connecting, which a second would replace,
-  /// crossing their hellos.
-  func wake() {
-    guard running, task == nil || status != .open && status != .connecting else { return }
+  /// Back from the background, or answering from a notification: a connection that says
+  /// open is pinged, since its socket may have died while the app was suspended, and
+  /// replaced if it does not answer in 3 s. With none up, tries at once. Not while one is
+  /// connecting, which a second would replace, crossing their hellos.
+  func wake() async {
+    guard running else { return }
+    if let task, status == .open {
+      guard !(await Self.answers(task, within: .seconds(3))), self.task === task, running
+      else { return }
+      Self.log.notice("the socket did not answer a ping: reconnecting")
+    } else if task != nil, status == .connecting {
+      return
+    }
     backoff = .seconds(1)
     connect()
+  }
+
+  /// Whether `task` answers a ping within `limit`.
+  private static func answers(_ task: URLSessionWebSocketTask, within limit: Duration) async
+    -> Bool
+  {
+    let once = Once()
+    return await withCheckedContinuation { continuation in
+      once.continuation = continuation
+      task.sendPing { error in Task { @MainActor in once.resume(error == nil) } }
+      Task { @MainActor in
+        try? await Task.sleep(for: limit)
+        once.resume(false)
+      }
+    }
+  }
+
+  /// A continuation resumed by the first of two racers.
+  @MainActor private final class Once {
+    var continuation: CheckedContinuation<Bool, Never>?
+    func resume(_ value: Bool) {
+      continuation?.resume(returning: value)
+      continuation = nil
+    }
   }
 
   func stop() {

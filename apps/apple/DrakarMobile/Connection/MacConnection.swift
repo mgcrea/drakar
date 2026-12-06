@@ -25,9 +25,11 @@ enum ConnectionStatus: Equatable {
   func stop()
   /// Answered within `timeout`, or the connection's own wait for this kind of request.
   func request(_ body: RequestBody, timeout: Duration?) async throws -> ResponseResult
-  /// Connects at once unless open or on its way, the backoff forgotten: for an answer from
-  /// a notification, which has seconds rather than a minute.
-  func wake()
+  /// Connects at once unless on its way, the backoff forgotten; a connection that says open
+  /// is pinged first, and replaced if it does not answer (iOS may have suspended the app
+  /// under it). For coming back to the front, and for an answer from a notification, which
+  /// has seconds rather than a minute.
+  func wake() async
   /// Tells the relay where to notify this phone, now if its socket is up, else once it is,
   /// and again on every connection.
   func register(apnsToken: String, environment: String)

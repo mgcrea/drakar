@@ -84,6 +84,11 @@ nonisolated struct NotifyCore: Sendable {
   /// Phone-sent turns that ended while nothing could notify (the person not yet away): told
   /// once they are, unless the session moves on first.
   private(set) var endedTurns: [String: Notice] = [:]
+  /// Phone-sent turns whose session the list did not show, since when: a session the phone
+  /// just started may not be listed yet at the first look.
+  private var unlisted: [String: Date] = [:]
+  /// How long a phone-sent turn waits for its session to be listed before it is dropped.
+  static let listingGrace: TimeInterval = 60
 
   /// The phone sent `sessionID` a prompt, or started it, when its activity was at
   /// `lastActivity`.
@@ -141,9 +146,12 @@ nonisolated struct NotifyCore: Sendable {
 
     for (id, sent) in phoneTurns {
       guard let row = sessions.first(where: { $0.id == id }) else {
-        phoneTurns[id] = nil
+        let since = unlisted[id] ?? now
+        unlisted[id] = since
+        if now.timeIntervalSince(since) >= Self.listingGrace { phoneTurns[id] = nil }
         continue
       }
+      unlisted[id] = nil
       guard [.idle, .waiting, .ended].contains(row.state) else { continue }
       let items = attention.filter { $0.session.id == id }
       // A turn that ends on a prompt or an ask notifies as that item.
@@ -161,6 +169,7 @@ nonisolated struct NotifyCore: Sendable {
         endedTurns[id] = .turnEnd(row, offer: nil)
       }
     }
+    unlisted = unlisted.filter { phoneTurns[$0.key] != nil }
 
     // A turn's end waits for the person to leave, as an item does; it goes once the session
     // works again, asks something, or is gone.
@@ -253,6 +262,9 @@ extension Array where Element: Hashable {
   /// The phone sent `sessionID` work: its turn's end notifies.
   func phoneTurn(_ sessionID: String, lastActivity: Date?) {
     core.phoneTurn(sessionID, lastActivity: lastActivity)
+    // The turn may have ended while the write ran, its change already seen: look now rather
+    // than at the next 30 s tick.
+    wake?.yield()
   }
 
   /// One look: what waits now, and what to post.

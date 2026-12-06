@@ -283,9 +283,22 @@ struct PushTests {
       ("ended", ["session": "s2", "kind": "turnEnd"]),
       ("other session", ["session": "s2", "request": "r1", "kind": "permission"]),
       ("placeholder", [:]),
+      ("notice", ["session": "s1"]),
     ]
     #expect(
       PushAnswer.gone(delivered: delivered, attention: attention)
         == ["answered", "offered", "other session"])
+
+    // A background session's alerts carry no request: each matches its own kind, so an ask
+    // left on the session does not keep an answered prompt's alert.
+    let background = WireSession(
+      id: "bg", agent: .claude, folder: "/p", state: .waiting, place: .background)
+    let left = [WireAttention(session: background, kind: .askedInText, answerable: false)]
+    let backgroundAlerts: [(id: String, userInfo: [AnyHashable: Any])] = [
+      ("prompt", ["session": "bg", "kind": "permission"]),
+      ("form", ["session": "bg", "kind": "form"]),
+      ("ask", ["session": "bg", "kind": "ask"]),
+    ]
+    #expect(PushAnswer.gone(delivered: backgroundAlerts, attention: left) == ["prompt", "form"])
   }
 }

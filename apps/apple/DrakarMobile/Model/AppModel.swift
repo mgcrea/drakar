@@ -57,14 +57,17 @@ import UIKit
     } else if let pairing = PairingStore.load() {
       self.pairing = pairing
       use(RelayMacConnection(pairing: pairing))
-      enableNotifications()
     }
   }
 
-  /// Paired with a real Mac: asks for notifications once, registers at each launch, and
-  /// tells the relay the token on each connection. The sample never asks.
+  /// Back in the front: notifications may have been turned on in iOS Settings meanwhile.
+  func becameActive() { enableNotifications() }
+
+  /// Paired with a real Mac: asks for notifications once, registers whenever the app comes
+  /// to the front (the token can change; notifications turned on in iOS Settings need it),
+  /// and tells the relay the token on each connection. The sample never asks.
   private func enableNotifications() {
-    guard !isDemo else { return }
+    guard !isDemo, pairing != nil else { return }
     let notifications = Notifications.shared
     notifications.onToken = { [weak self] token in self?.register(token) }
     Task { await notifications.enable() }
@@ -326,7 +329,7 @@ import UIKit
   func answer(_ body: RequestBody, by deadline: ContinuousClock.Instant) async -> String? {
     let notSent = String(localized: "Not sent: open Drakar to answer.")
     guard !isDemo, let connection else { return notSent }
-    connection.wake()
+    await connection.wake()
     while status != .open {
       switch status {
       case .macOffline, .unpaired: return notSent

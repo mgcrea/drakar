@@ -369,6 +369,49 @@ struct AwayNotifierTests {
     #expect(posted.map(\.0) == [.item(waiting), .item(background)])
   }
 
+  @Test("A phone-sent turn waits a minute for its session to be listed, then is dropped")
+  func unlistedTurn() {
+    let on = NotifySettings(mode: .always)
+    var core = NotifyCore()
+    core.phoneTurn("s-new", lastActivity: nil)
+    #expect(core.step(attention: [], sessions: [], settings: on, away: true, now: t0).isEmpty)
+    #expect(core.phoneTurns["s-new"] != nil)
+    let listed = Self.row("s-new", state: .idle, lastActivity: after(30))
+    #expect(
+      core.step(attention: [], sessions: [listed], settings: on, away: true, now: after(30))
+        == [.turnEnd(listed, offer: nil)])
+
+    core.phoneTurn("s-gone", lastActivity: t0)
+    _ = core.step(attention: [], sessions: [], settings: on, away: true, now: after(40))
+    #expect(core.phoneTurns["s-gone"] != nil)
+    _ = core.step(attention: [], sessions: [], settings: on, away: true, now: after(100))
+    #expect(core.phoneTurns["s-gone"] == nil)
+  }
+
+  @Test("Started, the notifier looks when a phone's turn is recorded, without a source change")
+  func startedLoopLooksOnPhoneTurn() async throws {
+    let source = StubSource()
+    let defaults = UserDefaults(suiteName: ScratchDefaults.name())!
+    defaults.set(NotifySettings.Mode.always.rawValue, forKey: NotifySettings.modeKey)
+    let ended = Self.row(state: .idle, lastActivity: after(1), lastLine: "Done.")
+    source.rows = [ended]
+    var posted: [Notice] = []
+    let notifier = AwayNotifier(
+      source: source, presence: PresenceStandIn(), defaults: defaults,
+      now: { [later = after(2)] in later },
+      post: { notice, _ in posted.append(notice) })
+    notifier.start()
+    defer { notifier.stop() }
+    // The first look, of what waits at start, finds nothing to post.
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(posted.isEmpty)
+    // The stub's source never changes: only the turn being recorded can wake the loop, well
+    // before its 30 s tick.
+    notifier.phoneTurn("s-1", lastActivity: t0)
+    for _ in 0..<40 where posted.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+    #expect(posted == [.turnEnd(ended, offer: nil)])
+  }
+
   @Test("Away is read from the presence, with the delay from Settings")
   func presenceDelay() async {
     let source = StubSource()
