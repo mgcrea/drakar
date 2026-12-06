@@ -416,7 +416,7 @@ describe("notifications", () => {
     expect(controlBody(await phone.next())).toEqual({ type: "limited", reason: "not handled" });
     for (const body of ["{", { collapse: "has space", sealed }, { collapse, sealed: 4 }]) {
       mac.ws.send(encodeFrame({ kind: Kind.notify, peer: deviceBytes, body: notify(body) }));
-      expect(controlBody(await mac.next())).toEqual({ type: "limited", reason: "malformed" });
+      expect(controlBody(await mac.next())).toMatchObject({ type: "push", status: "refused" });
     }
     expect(sent).toHaveLength(0);
   });

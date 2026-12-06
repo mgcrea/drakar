@@ -154,8 +154,12 @@ nonisolated struct NotifyCore: Sendable {
       unlisted[id] = nil
       guard [.idle, .waiting, .ended].contains(row.state) else { continue }
       let items = attention.filter { $0.session.id == id }
-      // A turn that ends on a prompt or an ask notifies as that item.
-      if items.contains(where: { $0.kind != .offeredInText }) {
+      let asks = items.contains { $0.kind != .offeredInText }
+      // A prompt or question in the middle of the turn notifies as itself, and the turn goes
+      // on once it is answered: still followed.
+      if row.state == .waiting, asks { continue }
+      // A turn that ends on an ask (the row rests with it) notifies as that item.
+      if asks {
         phoneTurns[id] = nil
         continue
       }

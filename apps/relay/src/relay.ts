@@ -273,18 +273,19 @@ export class MacRelay extends DurableObject<APNsEnv> {
       request = {};
     }
     const { collapse, sealed } = request;
+    const device = toBase64URL(peer);
+    const tell = (status: PushStatus) =>
+      ws.send(control(peer, { type: "push", peer: device, status }));
+    // Refused as a push, not `limited`: the Mac reads `limited` as a channel frame lost and
+    // restarts every phone's channel, and a notification is no channel frame.
     if (
       typeof collapse !== "string" ||
       !/^[A-Za-z0-9_-]{1,64}$/.test(collapse) ||
       typeof sealed !== "string" ||
       !/^[A-Za-z0-9_-]{1,4000}$/.test(sealed)
     ) {
-      ws.send(control(MAC, { type: "limited", reason: "malformed" }));
-      return;
+      return tell("refused");
     }
-    const device = toBase64URL(peer);
-    const tell = (status: PushStatus) =>
-      ws.send(control(peer, { type: "push", peer: device, status }));
     const row = this.ctx.storage.sql
       .exec(
         `SELECT apns_token, apns_environment FROM device WHERE id = ? AND confirmed = 1`,
@@ -317,7 +318,13 @@ export class MacRelay extends DurableObject<APNsEnv> {
       );
     }
     if (outcome.clearToken) {
-      this.ctx.storage.sql.exec(`UPDATE device SET apns_token = NULL WHERE id = ?`, device);
+      // Only the token Apple refused: the phone may have registered a new one while the
+      // request was out.
+      this.ctx.storage.sql.exec(
+        `UPDATE device SET apns_token = NULL WHERE id = ? AND apns_token = ?`,
+        device,
+        token,
+      );
     }
     console.log(`push ${outcome.code}`);
     tell(outcome.status);

@@ -272,6 +272,9 @@ import os
     }
   }
 
+  /// What a relay from before notifications answers a `notify` with.
+  static let relayWithoutNotifications = "notifications arrive in a later version"
+
   // MARK: - Frames
 
   private func received(_ frame: Frame) {
@@ -285,6 +288,10 @@ import os
         dropPeer(peer)
       case .push(let peer, let status) where devices.contains(where: { $0.id == peer }):
         pushes[peer] = LastPush(status: status, date: Date())
+      case .limited(let reason) where reason == Self.relayWithoutNotifications:
+        // A relay from before notifications dropped a `notify`, which is no channel frame:
+        // nothing to restart. Each phone's row says this relay sends none.
+        for device in devices { pushes[device.id] = LastPush(status: .unavailable, date: Date()) }
       case .limited(let reason):
         // A frame of ours was dropped, sealed already: each channel may be a frame short, and
         // would fail at the next. Each starts again with a fresh hello.

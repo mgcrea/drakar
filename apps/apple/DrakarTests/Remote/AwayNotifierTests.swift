@@ -233,6 +233,29 @@ struct AwayNotifierTests {
         == [.turnEnd(ended, offer: "Want me to open a PR?")])
   }
 
+  @Test("A prompt in the middle of a phone-sent turn notifies, and the turn's end still does")
+  func promptMidTurn() {
+    let on = NotifySettings(mode: .always)
+    var core = NotifyCore()
+    core.phoneTurn("s-1", lastActivity: t0)
+    let asking = Self.row(state: .waiting, lastActivity: after(1))
+    let prompt = Self.permission(session: asking)
+    _ = core.step(attention: [prompt], sessions: [asking], settings: on, away: false, now: after(1))
+    #expect(
+      core.step(attention: [prompt], sessions: [asking], settings: on, away: false, now: after(6))
+        == [.item(prompt)])
+    #expect(core.phoneTurns["s-1"] != nil)
+    // Answered, the turn runs on and ends.
+    let working = Self.row(state: .working, lastActivity: after(8))
+    #expect(
+      core.step(attention: [], sessions: [working], settings: on, away: false, now: after(8))
+        .isEmpty)
+    let ended = Self.row(state: .idle, lastActivity: after(20), lastLine: "Done.")
+    #expect(
+      core.step(attention: [], sessions: [ended], settings: on, away: false, now: after(20))
+        == [.turnEnd(ended, offer: nil)])
+  }
+
   @Test("A turn that ends before the person counts as away is told once they are")
   func turnEndWaitsForAway() {
     let ended = Self.row(state: .idle, lastActivity: after(1))
