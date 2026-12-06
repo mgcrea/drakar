@@ -317,23 +317,23 @@ Files: new `DrakarMobile/Model/NotificationResponder.swift`; `Model/AppModel.swi
 
 Files: `scripts/audit-network.sh`, the root `Makefile`, `apps/apple/Makefile`.
 
-- [ ] Root `Makefile`: `sign` refuses any `.entitlements` other than `ENTITLEMENTS` and
+- [x] Root `Makefile`: `sign` refuses any `.entitlements` other than `ENTITLEMENTS` and
       `MOBILE_ENTITLEMENTS` (`Makefile:214`), so the extension's file would stop
       `make sign`, `bundle`, `build-release` and CI's `release-app`. Add
       `NOTIFICATIONS_ENTITLEMENTS := apps/apple/DrakarNotifications/DrakarNotifications.entitlements`
       beside `MOBILE_ENTITLEMENTS` (`Makefile:152`), let the `find` skip it, and run
       `make build-release sign` in the worktree before the merge.
 
-- [ ] Entitlements: the project names exactly two files, `DrakarMobile/DrakarMobile.entitlements`
+- [x] Entitlements: the project names exactly two files, `DrakarMobile/DrakarMobile.entitlements`
       on `io.mgcrea.Drakar.mobile` and `DrakarNotifications/DrakarNotifications.entitlements` on
       `io.mgcrea.Drakar.mobile.notifications`, both `iphoneos`. The app holds
       `aps-environment=development` and its Keychain group, the extension its Keychain group
       alone. Any other file or key fails. The audit has no tests of its own, so this is
       checked by hand both ways: a stray key, and a third file, each make it fail.
-- [ ] The source scan leaves out `DrakarNotifications/` by name, as `DrakarMobile/`.
-- [ ] `SWIFT_SRC` gains `DrakarNotifications`. `generate-version.mjs` still reads only the Mac
+- [x] The source scan leaves out `DrakarNotifications/` by name, as `DrakarMobile/`.
+- [x] `SWIFT_SRC` gains `DrakarNotifications`. `generate-version.mjs` still reads only the Mac
       targets: check it skips the new one.
-- [ ] `build-mobile` builds the scheme, which embeds the extension: CI covers it unchanged.
+- [x] `build-mobile` builds the scheme, which embeds the extension: CI covers it unchanged.
 
 ## Task 9: Docs, checks, review, ship
 

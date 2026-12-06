@@ -72,8 +72,9 @@ case "$app" in "" | /*) ;; *) app="$PWD/$app" ;; esac
 cd "$(dirname "$0")/.."
 # DrakarMCP is Drakar's too: the MCP server's tools, which must open no socket either.
 # swift-mcp-kit, which holds the listener, is a dependency and is not listed.
-# The Mac's code. Drakar for iPhone (apps/apple/DrakarMobile) is left out by name: its socket
-# is the phone's, which the privacy page's iPhone section covers, not this Mac's claim.
+# The Mac's code. Drakar for iPhone (apps/apple/DrakarMobile) and its notification extension
+# (apps/apple/DrakarNotifications) are left out by name: their sockets are the phone's, which
+# the privacy page's iPhone section covers, not this Mac's claim.
 # DrakarRemote is in: the Mac links it, and it must open no socket of its own.
 SOURCES="apps/apple/Drakar apps/apple/DrakarHost apps/apple/Packages/DrakarKit/Sources apps/apple/Packages/DrakarMCP/Sources apps/apple/Packages/DrakarRemote/Sources"
 failures=0
@@ -264,17 +265,22 @@ callers=$(where 'updates\.check\(|CLIUpdates\.shared\.check\(')
 # Mac, so Xcode's own builds of it carry none. A file that cannot be read has not been
 # checked, so it fails.
 #
-# Drakar for iPhone's target names its own file, which never reaches the Mac bundle: only
-# that target's configurations may name it, and it holds exactly the Keychain group the app
-# shares with its notification extension.
+# Drakar for iPhone's targets name their own files, which never reach the Mac bundle: the
+# app's holds its push environment and the Keychain group it shares with its notification
+# extension, the extension's that group alone. Only those targets' configurations may name
+# them.
 SIGNED_ENTITLEMENTS='com.apple.application-identifier=75QE9PRT3V.io.mgcrea.Drakar com.apple.developer.team-identifier=75QE9PRT3V com.apple.developer.ubiquity-kvstore-identifier=75QE9PRT3V.io.mgcrea.Drakar'
-MOBILE_ENTITLEMENTS_HELD="keychain-access-groups=['\$(AppIdentifierPrefix)io.mgcrea.Drakar.mobile.shared']"
+NOTIFICATIONS_ENTITLEMENTS_HELD="keychain-access-groups=['\$(AppIdentifierPrefix)io.mgcrea.Drakar.mobile.shared']"
+MOBILE_ENTITLEMENTS_HELD="aps-environment=development $NOTIFICATIONS_ENTITLEMENTS_HELD"
+MOBILE_NAMED='DrakarMobile/DrakarMobile.entitlements io.mgcrea.Drakar.mobile iphoneos
+DrakarNotifications/DrakarNotifications.entitlements io.mgcrea.Drakar.mobile.notifications iphoneos'
 # The keys alone, as codesign shows them on the signed executable (read in Bundle below).
 SIGNED_KEYS='com.apple.application-identifier com.apple.developer.team-identifier com.apple.developer.ubiquity-kvstore-identifier'
 project=apps/apple/Drakar.xcodeproj/project.pbxproj
 entitlements=apps/apple/Drakar.entitlements
 mobile_entitlements=apps/apple/DrakarMobile/DrakarMobile.entitlements
-others=$(find apps/apple \( -name .build -o -name Vendor \) -prune -o -name '*.entitlements' -print | grep -vx -e "$entitlements" -e "$mobile_entitlements")
+notifications_entitlements=apps/apple/DrakarNotifications/DrakarNotifications.entitlements
+others=$(find apps/apple \( -name .build -o -name Vendor \) -prune -o -name '*.entitlements' -print | grep -vx -e "$entitlements" -e "$mobile_entitlements" -e "$notifications_entitlements")
 # Every configuration naming an entitlements file: the file, the bundle id and the SDK.
 named=$(python3 -c 'import re,sys
 text=open(sys.argv[1]).read()
@@ -286,8 +292,8 @@ for block in re.findall(r"isa = XCBuildConfiguration;\s*buildSettings = \{(.*?)\
     print(m.group(1), bid.group(1) if bid else "-", sdk.group(1) if sdk else "-")' "$project" 2>/dev/null | LC_ALL=C sort -u)
 if [ ! -f "$project" ]; then
   fail "no $project to read"
-elif [ -n "$others" ] || [ "$named" != "DrakarMobile/DrakarMobile.entitlements io.mgcrea.Drakar.mobile iphoneos" ]; then
-  fail "entitlements beyond the Mac's file and the iPhone app's: named '${named:-none}' (expected only DrakarMobile/DrakarMobile.entitlements on io.mgcrea.Drakar.mobile, iphoneos) $others"
+elif [ -n "$others" ] || [ "$named" != "$MOBILE_NAMED" ]; then
+  fail "entitlements beyond the Mac's file and the iPhone app's and extension's: named '$(echo ${named:-none})' (expected only $(echo $MOBILE_NAMED)) $others"
 else
   held=$(python3 -c 'import plistlib,sys
 d=plistlib.load(open(sys.argv[1],"rb"))
@@ -295,9 +301,13 @@ print(" ".join(f"{k}={d[k]}" for k in sorted(d)))' "$entitlements" 2>/dev/null)
   mobile_held=$(python3 -c 'import plistlib,sys
 d=plistlib.load(open(sys.argv[1],"rb"))
 print(" ".join(f"{k}={d[k]}" for k in sorted(d)))' "$mobile_entitlements" 2>/dev/null)
+  notifications_held=$(python3 -c 'import plistlib,sys
+d=plistlib.load(open(sys.argv[1],"rb"))
+print(" ".join(f"{k}={d[k]}" for k in sorted(d)))' "$notifications_entitlements" 2>/dev/null)
   [ "$held" = "$SIGNED_ENTITLEMENTS" ] && [ "$mobile_held" = "$MOBILE_ENTITLEMENTS_HELD" ] \
-    && pass "the Mac's three entitlements, none named for it in the project; the iPhone app's one Keychain group" \
-    || fail "$entitlements holds '${held:-nothing readable}', $mobile_entitlements '${mobile_held:-nothing readable}'"
+    && [ "$notifications_held" = "$NOTIFICATIONS_ENTITLEMENTS_HELD" ] \
+    && pass "the Mac's three entitlements, none named for it in the project; the iPhone app's push environment and Keychain group; its extension's Keychain group alone" \
+    || fail "$entitlements holds '${held:-nothing readable}', $mobile_entitlements '${mobile_held:-nothing readable}', $notifications_entitlements '${notifications_held:-nothing readable}'"
 fi
 
 # ─── Bundle ──────────────────────────────────────────────────────────────────
