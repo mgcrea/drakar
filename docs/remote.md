@@ -13,7 +13,7 @@ follow (phase 3). The design is
 | `apps/apple/Packages/DrakarRemote` | The wire (messages, frames, control words), the end to end channel, the handshake, pairing. macOS and iOS, no dependency beyond Foundation and CryptoKit, no socket. |
 | `apps/apple/Drakar/Remote/` | The Mac: `RemoteLink` (pairing, one channel per phone, answers from `SessionMCPSource`), `RelayConnection` (the one socket), `RemoteStore` (identity in the login Keychain, phones in a 0600 file), `RemoteMapping`, Settings › iPhone. |
 | `apps/apple/DrakarMobile` | The iPhone app: `RelayMacConnection`, `DemoMacConnection`, `AppModel`, the screens. |
-| `apps/relay` | The Worker at `relay.drakar.mgcrea.io`: one Durable Object per Mac. `make relay-deploy`, `make relay-test`. |
+| `apps/relay` | The Worker at `relay.drakar.mgcrea.io`: one Durable Object per Mac. `make relay-deploy`, `make relay-test`. CI deploys it on every push to `main`, so a relay change goes live when it lands, before any app that uses it ships. |
 
 ## Pairing
 
@@ -57,7 +57,12 @@ body; 1 MiB at most. The relay reads the header and `control` bodies only. It ro
 answers `offline` when the addressee is not connected, and queues nothing. It tells the Mac
 `claimed` and `online` when a phone pairs or connects, each phone `online` when the Mac
 connects and `offline` when it goes. Eight phones per Mac, 50 frames a second sustained.
-`notify` is answered `limited` until phase 3.
+A `notify` from the Mac (`{"collapse", "sealed"}`, the alert sealed for one phone) goes to APNs
+under the placeholder "Drakar / A session needs you.", and the Mac hears
+`push(peer, status)`: `sent`, `noToken`, `limited` (2,000 a day per Mac), `refused`, or
+`unavailable` when the Worker has no `APNS_KEY` / `APNS_KEY_ID` secret, as a self-hosted relay
+has not. A phone's `register` counts only once the Mac confirmed it. Apple takes 4,096 bytes of
+payload, so a sealed alert is capped at 2,800 bytes before base64url (`PushSeal.maximumSize`).
 
 ## What the phone asks
 

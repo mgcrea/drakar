@@ -313,9 +313,16 @@ skipped unless the variable is set, and `xcodebuild` only passes it to the tests
 `TEST_RUNNER_` prefix:
 
 ```sh
-TEST_RUNNER_DRAKAR_LIVE_CLI=1 xcodebuild test -project apps/apple/Drakar.xcodeproj \
-  -scheme Drakar -destination 'platform=macOS' -only-testing:DrakarTests/SessionReplayTests
+TEST_RUNNER_DRAKAR_LIVE_CLI=1 xcodebuild test -skipPackagePluginValidation \
+  -project apps/apple/Drakar.xcodeproj -scheme Drakar -destination 'platform=macOS' \
+  -only-testing:DrakarTests/SessionReplayTests
 ```
+
+Without `-skipPackagePluginValidation` the build stops at "Plugin “SwiftTermBuildInfoPlugin”
+from package “SwiftTerm” must be enabled before it can be used" (seen 2026-12-05): a headless
+`xcodebuild` cannot answer Xcode's plugin trust prompt. Any other focused run is simplest
+through the Makefile, which passes the flag:
+`make -C apps/apple test-app XCARGS="-only-testing:DrakarTests/<Suite>"`.
 
 Run it after a CLI update that changes the stream. Observed 2026-10-25 with Claude Code
 2.1.308 and codex-cli 0.163.0: exact equality for both, once lines were timed when read
