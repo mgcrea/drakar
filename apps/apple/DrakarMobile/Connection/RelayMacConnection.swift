@@ -44,15 +44,17 @@ import os
     foreground = NotificationCenter.default.addObserver(
       forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        // Back from the background with no connection up or on its way: try at once. Not
-        // while one is connecting, which a second would replace, crossing their hellos.
-        guard let self, self.task == nil || self.status != .open && self.status != .connecting
-        else { return }
-        self.backoff = .seconds(1)
-        self.connect()
-      }
+      MainActor.assumeIsolated { self?.wake() }
     }
+    connect()
+  }
+
+  /// Back from the background, or answering from a notification, with no connection up or
+  /// on its way: tries at once. Not while one is connecting, which a second would replace,
+  /// crossing their hellos.
+  func wake() {
+    guard running, task == nil || status != .open && status != .connecting else { return }
+    backoff = .seconds(1)
     connect()
   }
 
@@ -62,7 +64,7 @@ import os
     if let foreground { NotificationCenter.default.removeObserver(foreground) }
   }
 
-  func request(_ body: RequestBody) async throws -> ResponseResult {
+  func request(_ body: RequestBody, timeout: Duration?) async throws -> ResponseResult {
     guard status == .open else { throw ConnectionError(Self.sentence(for: status)) }
     let id = nextID
     nextID &+= 1
@@ -71,7 +73,8 @@ import os
       send(.request(Request(id: id, body: body)))
       // A start opens a window and waits for the agent's id, up to 30 s on the Mac, longer
       // on the runner: given time, so a second tap does not start it twice.
-      let wait: Duration = if case .start = body { .seconds(75) } else { .seconds(20) }
+      let wait: Duration =
+        if let timeout { timeout } else if case .start = body { .seconds(75) } else { .seconds(20) }
       Task<Void, Never> { [weak self] in
         try? await Task.sleep(for: wait)
         self?.pending.removeValue(forKey: id)?.resume(

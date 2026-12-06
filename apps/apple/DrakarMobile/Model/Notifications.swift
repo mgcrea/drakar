@@ -80,6 +80,20 @@ import os
     Self.log.notice("APNs registration failed: \(error.localizedDescription, privacy: .public)")
   }
 
+  /// The Inbox as the Mac last said it: delivered notifications whose item left it go, and
+  /// the badge counts what is left.
+  func inboxMoved(_ attention: [WireAttention]) {
+    Task {
+      let center = UNUserNotificationCenter.current()
+      let delivered = await center.deliveredNotifications().map {
+        (id: $0.request.identifier, userInfo: $0.request.content.userInfo)
+      }
+      let gone = PushAnswer.gone(delivered: delivered, attention: attention)
+      if !gone.isEmpty { center.removeDeliveredNotifications(withIdentifiers: gone) }
+      try? await center.setBadgeCount(attention.count)
+    }
+  }
+
   /// Unpaired: no Mac to notify this phone, so nothing for the relay to keep.
   func forget() {
     UIApplication.shared.unregisterForRemoteNotifications()
@@ -87,12 +101,19 @@ import os
   }
 }
 
-/// The app delegate, for what only UIKit's delegate hears: APNs' token.
+/// The app delegate, for what only UIKit's delegate hears: APNs' token, and a notification's
+/// action. It makes the app's one model: an action can launch the app in the background,
+/// before SwiftUI builds any scene, and answers through the model's connection.
 final class AppDelegate: NSObject, UIApplicationDelegate {
+  let model = AppModel()
+  private lazy var responder = NotificationResponder(model: model)
+
   func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    // Before launching ends, or the action that launched the app is not delivered.
+    UNUserNotificationCenter.current().delegate = responder
     Notifications.shared.setUp()
     return true
   }

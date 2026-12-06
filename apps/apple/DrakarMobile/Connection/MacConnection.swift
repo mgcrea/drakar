@@ -23,10 +23,20 @@ enum ConnectionStatus: Equatable {
   var onEvent: ((Event) -> Void)? { get set }
   func start()
   func stop()
-  func request(_ body: RequestBody) async throws -> ResponseResult
+  /// Answered within `timeout`, or the connection's own wait for this kind of request.
+  func request(_ body: RequestBody, timeout: Duration?) async throws -> ResponseResult
+  /// Connects at once unless open or on its way, the backoff forgotten: for an answer from
+  /// a notification, which has seconds rather than a minute.
+  func wake()
   /// Tells the relay where to notify this phone, now if its socket is up, else once it is,
   /// and again on every connection.
   func register(apnsToken: String, environment: String)
+}
+
+extension MacConnection {
+  func request(_ body: RequestBody) async throws -> ResponseResult {
+    try await request(body, timeout: nil)
+  }
 }
 
 struct ConnectionError: LocalizedError, Equatable {

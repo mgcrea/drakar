@@ -237,4 +237,55 @@ struct PushTests {
       deviceKey: deviceKey.rawRepresentation)
     #expect(try pairing.open(seal(alert())) == alert())
   }
+
+  @Test("Allow and Deny answer the prompt as it stands; Reply answers the question or sends")
+  func answers() {
+    let permission: [AnyHashable: Any] = ["session": "s1", "request": "r1", "kind": "permission"]
+    #expect(
+      PushAnswer.request(action: "allow", userInfo: permission)
+        == .answerPermission(
+          sessionID: "s1", requestID: "r1", verdict: .allow, always: [], message: nil,
+          interrupt: false))
+    #expect(
+      PushAnswer.request(action: "deny", userInfo: permission)
+        == .answerPermission(
+          sessionID: "s1", requestID: "r1", verdict: .deny, always: [], message: nil,
+          interrupt: false))
+    let question: [AnyHashable: Any] = [
+      "session": "s1", "request": "r2", "question": "Which one?", "kind": "question",
+    ]
+    #expect(
+      PushAnswer.request(action: "reply", userInfo: question, text: " The second \n")
+        == .answerQuestion(sessionID: "s1", requestID: "r2", answers: ["Which one?": "The second"]))
+    let ask: [AnyHashable: Any] = ["session": "s1", "kind": "turnEnd"]
+    #expect(
+      PushAnswer.request(action: "reply", userInfo: ask, text: "Go on")
+        == .send(sessionID: "s1", text: "Go on"))
+    #expect(PushAnswer.request(action: "reply", userInfo: ask, text: "  ") == nil)
+    #expect(PushAnswer.request(action: "allow", userInfo: ask) == nil)
+    #expect(PushAnswer.request(action: "allow", userInfo: [:]) == nil)
+    #expect(PushAnswer.request(action: "open", userInfo: permission) == nil)
+  }
+
+  @Test("A delivered notification goes once its item leaves the Inbox; a turn's end stays")
+  func gone() {
+    let session = WireSession(
+      id: "s1", agent: .claude, folder: "/p", state: .waiting, place: .window)
+    let attention = [
+      WireAttention(session: session, kind: .permission, requestID: "r1", answerable: true),
+      WireAttention(session: session, kind: .askedInText, answerable: true),
+    ]
+    let delivered: [(id: String, userInfo: [AnyHashable: Any])] = [
+      ("waits", ["session": "s1", "request": "r1", "kind": "permission"]),
+      ("answered", ["session": "s1", "request": "r0", "kind": "permission"]),
+      ("asks", ["session": "s1", "kind": "ask"]),
+      ("offered", ["session": "s1", "kind": "offer"]),
+      ("ended", ["session": "s2", "kind": "turnEnd"]),
+      ("other session", ["session": "s2", "request": "r1", "kind": "permission"]),
+      ("placeholder", [:]),
+    ]
+    #expect(
+      PushAnswer.gone(delivered: delivered, attention: attention)
+        == ["answered", "offered", "other session"])
+  }
 }

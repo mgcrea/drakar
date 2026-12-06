@@ -37,6 +37,14 @@ import UIKit
   /// The Mac's last refusal for each of them, kept until the next try.
   private(set) var refusals: [String: String] = [:]
 
+  /// Where the app shows: its tab, and each navigation stack's sessions.
+  enum Tab: Hashable { case inbox, sessions, settings }
+  var tab = Tab.inbox
+  var inboxPath: [String] = []
+  var sessionsPath: [String] = []
+  /// A session a notification's tap asked for, until a list says whether it still runs.
+  @ObservationIgnored private var routed: String?
+
   @ObservationIgnored private var connection: MacConnection?
   @ObservationIgnored private var followed: Set<String> = []
 
@@ -141,6 +149,8 @@ import UIKit
     transcripts = [:]
     followed = []
     status = .connecting
+    inboxPath = []
+    sessionsPath = []
   }
 
   // MARK: - The connection
@@ -167,21 +177,19 @@ import UIKit
   func refresh() async {
     guard let connection else { return }
     if case .sessions(let rows)? = try? await connection.request(.sessions(includeEnded: false)) {
-      sessions = rows
-      updated = .now
+      sessionsChanged(rows)
     }
     if case .attention(let items)? = try? await connection.request(.attention) {
-      attention = items
+      attentionChanged(items)
     }
   }
 
   private func received(_ event: Event) {
     switch event {
     case .sessionsChanged(let rows):
-      sessions = rows
-      updated = .now
+      sessionsChanged(rows)
     case .attentionChanged(let items):
-      attention = items
+      attentionChanged(items)
     case .items(let id, let upserted, let removed, let running):
       transcripts[id]?.list.apply(upserted: upserted, removed: removed, isRunning: running)
     case .licence(let refusal):
@@ -189,6 +197,35 @@ import UIKit
     case .unknown:
       break
     }
+  }
+
+  private func sessionsChanged(_ rows: [WireSession]) {
+    sessions = rows
+    updated = .now
+    openRouted()
+  }
+
+  /// The phone's notifications follow the Inbox: what was answered or dropped leaves.
+  private func attentionChanged(_ items: [WireAttention]) {
+    attention = items
+    if !isDemo, pairing != nil { Notifications.shared.inboxMoved(items) }
+  }
+
+  // MARK: - Routing
+
+  /// A notification tapped: its session, over the Inbox, or the Inbox alone once the list
+  /// shows the session gone. Until the Mac answers with a list, the Inbox.
+  func open(sessionID: String?) {
+    tab = .inbox
+    inboxPath = []
+    routed = sessionID
+    if updated != nil { openRouted() }
+  }
+
+  private func openRouted() {
+    guard let id = routed else { return }
+    routed = nil
+    if sessions.contains(where: { $0.id == id }) { inboxPath = [id] }
   }
 
   // MARK: - Transcripts
@@ -282,6 +319,34 @@ import UIKit
   }
 
   func clearRefusal(_ key: String) { refusals[key] = nil }
+
+  /// An answer from a notification's button, by `deadline`: nil once the Mac took it, else
+  /// the sentence to tell the person. Wakes the connection and waits for it, but gives up at
+  /// once on a Mac offline or a phone unpaired: neither comes back in seconds.
+  func answer(_ body: RequestBody, by deadline: ContinuousClock.Instant) async -> String? {
+    let notSent = String(localized: "Not sent: open Drakar to answer.")
+    guard !isDemo, let connection else { return notSent }
+    connection.wake()
+    while status != .open {
+      switch status {
+      case .macOffline, .unpaired: return notSent
+      default: break
+      }
+      guard ContinuousClock.now < deadline else { return notSent }
+      try? await Task.sleep(for: .milliseconds(100))
+    }
+    if let refusal = writeRefusal { return refusal }
+    let left = deadline - ContinuousClock.now
+    guard left > .seconds(1) else { return notSent }
+    do {
+      if case .refused(let sentence) = try await connection.request(body, timeout: left) {
+        return sentence
+      }
+      return nil
+    } catch {
+      return notSent
+    }
+  }
 
   /// The folders a session can start in, and the runner.
   func projects() async -> ([WireProject], WireRunner?) {

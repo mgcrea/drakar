@@ -289,14 +289,14 @@ DrakarNotifications.entitlements}`; `Drakar.xcodeproj`.
 Files: new `DrakarMobile/Model/NotificationResponder.swift`; `Model/AppModel.swift`,
 `Connection/RelayMacConnection.swift` (a one-shot open), views for routing.
 
-- [ ] One `AppModel` for the app and its delegate. A background action cold-launches the app
+- [x] One `AppModel` for the app and its delegate. A background action cold-launches the app
       through `@UIApplicationDelegateAdaptor` before SwiftUI builds the `WindowGroup`, so
       the delegate makes the model and the scene reads it, instead of owning it as
       `@State`.
-- [ ] Routing: `AppModel.route`, a `TabView(selection:)` and a `NavigationStack(path:)` in
+- [x] Routing: `AppModel.route`, a `TabView(selection:)` and a `NavigationStack(path:)` in
       the Inbox and Sessions tabs, so a tap opens the session, or the Inbox when the session
       is gone.
-- [ ] An action takes `beginBackgroundTask` with one deadline for everything, 25 s, inside
+- [x] An action takes `beginBackgroundTask` with one deadline for everything, 25 s, inside
       the time the system gives. It reuses the model's connection when it is open, or starts
       one. It fails at once on `.macOffline` or `.unpaired`, and otherwise waits for the
       handshake, then sends the request with the time left (`request` gains a `timeout`,
@@ -305,12 +305,12 @@ Files: new `DrakarMobile/Model/NotificationResponder.swift`; `Model/AppModel.swi
       Allow → `answerPermission(verdict: .allow, always: [], message: nil, interrupt: false)`;
       Deny → `.deny`; Reply on a question → `answerQuestion([question: text])`; Reply on an
       ask or turn end → `send(sessionID, text)`.
-- [ ] A refusal posts a local notification with the Mac's sentence, in the same thread. Out
+- [x] A refusal posts a local notification with the Mac's sentence, in the same thread. Out
       of time or offline posts "Not sent: open Drakar to answer." The completion handler is
       called only after that.
-- [ ] `willPresent` → `[]`. On each `attentionChanged`, delivered notifications whose
+- [x] `willPresent` → `[]`. On each `attentionChanged`, delivered notifications whose
       session and request left the Inbox are removed.
-- [ ] Logic that can live in `DrakarRemote` does (the action → request mapping, the
+- [x] Logic that can live in `DrakarRemote` does (the action → request mapping, the
       "which delivered ones go" rule), with package tests.
 
 ## Task 8: Audit, Makefile, CI

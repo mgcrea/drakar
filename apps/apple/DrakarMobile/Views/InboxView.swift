@@ -6,7 +6,8 @@ struct InboxView: View {
   @Environment(AppModel.self) private var model
 
   var body: some View {
-    NavigationStack {
+    @Bindable var model = model
+    NavigationStack(path: $model.inboxPath) {
       List {
         ConnectionBanner()
         if model.attention.isEmpty, model.status == .open {

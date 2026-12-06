@@ -33,7 +33,9 @@ import Foundation
 
   private func items(_ id: String) -> [Item] { transcripts[id] ?? Self.transcript(id) }
 
-  func request(_ body: RequestBody) async throws -> ResponseResult {
+  func wake() {}
+
+  func request(_ body: RequestBody, timeout: Duration?) async throws -> ResponseResult {
     switch body {
     case .sessions: return .sessions(sessions)
     case .attention: return .attention(attention)

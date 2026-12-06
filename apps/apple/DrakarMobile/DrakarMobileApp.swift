@@ -6,8 +6,8 @@ import SwiftUI
 /// steers them.
 @main
 struct DrakarMobileApp: App {
+  /// Holds the model: a notification's action may launch the app before any scene.
   @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-  @State private var model = AppModel()
   @State private var lock = AppLock()
   @Environment(\.scenePhase) private var phase
 
@@ -16,11 +16,11 @@ struct DrakarMobileApp: App {
       RootView()
         // Until the cover's own window exists, at launch.
         .overlay { if lock.isLocked { LockCover() } }
-        .environment(model)
+        .environment(delegate.model)
         .environment(lock)
         .onChange(of: phase, initial: true) { _, phase in lock.phaseChanged(to: phase) }
         // A link from outside pairs only once the person says so: anyone can make one.
-        .onOpenURL { url in model.offer(url) }
+        .onOpenURL { url in delegate.model.offer(url) }
     }
   }
 }
@@ -53,11 +53,14 @@ struct RootView: View {
 
   @ViewBuilder private var content: some View {
     if model.hasMac {
-      TabView {
-        Tab("Inbox", systemImage: "tray") { InboxView() }
+      @Bindable var model = model
+      TabView(selection: $model.tab) {
+        Tab("Inbox", systemImage: "tray", value: .inbox) { InboxView() }
           .badge(model.attention.count)
-        Tab("Sessions", systemImage: "list.bullet.rectangle") { SessionsView() }
-        Tab("Settings", systemImage: "gearshape") { MobileSettingsView() }
+        Tab("Sessions", systemImage: "list.bullet.rectangle", value: .sessions) { SessionsView() }
+        Tab("Settings", systemImage: "gearshape", value: AppModel.Tab.settings) {
+          MobileSettingsView()
+        }
       }
     } else {
       PairingView()
