@@ -431,6 +431,25 @@ nonisolated enum Changelog {
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  static let unreleased: Release? = nil
+  // swift-format-ignore
+  private static let unreleasedRelease: Release = Release(
+    version: "Unreleased",
+    date: "",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Drakar for iPhone notifies you.",
+            body: [
+              "When a session asks for a permission, asks a question, wants a plan approved or ends a turn you sent from the phone, your iPhone is notified, by default once you have been away from your Mac for 2 minutes or locked its screen. Allow, Deny and Reply work from the notification, after Face ID, without opening the app; tapping it opens the session. What notifies is set in Settings › iPhone › Notifications: when you're away, always or never, the delay, and whether a session's offers count. Each phone's row says how its last notification went. Notifications go from Drakar's relay to Apple with a placeholder, and your phone decrypts the real text.",
+            ]),
+        ]),
+    ])
+
+  // swift-format-ignore
+  static let unreleased: Release? = unreleasedRelease
   // </generated:changelog>
 }
