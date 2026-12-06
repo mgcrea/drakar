@@ -345,7 +345,7 @@ Files: `scripts/audit-network.sh`, the root `Makefile`, `apps/apple/Makefile`.
 - [x] `swift test` in DrakarRemote, `make relay-test`, the hosted Remote tests,
       `make -C apps/apple build build-mobile`, `make audit`. Then the full suites once,
       comparing failures with the known flakes.
-- [ ] One review pass over the full diff, `model: opus`, `effort: high`; fix findings inline.
+- [x] One review pass over the full diff, `model: opus`, `effort: high`; fix findings inline.
 - [ ] **Needs the person:** the APNs secrets on the Worker (`wrangler secret put APNS_KEY`,
       `APNS_KEY_ID`), before the merge so the relay CI deploys can send.
 - [ ] Rebase on `main`, land by fast-forward, push: CI deploys the relay. Check `/health`,
