@@ -16,6 +16,7 @@ struct ReviewControl {
 
 /// Review, on the composer's toolbar, a menu as the provider pill is: each agent reviews the
 /// guessed subject; the submenus review one subject; the last agent picked is ticked.
+/// ⌥-click skips the menu: the ticked agent reviews the guessed subject.
 struct ReviewButton: View {
   let control: ReviewControl
   @AppStorage(PreferenceKey.reviewerAgent) private var picked = ""
@@ -50,11 +51,16 @@ struct ReviewButton: View {
         .pill(filled: false, horizontalPadding: 4)
     }
     .pillMenu()
+    .overlay {
+      if refusal == nil {
+        OptionClickCatcher { control.start(reviewer, nil) }
+      }
+    }
     .help(
       refusal
         ?? String(
           localized:
-            "Ask another agent to review: a waiting plan, else this conversation's uncommitted changes, else the last answer."
+            "Ask another agent to review: a waiting plan, else this conversation's uncommitted changes, else the last answer. ⌥-click to review with \(reviewer.name) now."
         )
     )
     .accessibilityLabel("Review")
@@ -83,6 +89,31 @@ struct ReviewButton: View {
       }
       .disabled(refused)
     }
+  }
+}
+
+/// Over a menu, takes an ⌥-click for its own action and lets every other click through to
+/// the menu beneath.
+private struct OptionClickCatcher: NSViewRepresentable {
+  let action: () -> Void
+
+  func makeNSView(context: Context) -> CatcherView { CatcherView() }
+
+  func updateNSView(_ view: CatcherView, context: Context) { view.action = action }
+
+  final class CatcherView: NSView {
+    var action: () -> Void = {}
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+      guard let event = NSApp.currentEvent, event.type == .leftMouseDown,
+        event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.option)
+      else { return nil }
+      return super.hitTest(point)
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) { action() }
   }
 }
 
