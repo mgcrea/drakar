@@ -56,7 +56,6 @@ struct NewSessionDropDelegate: DropDelegate {
 /// The dashed frame a "+" place shows while files are over it.
 struct NewSessionDropHighlight: View {
   let isTargeted: Bool
-  var showsLabel = true
 
   var body: some View {
     if isTargeted {
@@ -65,7 +64,8 @@ struct NewSessionDropHighlight: View {
           .fill(.tint.opacity(0.1))
         RoundedRectangle(cornerRadius: 6)
           .strokeBorder(.tint, style: StrokeStyle(lineWidth: 1.5, dash: [5]))
-        if showsLabel {
+        // Where there is room for it; past a narrow "+" the frame alone.
+        ViewThatFits(in: .horizontal) {
           Label("Drop for a new session", systemImage: "plus.bubble")
             .font(.callout.weight(.medium))
             .foregroundStyle(.tint)
@@ -74,6 +74,7 @@ struct NewSessionDropHighlight: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.background.opacity(0.9), in: RoundedRectangle(cornerRadius: 6))
             .padding(2)
+          Color.clear
         }
       }
       .padding(.horizontal, 2)

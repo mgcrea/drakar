@@ -84,19 +84,31 @@ struct SessionTabStrip: View {
           withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(id) }
         }
       }
-      NewSessionTabButton(project: project)
+      // The "+" and the empty space past it: files dropped there open a new session at the
+      // end, and a tab dropped there goes last. Over the tabs, files do nothing.
+      // The drop sits behind the button, on a layer of its own: wrapped around the button,
+      // it would lend the button its frame for accessibility.
+      HStack(spacing: 0) {
+        NewSessionTabButton(project: project)
+        Spacer(minLength: 0)
+      }
+      .frame(maxHeight: .infinity)
+      .background {
+        Color.clear
+          .contentShape(Rectangle())
+          .onDrop(
+            of: [.utf8PlainText] + AttachmentIntake.dropTypes,
+            delegate: NewSessionDropDelegate(
+              project: project, isTargeted: $isDropTargeted, index: { project.tabs.count },
+              moveTab: { Self.drop([$0], onto: nil, in: project) })
+          )
+          .accessibilityHidden(true)
+      }
+      .overlay { NewSessionDropHighlight(isTargeted: isDropTargeted).padding(.vertical, 3) }
     }
     .contentShape(Rectangle())
-    // Dropped past the last tab: a tab goes to the end, files open a new session there.
-    .onDrop(
-      of: [.utf8PlainText] + AttachmentIntake.dropTypes,
-      delegate: NewSessionDropDelegate(
-        project: project, isTargeted: $isDropTargeted, index: { project.tabs.count },
-        moveTab: { Self.drop([$0], onto: nil, in: project) })
-    )
-    .overlay {
-      NewSessionDropHighlight(isTargeted: isDropTargeted, showsLabel: false).padding(.vertical, 3)
-    }
+    // Dropped between or beside the tabs: the tab goes to the end.
+    .dropDestination(for: String.self) { ids, _ in Self.drop(ids, onto: nil, in: project) }
     .focusable()
     .focused($isFocused)
     .focusEffectDisabled()
@@ -212,9 +224,13 @@ private struct TabStripLayout: Layout {
     subviews[0].place(
       at: CGPoint(x: scrollX, y: bounds.midY), anchor: .leading,
       proposal: ProposedViewSize(width: scrollWidth, height: bounds.height))
+    // The button's place runs to the strip's end, so the room past "+" takes drops too.
+    let buttonX = scrollX + scrollWidth + SessionTabStrip.spacing
     subviews[1].place(
-      at: CGPoint(x: scrollX + scrollWidth + SessionTabStrip.spacing, y: bounds.midY),
-      anchor: .leading, proposal: ProposedViewSize(button))
+      at: CGPoint(x: buttonX, y: bounds.midY), anchor: .leading,
+      proposal: ProposedViewSize(
+        width: max(button.width, bounds.maxX - SessionTabStrip.inset - buttonX),
+        height: bounds.height))
   }
 
   private func scrollWidth(for totalWidth: CGFloat?, buttonWidth: CGFloat) -> CGFloat {

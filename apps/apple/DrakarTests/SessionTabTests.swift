@@ -64,6 +64,36 @@ struct SessionTabTests {
     #expect(!made.session.isStarted)
   }
 
+  /// ⌥ at the drop starts the agent that is not the folder's default, as ⌥-click on "+" does.
+  @Test func filesDroppedWithOptionStartTheOtherAgent() async throws {
+    let project = Project(folder: folder)
+    defer { project.stopAll() }
+    let note = folder.appending(path: "note.txt")
+    try Data("hello".utf8).write(to: note)
+
+    project.newSession(attaching: [.file(note)], otherAgent: true, at: nil)
+    let made = try #require(project.selected)
+    #expect(made.session.agent == ClaudeChoice.agent(forNewSessionIn: folder).other)
+  }
+
+  /// Dropped on the Sessions header (no index), the new tab opens where ⌘T's would: right of
+  /// the shown tab, not last.
+  @Test func filesDroppedOnTheHeaderOpenBesideTheShownTab() async throws {
+    let project = Project(folder: folder)
+    defer { project.stopAll() }
+    let first = project.newSession(agent: .claude)
+    let last = project.newSession(agent: .claude)
+    project.select(first)
+    let note = folder.appending(path: "note.txt")
+    try Data("hello".utf8).write(to: note)
+
+    project.newSession(attaching: [.file(note)], otherAgent: false, at: nil)
+    let made = try #require(project.selected)
+    #expect(project.tabs.map(\.id) == [first.id, made.id, last.id])
+    try await eventually { !made.attachments.isEmpty }
+    #expect(made.attachments.map(\.preview.name) == ["note.txt"])
+  }
+
   @Test func statusPrefersWhatNeedsYou() async throws {
     _ = await AgentSession.environment.value
     let project = Project(folder: folder)
