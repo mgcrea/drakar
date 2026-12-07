@@ -7,6 +7,8 @@ Notable changes to this repository. The format follows
 Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.16.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
+Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
+`apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
 ## [1.16.0] - 2026-12-07
 
