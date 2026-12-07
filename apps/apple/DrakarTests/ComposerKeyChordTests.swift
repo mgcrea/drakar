@@ -103,4 +103,29 @@ struct ComposerKeyChordTests {
     #expect(!ComposerKeyChord.menuClaims(hidden, menu: menu))
     #expect(!ComposerKeyChord.menuClaims(claimed, menu: nil))
   }
+
+  /// Recording a key the main menu has, enabled or not (most are greyed out while Settings
+  /// has the keys), names the item: pressed in a project window, the menu would take it.
+  @Test func aChordTheMenuHasNamesItsItem() {
+    let menu = NSMenu()
+    let view = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
+    let submenu = NSMenu(title: "View")
+    let hide = NSMenuItem(title: "Hide Sidebar", action: nil, keyEquivalent: "b")
+    hide.keyEquivalentModifierMask = .command
+    hide.isEnabled = false
+    submenu.addItem(hide)
+    let inspector = NSMenuItem(title: "Hide Inspector", action: nil, keyEquivalent: "b")
+    inspector.keyEquivalentModifierMask = [.command, .option]
+    submenu.addItem(inspector)
+    view.submenu = submenu
+    menu.addItem(view)
+
+    #expect(ComposerKeyChord(key: "b", command: true).menuOwner(in: menu) == "Hide Sidebar")
+    #expect(
+      ComposerKeyChord(key: "b", command: true, option: true).menuOwner(in: menu)
+        == "Hide Inspector")
+    #expect(ComposerKeyChord(key: "b", control: true).menuOwner(in: menu) == nil)
+    #expect(ComposerKeyChord(key: "k", command: true).menuOwner(in: menu) == nil)
+    #expect(ComposerKeyChord(key: "b", command: true).menuOwner(in: nil) == nil)
+  }
 }

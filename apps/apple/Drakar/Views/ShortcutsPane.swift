@@ -571,6 +571,28 @@ struct ComposerKeyChord: Codable, Equatable {
     return event.charactersIgnoringModifiers?.lowercased() == key
   }
 
+  /// The title of the menu item, enabled or not, with these keys: the item that takes them
+  /// before the composer does (`menuClaims`) wherever the item is enabled. Nil when none has.
+  func menuOwner(in menu: NSMenu?) -> String? {
+    guard let menu, let character = keyEquivalent?.character else { return nil }
+    let key = String(character).lowercased()
+    var mask = NSEvent.ModifierFlags()
+    if command { mask.insert(.command) }
+    if option { mask.insert(.option) }
+    if control { mask.insert(.control) }
+    if shift { mask.insert(.shift) }
+    for item in menu.items {
+      if !item.keyEquivalent.isEmpty, item.keyEquivalent.lowercased() == key,
+        item.keyEquivalentModifierMask.intersection([.command, .option, .control, .shift])
+          == mask
+      {
+        return item.title
+      }
+      if let owner = menuOwner(in: item.submenu) { return owner }
+    }
+    return nil
+  }
+
   /// An enabled menu item already owns this key. The main menu is checked before a composer
   /// shortcut takes it, so a chord Drakar already uses keeps doing what the menu says.
   static func menuClaims(_ event: NSEvent, menu: NSMenu?) -> Bool {
@@ -733,8 +755,11 @@ private struct ComposerShortcutRecorder: View {
       rejection = reason
       takenBy = nil
     case .success(let recorded):
-      if let owner = others.first(where: { $0.chord == recorded }) {
-        takenBy = owner.title
+      // Another shortcut's keys, or a menu item's, which the menu would keep (`menuClaims`).
+      if let owner = others.first(where: { $0.chord == recorded })?.title
+        ?? recorded.menuOwner(in: NSApp.mainMenu)
+      {
+        takenBy = owner
         rejection = nil
         return true
       }
