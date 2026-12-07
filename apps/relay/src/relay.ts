@@ -241,12 +241,20 @@ export class MacRelay extends DurableObject<APNsEnv> {
           : null;
       const environment = value.environment === "production" ? "production" : "development";
       if (!token) return;
-      this.ctx.storage.sql.exec(
+      const { rowsWritten } = this.ctx.storage.sql.exec(
         `UPDATE device SET apns_token = ?, apns_environment = ? WHERE id = ? AND confirmed = 1`,
         token,
         environment,
         from.id,
       );
+      // One install has one token: a row of this Mac's that still holds it is the same phone
+      // paired before, whose alerts it could no longer open.
+      if (rowsWritten > 0)
+        this.ctx.storage.sql.exec(
+          `UPDATE device SET apns_token = NULL WHERE apns_token = ? AND id <> ?`,
+          token,
+          from.id,
+        );
     } else {
       ws.send(control(MAC, { type: "limited", reason: "not handled" }));
     }

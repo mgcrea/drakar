@@ -438,6 +438,34 @@ describe("notifications", () => {
     expect(sent).toHaveLength(0);
   });
 
+  it("moves a token to the phone row that registers it last", async () => {
+    // The same iPhone paired again with this Mac (a new device id, the same APNs token):
+    // the old row would get every alert too, sealed for a key the phone no longer has.
+    const token = "cd".repeat(32);
+    const { macID, mac, device: old } = await registered(token);
+    const claim = crypto.getRandomValues(new Uint8Array(32));
+    mac.ws.send(
+      control(MAC, {
+        type: "expect",
+        claimHash: await sha256Bytes(claim),
+        expires: Date.now() + 60_000,
+      }),
+    );
+    await settle();
+    const device = toBase64URL(randomID());
+    const again = peer(
+      await connect(`/v1/claim/${macID}/${device}`, toBase64URL(claim), {
+        "x-drakar-device-token": randomToken(),
+      }),
+    );
+    mac.ws.send(control(MAC, { type: "confirm", device }));
+    await settle();
+    again.ws.send(control(MAC, { type: "register", apnsToken: token, environment: "production" }));
+    await settle();
+    expect(await tokenOf(macID, device)).toBe(token);
+    expect(await tokenOf(macID, old)).toBeNull();
+  });
+
   it("ignores a register from a phone the Mac has not confirmed", async () => {
     const { macID, mac } = await pairedMac();
     const claim = crypto.getRandomValues(new Uint8Array(32));
