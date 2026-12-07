@@ -22,6 +22,11 @@ struct ProjectSidebar: View {
   }
 
   var body: some View {
+    panes
+      .focusedSceneValue(\.sessionsCollapsed, $sessionsCollapsed)
+  }
+
+  @ViewBuilder private var panes: some View {
     if project.runner != nil {
       // A runner's folder has no files here (remote sessions spec §4): its sessions alone.
       SessionListView(project: project, isCollapsed: $sessionsCollapsed)
@@ -48,6 +53,9 @@ struct ProjectSidebar: View {
           }
         }
       }
+      .focusedSceneValue(\.branchesCollapsed, $branchesCollapsed)
+      .focusedSceneValue(\.changesCollapsed, $changesCollapsed)
+      .focusedSceneValue(\.historyCollapsed, $historyCollapsed)
       .focusedSceneValue(\.filesCollapsed, $filesCollapsed)
     }
   }
@@ -154,7 +162,8 @@ struct SessionListView: View {
     PaneHeader(
       title: String(localized: "Sessions"), systemImage: "bubble.left.and.bubble.right",
       isCollapsed: $isCollapsed,
-      help: isCollapsed ? String(localized: "Show sessions") : String(localized: "Hide sessions"),
+      help: isCollapsed
+        ? String(localized: "Show sessions (⌃⌘1)") : String(localized: "Hide sessions (⌃⌘1)"),
       identifier: "sessions.header", isFirst: true
     ) {
       if waiting > 0 {

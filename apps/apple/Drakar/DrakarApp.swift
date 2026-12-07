@@ -50,8 +50,9 @@ struct DrakarApp: App {
         SaveCommand()
       }
       CommandGroup(after: .textEditing) { MentionCommands() }
+      // Replaced so that ⌘B, VS Code's key, sits beside the Mac's ⌃⌘S.
+      CommandGroup(replacing: .sidebar) { SidebarCommands() }
       CommandGroup(after: .sidebar) {
-        FilesCommand()
         InspectorCommand()
         TerminalCommand()
         EditorSideCommand()
@@ -143,17 +144,74 @@ private struct NewWindowCommand: View {
   }
 }
 
-/// View › Hide Files (⇧⌘E, VS Code's Explorer key): folds the focused window's file tree
-/// away, or brings it back.
-private struct FilesCommand: View {
-  @FocusedBinding(\.filesCollapsed) private var filesCollapsed
+/// View › Hide Sidebar (⌘B, as in VS Code, and ⌃⌘S, the Mac's key), then a pane's own keys:
+/// ⇧⌘E for Files and ⌃⇧G for Changes, VS Code's Explorer and Source Control keys, and under
+/// Sidebar Panes ⌃⌘1 to ⌃⌘5 for each pane from the top, as Xcode's ⌘1 picks a navigator
+/// (⌘1 is a tab here). A menu item has one shortcut, so a second key is a second item.
+private struct SidebarCommands: View {
+  @FocusedBinding(\.sidebarShown) private var sidebarShown
 
   var body: some View {
-    Button(filesCollapsed == true ? "Show Files" : "Hide Files") {
-      withAnimation(.snappy(duration: 0.2)) { filesCollapsed?.toggle() }
+    let title = sidebarShown == false ? "Show Sidebar" : "Hide Sidebar"
+    Button(title) { toggleSidebar() }
+      .keyboardShortcut("b")
+      .disabled(sidebarShown == nil)
+    Button(title) { toggleSidebar() }
+      .keyboardShortcut("s", modifiers: [.command, .control])
+      .disabled(sidebarShown == nil)
+    Divider()
+    SidebarPaneCommand(
+      name: "Changes", pane: \.changesCollapsed, key: "g", modifiers: [.control, .shift])
+    SidebarPaneCommand(
+      name: "Files", pane: \.filesCollapsed, key: "e", modifiers: [.command, .shift])
+    Menu("Sidebar Panes") {
+      SidebarPaneCommand(name: "Sessions", pane: \.sessionsCollapsed, key: "1")
+      SidebarPaneCommand(name: "Branches", pane: \.branchesCollapsed, key: "2")
+      SidebarPaneCommand(name: "Changes", pane: \.changesCollapsed, key: "3")
+      SidebarPaneCommand(name: "History", pane: \.historyCollapsed, key: "4")
+      SidebarPaneCommand(name: "Files", pane: \.filesCollapsed, key: "5")
     }
-    .keyboardShortcut("e", modifiers: [.command, .shift])
-    .disabled(filesCollapsed == nil)
+  }
+
+  private func toggleSidebar() {
+    withAnimation(.snappy(duration: 0.2)) { sidebarShown?.toggle() }
+  }
+}
+
+/// Folds one of the focused window's sidebar panes away, or brings it back. Brought back into
+/// a hidden sidebar, it shows the sidebar too: the key would otherwise seem to do nothing.
+private struct SidebarPaneCommand: View {
+  let name: String
+  let key: KeyEquivalent
+  let modifiers: EventModifiers
+  @FocusedBinding private var collapsed: Bool?
+  @FocusedBinding(\.sidebarShown) private var sidebarShown
+
+  init(
+    name: String, pane: KeyPath<FocusedValues, Binding<Bool>?>, key: KeyEquivalent,
+    modifiers: EventModifiers = [.command, .control]
+  ) {
+    self.name = name
+    self.key = key
+    self.modifiers = modifiers
+    _collapsed = FocusedBinding(pane)
+  }
+
+  var body: some View {
+    // Folded, or in a hidden sidebar, the pane is out of sight: the item shows it.
+    let hidden = collapsed == true || sidebarShown == false
+    Button(hidden ? "Show \(name)" : "Hide \(name)") {
+      withAnimation(.snappy(duration: 0.2)) {
+        if hidden {
+          collapsed = false
+          sidebarShown = true
+        } else {
+          collapsed = true
+        }
+      }
+    }
+    .keyboardShortcut(key, modifiers: modifiers)
+    .disabled(collapsed == nil)
   }
 }
 
@@ -181,17 +239,19 @@ private struct TimelineCommand: View {
   }
 }
 
-/// View › Show Inspector (⌥⌘0, the inspector key of Xcode and Finder): the focused window's
-/// skills and MCP servers.
+/// View › Show Inspector (⌥⌘0, the inspector key of Xcode and Finder, and ⌥⌘B, VS Code's
+/// secondary side bar key): the focused window's skills and MCP servers.
 private struct InspectorCommand: View {
   @FocusedBinding(\.inspectorShown) private var inspectorShown
 
   var body: some View {
-    Button(inspectorShown == true ? "Hide Inspector" : "Show Inspector") {
-      inspectorShown?.toggle()
-    }
-    .keyboardShortcut("0", modifiers: [.command, .option])
-    .disabled(inspectorShown == nil)
+    let title = inspectorShown == true ? "Hide Inspector" : "Show Inspector"
+    Button(title) { inspectorShown?.toggle() }
+      .keyboardShortcut("0", modifiers: [.command, .option])
+      .disabled(inspectorShown == nil)
+    Button(title) { inspectorShown?.toggle() }
+      .keyboardShortcut("b", modifiers: [.command, .option])
+      .disabled(inspectorShown == nil)
   }
 }
 

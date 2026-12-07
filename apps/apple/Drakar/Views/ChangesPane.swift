@@ -21,7 +21,8 @@ struct ChangesPane: View {
         title: String(localized: "Changes"), caption: branch,
         systemImage: "plus.forwardslash.minus",
         isCollapsed: $isCollapsed,
-        help: isCollapsed ? String(localized: "Show Changes") : String(localized: "Hide Changes"),
+        help: isCollapsed
+          ? String(localized: "Show Changes (⌃⇧G)") : String(localized: "Hide Changes (⌃⇧G)"),
         identifier: "changes.header"
       ) {
         if isCollapsed, case .repository(let repository) = workspace.gitStatus,

@@ -38,7 +38,7 @@ struct BranchesPane: View {
         systemImage: "arrow.triangle.branch",
         isCollapsed: $isCollapsed,
         help: isCollapsed
-          ? String(localized: "Show Branches") : String(localized: "Hide Branches"),
+          ? String(localized: "Show Branches (⌃⌘2)") : String(localized: "Hide Branches (⌃⌘2)"),
         identifier: "branches.header"
       ) {
         if isCollapsed, case .repository(let branches) = workspace.branches, branches.ongoing > 0 {

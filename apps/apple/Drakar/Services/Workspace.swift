@@ -742,7 +742,14 @@ extension FocusedValues {
   @Entry var workspace: Workspace?
   /// The focused window's project, for the Session menu.
   @Entry var project: Project?
-  /// Whether the focused window's files are folded away, for View › Hide Files.
+  /// Whether the focused window shows its sidebar, for View › Hide Sidebar.
+  @Entry var sidebarShown: Binding<Bool>?
+  /// Whether each of the focused window's sidebar panes is folded away, for View › Hide
+  /// Sessions, Branches, Changes, History and Files. A runner's window has sessions alone.
+  @Entry var sessionsCollapsed: Binding<Bool>?
+  @Entry var branchesCollapsed: Binding<Bool>?
+  @Entry var changesCollapsed: Binding<Bool>?
+  @Entry var historyCollapsed: Binding<Bool>?
   @Entry var filesCollapsed: Binding<Bool>?
   /// Whether the focused window shows its inspector, for View › Show Inspector.
   @Entry var inspectorShown: Binding<Bool>?

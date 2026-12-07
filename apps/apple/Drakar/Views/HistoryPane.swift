@@ -37,7 +37,8 @@ struct HistoryPane: View {
         title: String(localized: "History"), caption: caption,
         systemImage: "clock.arrow.circlepath",
         isCollapsed: $isCollapsed,
-        help: isCollapsed ? String(localized: "Show History") : String(localized: "Hide History"),
+        help: isCollapsed
+          ? String(localized: "Show History (⌃⌘4)") : String(localized: "Hide History (⌃⌘4)"),
         identifier: "history.header"
       ) {
         syncButton

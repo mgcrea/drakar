@@ -25,6 +25,8 @@ struct ContentView: View {
   @SceneStorage("drakar.keepsOnTop") private var keepsOnTop = false
   /// Whether the inspector column is shown, kept per window.
   @SceneStorage("drakar.inspectorShown") private var inspectorShown = false
+  /// Whether the sidebar column is shown, kept per window: View › Hide Sidebar (⌘B, ⌃⌘S).
+  @SceneStorage("drakar.sidebarShown") private var sidebarShown = true
   /// The attached sessions and the one shown, as JSON (`StoredProject`).
   @SceneStorage("drakar.project") private var storedProject = ""
 
@@ -58,10 +60,18 @@ struct ContentView: View {
     .task { windowAppeared() }
   }
 
+  /// The split view's columns as `sidebarShown` says: the sidebar's own toolbar button and
+  /// View › Hide Sidebar both go through it.
+  private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
+    Binding(
+      get: { sidebarShown ? .all : .detailOnly },
+      set: { sidebarShown = $0 != .detailOnly })
+  }
+
   /// The project's sessions over its files, the selected session and the editor beside it.
   private func projectView(_ project: Project) -> some View {
     let workspace = project.workspace
-    return NavigationSplitView {
+    return NavigationSplitView(columnVisibility: sidebarVisibility) {
       ProjectSidebar(project: project)
         // A ceiling, so the sidebar can never be dragged (or restored) over the whole
         // window, where its divider sits on the window's edge and cannot be grabbed back.
@@ -123,6 +133,7 @@ struct ContentView: View {
       if project.runner == nil { project.capabilities.loadIfNeeded() }
     }
     .focusedSceneValue(\.inspectorShown, $inspectorShown)
+    .focusedSceneValue(\.sidebarShown, $sidebarShown)
     // Here rather than on the editor, which is not in the window until a file is open: a
     // file link that cannot open must say so with no tab open too.
     .alert(
