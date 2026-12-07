@@ -2,6 +2,8 @@
 // signs its own provider token; it sends Apple a placeholder and the alert the Mac sealed for
 // the phone, which only the phone's notification extension opens.
 
+import { toBase64URL } from "./frame";
+
 /** What this file reads of the Worker's environment. No key: a self-hosted relay. */
 export interface APNsEnv {
   APNS_KEY?: string;
@@ -52,14 +54,8 @@ export const resetProviderToken = (): void => {
   cached = null;
 };
 
-const base64url = (bytes: Uint8Array): string => {
-  let text = "";
-  for (const byte of bytes) text += String.fromCharCode(byte);
-  return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-};
-
 const json64 = (value: unknown): string =>
-  base64url(new TextEncoder().encode(JSON.stringify(value)));
+  toBase64URL(new TextEncoder().encode(JSON.stringify(value)));
 
 /** The DER inside a PEM's armour. */
 export const pemBody = (pem: string): Uint8Array => {
@@ -94,7 +90,7 @@ export const providerToken = async (env: APNsEnv, now = Date.now()): Promise<str
     key,
     new TextEncoder().encode(signing),
   );
-  const token = `${signing}.${base64url(new Uint8Array(signature))}`;
+  const token = `${signing}.${toBase64URL(new Uint8Array(signature))}`;
   cached = { keyID: env.APNS_KEY_ID, token, made: now };
   return token;
 };
