@@ -103,8 +103,8 @@ extension Project {
     FolderNotes.keep(from: oldCwd, sessionID: target.sessionID)
     let carried = FolderMoves.Carried(item)
     // The rows only watching it read the old file: they go, as the tab here does.
-    for (project, watcher) in watchers { project.removeMoved(watcher) }
-    removeMoved(item)
+    for (project, watcher) in watchers { project.remove(watcher) }
+    remove(item)
     FolderMoves.open(next, in: folder, carrying: carried)
   }
 
@@ -121,12 +121,6 @@ extension Project {
     carried.draft = ""
     carried.attachments = []
     FolderMoves.open(target, in: folder, carrying: carried)
-  }
-
-  /// A tab whose session moved to another folder: gone from this window, and from Reopen
-  /// Closed Tab, which would resume it where it no longer is.
-  func removeMoved(_ item: ProjectSession) {
-    removeWithoutRemembering(item)
   }
 }
 

@@ -3093,6 +3093,10 @@ final class Project {
     Attention.shared.continuedElsewhere(item, in: self)
   }
 
+  /// `item` gone with nothing to come back to here: its process stopped, if any. Only
+  /// `closingTab` remembers a row for Reopen Closed Tab, so this one is kept out of it (Move
+  /// to Project, `FolderMoves`, relies on that: it would resume the session where it no
+  /// longer is).
   func remove(_ item: ProjectSession) {
     drop(item) { $0.stop() }
   }
@@ -3103,12 +3107,6 @@ final class Project {
   /// `closeAsk(for:)`'s, asked before.
   func closeTab(_ item: ProjectSession) {
     TabSignposts.closeTab { closingTab(item) }
-  }
-
-  /// `item` gone with nothing to come back to here: its process stopped, if any, and kept
-  /// out of Reopen Closed Tab (Move to Project, `FolderMoves`).
-  func removeWithoutRemembering(_ item: ProjectSession) {
-    drop(item) { $0.stop() }
   }
 
   private func closingTab(_ item: ProjectSession) {
