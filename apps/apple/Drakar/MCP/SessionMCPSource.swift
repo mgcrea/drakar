@@ -338,7 +338,6 @@ extension SessionMCPSource {
     project.forAgent { item.session.send(text) }
   }
 
-  /// Escape: the running turn ends, and what was queued behind it runs next.
   /// The running turn's end: Escape's, which keeps what was queued (`keepingQueued`), or the
   /// Stop button's, which drops it.
   @MainActor private func interruptOnMain(_ id: String, keepingQueued: Bool) async throws {
@@ -932,10 +931,6 @@ extension SessionMCPSource {
 // MARK: - Showing a session
 
 extension SessionMCPSource {
-  /// The session `id` names, brought forward in its project's window as a click on its row
-  /// there would: one in the background taken back into the window first, one another
-  /// process runs shown there as one of its Elsewhere rows. False when it could not be: gone
-  /// since, on a runner out of reach, or its host or window slow to answer.
   /// Ends a session a host keeps with no window where it is, without taking it into one
   /// first: the host stops its process and forgets it, as End Idle Sessions does on the
   /// runner; its conversation stays on disk to resume. False when no host keeps it, or the
@@ -945,6 +940,10 @@ extension SessionMCPSource {
     return await terminateHeld(background.hostID, background.runnerID)
   }
 
+  /// The session `id` names, brought forward in its project's window as a click on its row
+  /// there would: one in the background taken back into the window first, one another
+  /// process runs shown there as one of its Elsewhere rows. False when it could not be: gone
+  /// since, on a runner out of reach, or its host or window slow to answer.
   @MainActor func reveal(_ id: String) async -> Bool {
     switch await find(id) {
     case .window(let project, let item, _):

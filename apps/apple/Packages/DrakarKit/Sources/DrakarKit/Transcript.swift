@@ -393,11 +393,6 @@ public struct Transcript: Sendable, Equatable {
         : String(localized: "\(server) withdrew its question: \(elicitation.message)"))
   }
 
-  /// The newest tool call of `serverName`'s tools still without a result in the current turn
-  /// (after the latest prompt), or nil: an earlier turn's call left without one was
-  /// interrupted, and asks nothing. Claude Code names a server's tools
-  /// `mcp__<server>__<tool>`, every character of the server's name outside `[A-Za-z0-9_-]`
-  /// made `_`.
   /// The call whose card answers `elicitation`: its server's call still running, drawn on
   /// the main thread (a subagent's calls are inside its card).
   public func elicitationCard(for elicitation: Elicitation) -> String? {
@@ -407,6 +402,11 @@ public struct Transcript: Sendable, Equatable {
     return id
   }
 
+  /// The newest tool call of `serverName`'s tools still without a result in the current turn
+  /// (after the latest prompt), or nil: an earlier turn's call left without one was
+  /// interrupted, and asks nothing. Claude Code names a server's tools
+  /// `mcp__<server>__<tool>`, every character of the server's name outside `[A-Za-z0-9_-]`
+  /// made `_`.
   public func elicitationAnchor(for serverName: String) -> String? {
     let prefix = "mcp__\(Self.toolNamePart(serverName))__"
     for entry in entries.reversed() {
