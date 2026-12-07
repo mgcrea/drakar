@@ -192,16 +192,22 @@ extension Project {
         .map(refuse) ?? []
     }
     agents = joining
+    // The round as clicked: one that settles while this one reads still takes it, rather than
+    // being let go for a round of its own.
+    let roundAtClick = roundSubject(of: item)
     item.isStartingReview = true
-    defer { item.isStartingReview = false }
+    defer {
+      item.isStartingReview = false
+      // A round that settled meanwhile, and that no new reviewer joined, goes back now.
+      sendBackIfSettled(item)
+    }
     let session = item.session
     if !session.hasLoadedHistory, session.resuming != nil {
       await session.loadHistory()
     }
     await loadEarlier(item)
     guard !isStopped, sessions.contains(where: { $0.id == item.id }) else { return [] }
-    // Starts wait for each other, so the round is as it was, its reviews perhaps done since.
-    let round = roundSubject(of: item)
+    let round = roundAtClick ?? roundSubject(of: item)
     let kind = kind ?? round
     let subject: ReviewSubject
     let plan = kind == nil || kind == .plan ? pendingPlan(of: item) : nil
@@ -242,7 +248,7 @@ extension Project {
     else {
       return refuse(String(localized: "There is no conversation to review yet."))
     }
-    if roundSubject(of: item) == nil {
+    if round == nil {
       // A round of its own: the last one's reviews go, their tabs too unless closing one
       // would lose something. Unlinked first, so that no closing tab sends them back.
       let previous = reviewers(of: item)
@@ -336,7 +342,7 @@ extension Project {
       return !sessions.contains { $0.id == reviewer.id }
     }
     guard case .ready? = state else { return false }
-    return roundSubject(of: origin) != nil
+    return roundSubject(of: origin) != nil || origin.isStartingReview
   }
 
   /// A reviewer's process failed, stopped or went: the rest of its round may have been
@@ -372,8 +378,12 @@ extension Project {
       .map(\.0.agent.name)
     let session = item.session
     if subject == .plan, let plan = pendingPlanRequest(of: item) {
-      let feedback = ReviewResult.planFeedback(
+      var feedback = ReviewResult.planFeedback(
         ready.map { (reviewer: $0.0.agent.name, result: $0.1) }, failed: failed)
+      // Reviews of this plan used already, by hand, go with the rest.
+      if let used = item.planFeedback, used.planID == plan.id {
+        feedback = used.text + "\n\n" + feedback
+      }
       session.answer(plan, PlanApproval.keepPlanning(feedback: feedback))
     } else {
       guard !session.status.isWaitingOnPerson, session.canSend || session.canQueue else {
@@ -475,6 +485,7 @@ extension Project {
         let index = origin.reviews.firstIndex(where: { $0.reviewerID == row.id })
       {
         origin.reviews[index].reviewerID = item.id
+        origin.reviews[index].agent = item.session.agent
       }
     }
   }

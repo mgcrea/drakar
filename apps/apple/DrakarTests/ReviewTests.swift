@@ -563,6 +563,10 @@ struct ReviewTests {
       ReviewLink(reviewerID: first.id, agent: .codex, subject: .plan),
       ReviewLink(reviewerID: second.id, agent: .grok, subject: .plan),
     ]
+    // A review of the plan used by hand meanwhile goes with the round.
+    let planID = try #require(item.session.status.pendingPermissions.first?.id)
+    item.planFeedback = PlanFeedbackFill(
+      text: "Earlier review", latest: "Earlier review", serial: 1, planID: planID)
     #expect(project.sendBackIfSettled(item, sendsBack: true))
     #expect(project.pendingPlan(of: item) == nil)
     let stdin = folder.appending(path: "claude.stdin")
@@ -576,6 +580,40 @@ struct ReviewTests {
     #expect(line.contains("Codex and Grok reviewed the plan"))
     #expect(line.contains("## Codex"))
     #expect(line.contains("## Grok"))
+    #expect(line.contains("Earlier review"))
+  }
+
+  @Test func aRoundThatSettlesWhileAnotherJoinsIsKept() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      project.executableOverride = try standIn("claude", "cat > /dev/null")
+      let item = project.attach(try transcript("o13", prompt: "Add logout", answer: "Done."))
+      let done = project.attach(
+        try transcript("r13", prompt: "Review it", answer: "Verdict: sound."), showing: false)
+      let working = project.newSession(agent: .codex, select: false)
+      await item.session.loadHistory()
+      await done.session.loadHistory()
+      for reviewer in [done, working] { reviewer.reviewOf = item.id }
+      let doneLink = ReviewLink(reviewerID: done.id, agent: .claude, subject: .work)
+      let workingLink = ReviewLink(reviewerID: working.id, agent: .codex, subject: .work)
+      item.reviews = [doneLink, workingLink]
+
+      // The last one at work is cancelled while Grok's start reads the folder.
+      let joined = try #require(
+        await project.review(
+          item, with: .grok,
+          changedFiles: { _ in
+            project.dismissReviews(item, [workingLink])
+            return []
+          }))
+      #expect(item.reviews.map(\.agent) == [.claude, .grok])
+      #expect(item.reviews.last?.subject == .work)
+      #expect(project.tabs.contains { $0.id == done.id })
+      #expect(joined.session.agent == .grok)
+      #expect(item.session.transcript.lastPrompt?.kind == .prompt("Add logout"))
+    }
   }
 
   @Test func aReviewerStartsWithoutWriteTools() throws {

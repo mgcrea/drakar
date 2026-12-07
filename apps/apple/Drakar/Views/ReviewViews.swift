@@ -95,20 +95,29 @@ struct ReviewPlanButton: View {
   @AppStorage(PreferenceKey.reviewerAgent) private var picked = ""
 
   var body: some View {
-    let reviewer = control.reviewer(picked: picked)
+    let ticked = control.reviewer(picked: picked)
     let refusal = control.refusal(.plan, nil)
+    // The ticked agent, else, it reviewing already, the first other one free to join.
+    let reviewer = ([ticked] + AgentKind.allCases).first { agent in
+      agent != control.sessionAgent || agent == ticked
+        ? InstalledAgents.shared.has(agent) && control.refusal(.plan, agent) == nil : false
+    }
     Menu {
-      ReviewAgentItems(control: control, subject: .plan, reviewer: reviewer)
+      ReviewAgentItems(control: control, subject: .plan, reviewer: ticked)
     } label: {
       Label("Review Plan", systemImage: "checkmark.seal")
     } primaryAction: {
-      control.start(reviewer, .plan)
+      if let reviewer { control.start(reviewer, .plan) }
     }
     .menuStyle(.button)
     .fixedSize()
     .controlSize(.small)
-    .disabled(refusal != nil || control.refusal(.plan, reviewer) != nil)
-    .help(refusal ?? String(localized: "Ask \(reviewer.name) to review this plan first"))
+    .disabled(refusal != nil)
+    .help(
+      refusal
+        ?? reviewer.map { String(localized: "Ask \($0.name) to review this plan first") }
+        ?? String(localized: "Every agent is reviewing this plan already.")
+    )
     .task { await InstalledAgents.shared.refresh() }
     .accessibilityIdentifier("plan.review")
   }

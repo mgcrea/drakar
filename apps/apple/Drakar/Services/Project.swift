@@ -2405,6 +2405,7 @@ final class Project {
   func gaveWay(_ item: ProjectSession) {
     item.session.stop()
     fanOutFinished(item)
+    reviewerStopped(item)
     Attention.shared.continuedElsewhere(item, in: self)
   }
 
@@ -2425,6 +2426,8 @@ final class Project {
   }
 
   private func closingTab(_ item: ProjectSession) {
+    // Closed already, in the same batch: a review round that went back closes its tabs.
+    guard sessions.contains(where: { $0.id == item.id }) else { return }
     let sessionID = item.session.sessionID
     let hostID = item.session.hostID
     let closed = sessionID.map { ClosedTab(item, sessionID: $0) }
