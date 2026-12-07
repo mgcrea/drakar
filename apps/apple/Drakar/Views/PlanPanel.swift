@@ -15,11 +15,8 @@ struct PlanPanel: View {
   /// Opens the plan's file in the side editor; nil, no button, where the session cannot be
   /// asked for it.
   var openPlan: (() -> Void)? = nil
-  /// Asks another agent to review the plan (`Project.review`); nil, no button.
-  var review: (() -> Void)? = nil
-  /// Why Review Plan is unavailable, or what it does.
-  var reviewHelp: String? = nil
-  var canReview = true
+  /// Asks other agents to review the plan (`Project.review`); nil, no button.
+  var review: ReviewControl? = nil
   /// What a finished review puts in the feedback field, to send with 3 or Return.
   var fill: PlanFeedbackFill? = nil
 
@@ -38,13 +35,7 @@ struct PlanPanel: View {
         Label("Claude's plan", systemImage: "list.bullet.clipboard")
           .font(.headline)
         Spacer()
-        if let review {
-          Button("Review Plan", systemImage: "checkmark.seal", action: review)
-            .controlSize(.small)
-            .disabled(!canReview)
-            .help(reviewHelp ?? "")
-            .accessibilityIdentifier("plan.review")
-        }
+        if let review { ReviewPlanButton(control: review) }
         if let openPlan {
           Button("Open Plan File", action: openPlan)
             .controlSize(.small)
@@ -108,9 +99,10 @@ struct PlanPanel: View {
         focus = .panel
       }
     }
+    // A second review used adds to the first, and to what the person wrote.
     .onChange(of: fill) { _, fill in
       guard let fill else { return }
-      feedback = fill.text
+      feedback = hasFeedback ? feedback + "\n\n" + fill.latest : fill.latest
       focus = .feedback
     }
     .onKeyPress(characters: .decimalDigits, phases: .down) { press in

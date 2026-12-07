@@ -89,11 +89,16 @@ struct SessionView: View {
         if let problem {
           Docked { ProblemBanner(message: problem, diagnostics: session.diagnostics) }
         }
-        if !session.isReadOnly, let link = item.review, let state = project.reviewState(of: item) {
+        if !session.isReadOnly,
+          case let reviews = item.reviews.compactMap({ link in
+            project.reviewState(of: link).map { (link: link, state: $0) }
+          }), !reviews.isEmpty
+        {
           Docked {
-            ReviewCard(
-              agent: link.agent, state: state, use: { project.useReview(item) },
-              open: { project.openReview(item) }, dismiss: { project.dismissReview(item) })
+            ReviewCards(
+              reviews: reviews, use: { project.useReviews(item, [$0]) },
+              useAll: { project.useReviews(item) }, open: { project.openReview($0) },
+              dismiss: { project.dismissReviews(item, [$0]) })
           }
         }
         if session.isReadOnly {
@@ -125,19 +130,7 @@ struct SessionView: View {
               },
               openPlan: session.hasLiveRules && !session.isOnRunner
                 ? { Task { await project.openPlan(item) } } : nil,
-              review: project.offersReview(for: item)
-                ? {
-                  Task {
-                    await project.review(
-                      item, with: ReviewerChoice.agent(for: session.agent), subject: .plan)
-                  }
-                } : nil,
-              reviewHelp: project.reviewRefusal(for: item, subject: .plan)
-                ?? String(
-                  localized:
-                    "Ask \(ReviewerChoice.agent(for: session.agent).name) to review this plan first"
-                ),
-              canReview: project.reviewRefusal(for: item, subject: .plan) == nil,
+              review: project.offersReview(for: item) ? reviewControl : nil,
               fill: item.planFeedback.flatMap { $0.planID == plan.id ? $0 : nil }
             )
             .id(plan.id)
@@ -251,15 +244,7 @@ struct SessionView: View {
                 revealCall: { call in item.reveal(call: call) },
                 children: { project.children(of: item) },
                 childActions: project.childActions(of: item)),
-              review: project.offersReview(for: item) && !toMarked
-                ? ReviewControl(
-                  sessionAgent: session.agent,
-                  refusal: { project.reviewRefusal(for: item, subject: $0) },
-                  start: { agent, subject in
-                    Task { await project.review(item, with: agent, subject: subject) }
-                  },
-                  workFiles: { project.footprint(of: item).paths.count })
-                : nil,
+              review: project.offersReview(for: item) && !toMarked ? reviewControl : nil,
               fork: project.offersFork(item) && !toMarked
                 ? ForkControl(
                   refusal: project.forkRefusal(for: item),
@@ -391,6 +376,25 @@ struct SessionView: View {
     RewindOffer.of(
       canFork: project.offersForkFrom(item), canRewindCode: session.offersCodeRewind,
       forkableDuringTurn: session.status.isRunning ? session.settledPrompts : nil)
+  }
+
+  /// The Review menus' hold on the window, the composer's and the plan panel's.
+  private var reviewControl: ReviewControl {
+    let project = project
+    let item = item
+    return ReviewControl(
+      sessionAgent: session.agent,
+      refusal: { project.reviewRefusal(for: item, subject: $0, agent: $1) },
+      start: { agent, subject in
+        Task { await project.review(item, with: agent, subject: subject) }
+      },
+      startAll: { subject in
+        Task {
+          await project.review(item, with: project.agentsForAllReview(of: item), subject: subject)
+        }
+      },
+      allAgents: { project.agentsForAllReview(of: item) },
+      workFiles: { project.footprint(of: item).paths.count })
   }
 
   private var rewindAction: RewindMenuAction { RewindMenuAction(item: item, project: project) }

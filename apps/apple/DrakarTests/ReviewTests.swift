@@ -78,7 +78,8 @@ struct ReviewTests {
       #expect(reviewer.session.modePick == .ask)
       #expect(reviewer.session.name == "Review · Auth")
       #expect(reviewer.reviewOf == item.id)
-      #expect(item.review == ReviewLink(reviewerID: reviewer.id, agent: .codex, subject: .answer))
+      #expect(
+        item.reviews == [ReviewLink(reviewerID: reviewer.id, agent: .codex, subject: .answer)])
       let sent = try #require(reviewer.session.transcript.lastPrompt)
       guard case .prompt(let text) = sent.kind else {
         Issue.record("No brief sent")
@@ -88,8 +89,11 @@ struct ReviewTests {
       #expect(sent.attachments.map(\.name) == [ReviewBrief.documentName])
       #expect(ReviewerChoice.agent(for: .claude) == .codex)
 
-      // One at a time; a reviewer is not reviewed, nor moved to another provider.
-      #expect(project.reviewRefusal(for: item) != nil)
+      // Another agent may join the round, on its subject; a reviewer is not reviewed, nor
+      // moved to another provider.
+      #expect(project.reviewRefusal(for: item) == nil)
+      #expect(project.reviewRefusal(for: item, agent: .codex) != nil)
+      #expect(project.reviewRefusal(for: item, subject: .work) != nil)
       #expect(!project.offersReview(for: reviewer))
       #expect(!project.offersProviderMove(for: reviewer))
       #expect(project.providerMoveRefusal(for: reviewer) != nil)
@@ -107,7 +111,7 @@ struct ReviewTests {
       let reviewer = try #require(
         await project.review(
           item, with: .claude, changedFiles: { _ in ["/elsewhere/Unclaimed.swift"] }))
-      #expect(item.review?.subject == .work)
+      #expect(item.reviews.first?.subject == .work)
       #expect(reviewer.session.modePick == .ask)
       guard case .prompt(let text)? = reviewer.session.transcript.lastPrompt?.kind else {
         Issue.record("No brief sent")
@@ -136,7 +140,7 @@ struct ReviewTests {
         await project.review(
           item, with: .codex,
           changedFiles: { _ in [root + "/Logout.swift", root + "/Tabs.swift"] }))
-      #expect(item.review?.subject == .work)
+      #expect(item.reviews.first?.subject == .work)
       guard case .prompt(let text)? = reviewer.session.transcript.lastPrompt?.kind else {
         Issue.record("No brief sent")
         return
@@ -146,10 +150,10 @@ struct ReviewTests {
       #expect(text.contains("not part of this review:\n- `Tabs.swift`"))
 
       // Only another session's changes in the tree: the last answer, not the work.
-      project.dismissReview(item)
+      project.dismissReviews(item)
       _ = try #require(
         await project.review(item, with: .codex, changedFiles: { _ in [root + "/Tabs.swift"] }))
-      #expect(item.review?.subject == .answer)
+      #expect(item.reviews.first?.subject == .answer)
     }
   }
 
@@ -189,13 +193,13 @@ struct ReviewTests {
 
       // Nothing uncommitted of its own: the guess refuses rather than review an old answer.
       #expect(await project.review(item, with: .codex, changedFiles: { _ in [] }) == nil)
-      #expect(item.review == nil)
+      #expect(item.reviews.isEmpty)
 
       let root = ProjectPath.normalize(folder)
       let reviewer = try #require(
         await project.review(
           item, with: .codex, changedFiles: { _ in [root + "/Logout.swift"] }))
-      #expect(item.review?.subject == .work)
+      #expect(item.reviews.first?.subject == .work)
       guard case .prompt(let text)? = reviewer.session.transcript.lastPrompt?.kind else {
         Issue.record("No brief sent")
         return
@@ -215,9 +219,9 @@ struct ReviewTests {
       showing: false)
     await reviewer.session.loadHistory()
     reviewer.reviewOf = item.id
-    item.review = ReviewLink(reviewerID: reviewer.id, agent: .codex, subject: .work)
+    item.reviews = [ReviewLink(reviewerID: reviewer.id, agent: .codex, subject: .work)]
 
-    guard case .ready(let result)? = project.reviewState(of: item) else {
+    guard case .ready(let result)? = project.reviewState(of: item.reviews[0]) else {
       Issue.record("Expected a finished review")
       return
     }
@@ -225,10 +229,10 @@ struct ReviewTests {
     #expect(result.findingCount == 1)
 
     item.draft = "Also"
-    project.useReview(item)
+    project.useReviews(item)
     #expect(item.draft.hasPrefix("Also\n\nCodex reviewed the work."))
     #expect(item.attachments.map(\.preview.name) == [ReviewResult.documentName])
-    #expect(item.review == nil)
+    #expect(item.reviews.isEmpty)
     #expect(!project.tabs.contains { $0.id == reviewer.id })
   }
 
@@ -245,11 +249,11 @@ struct ReviewTests {
     await item.session.loadHistory()
     await reviewer.session.loadHistory()
     reviewer.reviewOf = item.id
-    item.review = ReviewLink(reviewerID: reviewer.id, agent: .codex, subject: .work)
+    item.reviews = [ReviewLink(reviewerID: reviewer.id, agent: .codex, subject: .work)]
 
     // Turned off, the card waits for Use.
     #expect(!project.reviewerTurnEnded(reviewer, sendsBack: false))
-    #expect(item.review != nil)
+    #expect(!item.reviews.isEmpty)
 
     #expect(project.reviewerTurnEnded(reviewer, sendsBack: true))
     let sent = try #require(item.session.transcript.lastPrompt)
@@ -260,7 +264,7 @@ struct ReviewTests {
     #expect(text.hasPrefix("Codex reviewed the work."))
     #expect(sent.attachments.map(\.name) == [ReviewResult.documentName])
     #expect(item.draft.isEmpty)
-    #expect(item.review == nil)
+    #expect(item.reviews.isEmpty)
     #expect(!project.tabs.contains { $0.id == reviewer.id })
   }
 
@@ -292,7 +296,7 @@ struct ReviewTests {
       try transcript("r2", prompt: "Review it", answer: "Verdict: sound."), showing: false)
     reviewer.session.readsOnly = true
     reviewer.reviewOf = item.id
-    item.review = ReviewLink(reviewerID: reviewer.id, agent: .claude, subject: .answer)
+    item.reviews = [ReviewLink(reviewerID: reviewer.id, agent: .claude, subject: .answer)]
 
     reviewer.session.reviewerBypass = true
     let stored = project.stored
@@ -307,7 +311,7 @@ struct ReviewTests {
     #expect(again.session.readsOnly)
     #expect(again.session.reviewerBypass)
     #expect(again.reviewOf == origin.id)
-    #expect(origin.review == ReviewLink(reviewerID: again.id, agent: .claude, subject: .answer))
+    #expect(origin.reviews == [ReviewLink(reviewerID: again.id, agent: .claude, subject: .answer)])
   }
 
   @Test func aReviewerWhoseOriginWentStaysReadOnlyAcrossARelaunch() async throws {
@@ -319,7 +323,7 @@ struct ReviewTests {
       try transcript("r3", prompt: "Review it", answer: "Verdict: sound."), showing: false)
     reviewer.session.readsOnly = true
     reviewer.reviewOf = item.id
-    item.review = ReviewLink(reviewerID: reviewer.id, agent: .claude, subject: .work)
+    item.reviews = [ReviewLink(reviewerID: reviewer.id, agent: .claude, subject: .work)]
     project.closeTab(item)
 
     let stored = project.stored
@@ -341,12 +345,237 @@ struct ReviewTests {
     let reviewer = project.newSession(agent: .codex, select: false)
     reviewer.session.readsOnly = true
     reviewer.reviewOf = item.id
-    item.review = ReviewLink(reviewerID: reviewer.id, agent: .codex, subject: .work)
+    item.reviews = [ReviewLink(reviewerID: reviewer.id, agent: .codex, subject: .work)]
     #expect(await project.moveProvider(item, to: .grok))
     let moved = try #require(project.tabs.first { $0.session.agent == .grok })
-    #expect(moved.review?.reviewerID == reviewer.id)
+    #expect(moved.reviews.map(\.reviewerID) == [reviewer.id])
     #expect(reviewer.reviewOf == moved.id)
-    #expect(project.reviewer(of: moved)?.id == reviewer.id)
+    #expect(project.reviewers(of: moved).map(\.id) == [reviewer.id])
+  }
+
+  @Test func severalAgentsReviewAtOnceAndOthersJoinTheRound() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      project.executableOverride = try standIn("claude", "cat > /dev/null")
+      let item = project.attach(
+        try transcript("p1", prompt: "Audit the auth layer", answer: "Two issues.", title: "Auth"))
+      let other = project.newSession(agent: .claude, select: false)
+      project.select(item)
+      await item.session.loadHistory()
+
+      let both = await project.review(item, with: [.agy, .grok], changedFiles: { _ in [] })
+      #expect(both.map(\.session.agent) == [.agy, .grok])
+      #expect(item.reviews.map(\.agent) == [.agy, .grok])
+      #expect(item.reviews.allSatisfy { $0.subject == .answer })
+      let batch: [ProjectSession.ID] = [item.id] + both.map(\.id) + [other.id]
+      #expect(project.tabs.map(\.id) == batch)
+      // A batch picks no agent for the next review.
+      #expect(ReviewerChoice.agent(for: .claude) == .codex)
+
+      // While they work: another agent joins, on the round's subject; the same agent, or
+      // another subject, waits.
+      #expect(project.reviewRefusal(for: item, agent: .grok) != nil)
+      #expect(project.reviewRefusal(for: item, subject: .work, agent: .codex) != nil)
+      let joined = try #require(
+        await project.review(item, with: .codex, changedFiles: { _ in [] }))
+      #expect(item.reviews.map(\.agent) == [.agy, .grok, .codex])
+      #expect(item.reviews.last?.subject == .answer)
+      let round: [ProjectSession.ID] = [item.id] + both.map(\.id) + [joined.id, other.id]
+      #expect(project.tabs.map(\.id) == round)
+      #expect(await project.review(item, with: [.grok]).isEmpty)
+      #expect(item.reviews.count == 3)
+
+      // Dismissed, each goes alone; the round ends with the last.
+      project.dismissReviews(item, [item.reviews[0]])
+      #expect(item.reviews.map(\.agent) == [.grok, .codex])
+      #expect(!project.tabs.contains { $0.id == both[0].id })
+      project.dismissReviews(item)
+      #expect(item.reviews.isEmpty)
+      #expect(project.tabs.map(\.id) == [item.id, other.id])
+    }
+  }
+
+  @Test func aRoundGoesBackInOneMessageOnceItsLastReviewIsDone() async throws {
+    defer { cleanUp() }
+    let project = Project(folder: folder)
+    defer { project.stopAll() }
+    project.executableOverride = try standIn("claude", "cat > /dev/null")
+    let item = project.attach(try transcript("o5", prompt: "Add logout", answer: "Done."))
+    let first = project.attach(
+      try transcript("r5", prompt: "Review it", answer: "Verdict: sound.\\n\\n1. [low] Name."),
+      showing: false)
+    let second = project.attach(
+      try transcript("r6", prompt: "Review it", answer: "Verdict: needs rework."),
+      showing: false)
+    // Never started: still working, as far as its round knows.
+    let third = project.newSession(agent: .grok, select: false)
+    await item.session.loadHistory()
+    await first.session.loadHistory()
+    await second.session.loadHistory()
+    for reviewer in [first, second, third] { reviewer.reviewOf = item.id }
+    item.reviews = [
+      ReviewLink(reviewerID: first.id, agent: .codex, subject: .work),
+      ReviewLink(reviewerID: second.id, agent: .claude, subject: .work),
+      ReviewLink(reviewerID: third.id, agent: .grok, subject: .work),
+    ]
+    #expect(project.roundSubject(of: item) == .work)
+
+    // Held for the rest of its round: nothing goes, and its turn end is no news.
+    #expect(project.reviewerTurnEnded(first, sendsBack: true))
+    #expect(project.reviewerTurnEnded(second, sendsBack: true))
+    #expect(item.session.transcript.lastPrompt?.kind == .prompt("Add logout"))
+    #expect(item.reviews.count == 3)
+
+    // The last one cancelled: the two finished go back together.
+    project.dismissReviews(item, [item.reviews[2]])
+    let sent = try #require(item.session.transcript.lastPrompt)
+    guard case .prompt(let text) = sent.kind else {
+      Issue.record("No review sent back")
+      return
+    }
+    #expect(text.hasPrefix("Codex and Claude Code reviewed the work."))
+    #expect(
+      sent.attachments.map(\.name) == ["review-codex.md", "review-claude-code.md"])
+    #expect(item.reviews.isEmpty)
+    #expect(!project.tabs.contains { $0.id == first.id || $0.id == second.id })
+  }
+
+  @Test func aFailedReviewerDoesNotHoldItsRound() async throws {
+    defer { cleanUp() }
+    let project = Project(folder: folder)
+    defer { project.stopAll() }
+    project.executableOverride = try standIn("claude", "cat > /dev/null")
+    let item = project.attach(try transcript("o7", prompt: "Add logout", answer: "Done."))
+    let good = project.attach(
+      try transcript("r7", prompt: "Review it", answer: "Verdict: sound."), showing: false)
+    let silent = project.attach(
+      try transcript("r8", prompt: "Review it", answer: ""), showing: false)
+    await item.session.loadHistory()
+    await good.session.loadHistory()
+    await silent.session.loadHistory()
+    for reviewer in [good, silent] { reviewer.reviewOf = item.id }
+    let goodLink = ReviewLink(reviewerID: good.id, agent: .codex, subject: .answer)
+    let silentLink = ReviewLink(reviewerID: silent.id, agent: .grok, subject: .answer)
+
+    // Nothing ready: nothing goes, the cards stay to say why.
+    item.reviews = [silentLink]
+    #expect(!project.reviewerTurnEnded(silent, sendsBack: true))
+    #expect(item.reviews == [silentLink])
+
+    item.reviews = [goodLink, silentLink]
+    #expect(project.reviewerTurnEnded(good, sendsBack: true))
+    guard case .prompt(let text)? = item.session.transcript.lastPrompt?.kind else {
+      Issue.record("No review sent back")
+      return
+    }
+    #expect(text.hasPrefix("Codex reviewed your last answer."))
+    #expect(text.contains("Grok's review failed, so it is not included."))
+    #expect(item.reviews.isEmpty)
+  }
+
+  @Test func aReviewerWhoseProcessWentSettlesItsRound() async throws {
+    defer { cleanUp() }
+    let session = AgentSession(folder: folder)
+    #expect(Project.state(of: session) == .running)
+    session.executableOverride = try standIn("claude", "exit 0")
+    session.send("Review it")
+    for _ in 0..<50
+    where session.phase == .starting || session.phase == .ready
+      || session.phase == .idle
+    {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    if case .failed = Project.state(of: session) {
+    } else {
+      Issue.record("A reviewer whose process went still counts as working")
+    }
+  }
+
+  @Test func plansReviewsAddUpInItsFeedback() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      // Used by hand: the rest of the round is not sent back by itself meanwhile.
+      ClaudeChoice.defaults.set(false, forKey: PreferenceKey.reviewSendsBack)
+      try await plansReviewsAddUp()
+    }
+  }
+
+  private func plansReviewsAddUp() async throws {
+    let project = Project(folder: folder)
+    defer { project.stopAll() }
+    let request =
+      ##"{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","input":{"plan":"# Add hello.txt"},"tool_use_id":"t1","requires_user_interaction":true}}"##
+    project.executableOverride = try standIn(
+      "claude", "printf '%s\\n' '\(request)'\ncat > /dev/null")
+    let item = project.newSession(agent: .claude)
+    item.session.send("Plan it")
+    for _ in 0..<50 where project.pendingPlan(of: item) == nil {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    #expect(project.pendingPlan(of: item) == "# Add hello.txt")
+    let first = project.attach(
+      try transcript("r9", prompt: "Review it", answer: "Verdict: sound."), showing: false)
+    let second = project.attach(
+      try transcript("r10", prompt: "Review it", answer: "Verdict: risky."), showing: false)
+    await first.session.loadHistory()
+    await second.session.loadHistory()
+    for reviewer in [first, second] { reviewer.reviewOf = item.id }
+    item.reviews = [
+      ReviewLink(reviewerID: first.id, agent: .codex, subject: .plan),
+      ReviewLink(reviewerID: second.id, agent: .grok, subject: .plan),
+    ]
+
+    project.useReviews(item, [item.reviews[0]])
+    let once = try #require(item.planFeedback)
+    #expect(once.text.hasPrefix("Codex reviewed the plan:"))
+    #expect(once.latest == once.text)
+    project.useReviews(item)
+    let twice = try #require(item.planFeedback)
+    #expect(twice.text.hasPrefix(once.text + "\n\nGrok reviewed the plan:"))
+    #expect(twice.latest.hasPrefix("Grok reviewed the plan:"))
+    #expect(twice.serial == once.serial + 1)
+    #expect(item.reviews.isEmpty)
+  }
+
+  @Test func aRoundOfPlanReviewsKeepsPlanningOnce() async throws {
+    defer { cleanUp() }
+    let project = Project(folder: folder)
+    defer { project.stopAll() }
+    let request =
+      ##"{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","input":{"plan":"# Add hello.txt"},"tool_use_id":"t1","requires_user_interaction":true}}"##
+    project.executableOverride = try standIn(
+      "claude", "printf '%s\\n' '\(request)'\ncat >> \"$0.stdin\"")
+    let item = project.newSession(agent: .claude)
+    item.session.send("Plan it")
+    for _ in 0..<50 where project.pendingPlan(of: item) == nil {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    let first = project.attach(
+      try transcript("r11", prompt: "Review it", answer: "Verdict: sound."), showing: false)
+    let second = project.attach(
+      try transcript("r12", prompt: "Review it", answer: "Verdict: risky."), showing: false)
+    await first.session.loadHistory()
+    await second.session.loadHistory()
+    for reviewer in [first, second] { reviewer.reviewOf = item.id }
+    item.reviews = [
+      ReviewLink(reviewerID: first.id, agent: .codex, subject: .plan),
+      ReviewLink(reviewerID: second.id, agent: .grok, subject: .plan),
+    ]
+    #expect(project.sendBackIfSettled(item, sendsBack: true))
+    #expect(project.pendingPlan(of: item) == nil)
+    let stdin = folder.appending(path: "claude.stdin")
+    var answer = ""
+    for _ in 0..<50 where !answer.contains("Keep planning") && !answer.contains("p1") {
+      try await Task.sleep(for: .milliseconds(100))
+      answer = (try? String(contentsOf: stdin, encoding: .utf8)) ?? ""
+    }
+    let line = try #require(
+      answer.split(separator: "\n").first { $0.contains(#""request_id":"p1""#) })
+    #expect(line.contains("Codex and Grok reviewed the plan"))
+    #expect(line.contains("## Codex"))
+    #expect(line.contains("## Grok"))
   }
 
   @Test func aReviewerStartsWithoutWriteTools() throws {

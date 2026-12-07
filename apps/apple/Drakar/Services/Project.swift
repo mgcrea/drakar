@@ -2398,6 +2398,7 @@ final class Project {
     item.cancelHeldResume(restoring: true)
     item.session.stop(ending: true)
     fanOutFinished(item)
+    reviewerStopped(item)
   }
 
   /// Another process took `item` up: its process here stops.
@@ -2575,6 +2576,7 @@ final class Project {
     sessions.removeAll { $0.id == item.id }
     marked.remove(item.id)
     fanOutFinished(item)
+    reviewerStopped(item)
     if let selected { load(selected) }
     Attention.shared.refresh()
   }
@@ -2678,7 +2680,8 @@ final class Project {
     linkEarlier(item)
     // Its children's tabs take its title again: it may have been named since the start.
     if !item.session.status.startedSessions.isEmpty { linkStarted(by: item) }
-    // A reviewer whose review went back by itself is closed: nothing more to say of it.
+    // A reviewer whose review went back by itself is closed, and one held for the rest of its
+    // round says nothing of its own.
     if item.reviewOf != nil, reviewerTurnEnded(item) { return Attention.shared.refresh() }
     // A forked shortcut's handover was read: the shortcut's own turn starts.
     if followUpTurnEnded(item) { return Attention.shared.refresh() }
@@ -2738,6 +2741,7 @@ final class Project {
       guard let self, let item else { return }
       item.closesAfterTurn = false
       self.fanOutFinished(item)
+      self.reviewerStopped(item)
     }
     session.onPermissionRequested = { [weak self, weak item] in
       guard let self, let item else { return }
@@ -2765,6 +2769,7 @@ final class Project {
       // Its background tasks went with it: their end is not a turn's.
       item.turnEndAwaitsTasks = false
       self.fanOutFinished(item)
+      self.reviewerStopped(item)
       guard item.id != self.selectedID, item.hasStopped else { return }
       item.isUnread = true
     }

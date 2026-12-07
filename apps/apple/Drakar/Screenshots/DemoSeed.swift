@@ -402,7 +402,7 @@
       }
       _ = await waitFor("Claude Code's answer to the review") {
         let transcript = origin.session.transcript
-        return project.reviewer(of: origin) == nil && transcript.turnEnd == .completed
+        return project.reviewers(of: origin).isEmpty && transcript.turnEnd == .completed
           && transcript.entries.contains { $0.id == DemoFixture.ID.refundEdit } ? true : nil
       }
       return origin

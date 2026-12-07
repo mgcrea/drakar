@@ -122,7 +122,7 @@ struct ChildSessionsTests {
       await item.session.loadHistory()
       await reviewer.session.loadHistory()
       reviewer.reviewOf = item.id
-      item.review = ReviewLink(reviewerID: reviewer.id, agent: .claude, subject: .work)
+      item.reviews = [ReviewLink(reviewerID: reviewer.id, agent: .claude, subject: .work)]
 
       let children = project.children(of: item, in: OpenSessions())
       #expect(children.map(\.id) == ["r1"])

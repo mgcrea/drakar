@@ -1,8 +1,9 @@
 import DrakarKit
 import Foundation
 
-/// A session's review in progress or done: the reviewer tab it opened, at which agent, and
-/// what it was asked to look at (docs/superpowers/specs/2026-11-28-review-design.md).
+/// One of a session's reviews in progress or done: the reviewer tab it opened, at which
+/// agent, and what it was asked to look at (docs/superpowers/specs/2026-11-28-review-design.md).
+/// A session's links are one round: the last round's go when the next starts.
 struct ReviewLink: Equatable {
   var reviewerID: ProjectSession.ID
   var agent: AgentKind
@@ -32,10 +33,13 @@ struct StoredReview: Codable, Equatable {
   var bypass: Bool?
 }
 
-/// A plan's feedback field, filled by a review: `serial` so that the same text twice fills
+/// A plan's feedback field, filled by reviews: `serial` so that the same text twice fills
 /// it twice.
 struct PlanFeedbackFill: Equatable {
+  /// Every review used on this plan so far, for a panel shown afresh.
   var text: String
+  /// What the last Use added, which a panel already shown appends to its field.
+  var latest: String
   var serial: Int
   /// The plan's request: a later plan's panel starts empty.
   var planID: String
@@ -66,6 +70,11 @@ enum ReviewerChoice {
   }
 }
 
+extension ReviewState {
+  /// Its reviewer still works on it, or waits on the person to go on.
+  var isUnsettled: Bool { self == .running || self == .needsYou }
+}
+
 extension Project {
   /// Whether `item` shows the Review button at all: a local session of this Mac's that is
   /// not itself a reviewer.
@@ -74,26 +83,37 @@ extension Project {
       && !item.session.readsOnly
   }
 
-  /// Why `item` cannot be reviewed right now, or nil when it can. A plan waiting for approval
-  /// is no obstacle to reviewing that plan (`subject` `.plan`, or nil, the guess), nor a
-  /// running turn to reviewing the work.
-  func reviewRefusal(for item: ProjectSession, subject: ReviewSubject.Kind? = nil) -> String? {
+  /// Why `item` cannot be reviewed right now, or nil when it can; with `agent`, why that agent
+  /// cannot join (it reviews it already). A plan waiting for approval is no obstacle to
+  /// reviewing that plan (`subject` `.plan`, or nil, the guess), nor a running turn to
+  /// reviewing the work. While a round runs, another review joins it on its subject: a nil
+  /// `subject` takes it, and another is refused.
+  func reviewRefusal(
+    for item: ProjectSession, subject: ReviewSubject.Kind? = nil, agent: AgentKind? = nil
+  ) -> String? {
     let session = item.session
     if runner != nil || session.isOnRunner {
       return String(localized: "Runner sessions can't be reviewed yet.")
     }
     if session.isReadOnly { return String(localized: "Move or close it in the other app first.") }
     if session.readsOnly { return String(localized: "A reviewer is not reviewed in turn.") }
-    if item.isStartingReview
-      || reviewState(of: item).map({ $0 == .running || $0 == .needsYou })
-        == true
-    {
-      return String(localized: "A review is already running.")
+    if item.isStartingReview { return String(localized: "A review is starting…") }
+    let round = roundSubject(of: item)
+    if let round, let subject, subject != round {
+      return switch round {
+      case .work: String(localized: "Wait for the review of the work to finish.")
+      case .plan: String(localized: "Wait for the review of the plan to finish.")
+      case .answer: String(localized: "Wait for the review of the last answer to finish.")
+      }
+    }
+    if round != nil, let agent, item.reviews.contains(where: { $0.agent == agent }) {
+      return String(localized: "\(agent.name) is already reviewing this.")
     }
     if session.isMoving { return String(localized: "Moving session…") }
     if session.isReconnecting || session.waitsForHost || session.isOutOfReach {
       return String(localized: "Wait for the session host to reconnect.")
     }
+    let subject = subject ?? round
     let plan = pendingPlan(of: item)
     let reviewsPlan = plan != nil && (subject == nil || subject == .plan)
     if session.status.isWaitingOnPerson, !reviewsPlan {
@@ -112,6 +132,18 @@ extension Project {
     return nil
   }
 
+  /// The subject of `item`'s round while one of its reviews still works or waits on the
+  /// person; nil when none does, and the next review starts a round of its own.
+  func roundSubject(of item: ProjectSession) -> ReviewSubject.Kind? {
+    item.reviews.contains { reviewState(of: $0)?.isUnsettled == true }
+      ? item.reviews.first?.subject : nil
+  }
+
+  /// What Review with All Agents asks: every agent installed on this Mac but `item`'s own.
+  func agentsForAllReview(of item: ProjectSession) -> [AgentKind] {
+    AgentKind.allCases.filter { $0 != item.session.agent && InstalledAgents.shared.has($0) }
+  }
+
   /// The plan `item` waits on the person's approval of, as its agent wrote it.
   func pendingPlan(of item: ProjectSession) -> String? {
     pendingPlanRequest(of: item).flatMap { PlanApproval.plan($0.request.input) }
@@ -122,23 +154,44 @@ extension Project {
     item.session.status.pendingPermissions.first { $0.request.isPlan }
   }
 
-  /// Opens a reviewer of `item` at `agent`, right of it and not shown, read-only, and sends
-  /// it the brief: the conversation, and what to look at. `subject` nil guesses: a plan
-  /// waiting, else the conversation's uncommitted changes, else the last answer. Nil when
-  /// the review could not start, said in `item`'s conversation. `changedFiles` stands in
-  /// for `Self.changedFiles` in tests.
+  /// Opens a reviewer of `item` at `agent`, as `review(_:with:subject:)` with one agent, and
+  /// remembers it as the one reviews go to.
   @discardableResult func review(
     _ item: ProjectSession, with agent: AgentKind, subject kind: ReviewSubject.Kind? = nil,
     changedFiles: ((URL) async -> Set<String>?)? = nil
   ) async -> ProjectSession? {
-    guard sessions.contains(where: { $0.id == item.id }) else { return nil }
-    if let refusal = reviewRefusal(for: item, subject: kind) {
-      // A click refused says why where it was made, not only in a tooltip; never in a
-      // session with nothing in it yet, which a note would make look started.
-      if item.session.isStarted { item.session.noteNotReviewed(refusal) }
-      return nil
+    if reviewRefusal(for: item, subject: kind, agent: agent) == nil {
+      ReviewerChoice.remember(agent)
     }
-    ReviewerChoice.remember(agent)
+    return await review(item, with: [agent], subject: kind, changedFiles: changedFiles).first
+  }
+
+  /// Opens a reviewer of `item` at each of `agents`, right of it and not shown, read-only,
+  /// and sends each the brief: the conversation, and what to look at. With no round running,
+  /// they start one, the last round's reviews let go; while one runs, they join it on its
+  /// subject, an agent already in it left out. `subject` nil guesses: a plan waiting, else
+  /// the conversation's uncommitted changes, else the last answer. Empty when no review could
+  /// start, said in `item`'s conversation. `changedFiles` stands in for `Self.changedFiles`
+  /// in tests.
+  @discardableResult func review(
+    _ item: ProjectSession, with agents: [AgentKind], subject kind: ReviewSubject.Kind? = nil,
+    changedFiles: ((URL) async -> Set<String>?)? = nil
+  ) async -> [ProjectSession] {
+    guard sessions.contains(where: { $0.id == item.id }) else { return [] }
+    var agents = agents.reduce(into: [AgentKind]()) { if !$0.contains($1) { $0.append($1) } }
+    // A click refused says why where it was made, not only in a tooltip; never in a session
+    // with nothing in it yet, which a note would make look started.
+    func refuse(_ refusal: String) -> [ProjectSession] {
+      if item.session.isStarted { item.session.noteNotReviewed(refusal) }
+      return []
+    }
+    if let refusal = reviewRefusal(for: item, subject: kind) { return refuse(refusal) }
+    let joining = agents.filter { reviewRefusal(for: item, subject: kind, agent: $0) == nil }
+    guard !joining.isEmpty else {
+      return agents.first.flatMap { reviewRefusal(for: item, subject: kind, agent: $0) }
+        .map(refuse) ?? []
+    }
+    agents = joining
     item.isStartingReview = true
     defer { item.isStartingReview = false }
     let session = item.session
@@ -146,31 +199,33 @@ extension Project {
       await session.loadHistory()
     }
     await loadEarlier(item)
-    guard !isStopped, sessions.contains(where: { $0.id == item.id }) else { return nil }
+    guard !isStopped, sessions.contains(where: { $0.id == item.id }) else { return [] }
+    // Starts wait for each other, so the round is as it was, its reviews perhaps done since.
+    let round = roundSubject(of: item)
+    let kind = kind ?? round
     let subject: ReviewSubject
     let plan = kind == nil || kind == .plan ? pendingPlan(of: item) : nil
     switch kind {
     case .plan:
-      guard let plan else { return nil }
+      guard let plan else { return refuse(String(localized: "No plan is waiting.")) }
       subject = .plan(plan)
     case .answer: subject = .answer
     case .work, nil:
       var work: WorkScope?
       if plan == nil {
         let changed = await (changedFiles ?? Self.changedFiles)(session.folder)
-        guard !isStopped, sessions.contains(where: { $0.id == item.id }) else { return nil }
+        guard !isStopped, sessions.contains(where: { $0.id == item.id }) else { return [] }
         work = WorkScope.resolve(
           footprint: footprint(of: item), others: othersFootprint(besides: item),
           changed: changed, folder: ProjectPath.normalize(session.folder),
           required: kind == .work)
       }
       if kind == nil, plan == nil, work == nil, session.status.isRunning {
-        session.noteNotReviewed(
+        return refuse(
           String(
             localized:
               "Nothing of this conversation's is uncommitted yet. Review the work once it has changed files."
           ))
-        return nil
       }
       subject =
         kind == .work ? .work(work ?? .wholeTree) : .guess(pendingPlan: plan, work: work)
@@ -185,46 +240,62 @@ extension Project {
         title: title, from: session.agent.name,
         inProgress: session.status.isRunning && subject.kind == .work)
     else {
-      session.noteNotReviewed(String(localized: "There is no conversation to review yet."))
-      return nil
+      return refuse(String(localized: "There is no conversation to review yet."))
     }
-    // The previous review's tab goes, unless closing it would lose something.
-    if let previous = reviewer(of: item), closeAsk(for: previous) == nil { closeTab(previous) }
-    let reviewerSession = AgentSession(folder: session.folder, agent: agent)
-    // It asks no more than the session it reviews.
-    reviewerSession.startsReadOnly(
-      readsUnasked: PermissionMode(rawValue: session.shownMode) == .bypass)
-    reviewerSession.rename(
-      to: String(localized: "Review · \(title ?? String(localized: "New session"))"))
-    let reviewer = make(reviewerSession)
-    reviewer.reviewOf = item.id
-    let index = sessions.firstIndex { $0.id == item.id }.map { $0 + 1 } ?? sessions.count
-    insertSession(reviewer, at: index)
-    item.review = ReviewLink(reviewerID: reviewer.id, agent: agent, subject: subject.kind)
-    if let document = try? Attachment.text(brief.document, name: ReviewBrief.documentName) {
-      reviewerSession.send(brief.prompt, attachments: [document])
-    } else {
-      reviewerSession.send(brief.prompt + "\n\n" + brief.document)
+    if roundSubject(of: item) == nil {
+      // A round of its own: the last one's reviews go, their tabs too unless closing one
+      // would lose something. Unlinked first, so that no closing tab sends them back.
+      let previous = reviewers(of: item)
+      item.reviews = []
+      for reviewer in previous where closeAsk(for: reviewer) == nil { closeTab(reviewer) }
     }
-    return reviewer
+    var opened: [ProjectSession] = []
+    for agent in agents where !item.reviews.contains(where: { $0.agent == agent }) {
+      let reviewerSession = AgentSession(folder: session.folder, agent: agent)
+      // It asks no more than the session it reviews.
+      reviewerSession.startsReadOnly(
+        readsUnasked: PermissionMode(rawValue: session.shownMode) == .bypass)
+      reviewerSession.rename(
+        to: String(localized: "Review · \(title ?? String(localized: "New session"))"))
+      let reviewer = make(reviewerSession)
+      reviewer.reviewOf = item.id
+      // Right of the session, after the reviewers it has already.
+      let after = reviewers(of: item).compactMap { tab in sessions.firstIndex { $0.id == tab.id } }
+      let index =
+        (after.max() ?? sessions.firstIndex { $0.id == item.id }).map { $0 + 1 } ?? sessions.count
+      insertSession(reviewer, at: index)
+      item.reviews.append(ReviewLink(reviewerID: reviewer.id, agent: agent, subject: subject.kind))
+      if let document = try? Attachment.text(brief.document, name: ReviewBrief.documentName) {
+        reviewerSession.send(brief.prompt, attachments: [document])
+      } else {
+        reviewerSession.send(brief.prompt + "\n\n" + brief.document)
+      }
+      opened.append(reviewer)
+    }
+    return opened
   }
 
-  /// The tab reviewing `item`, while it is open.
-  func reviewer(of item: ProjectSession) -> ProjectSession? {
-    guard let link = item.review else { return nil }
-    return sessions.first { $0.id == link.reviewerID }
+  /// The open tabs reviewing `item`, in the order they were asked.
+  func reviewers(of item: ProjectSession) -> [ProjectSession] {
+    item.reviews.compactMap(reviewer(of:))
+  }
+
+  /// The tab of `link`, while it is open.
+  func reviewer(of link: ReviewLink) -> ProjectSession? {
+    sessions.first { $0.id == link.reviewerID }
   }
 
   /// The tab `item` reviews, while it is open.
   func origin(of reviewer: ProjectSession) -> ProjectSession? {
     guard let id = reviewer.reviewOf else { return nil }
-    return sessions.first { $0.id == id && $0.review?.reviewerID == reviewer.id }
+    return sessions.first { origin in
+      origin.id == id && origin.reviews.contains { $0.reviewerID == reviewer.id }
+    }
   }
 
-  /// Where `item`'s review stands; nil without one, or once its tab closed.
-  func reviewState(of item: ProjectSession) -> ReviewState? {
-    guard let reviewer = reviewer(of: item) else { return nil }
-    return Self.state(of: reviewer.session)
+  /// Where `link`'s review stands; nil once its tab closed.
+  func reviewState(of link: ReviewLink) -> ReviewState? {
+    reviewer(of: link).map { Self.state(of: $0.session) }
   }
 
   static func state(of reviewer: AgentSession) -> ReviewState {
@@ -232,6 +303,10 @@ extension Project {
     if case .failed(let message) = reviewer.phase { return .failed(message) }
     switch reviewer.transcript.turnEnd {
     case nil:
+      // Its process went with no turn ended: nothing more will come.
+      if case .exited = reviewer.phase {
+        return .failed(String(localized: "The reviewer stopped before it answered."))
+      }
       return .running
     case .completed:
       guard let result = ReviewResult(transcript: reviewer.transcript) else {
@@ -245,80 +320,151 @@ extension Project {
     }
   }
 
-  /// A reviewer's turn ended: when its review is ready and reviews go back by themselves
-  /// (`ReviewerChoice.sendsBack`), its origin acts on it at once. A plan still waiting gets
-  /// it as Keep Planning's feedback; else it is sent, the review attached, queued behind a
-  /// turn that runs. An origin waiting on the person for something else, or that cannot be
-  /// sent to, keeps the card, for Use. True when the reviewer's tab closed.
+  /// A reviewer's turn ended. Its review goes back by itself (`ReviewerChoice.sendsBack`)
+  /// once the rest of its round has settled too (`sendBackIfSettled`). True when that turn
+  /// end is no news of its own: its tab closed, or its review is held for the round.
   @discardableResult func reviewerTurnEnded(
     _ reviewer: ProjectSession, sendsBack: Bool = ReviewerChoice.sendsBack()
   ) -> Bool {
-    guard sendsBack, let origin = origin(of: reviewer), let link = origin.review,
-      case .ready(let result)? = reviewState(of: origin)
+    guard sendsBack, let origin = origin(of: reviewer),
+      let link = origin.reviews.first(where: { $0.reviewerID == reviewer.id })
     else { return false }
-    let session = origin.session
-    let name = link.agent.name
-    if link.subject == .plan, let plan = pendingPlanRequest(of: origin) {
-      session.answer(plan, PlanApproval.keepPlanning(feedback: result.planFeedback(by: name)))
+    // Read before the round goes back, which closes its tab.
+    let state = reviewState(of: link)
+    // A failed or stopped one settles its round as well as a finished one.
+    if sendBackIfSettled(origin, sendsBack: true) {
+      return !sessions.contains { $0.id == reviewer.id }
+    }
+    guard case .ready? = state else { return false }
+    return roundSubject(of: origin) != nil
+  }
+
+  /// A reviewer's process failed, stopped or went: the rest of its round may have been
+  /// waiting on it alone.
+  func reviewerStopped(_ reviewer: ProjectSession) {
+    guard !isStopped, let id = reviewer.reviewOf,
+      let origin = sessions.first(where: { origin in
+        origin.id == id && origin.reviews.contains { $0.reviewerID == reviewer.id }
+      })
+    else { return }
+    sendBackIfSettled(origin)
+  }
+
+  /// Once none of `item`'s reviews still works, and reviews go back by themselves, its
+  /// origin acts on the round's: a plan still waiting gets them as Keep Planning's feedback;
+  /// else they are sent, one document each, queued behind a turn that runs, those that failed
+  /// named. A round with no review ready, or an origin waiting on the person for something
+  /// else or that cannot be sent to, keeps its cards, for Use. True when it went back.
+  @discardableResult func sendBackIfSettled(
+    _ item: ProjectSession, sendsBack: Bool = ReviewerChoice.sendsBack()
+  ) -> Bool {
+    guard sendsBack, !isStopped, !item.isStartingReview, let subject = item.reviews.first?.subject
+    else { return false }
+    // A reviewer whose tab closed is no part of the round any more.
+    item.reviews.removeAll { reviewer(of: $0) == nil }
+    let states = item.reviews.compactMap { link in reviewState(of: link).map { (link, $0) } }
+    guard !states.isEmpty, !states.contains(where: { $0.1.isUnsettled }) else { return false }
+    let ready = states.compactMap { link, state -> (ReviewLink, ReviewResult)? in
+      if case .ready(let result) = state { (link, result) } else { nil }
+    }
+    guard !ready.isEmpty else { return false }
+    let failed = states.filter { if case .failed = $0.1 { true } else { false } }
+      .map(\.0.agent.name)
+    let session = item.session
+    if subject == .plan, let plan = pendingPlanRequest(of: item) {
+      let feedback = ReviewResult.planFeedback(
+        ready.map { (reviewer: $0.0.agent.name, result: $0.1) }, failed: failed)
+      session.answer(plan, PlanApproval.keepPlanning(feedback: feedback))
     } else {
       guard !session.status.isWaitingOnPerson, session.canSend || session.canQueue else {
         return false
       }
-      let prompt = ReviewResult.prompt(by: name, of: link.subject)
-      if let document = try? Attachment.text(
-        result.document(by: name), name: ReviewResult.documentName)
-      {
-        session.send(prompt, attachments: [document])
+      let documents = reviewDocuments(ready, among: item.reviews.count)
+      let prompt = ReviewResult.prompt(
+        by: documents.map { (reviewer: $0.reviewer, document: $0.name) }, of: subject,
+        failed: failed)
+      let attachments = documents.compactMap { try? Attachment.text($0.text, name: $0.name) }
+      if attachments.count == documents.count {
+        session.send(prompt, attachments: attachments)
       } else {
-        session.send(prompt + "\n\n" + result.text)
+        session.send(([prompt] + documents.map(\.text)).joined(separator: "\n\n"))
       }
     }
-    dismissReview(origin)
-    return !sessions.contains { $0.id == reviewer.id }
+    dismissReviews(item)
+    return true
   }
 
-  /// Hands a finished review to `item`: into the plan's feedback field when the plan it
-  /// reviewed still waits, else into the composer, the review attached, for the person to
-  /// trim and send. The reviewer's tab then goes, as Dismiss.
-  func useReview(_ item: ProjectSession) {
-    guard let link = item.review, case .ready(let result)? = reviewState(of: item) else { return }
-    let name = link.agent.name
-    if link.subject == .plan, let plan = pendingPlanRequest(of: item) {
+  /// The documents `ready` goes back as: `review.md` alone in its round, else one named for
+  /// each reviewer.
+  private func reviewDocuments(_ ready: [(ReviewLink, ReviewResult)], among count: Int)
+    -> [(reviewer: String, name: String, text: String)]
+  {
+    ready.map { link, result in
+      let name = link.agent.name
+      return (
+        reviewer: name,
+        name: count == 1 ? ReviewResult.documentName : ReviewResult.documentName(for: name),
+        text: result.document(by: name)
+      )
+    }
+  }
+
+  /// Hands the finished reviews of `links` (every ready one of `item`'s, nil) to `item`: into
+  /// the plan's feedback field when the plan they reviewed still waits, added to what is
+  /// there, else into the composer, each review attached, for the person to trim and send.
+  /// Their tabs then go, as Dismiss.
+  func useReviews(_ item: ProjectSession, _ links: [ReviewLink]? = nil) {
+    let ready = (links ?? item.reviews).compactMap { link -> (ReviewLink, ReviewResult)? in
+      guard item.reviews.contains(link), case .ready(let result)? = reviewState(of: link)
+      else { return nil }
+      return (link, result)
+    }
+    guard let subject = ready.first?.0.subject else { return }
+    if subject == .plan, let plan = pendingPlanRequest(of: item) {
+      let text = ReviewResult.planFeedback(ready.map { (reviewer: $0.0.agent.name, result: $0.1) })
+      let earlier = item.planFeedback.flatMap { $0.planID == plan.id ? $0.text : nil }
       item.planFeedback = PlanFeedbackFill(
-        text: result.planFeedback(by: name), serial: (item.planFeedback?.serial ?? 0) + 1,
-        planID: plan.id)
+        text: earlier.map { $0 + "\n\n" + text } ?? text, latest: text,
+        serial: (item.planFeedback?.serial ?? 0) + 1, planID: plan.id)
     } else {
-      let prompt = ReviewResult.prompt(by: name, of: link.subject)
+      let documents = reviewDocuments(ready, among: item.reviews.count)
+      let prompt = ReviewResult.prompt(
+        by: documents.map { (reviewer: $0.reviewer, document: $0.name) }, of: subject)
       let draft = item.draft.trimmingCharacters(in: .whitespacesAndNewlines)
       item.draft = draft.isEmpty ? prompt : item.draft + "\n\n" + prompt
-      if let document = try? Attachment.text(
-        result.document(by: name), name: ReviewResult.documentName)
-      {
-        item.attachments.append(document)
-      } else {
-        item.draft += "\n\n" + result.text
+      for document in documents {
+        if let attachment = try? Attachment.text(document.text, name: document.name) {
+          item.attachments.append(attachment)
+        } else {
+          item.draft += "\n\n" + document.text
+        }
       }
       item.focusRequest += 1
     }
-    dismissReview(item)
+    dismissReviews(item, ready.map(\.0))
   }
 
-  /// Lets `item`'s review go: its tab closes, stopped first if it still works, unless the
-  /// person typed something there.
-  func dismissReview(_ item: ProjectSession) {
-    defer { item.review = nil }
-    guard let reviewer = reviewer(of: item) else { return }
-    if reviewer.session.isProcessRunning { reviewer.session.stop() }
-    if !hasUnsent(reviewer) { closeTab(reviewer) }
+  /// Lets `links` (all of `item`'s, nil) go: their tabs close, stopped first if they still
+  /// work, unless the person typed something there. The rest of the round, done by now, may
+  /// go back by itself.
+  func dismissReviews(_ item: ProjectSession, _ links: [ReviewLink]? = nil) {
+    let going = links ?? item.reviews
+    let tabs = going.compactMap(reviewer(of:))
+    item.reviews.removeAll { going.contains($0) }
+    for reviewer in tabs {
+      if reviewer.session.isProcessRunning { reviewer.session.stop() }
+      if !hasUnsent(reviewer) { closeTab(reviewer) }
+    }
+    if links != nil, !item.reviews.isEmpty { sendBackIfSettled(item) }
   }
 
-  /// `row`'s review link, onto `item` taking its place (a provider move, a tab taken back
+  /// `row`'s review links, onto `item` taking its place (a provider move, a tab taken back
   /// from the host), the other side pointed at `item`.
   func carryReview(from row: ProjectSession, to item: ProjectSession) {
     item.planFeedback = row.planFeedback
     item.startedBy = row.startedBy
-    if let link = row.review {
-      item.review = link
+    item.reviews = row.reviews
+    for link in row.reviews {
       sessions.first { $0.id == link.reviewerID }?.reviewOf = item.id
     }
     if let originID = row.reviewOf {
@@ -326,16 +472,16 @@ extension Project {
       if row.session.readsOnly { item.session.readsOnly = true }
       if row.session.reviewerBypass { item.session.reviewerBypass = true }
       if let origin = sessions.first(where: { $0.id == originID }),
-        origin.review?.reviewerID == row.id
+        let index = origin.reviews.firstIndex(where: { $0.reviewerID == row.id })
       {
-        origin.review?.reviewerID = item.id
+        origin.reviews[index].reviewerID = item.id
       }
     }
   }
 
-  /// Shows `item`'s reviewer tab.
-  func openReview(_ item: ProjectSession) {
-    if let reviewer = reviewer(of: item) { select(reviewer) }
+  /// Shows the tab of `link`.
+  func openReview(_ link: ReviewLink) {
+    if let reviewer = reviewer(of: link) { select(reviewer) }
   }
 
   /// The files `item`'s conversation edited, its earlier parts' (before a provider move)
@@ -383,13 +529,14 @@ extension Project {
       let origin = origin(of: reviewer)
       return StoredReview(
         reviewer: reviewerID, origin: origin?.session.savedTarget?.sessionID,
-        subject: origin?.review?.subject.rawValue,
+        subject: origin?.reviews.first { $0.reviewerID == reviewer.id }?.subject.rawValue,
         bypass: reviewer.session.reviewerBypass ? true : nil)
     }
   }
 
   /// Links the restored tabs `reviews` names again: each reviewer read-only, and its origin
-  /// showing its card, the reviewer's history read for it.
+  /// showing its card, the reviewer's history read for it. An origin's reviewers make one
+  /// round again.
   func restoreReviews(_ reviews: [StoredReview]) {
     for stored in reviews {
       guard let reviewer = sessions.first(where: { $0.sessionID == stored.reviewer }) else {
@@ -402,8 +549,10 @@ extension Project {
         let subject = stored.subject.flatMap(ReviewSubject.Kind.init(rawValue:))
       else { continue }
       reviewer.reviewOf = origin.id
-      origin.review = ReviewLink(
-        reviewerID: reviewer.id, agent: reviewer.session.agent, subject: subject)
+      if !origin.reviews.contains(where: { $0.reviewerID == reviewer.id }) {
+        origin.reviews.append(
+          ReviewLink(reviewerID: reviewer.id, agent: reviewer.session.agent, subject: subject))
+      }
       if !reviewer.session.hasLoadedHistory {
         Task { await reviewer.session.loadHistory() }
       }

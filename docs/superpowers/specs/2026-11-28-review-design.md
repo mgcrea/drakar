@@ -74,6 +74,7 @@ read.
 - Sent back by itself (added 2026-11-28, `reviewerTurnEnded`): when the reviewer's turn ends
   with a review, a plan it reviewed that still waits gets Keep Planning with the review as
   feedback; otherwise the origin is sent `ReviewResult.prompt` with `review.md` attached,
+  (several reviewers: see below)
   queued behind a running turn. The reviewer's tab then closes, as Dismiss. An origin waiting
   on the person for something else, or one that cannot be sent to, keeps the card.
 - A card above the session's composer shows it. Ready: the verdict and the finding count,
@@ -84,9 +85,29 @@ read.
 - The link is kept between launches by session id (`StoredProject.reviews`), so a resumed
   reviewer is still read-only and its card comes back.
 
+## Several reviewers (added 2026-12-07)
+
+- A session's `reviews: [ReviewLink]` are one round, all on one subject. With none still at
+  work, a new review starts a round of its own: the last round's links go first, their tabs
+  closed unless something was typed there. While one works, another agent joins on the
+  round's subject (a guess takes it); the same agent again, or another subject, is refused.
+- Review with All Agents, in the composer's menu and its submenus and in the plan panel's
+  Review Plan menu, asks every agent installed (`InstalledAgents`, found as a launch finds
+  it) but the session's own, built from one brief (`review(_:with: [AgentKind])`), without
+  changing the remembered agent. It shows only with two or more such agents; an agent not
+  installed is disabled in the menus.
+- Sent back by itself only once the whole round has settled (`sendBackIfSettled`), checked
+  on a reviewer's turn end, failed start, stop, End Session, tab closing, and a card's
+  Cancel/Dismiss/Use. A process gone with no turn ended counts as failed. One message: one
+  document each (`review-codex.md`…), the failed reviewers named; for a waiting plan, one
+  Keep Planning with every review under its agent's name. A round with no review ready keeps
+  its cards. A reviewer held for its round raises no unread mark nor Finished.
+- One card per reviewer; over two or more, "N of M reviews done" and Use All. A plan's Use
+  adds to its feedback field rather than replacing it.
+
 ## Not in v1
 
-A model picker for the reviewer; several reviewers at once; reviewing after every turn; the
+A model picker for the reviewer; reviewing after every turn; the
 reviewer in the agent map; a reviewer resumed from Ended after its link went is an ordinary
 session.
 

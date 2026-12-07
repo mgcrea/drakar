@@ -402,4 +402,76 @@ public struct ReviewResult: Sendable, Equatable {
     Revise the plan for the findings you agree with, and for any you don't, say why.
     """
   }
+
+  /// The attached document's name for `reviewer`'s review when several go back together:
+  /// one each, `review-codex.md`.
+  public static func documentName(for reviewer: String) -> String {
+    let slug = reviewer.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: "-")
+    return "review-\(slug).md"
+  }
+
+  /// The prompt for a round of reviews sent back together, each attached as its `document`;
+  /// `failed` names the reviewers that gave none. One review and no failure: `prompt(by:of:)`.
+  public static func prompt(
+    by reviews: [(reviewer: String, document: String)], of subject: ReviewSubject.Kind,
+    failed: [String] = []
+  ) -> String {
+    if reviews.count == 1, failed.isEmpty, let only = reviews.first,
+      only.document == documentName
+    {
+      return prompt(by: only.reviewer, of: subject)
+    }
+    let what =
+      switch subject {
+      case .work: "the work"
+      case .plan: "the plan"
+      case .answer: "your last answer"
+      }
+    let names = list(reviews.map(\.reviewer))
+    let documents = list(reviews.map(\.document))
+    var text =
+      reviews.count == 1
+      ? "\(names) reviewed \(what). Its findings are in the attached \(documents)."
+      : "\(names) reviewed \(what). Their findings are in the attached \(documents), one each."
+    text += " Address the ones you agree with, and for any you don't, say why."
+    if reviews.count > 1 {
+      text += " Where the reviews disagree, weigh them yourself."
+    }
+    return text + failedNote(failed)
+  }
+
+  /// The feedback a plan waiting for approval gets from a round of reviews, each inline under
+  /// its reviewer's name. One review and no failure: `planFeedback(by:)`.
+  public static func planFeedback(
+    _ reviews: [(reviewer: String, result: ReviewResult)], failed: [String] = []
+  ) -> String {
+    if reviews.count == 1, failed.isEmpty, let only = reviews.first {
+      return only.result.planFeedback(by: only.reviewer)
+    }
+    let sections = reviews.map { "## \($0.reviewer)\n\n\($0.result.text)" }
+    var tail = "Revise the plan for the findings you agree with, and for any you don't, say why."
+    if reviews.count > 1 { tail += " Where the reviews disagree, weigh them yourself." }
+    return """
+      \(list(reviews.map(\.reviewer))) reviewed the plan:
+
+      \(sections.joined(separator: "\n\n"))
+
+      \(tail)
+      """ + failedNote(failed)
+  }
+
+  private static func failedNote(_ failed: [String]) -> String {
+    switch failed.count {
+    case 0: ""
+    case 1: " \(failed[0])'s review failed, so it is not included."
+    default: " The reviews by \(list(failed)) failed, so they are not included."
+    }
+  }
+
+  /// "A", "A and B", "A, B and C".
+  private static func list(_ names: [String]) -> String {
+    guard let last = names.last else { return "" }
+    let rest = names.dropLast()
+    return rest.isEmpty ? last : rest.joined(separator: ", ") + " and " + last
+  }
 }

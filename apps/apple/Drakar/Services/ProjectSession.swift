@@ -122,13 +122,15 @@ final class ProjectSession: Identifiable {
   var revealRequest: RevealRequest?
   /// ⌘F in this session's transcript, its query and place kept while another is shown.
   let find = TranscriptFind()
-  /// The review this session asked for (`Project.review`), until it is used or dismissed.
-  var review: ReviewLink?
+  /// The reviews this session asked for (`Project.review`), until each is used or dismissed:
+  /// one round, started together or joined while it ran, every one on the same subject.
+  var reviews: [ReviewLink] = []
   /// The session this one reviews, when it is a reviewer.
   var reviewOf: ProjectSession.ID?
   /// The session whose `drakar_start_session` call started this one (`SessionParent`).
   var startedBy: StartedBy?
-  /// A review is being prepared: its history read, its folder's changes looked at.
+  /// Reviews are being prepared: its history read, its folder's changes looked at. Starts
+  /// wait for each other, a batch (Review with All Agents) being one.
   var isStartingReview = false
   /// What a review put in the waiting plan's feedback field.
   var planFeedback: PlanFeedbackFill?

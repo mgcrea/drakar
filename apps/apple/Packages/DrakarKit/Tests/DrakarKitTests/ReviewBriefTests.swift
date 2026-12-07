@@ -172,4 +172,32 @@ struct ReviewBriefTests {
     let feedback = ReviewResult(text: "Verdict: ok").planFeedback(by: "Grok Build")
     #expect(feedback.hasPrefix("Grok Build reviewed the plan:\n\nVerdict: ok\n\n"))
   }
+
+  @Test func aRoundOfReviewsGoesBackAsOneMessage() {
+    #expect(ReviewResult.documentName(for: "Claude Code") == "review-claude-code.md")
+    // One review alone: the prompt as before.
+    #expect(
+      ReviewResult.prompt(by: [(reviewer: "Codex", document: ReviewResult.documentName)], of: .work)
+        == ReviewResult.prompt(by: "Codex", of: .work))
+    let two = ReviewResult.prompt(
+      by: [
+        (reviewer: "Codex", document: "review-codex.md"),
+        (reviewer: "Grok", document: "review-grok.md"),
+      ], of: .answer, failed: ["Antigravity"])
+    #expect(two.hasPrefix("Codex and Grok reviewed your last answer."))
+    #expect(two.contains("review-codex.md and review-grok.md, one each"))
+    #expect(two.contains("weigh them yourself"))
+    #expect(two.hasSuffix("Antigravity's review failed, so it is not included."))
+
+    let plan = ReviewResult.planFeedback([
+      (reviewer: "Codex", result: ReviewResult(text: "Verdict: ok")),
+      (reviewer: "Grok", result: ReviewResult(text: "Verdict: risky")),
+    ])
+    #expect(
+      plan.hasPrefix("Codex and Grok reviewed the plan:\n\n## Codex\n\nVerdict: ok\n\n## Grok"))
+    let alone = ReviewResult(text: "Verdict: ok")
+    #expect(
+      ReviewResult.planFeedback([(reviewer: "Codex", result: alone)])
+        == alone.planFeedback(by: "Codex"))
+  }
 }

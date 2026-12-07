@@ -123,9 +123,9 @@ extension Project {
       }
       return child
     }
-    // The review's own reviewer: an earlier one kept open (a draft in it) still says
+    // The round's reviewers: an earlier one kept open (a draft in it) still says
     // `reviewOf`, as `origin(of:)` knows.
-    let reviewers = [reviewer(of: item)].compactMap { $0 }.filter { $0.reviewOf == item.id }
+    let reviewers = reviewers(of: item).filter { $0.reviewOf == item.id }
       .map { reviewer in
         ChildSession(
           id: reviewer.sessionID ?? reviewer.id.uuidString, origin: .review,
@@ -196,10 +196,9 @@ extension Project {
     owner: Project, tab: ProjectSession
   )? {
     if child.origin == .review {
-      return reviewer(of: item).flatMap { reviewer in
+      return reviewers(of: item).first { reviewer in
         reviewer.reviewOf == item.id && (reviewer.sessionID ?? reviewer.id.uuidString) == child.id
-          ? (self, reviewer) : nil
-      }
+      }.map { (self, $0) }
     }
     return OpenSessions.shared.locate(child.id).map { ($0.0, $0.1) }
   }
