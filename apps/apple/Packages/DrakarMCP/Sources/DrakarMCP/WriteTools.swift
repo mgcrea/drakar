@@ -300,12 +300,11 @@ extension Tools {
           throw SessionError(
             "Request \(requestID) is a permission prompt: use drakar_answer_permission.")
         }
-        // The input sent back is the request's own with the answers added, built here and
-        // never taken from the caller, as the question panel answers.
+        // The input sent back is the request's own with the answers added, never taken from
+        // the caller, as the question panel and the phone answer.
         let answers = try questionAnswers(arguments["answers"], to: permission)
         try await source.answer(
-          id, requestID: named,
-          with: .allow(updatedInput: UserQuestion.answering(permission.input, with: answers)))
+          id, requestID: named, with: try QuestionAnswers.decision(answers, for: permission))
       case .elicitation(_, let elicitation):
         let answer = try elicitationAnswer(
           arguments["action"], content: arguments["content"], to: elicitation)
@@ -315,9 +314,8 @@ extension Tools {
     }
   }
 
-  /// `value` read as an answer to every question `request` asks, as the question panel
-  /// answers only once each has one. A question it does not ask is refused, so a typo is not
-  /// sent as an unanswered question.
+  /// `value` read as each question's text to its answer. `QuestionAnswers.decision` then
+  /// checks them against what `request` asks.
   static func questionAnswers(_ value: MCPKit.JSONValue?, to request: PermissionRequest) throws
     -> [String: String]
   {
@@ -331,10 +329,10 @@ extension Tools {
     }
     var answers: [String: String] = [:]
     for (question, answer) in fields {
-      // An empty answer reads as none, and is refused as unanswered below.
+      // An empty answer reads as none, and is refused as unanswered by `QuestionAnswers`.
       if let text = try Arguments.string(answer, name: "Each answer") { answers[question] = text }
     }
-    return try QuestionAnswers.validated(answers, for: request)
+    return answers
   }
 
   /// The request `requestID` (a `RequestID` as the tools give it out) that session `id`
