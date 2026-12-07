@@ -198,36 +198,28 @@ final class Workspace {
   /// Opens a subagent's conversation in a tab, or brings its tab forward: the whole of it,
   /// lazily drawn, which its card in the transcript only shows the end of.
   func openSubagent(_ source: SubagentTab.Source) {
-    guard runner == nil else { return }
-    if let existing = tabs.first(where: { $0.subagent?.source.isSame(as: source) == true }) {
-      choose(existing)
-      return
-    }
-    let tab = WorkspaceTab.subagent(SubagentTab(source))
-    insertTab(tab)
-    choose(tab)
+    open(.subagent(SubagentTab(source))) { $0.subagent?.source.isSame(as: source) == true }
   }
 
   /// Opens a commit's changes in a tab, or brings its tab forward.
   func openCommit(_ source: CommitTab.Source) {
-    guard runner == nil else { return }
-    if let existing = tabs.first(where: { $0.commit?.source.isSame(as: source) == true }) {
-      choose(existing)
-      return
-    }
-    let tab = WorkspaceTab.commit(CommitTab(source))
-    insertTab(tab)
-    choose(tab)
+    open(.commit(CommitTab(source))) { $0.commit?.source.isSame(as: source) == true }
   }
 
   /// Opens a changed file's diff in a tab, or brings its tab forward.
   func openChanges(_ source: ChangesTab.Source) {
+    open(.changes(ChangesTab(source))) { $0.changes?.source.isSame(as: source) == true }
+  }
+
+  /// A tab that is not a file, chosen: the one already open that `isOpen` matches, or `make`'s,
+  /// inserted after the active tab. Made only when none matches.
+  private func open(_ make: @autoclosure () -> WorkspaceTab, isOpen: (WorkspaceTab) -> Bool) {
     guard runner == nil else { return }
-    if let existing = tabs.first(where: { $0.changes?.source.isSame(as: source) == true }) {
+    if let existing = tabs.first(where: isOpen) {
       choose(existing)
       return
     }
-    let tab = WorkspaceTab.changes(ChangesTab(source))
+    let tab = make()
     insertTab(tab)
     choose(tab)
   }
