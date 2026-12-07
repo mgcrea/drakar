@@ -199,6 +199,23 @@ struct ReadToolsTests {
     #expect(result.text == "No session cccccccc. drakar_list_sessions lists them.")
   }
 
+  @Test("An exact id past the newest ended sessions resolves; a prefix of it does not")
+  func exactIDPastTheEndedList() async throws {
+    // 101 ended sessions: the oldest is past the 100 a listing reaches, as after a busy day.
+    let ended = (0...100).map { Self.row(String(format: "e%07d-5555", $0), state: .ended) }
+    let oldest = try #require(ended.last)
+    source.ended = ended
+    source.details = [oldest.id: SessionDetail(row: oldest)]
+
+    var result = await call("drakar_get_session", ["session": .string(oldest.id)])
+    #expect(!result.isError)
+    #expect(result.structuredContent?["id"] == .string(oldest.id))
+
+    // A prefix still names only what a listing reaches.
+    result = await call("drakar_get_session", ["session": "e0000100"])
+    #expect(result.text == "No session e0000100. drakar_list_sessions lists them.")
+  }
+
   @Test("An exact id resolves however short, and ended sessions are named too")
   func exactAndEnded() async throws {
     #expect(try SessionIDs.resolve("abc", among: ["abc", "abcdefgh"]) == "abc")

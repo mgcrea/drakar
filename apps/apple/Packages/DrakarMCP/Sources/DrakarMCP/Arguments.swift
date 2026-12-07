@@ -57,13 +57,14 @@ enum Arguments {
     return found
   }
 
-  /// The session `value` names, resolved among every session the source knows of, ended
-  /// ones included, as `drakar_list_sessions` with `include_ended` would list them.
+  /// The session `value` names: a prefix resolved among the sessions `drakar_list_sessions`
+  /// with `include_ended` would list, an exact id among those or any other the source knows
+  /// (an ended session however long ago, as `drakar_send_message` resumes one).
   static func session(_ value: MCPKit.JSONValue?, in source: some SessionSource) async throws
     -> String
   {
     let given = try requiredString(value, name: "session")
-    return try SessionIDs.resolve(given, among: await knownIDs(in: source))
+    return try await resolve(given, among: knownIDs(in: source), in: source)
   }
 
   /// The sessions `value` names, a list of ids each resolved as `session` resolves one; nil
@@ -87,7 +88,18 @@ enum Arguments {
     }
     guard !given.isEmpty else { return nil }
     let known = await knownIDs(in: source)
-    return Set(try given.map { try SessionIDs.resolve($0, among: known) })
+    var resolved: Set<String> = []
+    for id in given { resolved.insert(try await resolve(id, among: known, in: source)) }
+    return resolved
+  }
+
+  /// `given` as `SessionIDs.resolve` takes it among `known`, or as it is when it is not
+  /// listed there but the source knows a session of that exact id.
+  private static func resolve(_ given: String, among known: [String], in source: some SessionSource)
+    async throws -> String
+  {
+    if !known.contains(given), await source.detail(of: given) != nil { return given }
+    return try SessionIDs.resolve(given, among: known)
   }
 
   private static func knownIDs(in source: some SessionSource) async -> [String] {
