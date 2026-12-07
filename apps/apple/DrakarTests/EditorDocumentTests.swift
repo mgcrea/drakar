@@ -176,6 +176,9 @@ struct EditorDocumentTests {
       toolUseID: "toolu_1", agentID: "a1", title: "Review the diff",
       transcriptFile: folder.appending(path: "session.jsonl"))
     workspace.openSubagent(source)
+    // Opened, it takes the keys for ⌘W, as a commit's or a diff's tab does: the session's
+    // own tab is not the one ⌘W closes.
+    #expect(workspace.focusedPane == .editor)
     workspace.openSubagent(source)
 
     #expect(workspace.tabs.count == 3)

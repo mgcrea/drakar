@@ -200,12 +200,12 @@ final class Workspace {
   func openSubagent(_ source: SubagentTab.Source) {
     guard runner == nil else { return }
     if let existing = tabs.first(where: { $0.subagent?.source.isSame(as: source) == true }) {
-      activate(existing)
+      choose(existing)
       return
     }
     let tab = WorkspaceTab.subagent(SubagentTab(source))
     insertTab(tab)
-    activate(tab)
+    choose(tab)
   }
 
   /// Opens a commit's changes in a tab, or brings its tab forward.
