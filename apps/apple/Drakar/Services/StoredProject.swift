@@ -72,6 +72,9 @@ struct StoredFork: Codable, Equatable {
   var target: ResumeTarget
   var name: String?
   var draft: String
+  /// The folder a fork into another folder came from (`AgentSession.movedFrom`), which its
+  /// first prompt tells the agent: kept here, as `ResumeTarget` never stores it.
+  var movedFrom: String?
 }
 
 /// Each project's `StoredProject`, app-wide in `UserDefaults` by folder. A window's scene

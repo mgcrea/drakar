@@ -157,7 +157,9 @@ final class Project {
     // Each its own row, though it shares its original's session id until its first turn.
     for fork in stored?.pendingForks ?? [] {
       let folder = URL(filePath: fork.target.cwd, directoryHint: .isDirectory)
-      let session = AgentSession(folder: folder, resuming: fork.target)
+      var target = fork.target
+      target.movedFrom = fork.movedFrom
+      let session = AgentSession(folder: folder, resuming: target)
       if let name = fork.name { session.rename(to: name) }
       let item = make(session)
       item.draft = fork.draft
@@ -2620,7 +2622,8 @@ final class Project {
       guard session.savedTarget == nil, session.status.session == nil,
         let target = session.resuming, target.forks == true
       else { return nil }
-      return StoredFork(target: target, name: session.name, draft: item.draft)
+      return StoredFork(
+        target: target, name: session.name, draft: item.draft, movedFrom: session.movedFrom)
     }
     let reviews = storedReviews
     let startedBy = storedStartedBy

@@ -93,4 +93,56 @@ struct FolderMovesTests {
     #expect(
       line.range(of: "<system-reminder>")!.lowerBound < line.range(of: "Carry on")!.lowerBound)
   }
+
+  /// A fork into another folder not yet prompted, then a relaunch: the restored fork still
+  /// tells the agent where it came from.
+  @Test func aPendingForkKeepsItsNoteAcrossARelaunch() {
+    ClaudeChoice.$testSuite.withValue(ScratchDefaults.name()) {
+      var fork = target(movedFrom: "/work/old")
+      fork.forks = true
+      let project = Project(folder: root)
+      project.attach(fork)
+      let stored = project.stored
+      #expect(stored.pendingForks?.count == 1)
+      let restored = Project(folder: root, restoring: stored)
+      let note = restored.sessions.first?.session.folderNote
+      #expect(note?.contains("/work/old") == true)
+    }
+  }
+
+  /// A first prompt whose process never started gives its note back: to the next prompt,
+  /// and by id for a relaunch.
+  @Test func aFailedStartKeepsTheNote() async throws {
+    try await ClaudeChoice.$testSuite.withValue(ScratchDefaults.name()) {
+      defer { try? FileManager.default.removeItem(at: root) }
+      FolderNotes.keep(from: "/work/old", sessionID: "s1")
+      let session = AgentSession(folder: root, resuming: target(movedFrom: nil))
+      session.executableOverride = root.appending(path: "no-such-claude")
+      session.send("Carry on")
+      #expect(session.folderNote == nil)
+      // The start fails a few steps after the phase says so (history, then the launch).
+      for _ in 0..<50 where session.folderNote == nil {
+        try await Task.sleep(for: .milliseconds(50))
+      }
+      guard case .failed = session.phase else {
+        Issue.record("The start did not fail: \(session.phase)")
+        return
+      }
+      #expect(session.folderNote?.contains("/work/old") == true)
+      #expect(FolderNotes.from(sessionID: "s1") == "/work/old")
+    }
+  }
+
+  /// A tab stopped while its first prompt waits for the process keeps the note too.
+  @Test func aStopBeforeTheProcessKeepsTheNote() {
+    ClaudeChoice.$testSuite.withValue(ScratchDefaults.name()) {
+      FolderNotes.keep(from: "/work/old", sessionID: "s1")
+      let session = AgentSession(folder: root, resuming: target(movedFrom: nil))
+      session.executableOverride = root.appending(path: "no-such-claude")
+      session.send("Carry on")
+      session.stop()
+      #expect(session.folderNote?.contains("/work/old") == true)
+      #expect(FolderNotes.from(sessionID: "s1") == "/work/old")
+    }
+  }
 }

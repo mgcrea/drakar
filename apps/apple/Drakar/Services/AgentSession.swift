@@ -461,12 +461,9 @@ final class AgentSession {
     var resuming = resuming
     // A moved session's is also kept by its id until sent; a fork's only here, its own id
     // still to come.
-    let movedFrom =
+    movedFrom =
       resuming?.movedFrom
       ?? resuming.flatMap { $0.forks == true ? nil : FolderNotes.from(sessionID: $0.sessionID) }
-    folderNote = movedFrom.map {
-      Self.folderNote(from: $0, to: folder.path(percentEncoded: false))
-    }
     resuming?.movedFrom = nil
     self.resuming = resuming
     accountPick = account
@@ -1400,9 +1397,19 @@ final class AgentSession {
     self.follower = follower
   }
 
-  /// What the next prompt tells the agent of a move to another folder (Move to Project, Fork
-  /// into Project): its history names paths in the folder it came from. Sent once.
-  private(set) var folderNote: String?
+  /// The folder a move to another folder (Move to Project, Fork into Project) came from,
+  /// until a prompt carries `folderNote` to the agent. A fork's is stored with it
+  /// (`StoredFork`), a moved session's by its id (`FolderNotes`).
+  private(set) var movedFrom: String?
+  /// `movedFrom` while the prompt carrying its note waits for a process (`pendingPrompt`):
+  /// given back if that prompt never reaches one.
+  @ObservationIgnored private var movedFromInFlight: String?
+
+  /// What the next prompt tells the agent of a move to another folder: its history names
+  /// paths in the folder it came from. Sent once.
+  var folderNote: String? {
+    movedFrom.map { Self.folderNote(from: $0, to: folder.path(percentEncoded: false)) }
+  }
 
   static func folderNote(from old: String, to new: String) -> String {
     "This conversation started in \(old) and continues in \(new), its working directory now. Paths earlier in the conversation are in \(old); work in \(new) from here unless asked otherwise."
@@ -1430,8 +1437,9 @@ final class AgentSession {
     let previews = attachments.map(\.preview)
     // The person's next prompt carries it; a compaction's `/compact` carries nothing.
     let reminder = byPerson && agent == .claude ? folderNote : nil
+    let carriedFrom = reminder != nil ? movedFrom : nil
     if reminder != nil {
-      folderNote = nil
+      movedFrom = nil
       if let resuming, resuming.forks != true { FolderNotes.clear(sessionID: resuming.sessionID) }
     }
     // Named, so that the CLI's lifecycle lines say when it is taken, and it can be cancelled.
@@ -1473,6 +1481,7 @@ final class AgentSession {
     if process == nil {
       pendingPrompt = command
       pendingEffect = effect
+      movedFromInFlight = carriedFrom
       // Counted now, not when the task runs: a `stop()` before then cancels it too.
       let stops = stopCount
       Task { await spawn(unlessStoppedSince: stops) }
@@ -1706,6 +1715,7 @@ final class AgentSession {
       }
       pendingPrompt = nil
       pendingEffect = .none
+      movedFromInFlight = nil
       phase = .ready
       // What changed while the host was being reached.
       sendMeta()
@@ -1812,8 +1822,7 @@ final class AgentSession {
     guard stopCount == stops else { return false }
     guard isReadOnly else { return true }
     phase = .idle
-    pendingPrompt = nil
-    pendingEffect = .none
+    dropPendingPrompt()
     endRemoteControl()
     notingPermissions { transcript.processExited() }
     return false
@@ -1997,8 +2006,7 @@ final class AgentSession {
     let waiting = transcript.waitingCount
     defer { permissionsMayHaveChanged(from: waiting) }
     stopCount += 1
-    pendingPrompt = nil
-    pendingEffect = .none
+    dropPendingPrompt()
     compaction = nil
     // An agent's reload waiting for the turn goes with the process it would have restarted.
     reloadAfterTurn = nil
@@ -2379,15 +2387,24 @@ final class AgentSession {
     account = nil
   }
 
+  /// The prompt waiting for a process, dropped: it never went out, so its folder note is
+  /// given back for the next one, and kept by id again for a relaunch.
+  private func dropPendingPrompt() {
+    if let from = movedFromInFlight, movedFrom == nil {
+      movedFrom = from
+      if let resuming, resuming.forks != true {
+        FolderNotes.keep(from: from, sessionID: resuming.sessionID)
+      }
+    }
+    movedFromInFlight = nil
+    pendingPrompt = nil
+    pendingEffect = .none
+  }
+
   /// `message` nil keeps the reason already in `phase`.
   private func fail(_ message: String?) {
     if let message { phase = .failed(message) }
-    // A prompt that never went out takes its folder note back, for the next one.
-    if case .prompt(_, _, _, _, let reminder?)? = pendingPrompt, folderNote == nil {
-      folderNote = reminder
-    }
-    pendingPrompt = nil
-    pendingEffect = .none
+    dropPendingPrompt()
     endRemoteControl()
     notingPermissions { transcript.processExited() }
     onFailed?()
