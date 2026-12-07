@@ -422,8 +422,6 @@ final class AgentSession {
   @ObservationIgnored private(set) var codexTurnsBeforeProcess = 0
   /// The turns Antigravity's session holds, as `throughTurns` counts them.
   @ObservationIgnored private var agyTurns = 0
-  /// Those its process found there (`HistoryMark.agyTurns`).
-  @ObservationIgnored private(set) var agyTurnsBeforeProcess = 0
   @ObservationIgnored private var events: Task<Void, Never>?
   @ObservationIgnored private var historyLoad: Task<Void, Never>?
   /// True from the start for a session with a transcript, until its history is read.
@@ -1255,7 +1253,6 @@ final class AgentSession {
       }
       codexTurns = count
     case .agyTurns(let count), .grokTurns(let count):
-      agyTurnsBeforeProcess = count
       if count > 0, let resuming, [.agy, .grok].contains(resuming.agentKind) {
         await readAgyHistory(resuming, throughTurns: count)
       } else {
