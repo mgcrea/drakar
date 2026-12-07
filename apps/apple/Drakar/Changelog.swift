@@ -213,7 +213,84 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_15_0, v1_14_0, v1_13_2, v1_13_1, v1_13_0]
+  static let releases: [Release] = [v1_16_0, v1_15_0, v1_14_0, v1_13_2, v1_13_1]
+
+  // swift-format-ignore
+  private static let v1_16_0: Release = Release(
+    version: "1.16.0",
+    date: "2026-12-07",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Drakar for iPhone notifies you.",
+            body: [
+              "When a session asks for a permission, asks a question, wants a plan approved or ends a turn you sent from the phone, your iPhone is notified, by default once you have been away from your Mac for 2 minutes or locked its screen. Allow, Deny and Reply work from the notification, after Face ID, without opening the app; tapping it opens the session, or the Inbox once that session is gone. Nothing shows while the app is in front, and a notification leaves once its item does. What notifies is set in Settings › iPhone › Notifications: when you're away, always or never, the delay, and whether a session's offers count. Each phone's row says how its last notification went. Notifications go from Drakar's relay to Apple with a placeholder, and your phone decrypts the real text.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "Review the work while its turn runs.",
+            body: [
+              "Review Work can start before the turn ends, and so can the guess when the conversation already has uncommitted files. The reviewer is told the turn has not ended, so unfinished work is read as unfinished. Review Last Answer stays refused until the turn ends. With nothing of the conversation uncommitted yet, the guess says so instead of reviewing an older answer.",
+            ]),
+          Entry(
+            ordinal: 2,
+            headline: "⌥-click Review starts it.",
+            body: [
+              "⌥-click on the composer's Review icon reviews with the ticked reviewer, skipping the menu.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: "Drop files to start a session.",
+            body: [
+              "Files dropped on the Sessions header, or on the empty room past the last tab, open a new session with them attached. The drop says \"Drop for a new session\" where there is room, and ⌥ held at the drop starts the other agent. A tab dragged past the last one still moves there.",
+            ]),
+          Entry(
+            ordinal: 4,
+            headline: "Keys for the sidebar and its panes.",
+            body: [
+              "⌘B hides or shows the sidebar, as in VS Code, beside the Mac's ⌃⌘S. ⌃⇧G folds Changes away or brings it back, as ⇧⌘E already did Files, and ⌃⌘1 to ⌃⌘5 do the same for Sessions, Branches, Changes, History and Files, from the top (View › Sidebar Panes). A pane brought back in a hidden sidebar shows the sidebar too. ⌥⌘B shows or hides the inspector, beside ⌥⌘0.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 5,
+            headline: "A subagent's tab opened from its card takes ⌘W.",
+            body: [
+              "Opening a subagent from its card gives that tab the keys, so ⌘W closes it. It used to leave the keys in the session, where ⌘W closed the session's own tab.",
+            ]),
+          Entry(
+            ordinal: 6,
+            headline: "A moved session still tells the agent where it came from.",
+            body: [
+              "After Move to Project or Fork into Project, the note naming the folder it came from is kept until a prompt actually goes out with it. A start that failed, a session stopped before its first prompt, or a pending fork restored after a relaunch used to lose it.",
+            ]),
+          Entry(
+            ordinal: 7,
+            headline: "A shortcut can't take a menu's keys.",
+            body: [
+              "Settings › Shortcuts refuses keys a menu item already has, ⌘B say, with \"Already used by\". It used to save them, and the shortcut never ran.",
+            ]),
+          Entry(
+            ordinal: 8,
+            headline: "No leftover mode, model or effort once a session's process is gone.",
+            body: [
+              "When the session host was lost, a reattach failed or another window took a session over, its pills, the inspector and `drakar_get_session` kept showing what the gone process had applied.",
+            ]),
+          Entry(
+            ordinal: 9,
+            headline: "An agent can reach an older ended session by its id.",
+            body: [
+              "Drakar's MCP tools find a session by its full id even past the 100 most recently ended, so `drakar_send_message` can resume it. A prefix still only names sessions a listing shows.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_15_0: Release = Release(
@@ -373,89 +450,11 @@ nonisolated enum Changelog {
         ]),
     ])
 
-  // swift-format-ignore
-  private static let v1_13_0: Release = Release(
-    version: "1.13.0",
-    date: "2026-12-03",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "How long ago the session started.",
-            body: [
-              "The footer shows it, as 5d 3h ago, and the date and time when you point at it. It is read from the first timestamp in the transcript.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "A closed MCP tool card shows its result.",
-            body: [
-              "JSON is shown as key: value lines, in the order it was written. Text shows its first 3 lines, an error its first 8, and a tool that returned nothing says (no output).",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "Agents can reload a session's connectors.",
-            body: [
-              "A new MCP tool, `drakar_reload_connectors`, does what Reload Connectors does, so an agent that installs a server through Bastion can start using it without you clicking anything. An agent can reload its own session: the reload waits for its turn to end, then the session resumes in a new process and is told to carry on. It needs Allow writes, works for Claude Code sessions on this Mac, and is refused under Remote Control or within a minute of the last reload.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "The account picker on the website.",
-            body: [
-              "The screenshot gallery shows the toolbar's account picker: your Claude Code accounts, Codex, Grok Build and Antigravity, each with its limits and when they reset.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 4,
-            headline: "The project sidebar can no longer cover the window.",
-            body: [
-              "It stops at 560 points, so its divider stays where you can grab it.",
-            ]),
-          Entry(
-            ordinal: 5,
-            headline: "Drakar's tools name all four agents.",
-            body: [
-              "They say a session can be Claude Code, Codex, Antigravity or Grok Build, and that starting one covers all four, so an agent stops treating Drakar as Claude Code and Codex only.",
-            ]),
-        ]),
-    ])
-
   /// Work that is written down but not shipped.
   ///
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  // swift-format-ignore
-  private static let unreleasedRelease: Release = Release(
-    version: "Unreleased",
-    date: "",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Drakar for iPhone notifies you.",
-            body: [
-              "When a session asks for a permission, asks a question, wants a plan approved or ends a turn you sent from the phone, your iPhone is notified, by default once you have been away from your Mac for 2 minutes or locked its screen. Allow, Deny and Reply work from the notification, after Face ID, without opening the app; tapping it opens the session. What notifies is set in Settings › iPhone › Notifications: when you're away, always or never, the delay, and whether a session's offers count. Each phone's row says how its last notification went. Notifications go from Drakar's relay to Apple with a placeholder, and your phone decrypts the real text.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Keys for the sidebar and its panes.",
-            body: [
-              "⌘B hides or shows the sidebar, as in VS Code, beside the Mac's ⌃⌘S. ⌃⇧G folds Changes away or brings it back, as ⇧⌘E already did Files, and ⌃⌘1 to ⌃⌘5 do the same for Sessions, Branches, Changes, History and Files, from the top (View › Sidebar Panes). A pane brought back in a hidden sidebar shows the sidebar too. ⌥⌘B shows or hides the inspector, beside ⌥⌘0.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  static let unreleased: Release? = unreleasedRelease
+  static let unreleased: Release? = nil
   // </generated:changelog>
 }

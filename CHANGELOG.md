@@ -4,16 +4,29 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.15.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.16.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 
-## [Unreleased]
+## [1.16.0] - 2026-12-07
+
+**Your iPhone is told when a session needs you.** A permission, a question, a plan, or the end of a turn you sent from the phone notifies it. Allow, Deny and Reply work from the notification. Review work while a turn runs, or drop files to start a session.
 
 ### Added
 
-- **Drakar for iPhone notifies you.** When a session asks for a permission, asks a question, wants a plan approved or ends a turn you sent from the phone, your iPhone is notified, by default once you have been away from your Mac for 2 minutes or locked its screen. Allow, Deny and Reply work from the notification, after Face ID, without opening the app; tapping it opens the session. What notifies is set in Settings › iPhone › Notifications: when you're away, always or never, the delay, and whether a session's offers count. Each phone's row says how its last notification went. Notifications go from Drakar's relay to Apple with a placeholder, and your phone decrypts the real text.
+- **Drakar for iPhone notifies you.** When a session asks for a permission, asks a question, wants a plan approved or ends a turn you sent from the phone, your iPhone is notified, by default once you have been away from your Mac for 2 minutes or locked its screen. Allow, Deny and Reply work from the notification, after Face ID, without opening the app; tapping it opens the session, or the Inbox once that session is gone. Nothing shows while the app is in front, and a notification leaves once its item does. What notifies is set in Settings › iPhone › Notifications: when you're away, always or never, the delay, and whether a session's offers count. Each phone's row says how its last notification went. Notifications go from Drakar's relay to Apple with a placeholder, and your phone decrypts the real text.
+- **Review the work while its turn runs.** Review Work can start before the turn ends, and so can the guess when the conversation already has uncommitted files. The reviewer is told the turn has not ended, so unfinished work is read as unfinished. Review Last Answer stays refused until the turn ends. With nothing of the conversation uncommitted yet, the guess says so instead of reviewing an older answer.
+- **⌥-click Review starts it.** ⌥-click on the composer's Review icon reviews with the ticked reviewer, skipping the menu.
+- **Drop files to start a session.** Files dropped on the Sessions header, or on the empty room past the last tab, open a new session with them attached. The drop says "Drop for a new session" where there is room, and ⌥ held at the drop starts the other agent. A tab dragged past the last one still moves there.
 - **Keys for the sidebar and its panes.** ⌘B hides or shows the sidebar, as in VS Code, beside the Mac's ⌃⌘S. ⌃⇧G folds Changes away or brings it back, as ⇧⌘E already did Files, and ⌃⌘1 to ⌃⌘5 do the same for Sessions, Branches, Changes, History and Files, from the top (View › Sidebar Panes). A pane brought back in a hidden sidebar shows the sidebar too. ⌥⌘B shows or hides the inspector, beside ⌥⌘0.
+
+### Fixed
+
+- **A subagent's tab opened from its card takes ⌘W.** Opening a subagent from its card gives that tab the keys, so ⌘W closes it. It used to leave the keys in the session, where ⌘W closed the session's own tab.
+- **A moved session still tells the agent where it came from.** After Move to Project or Fork into Project, the note naming the folder it came from is kept until a prompt actually goes out with it. A start that failed, a session stopped before its first prompt, or a pending fork restored after a relaunch used to lose it.
+- **A shortcut can't take a menu's keys.** Settings › Shortcuts refuses keys a menu item already has, ⌘B say, with "Already used by". It used to save them, and the shortcut never ran.
+- **No leftover mode, model or effort once a session's process is gone.** When the session host was lost, a reattach failed or another window took a session over, its pills, the inspector and `drakar_get_session` kept showing what the gone process had applied.
+- **An agent can reach an older ended session by its id.** Drakar's MCP tools find a session by its full id even past the 100 most recently ended, so `drakar_send_message` can resume it. A prefix still only names sessions a listing shows.
 
 ## [1.15.0] - 2026-12-06
 
