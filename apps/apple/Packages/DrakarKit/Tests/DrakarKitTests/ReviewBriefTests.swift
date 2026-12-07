@@ -20,6 +20,18 @@ struct ReviewBriefTests {
     #expect(ReviewSubject.guess(pendingPlan: nil, work: nil) == .answer)
   }
 
+  @Test func aBriefMidTurnSaysTheWorkIsUnfinished() throws {
+    let running = try #require(
+      ReviewBrief(
+        subject: .work(.wholeTree), transcript: conversation(), from: "Claude Code",
+        inProgress: true))
+    #expect(running.prompt.contains(ReviewBrief.inProgressNote))
+    #expect(running.prompt.hasSuffix("None is a fine answer."))
+    let ended = try #require(
+      ReviewBrief(subject: .work(.wholeTree), transcript: conversation(), from: "Claude Code"))
+    #expect(!ended.prompt.contains("still working"))
+  }
+
   @Test func noConversationNoBrief() {
     #expect(
       ReviewBrief(subject: .work(.wholeTree), transcript: Transcript(), from: "Claude Code")

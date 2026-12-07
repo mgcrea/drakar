@@ -122,10 +122,13 @@ public struct ReviewBrief: Sendable, Equatable {
   public let document: String
 
   /// The brief for `subject`, or nil when the transcript holds no conversation yet.
+  /// `inProgress`: the conversation's turn still runs, so its work is unfinished and may
+  /// change under the reviewer.
   public init?(
     subject: ReviewSubject, transcript: Transcript,
     earlier: [(provider: String, transcript: Transcript)] = [], title: String? = nil,
-    from provider: String, maxCharacters: Int = defaultMaxCharacters
+    from provider: String, inProgress: Bool = false,
+    maxCharacters: Int = defaultMaxCharacters
   ) {
     guard
       let (body, heldWith) = TranscriptHandover.conversation(
@@ -147,8 +150,18 @@ public struct ReviewBrief: Sendable, Equatable {
     }
     document += "\n\n## Conversation\n\n" + body + "\n"
     self.document = document
-    prompt = Self.task(subject) + "\n\n" + Self.shape
+    prompt =
+      Self.task(subject) + (inProgress ? "\n\n" + Self.inProgressNote : "") + "\n\n"
+      + Self.shape
   }
+
+  /// Told to a reviewer of a conversation whose turn still runs.
+  public static let inProgressNote = """
+    The conversation is still working: its last turn has not ended. Its changes may be \
+    incomplete, and files may change while you read them. Judge the direction and what is \
+    there so far; do not report as a finding what is merely not written yet. Read a file \
+    again before citing a line in it.
+    """
 
   private static func task(_ subject: ReviewSubject) -> String {
     switch subject {

@@ -165,11 +165,43 @@ struct ReviewTests {
     #expect(await project.review(fresh, with: .codex) == nil)
 
     fresh.session.send("working")
-    #expect(project.reviewRefusal(for: fresh) != nil)
+    #expect(project.reviewRefusal(for: fresh, subject: .answer) != nil)
     #expect(project.reviewRefusal(for: fresh, subject: .plan) != nil)
 
     let runnerProject = Project(folder: folder, runner: "remote-1")
     #expect(!runnerProject.offersReview(for: runnerProject.newSession()))
+  }
+
+  @Test func aRunningTurnsWorkIsReviewedAsUnfinished() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      project.executableOverride = try standIn("claude", "cat > /dev/null")
+      let item = project.attach(
+        try transcript("r1", prompt: "Add logout", answer: "Done.", edits: ["Logout.swift"]))
+      await item.session.loadHistory()
+      item.session.send("Now add a test")
+      #expect(item.session.status.isRunning)
+      #expect(project.reviewRefusal(for: item) == nil)
+      #expect(project.reviewRefusal(for: item, subject: .work) == nil)
+      #expect(project.reviewRefusal(for: item, subject: .answer) != nil)
+
+      // Nothing uncommitted of its own: the guess refuses rather than review an old answer.
+      #expect(await project.review(item, with: .codex, changedFiles: { _ in [] }) == nil)
+      #expect(item.review == nil)
+
+      let root = ProjectPath.normalize(folder)
+      let reviewer = try #require(
+        await project.review(
+          item, with: .codex, changedFiles: { _ in [root + "/Logout.swift"] }))
+      #expect(item.review?.subject == .work)
+      guard case .prompt(let text)? = reviewer.session.transcript.lastPrompt?.kind else {
+        Issue.record("No brief sent")
+        return
+      }
+      #expect(text.contains(ReviewBrief.inProgressNote))
+    }
   }
 
   @Test func aFinishedReviewGoesToTheComposerAndItsTabCloses() async throws {

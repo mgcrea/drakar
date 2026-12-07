@@ -14,8 +14,12 @@ read-only, and brings its answer back to the session that asked.
 - The default reviewer is another agent than the session's: Codex for Claude Code, Claude
   Code for the others. The last pick is kept app-wide (`drakar.reviewerAgent`).
 - Offered where Move to Provider is: this Mac's sessions, not a runner's, not one open in
-  another app, not in broadcast mode, never on a reviewer. Refused while a turn runs or a
-  request waits, before any conversation, while a review of it runs, and without a licence.
+  another app, not in broadcast mode, never on a reviewer. Refused while a request waits,
+  before any conversation, while a review of it runs, and without a licence.
+- While a turn runs the work can be reviewed as it stands: the brief tells the reviewer the
+  turn has not ended, its changes may be incomplete and may move under it. Review Last
+  Answer is refused (the answer is still being written); the guess takes the work, and
+  refuses, said in the conversation, when nothing of the conversation's is uncommitted yet.
 
 ## The subject
 

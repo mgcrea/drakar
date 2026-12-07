@@ -75,7 +75,8 @@ extension Project {
   }
 
   /// Why `item` cannot be reviewed right now, or nil when it can. A plan waiting for approval
-  /// is no obstacle to reviewing that plan (`subject` `.plan`, or nil, the guess).
+  /// is no obstacle to reviewing that plan (`subject` `.plan`, or nil, the guess), nor a
+  /// running turn to reviewing the work.
   func reviewRefusal(for item: ProjectSession, subject: ReviewSubject.Kind? = nil) -> String? {
     let session = item.session
     if runner != nil || session.isOnRunner {
@@ -99,8 +100,10 @@ extension Project {
       return String(localized: "Answer the pending request before asking for a review.")
     }
     if subject == .plan, plan == nil { return String(localized: "No plan is waiting.") }
-    if session.status.isRunning, !reviewsPlan {
-      return String(localized: "Wait for the turn to finish before asking for a review.")
+    // Mid-turn the work can be reviewed as it stands, the reviewer told it is unfinished;
+    // the answer is still being written. A guess takes the work, or refuses in `review`.
+    if session.status.isRunning, !reviewsPlan, subject == .answer {
+      return String(localized: "The answer is still being written. Review the work instead.")
     }
     if !session.isStarted { return String(localized: "Nothing to review yet.") }
     if !EntitlementMonitor.allowsWorkNow {
@@ -161,6 +164,14 @@ extension Project {
           changed: changed, folder: ProjectPath.normalize(session.folder),
           required: kind == .work)
       }
+      if kind == nil, plan == nil, work == nil, session.status.isRunning {
+        session.noteNotReviewed(
+          String(
+            localized:
+              "Nothing of this conversation's is uncommitted yet. Review the work once it has changed files."
+          ))
+        return nil
+      }
       subject =
         kind == .work ? .work(work ?? .wholeTree) : .guess(pendingPlan: plan, work: work)
     }
@@ -171,7 +182,8 @@ extension Project {
         earlier: item.earlier.compactMap { part in
           part.transcript.map { (provider: part.agent.name, transcript: $0) }
         },
-        title: title, from: session.agent.name)
+        title: title, from: session.agent.name,
+        inProgress: session.status.isRunning && subject.kind == .work)
     else {
       session.noteNotReviewed(String(localized: "There is no conversation to review yet."))
       return nil
