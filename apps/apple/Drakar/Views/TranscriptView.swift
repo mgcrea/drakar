@@ -18,6 +18,9 @@ struct TimelineInset: SwiftUI.PreferenceKey {
   }
 }
 
+/// An earlier part's rows as `Transcript.grouped()` gives them.
+private typealias EarlierGroups = (top: [Transcript.Entry], children: [String: [Transcript.Entry]])
+
 /// The conversation, pinned to the bottom while it grows.
 ///
 /// A `LazyVStack` of `Equatable` rows, so a delta re-renders the row it lands in and not
@@ -84,10 +87,12 @@ struct TranscriptView: View {
 
   var body: some View {
     let groups = transcript.grouped()
+    // Each earlier part's rows, grouped once for the rows, the rail and the day dividers.
+    let earlierGroups = earlier.map { $0.transcript?.grouped() }
     // Built for the bar too, which names the turn being read with or without the rail.
-    let turns = makeTimeline(groups.top)
+    let turns = makeTimeline(groups.top, earlier: earlierGroups)
     let timeline = showsTimeline ? turns : nil
-    let days = showsTimes ? dayStarts(groups.top) : [:]
+    let days = showsTimes ? dayStarts(groups.top, earlier: earlierGroups) : [:]
     // Read on a click only, so assigning it here costs nothing and redraws nothing.
     let _ = thinkingDisclosure.setOrder { [transcript, earlier] in
       Self.thinkingOrder(earlier: earlier, transcript: transcript)
@@ -101,7 +106,8 @@ struct TranscriptView: View {
         ForEach(earlier.indices, id: \.self) { index in
           let next = index + 1 < earlier.count ? earlier[index + 1].agent : agent
           earlierRows(
-            earlier[index], movedTo: next, dayStarts: days["earlier:\(earlier[index].id)"])
+            earlier[index], groups: earlierGroups[index], movedTo: next,
+            dayStarts: days["earlier:\(earlier[index].id)"])
         }
         let asked = Set(transcript.pendingPermissions.compactMap(\.request.toolUseID))
         ForEach(groups.top) { entry in
@@ -296,7 +302,8 @@ struct TranscriptView: View {
   /// rewind, forks or task controls, which would act on this session, under ids of their own
   /// so that they never meet this session's.
   @ViewBuilder private func earlierRows(
-    _ part: EarlierPart, movedTo next: AgentKind, dayStarts: Set<String>?
+    _ part: EarlierPart, groups: EarlierGroups?, movedTo next: AgentKind,
+    dayStarts: Set<String>?
   ) -> some View {
     let key = "earlier:\(part.id)"
     Label {
@@ -307,8 +314,7 @@ struct TranscriptView: View {
     .font(.caption)
     .foregroundStyle(.secondary)
     .id("\(key):start")
-    if let earlier = part.transcript {
-      let groups = earlier.grouped()
+    if let groups {
       ForEach(groups.top.filter { $0.id != Transcript.coldCacheNoteID }) { entry in
         EntryView(
           entry: entry, children: groups.children[entry.id] ?? [], showsTime: showsTimes,
@@ -342,13 +348,14 @@ struct TranscriptView: View {
 
   /// The prompts that open a calendar day, by part: each earlier part's under
   /// `earlier:<id>`, this session's under "". One walk over the rows the view lists anyway.
-  private func dayStarts(_ top: [Transcript.Entry]) -> [String: Set<String>] {
+  private func dayStarts(_ top: [Transcript.Entry], earlier groups: [EarlierGroups?])
+    -> [String: Set<String>]
+  {
     var previous: Date?
     var starts: [String: Set<String>] = [:]
-    for part in earlier {
-      guard let earlier = part.transcript else { continue }
-      starts["earlier:\(part.id)"] = Transcript.dayStarts(
-        in: earlier.grouped().top, after: &previous)
+    for (part, groups) in zip(earlier, groups) {
+      guard let groups else { continue }
+      starts["earlier:\(part.id)"] = Transcript.dayStarts(in: groups.top, after: &previous)
     }
     starts[""] = Transcript.dayStarts(in: top, after: &previous)
     return starts
@@ -356,12 +363,14 @@ struct TranscriptView: View {
 
   /// The rail's turns: the earlier parts', under the ids their rows have, then this session's.
   /// Nil below two prompts, where there is nothing to find one's way in.
-  private func makeTimeline(_ top: [Transcript.Entry]) -> TranscriptTimeline? {
+  private func makeTimeline(_ top: [Transcript.Entry], earlier groups: [EarlierGroups?])
+    -> TranscriptTimeline?
+  {
     var timeline = TranscriptTimeline()
-    for part in earlier {
-      guard let earlier = part.transcript else { continue }
+    for (part, groups) in zip(earlier, groups) {
+      guard let groups else { continue }
       timeline.append(
-        earlier.grouped().top.filter { $0.id != Transcript.coldCacheNoteID },
+        groups.top.filter { $0.id != Transcript.coldCacheNoteID },
         idPrefix: "earlier:\(part.id):", earlierAgent: part.agent.name)
     }
     timeline.append(top)
