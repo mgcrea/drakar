@@ -293,7 +293,7 @@ extension Tools {
     ) { arguments in
       let id = try await Arguments.session(arguments["session"], in: source)
       let requestID = try Arguments.requiredString(arguments["request_id"], name: "request_id")
-      let (item, named) = try await pending(requestID, of: id, in: source)
+      let (item, named) = try await source.pending(requestID, of: id)
       switch item {
       case .permission(_, let permission):
         guard permission.isChoice else {
@@ -333,16 +333,6 @@ extension Tools {
       if let text = try Arguments.string(answer, name: "Each answer") { answers[question] = text }
     }
     return answers
-  }
-
-  /// The request `requestID` (a `RequestID` as the tools give it out) that session `id`
-  /// waits on, or a refusal saying it is not waiting any more: none by that raw id, or one
-  /// asking something else than the request the caller read, as a Codex id reused by a
-  /// later process does. An id without its fingerprint is refused the same way.
-  static func pending(_ requestID: String, of id: String, in source: some SessionSource)
-    async throws -> (PendingItem, RequestID)
-  {
-    try await source.pending(requestID, of: id)
   }
 
   /// An elicitation's answer from `action` and, on accept, `content` (the form's values). Only
@@ -438,7 +428,7 @@ extension Tools {
       let interrupt = try Arguments.bool(arguments["interrupt"], name: "interrupt") ?? false
       let always = try indices(arguments["always"], name: "always")
 
-      let (item, named) = try await pending(requestID, of: id, in: source)
+      let (item, named) = try await source.pending(requestID, of: id)
       guard case .permission(_, let request) = item else {
         throw SessionError(
           "Request \(requestID) is an MCP server's form: use drakar_answer_question.")
