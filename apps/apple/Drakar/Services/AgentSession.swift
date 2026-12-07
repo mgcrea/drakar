@@ -302,6 +302,11 @@ final class AgentSession {
       if process != nil {
         sawEndOnRunner = false
         couldNotEndOnRunner = false
+      } else {
+        // What the process said it runs with goes with it, however it went.
+        permissionMode = nil
+        appliedEffort = nil
+        appliedModel = nil
       }
       // A refusal of the next one's attach is no stale relay of this one's.
       releasingUntil = nil
@@ -2045,9 +2050,6 @@ final class AgentSession {
     // End Session's, unlike a detach, which leaves the process to run on there.
     if isOnRunner, ending, wasRunning, endedNow { sawEndOnRunner = true }
     if wasRunning { followFromHere() }
-    permissionMode = nil
-    appliedEffort = nil
-    appliedModel = nil
     transcript.processExited()
     if case .failed = phase { return }
     if phase == .ready || phase == .starting { phase = .exited(status: 0) }
@@ -2441,9 +2443,6 @@ final class AgentSession {
       process = nil
       sawEndOnRunner = isOnRunner
       followFromHere()
-      permissionMode = nil
-      appliedEffort = nil
-      appliedModel = nil
       if case .failed = phase { return }
       phase = .exited(status: status)
       onStopped?()

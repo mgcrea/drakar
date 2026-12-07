@@ -748,6 +748,28 @@ struct ReattachTests {
     #expect(sent("go-lost") == 0)
   }
 
+  /// The session host gone for good mid-turn: the session fails, and what its process said
+  /// it ran with goes with the process, as an exit or a stop clears it, so the pills do not
+  /// show a dead process's mode as the next start's.
+  @Test func aLostHostForgetsWhatItsProcessApplied() async throws {
+    defer { cleanUp() }
+    let app = app()
+    let project = window(on: app)
+    defer { project.stopAll() }
+    let session = await start("go-stream", in: project)
+    #expect(await eventually { says(session, "one") })
+    #expect(session.permissionMode == "default")
+
+    app.close()
+    #expect(
+      await eventually {
+        if case .failed = session.phase { return true }
+        return false
+      })
+    #expect(session.process == nil)
+    #expect(session.permissionMode == nil)
+  }
+
   /// At launch, a window for each folder whose processes no app holds: one each, however
   /// many processes it has, and none for a process another app is attached to.
   @Test func windowsOpenForHeldSessions() async throws {
