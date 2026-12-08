@@ -455,6 +455,25 @@ nonisolated enum Changelog {
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  static let unreleased: Release? = nil
+  // swift-format-ignore
+  private static let unreleasedRelease: Release = Release(
+    version: "Unreleased",
+    date: "",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Reconnect an MCP server from the composer.",
+            body: [
+              "Type `/mcp reconnect ` and the menu lists the session's MCP servers with their status, failed ones first, narrowed as you type. Return reconnects the highlighted one, at once even while a turn runs, and the transcript says whether it came back. With two or more failed, the first row reconnects them all. Claude Code refuses `/mcp reconnect` outside a terminal, so Drakar does it, as Inspector › Connectors does; `/mcp` alone still goes to Claude Code, which answers with a count of its servers.",
+            ]),
+        ]),
+    ])
+
+  // swift-format-ignore
+  static let unreleased: Release? = unreleasedRelease
   // </generated:changelog>
 }

@@ -206,6 +206,14 @@ struct SessionView: View {
                     session.remoteControl == .off, name: name.isEmpty ? nil : name)
                   return
                 }
+                // The CLI refuses it over stream-json; Drakar reconnects as Connectors does.
+                // Attachments stay for the next prompt, as with the menu's row.
+                if !project.sendsToMarked, session.agent == .claude,
+                  let name = MCPCommand.reconnectName(in: text)
+                {
+                  session.reconnectServer(name)
+                  return
+                }
                 let autoClose = item.armedAutoClose
                 item.armedAutoClose = false
                 if project.sendsToMarked {
@@ -267,6 +275,12 @@ struct SessionView: View {
                   ? SkillPrefill(text: text, hint: command.argumentHint) : nil
               },
               loadCommands: { project.loadSlashCommands(for: session) },
+              completions: { draft in
+                toMarked ? nil : MCPCompletions.rows(for: draft, session: session)
+              },
+              prepareCompletions: { draft in
+                if !toMarked { MCPCompletions.prepare(for: draft, session: session) }
+              },
               attachments: item.attachments, attachmentNote: item.attachmentNote,
               removeAttachment: { attachment in
                 item.attachments.removeAll { $0.id == attachment.id }

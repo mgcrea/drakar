@@ -40,27 +40,60 @@ final class SessionServers {
     }
   }
 
+  /// What a reconnect came to.
+  enum ReconnectResult: Equatable {
+    case connected
+    /// The server's own error, or that the process did not answer.
+    case failed(String)
+  }
+
   /// Nothing goes while a reconnect of the server waits. The list is read again either way:
-  /// a failure is listed with the server's own error.
-  func reconnect(_ name: String) async {
-    guard !reconnecting.contains(name) else { return }
+  /// a failure is listed with the server's own error. Nil when a reconnect of it was already
+  /// waiting, or the process went meanwhile.
+  @discardableResult
+  func reconnect(_ name: String) async -> ReconnectResult? {
+    guard !reconnecting.contains(name) else { return nil }
     let generation = generation
     reconnecting.insert(name)
     failures[name] = nil
     let answer = await ask(.reconnectServer(name: name))
-    guard generation == self.generation else { return }
+    guard generation == self.generation else { return nil }
     switch answer {
     case .reconnectAnswered(_, let error)?: failures[name] = error
     default: failures[name] = String(localized: "Claude Code didn't answer.")
     }
+    let result: ReconnectResult = failures[name].map { .failed($0) } ?? .connected
     await read()
-    guard generation == self.generation else { return }
+    guard generation == self.generation else { return nil }
     reconnecting.remove(name)
+    return result
   }
+
+  /// A read for the composer's `/mcp reconnect` menu, asked as each key is typed: none while
+  /// one runs, or within `freshness` of the last.
+  func readIfStale() {
+    guard reading == nil else { return }
+    if let lastRead, ContinuousClock.now - lastRead < freshness { return }
+    let generation = generation
+    reading = Task { [weak self] in
+      await self?.read()
+      // A read for the process before is no read of this one's.
+      guard let self, generation == self.generation else { return }
+      reading = nil
+      // An unanswered read is asked again with the next key.
+      if list != nil { lastRead = .now }
+    }
+  }
+
+  @ObservationIgnored var freshness = Duration.seconds(5)
+  @ObservationIgnored private var reading: Task<Void, Never>?
+  @ObservationIgnored private var lastRead: ContinuousClock.Instant?
 
   /// The process went: its list and what was asked of it with it.
   func processEnded() {
     generation += 1
+    reading = nil
+    lastRead = nil
     list = nil
     reconnecting = []
     failures = [:]

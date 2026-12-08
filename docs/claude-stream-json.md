@@ -213,6 +213,23 @@ The server's tools are the model's from the next prompt on: the turn's `system`/
 lists the server `connected` and its `mcp__<server>__*` tools, and the model called one.
 Checked against a stdio server that exits until a flag file exists; no fixture.
 
+## `/mcp` typed in a prompt (verified 2026-12-08, 2.1.335)
+
+`initialize` lists `mcp` among the commands (`argumentHint`
+`[reconnect|enable|disable [<server>|all]]`), and a prompt of it is answered by the CLI itself,
+with no model call: a synthetic assistant text and a `result` with `num_turns: 0`.
+
+- `/mcp` alone answers a count: "34 MCP servers: 26 connected, 3 connecting, 5 not
+  connected, 0 disabled. Use `/mcp` in the terminal for details."
+- `/mcp reconnect <server>`, `/mcp enable <server>`, `/mcp disable <server>` answer
+  "Reconnect, enable, and disable aren't available in this session." and do nothing, for a
+  real server as for a failed one; a name it does not know answers "There's no MCP server
+  named …" first.
+
+So the composer runs `/mcp reconnect <server>` itself, as `mcp_reconnect` (above), and leaves
+the rest to the CLI (`MCPCommand`). Enable and disable are `mcp_toggle` (`serverName`,
+`enabled`), which Drakar does not send: it changes the person's settings.
+
 ## Prompt suggestions (verified 2026-11-28, 2.1.332)
 
 `initialize` with `"promptSuggestions": true` asks the CLI to guess the person's next prompt

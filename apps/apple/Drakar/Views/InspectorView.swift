@@ -579,14 +579,7 @@ private struct ServerRow: View {
     .accessibilityValue(server.status.label)
   }
 
-  private var tint: Color {
-    switch server.status {
-    case .connected: .green
-    case .needsAuth: .blue
-    case .failed: .red
-    case .pending, .other: .secondary
-    }
-  }
+  private var tint: Color { server.status.tint }
 
   /// Why it failed: the last reconnect's error while it is still failed, else the list's.
   private var failure: String? {

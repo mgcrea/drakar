@@ -6,7 +6,9 @@ import SwiftUI
 ///
 /// A `/` at the start opens the commands it lists, narrowed as the name is typed: ↑ and ↓
 /// move, Return runs the highlighted command, Tab fills it in for editing, and Esc closes
-/// the list until the draft changes.
+/// the list until the draft changes. Past the name, a command Drakar completes lists what it
+/// takes (`/mcp reconnect ` the session's servers): Return runs the highlighted row, Tab
+/// writes it in.
 ///
 /// Between turns, the empty field shows the agent's guess at the next prompt in place of its
 /// placeholder, as the extension's does; Tab writes it in, to send or edit.
@@ -54,6 +56,10 @@ struct ComposerView: View {
   /// A command picked in the menu, for the caller to write into the draft.
   var pickCommand: (SkillEntry) -> Void = { _ in }
   var loadCommands: () -> Void = {}
+  /// The rows for a draft whose command's argument is being written; nil for none.
+  var completions: (String) -> [CommandCompletion]? = { _ in nil }
+  /// Told of each change of the draft, to read what `completions` lists.
+  var prepareCompletions: (String) -> Void = { _ in }
   /// The images and files going with the next prompt, shown as chips above the field.
   var attachments: [Attachment] = []
   /// Why the last things offered were not all attached.
@@ -75,6 +81,9 @@ struct ComposerView: View {
   @State private var leavesContextOut = false
   /// The menu's row under the keyboard.
   @State private var highlighted = 0
+  /// The completion row under the keyboard, by id: a read of the servers reorders the rows
+  /// under the same draft, and the row picked stays the one Return runs. Nil for the first.
+  @State private var highlightedCompletionID: String?
   /// The draft the menu was closed on with Esc; it opens again once the draft changes.
   @State private var menuClosedOn: String?
   @State private var pasteMonitor = PasteMonitor()
@@ -158,6 +167,9 @@ struct ComposerView: View {
         }
         if !menu.isEmpty {
           CommandMenu(commands: menu, highlighted: highlighted, pick: choose)
+        } else if !completionMenu.isEmpty {
+          CompletionMenu(
+            rows: completionMenu, highlighted: highlightedCompletionIndex, pick: complete)
         }
         field
       }
@@ -192,8 +204,14 @@ struct ComposerView: View {
     .onChange(of: context) { leavesContextOut = false }
     .onChange(of: text) {
       highlighted = 0
+      highlightedCompletionID = nil
       if menuClosedOn != text { menuClosedOn = nil }
       if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { autoClose = false }
+    }
+    // As typed, on taking the keys, and as the rows change (a process becoming ready), what
+    // they list is read.
+    .task(id: CompletionKey(draft: text, rows: completionMenu.map(\.id))) {
+      if isFocused { prepareCompletions(text) }
     }
     .onChange(of: needsShortcutCommands, initial: true) { _, needsCommands in
       if needsCommands { loadCommands() }
@@ -227,6 +245,38 @@ struct ComposerView: View {
     return SlashCommand.matches(query, in: commands)
   }
 
+  /// The rows past a command's name, while the field has the keys and no command is matched.
+  private var completionMenu: [CommandCompletion] {
+    guard isFocused, menuClosedOn != text, SlashCommand.query(in: text) == nil else {
+      return []
+    }
+    return completions(text) ?? []
+  }
+
+  /// Where the highlighted row is now; the first when it went.
+  private var highlightedCompletionIndex: Int {
+    completionMenu.firstIndex { $0.id == highlightedCompletionID } ?? 0
+  }
+
+  /// The highlighted row, unless it only says something.
+  private var highlightedCompletion: CommandCompletion? {
+    let rows = completionMenu
+    let index = highlightedCompletionIndex
+    guard rows.indices.contains(index), rows[index].isEnabled else { return nil }
+    return rows[index]
+  }
+
+  /// Runs `row` and clears the draft; a row that runs nothing is written in.
+  private func complete(_ row: CommandCompletion) {
+    if let run = row.run {
+      run()
+      text = ""
+    } else if let fill = row.fill {
+      text = fill
+    }
+    highlightedCompletionID = nil
+  }
+
   private func choose(_ command: SkillEntry) {
     autoClose = false
     pickCommand(command)
@@ -235,8 +285,18 @@ struct ComposerView: View {
 
   private func moveHighlight(_ step: Int) -> KeyPress.Result {
     let count = menu.count
-    guard count > 0 else { return .ignored }
-    highlighted = (highlighted + step + count) % count
+    if count > 0 {
+      highlighted = (highlighted + step + count) % count
+      return .handled
+    }
+    // Rows that only say something take no arrow: the caret moves in the draft.
+    let rows = completionMenu
+    guard rows.contains(where: \.isEnabled) else { return .ignored }
+    var index = highlightedCompletionIndex
+    repeat {
+      index = (index + step + rows.count) % rows.count
+    } while !rows[index].isEnabled
+    highlightedCompletionID = rows[index].id
     return .handled
   }
 
@@ -285,7 +345,7 @@ struct ComposerView: View {
       .onKeyPress(.upArrow) { moveHighlight(-1) }
       .onKeyPress(.downArrow) { moveHighlight(1) }
       .onKeyPress(.escape) {
-        guard !menu.isEmpty else { return .ignored }
+        guard !menu.isEmpty || !completionMenu.isEmpty else { return .ignored }
         menuClosedOn = text
         return .handled
       }
@@ -302,8 +362,12 @@ struct ComposerView: View {
           return .handled
         }
         let menu = menu
-        guard menu.indices.contains(highlighted) else { return .ignored }
-        choose(menu[highlighted])
+        if menu.indices.contains(highlighted) {
+          choose(menu[highlighted])
+          return .handled
+        }
+        guard let row = highlightedCompletion, let fill = row.fill else { return .ignored }
+        text = fill
         return .handled
       }
       .accessibilityIdentifier("composer.field")
@@ -592,6 +656,10 @@ struct ComposerView: View {
 
   private func submit() {
     guard canSend, hasContent else { return }
+    if let row = highlightedCompletion, row.run != nil || row.returnFills {
+      complete(row)
+      return
+    }
     let menu = menu
     let prompt = menu.indices.contains(highlighted) ? "/\(menu[highlighted].name)" : text
     send(prompt, currentContext)
@@ -886,4 +954,10 @@ private struct ShortcutMonitorBinder: View {
     if let monitor { NSEvent.removeMonitor(monitor) }
     monitor = nil
   }
+}
+
+/// What the completions are read again for.
+private struct CompletionKey: Equatable {
+  let draft: String
+  let rows: [String]
 }

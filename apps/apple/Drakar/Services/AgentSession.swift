@@ -767,6 +767,30 @@ final class AgentSession {
     return !isReplaying && !isReconnecting
   }
 
+  /// `/mcp reconnect <name>` typed in the composer, or picked in its menu: the CLI refuses
+  /// the subcommand over stream-json (`MCPCommand`), so it goes as the Connectors tab's
+  /// Reconnect does, at once, a turn running or not. What it came to is said in the
+  /// transcript. Read by the composer alone, never by `send`.
+  func reconnectServer(_ name: String) {
+    guard hasLiveRules else {
+      transcript.addNotice(
+        String(localized: "Couldn't reconnect \(name): the session isn't running."))
+      return
+    }
+    guard !servers.reconnecting.contains(name) else {
+      transcript.addNotice(String(localized: "Still reconnecting \(name)…"))
+      return
+    }
+    Task {
+      switch await servers.reconnect(name) {
+      case .connected?: transcript.addNotice(String(localized: "Reconnected \(name)."))
+      case .failed(let error)?:
+        transcript.addNotice(String(localized: "Couldn't reconnect \(name): \(error)"))
+      case nil: break
+      }
+    }
+  }
+
   /// `/remote-control` typed in the composer: Drakar's own toggle, as the CLI's interactive
   /// command is. Read by the composer alone, never by `send`, so that only the person turns
   /// it on, not an agent sending through Drakar's MCP server.

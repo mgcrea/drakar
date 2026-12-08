@@ -100,6 +100,35 @@ struct SessionServersTests {
     #expect(servers.failures.isEmpty)
   }
 
+  @Test func aReconnectSaysWhatItCameTo() async {
+    let process = Process([
+      .reconnectAnswered(requestID: "reconnect-x", error: "Connection closed"),
+      listed(.failed, error: "Connection closed"),
+      .reconnectAnswered(requestID: "reconnect-y", error: nil), listed(.connected),
+    ])
+    let servers = servers(process)
+    #expect(await servers.reconnect("cadence") == .failed("Connection closed"))
+    #expect(await servers.reconnect("cadence") == .connected)
+  }
+
+  /// The composer asks as each key is typed: one read, until it is stale.
+  @Test func aReadAskedAsKeysAreTypedGoesOnce() async throws {
+    let process = Process([listed(.connected), listed(.connected)])
+    let servers = servers(process)
+    servers.freshness = .milliseconds(200)
+    servers.readIfStale()
+    servers.readIfStale()
+    for _ in 0..<50 where servers.list == nil { try await Task.sleep(for: .milliseconds(10)) }
+    servers.readIfStale()
+    #expect(process.asked == [.readServers])
+    try await Task.sleep(for: .milliseconds(300))
+    servers.readIfStale()
+    for _ in 0..<50 where process.asked.count < 2 {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(process.asked == [.readServers, .readServers])
+  }
+
   @Test func anUnansweredReconnectSaysSo() async {
     let process = Process([])
     let servers = servers(process)

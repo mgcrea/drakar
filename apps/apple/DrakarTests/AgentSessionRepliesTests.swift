@@ -230,6 +230,67 @@ struct AgentSessionRepliesTests {
     #expect(session.servers.list == nil)
   }
 
+  private func notices(_ session: AgentSession) -> [String] {
+    session.transcript.entries.compactMap {
+      if case .notice(let text) = $0.kind { text } else { nil }
+    }
+  }
+
+  /// `/mcp reconnect cadence` from the composer: sent as the control request, what it came
+  /// to said in the transcript; without a process, said at once and nothing sent.
+  @Test func aTypedReconnectSaysWhatItCameTo() async throws {
+    let (session, fake) = try serversSession()
+    defer { session.stop() }
+    session.reconnectServer("cadence")
+    #expect(notices(session) == ["Couldn't reconnect cadence: the session isn't running."])
+    #expect(sentLines(to: fake).isEmpty)
+    await session.spawn()
+    session.reconnectServer("cadence")
+    for _ in 0..<50 where notices(session).count < 2 {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    #expect(notices(session).last == "Reconnected cadence.")
+    #expect(session.servers.list?.map(\.status) == [.connected])
+    #expect(sentLines(to: fake).contains { $0.contains(#""subtype":"mcp_reconnect""#) })
+  }
+
+  /// The menu past `/mcp reconnect `: the process's servers once read, a row reconnecting
+  /// the one it names.
+  @Test func theMCPMenuListsTheProcessServers() async throws {
+    let (session, _) = try serversSession()
+    defer { session.stop() }
+    #expect(MCPCompletions.rows(for: "/mcp", session: session) == nil)
+    #expect(
+      MCPCompletions.rows(for: "/mcp ", session: session)?.map(\.fill) == [
+        "/mcp reconnect "
+      ])
+    // Return on `/mcp ` is the CLI's count; once some of it is typed, it writes it in.
+    #expect(MCPCompletions.rows(for: "/mcp ", session: session)?.first?.returnFills == false)
+    #expect(MCPCompletions.rows(for: "/mcp re", session: session)?.first?.returnFills == true)
+    #expect(
+      MCPCompletions.rows(for: "/mcp reconnect ", session: session)?.map(\.isEnabled)
+        == [false])
+    await session.spawn()
+    #expect(
+      MCPCompletions.rows(for: "/mcp reconnect ", session: session)?.map(\.id)
+        == ["mcp.reading"])
+    MCPCompletions.prepare(for: "/mcp reconnect ", session: session)
+    for _ in 0..<50 where session.servers.list == nil {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    let rows = try #require(MCPCompletions.rows(for: "/mcp reconnect ca", session: session))
+    #expect(rows.map(\.title) == ["cadence"])
+    #expect(rows.first?.fill == "/mcp reconnect cadence")
+    rows.first?.run?()
+    for _ in 0..<50 where session.servers.list?.first?.status != .connected {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    #expect(session.servers.list?.map(\.status) == [.connected])
+    #expect(
+      MCPCompletions.rows(for: "/mcp reconnect zz", session: session)?.map(\.id)
+        == ["mcp.none"])
+  }
+
   /// A stand-in `claude` that reads its servers from `<fake>.servers` as it starts, as the
   /// CLI reads its MCP config once, and counts its launches in `<fake>.launches`.
   private func configuredServersSession() throws -> (AgentSession, URL) {
