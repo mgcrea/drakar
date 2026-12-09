@@ -31,10 +31,14 @@ struct SessionView: View {
   /// A session that can take a prompt offers to send one once its usage limit lifts.
   private var limitResume: LimitResume? {
     guard !session.isReadOnly, let entryID = session.status.usageLimitEntryID else { return nil }
+    let others =
+      SessionMoves.candidate(for: item).map { SessionMoves.destinations(from: $0.account) } ?? []
     return LimitResume(
       entryID: entryID, held: item.heldResume,
       hold: { project.holdResume(item) },
-      cancel: { item.cancelHeldResume(restoring: true) })
+      cancel: { item.cancelHeldResume(restoring: true) },
+      otherAccounts: others,
+      continueOn: { project.continueOnAccount(item, $0) })
   }
 
   var body: some View {

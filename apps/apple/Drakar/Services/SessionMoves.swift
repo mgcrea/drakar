@@ -272,11 +272,14 @@ extension SessionMoves {
     }
   }
 
-  /// One session from its row. Says something only when it did not move.
-  static func moveOne(_ candidate: Candidate, to target: ClaudeAccount) {
+  /// One session from its row. Says something only when it did not move; `moved` runs once
+  /// it did.
+  static func moveOne(
+    _ candidate: Candidate, to target: ClaudeAccount, moved: @escaping @MainActor () -> Void = {}
+  ) {
     Task {
       let reports = await runInApp([candidate], to: target)
-      guard reports.first?.outcome != .moved else { return }
+      guard reports.first?.outcome != .moved else { return moved() }
       let alert = NSAlert()
       alert.messageText = Self.summary(reports, to: AccountStore.shared.profile(for: target).name)
       alert.runModal()

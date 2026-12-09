@@ -13,6 +13,9 @@ struct LimitResume {
   var held: ProjectSession.HeldResume?
   var hold: () -> Void
   var cancel: () -> Void
+  /// The Claude accounts the session could move to, to go on now rather than at the reset.
+  var otherAccounts: [ClaudeAccount] = []
+  var continueOn: (ClaudeAccount) -> Void = { _ in }
 }
 
 /// A turn the API refused, drawn as what it is rather than as a reply: what refused it, when
@@ -97,14 +100,58 @@ struct APIErrorCard: View {
       }
       .font(.caption)
     } else {
-      Button(action: resume.hold) {
-        Label("Continue When It Resets", systemImage: "clock.arrow.circlepath")
+      HStack(spacing: 8) {
+        Button(action: resume.hold) {
+          Label("Continue When It Resets", systemImage: "clock.arrow.circlepath")
+        }
+        .help(
+          "Sends what the composer holds, or “\(ProjectSession.resumeText)” when it is empty, a minute after the limit resets"
+        )
+        .accessibilityIdentifier("apiError.holdResume")
+        otherAccountControl(resume)
       }
       .controlSize(.small)
-      .help(
-        "Sends what the composer holds, or “\(ProjectSession.resumeText)” when it is empty, a minute after the limit resets"
-      )
-      .accessibilityIdentifier("apiError.holdResume")
     }
+  }
+
+  /// Going on now under another account: a button for the only other one, a menu for
+  /// several. One at its own limit is offered greyed, so the reason it cannot go is seen.
+  @ViewBuilder private func otherAccountControl(_ resume: LimitResume) -> some View {
+    let store = AccountStore.shared
+    let help = String(
+      localized:
+        "Moves the session to that account and sends what the composer holds, or “\(ProjectSession.resumeText)” when it is empty"
+    )
+    if resume.otherAccounts.count == 1, let other = resume.otherAccounts.first {
+      Button {
+        resume.continueOn(other)
+      } label: {
+        Label(
+          "Continue on \(store.profile(for: other).name)",
+          systemImage: "person.crop.circle.badge.arrow.forward")
+      }
+      .disabled(isLimited(other))
+      .help(help)
+      .accessibilityIdentifier("apiError.continueOnAccount")
+    } else if resume.otherAccounts.count > 1 {
+      Menu {
+        ForEach(resume.otherAccounts, id: \.key) { other in
+          let profile = store.profile(for: other)
+          Button(profile.plan.map { "\(profile.name) (\($0))" } ?? profile.name) {
+            resume.continueOn(other)
+          }
+          .disabled(isLimited(other))
+        }
+      } label: {
+        Label("Continue on Another Account", systemImage: "person.crop.circle.badge.arrow.forward")
+      }
+      .fixedSize()
+      .help(help)
+      .accessibilityIdentifier("apiError.continueOnAccount")
+    }
+  }
+
+  private func isLimited(_ account: ClaudeAccount) -> Bool {
+    SessionMoves.prefersMoving([AccountStore.shared.usage(for: account)], now: .now)
   }
 }

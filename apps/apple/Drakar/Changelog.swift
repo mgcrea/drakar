@@ -476,6 +476,12 @@ nonisolated enum Changelog {
             body: [
               "Click the account name under the composer, such as \"Personal (Max 20x)\", for a menu of your Claude accounts. Picking one moves a started session there, as its tab's Move to does; a tab not started yet starts under it, and so do the window's next sessions.",
             ]),
+          Entry(
+            ordinal: 2,
+            headline: "Go on under another account when one hits its limit.",
+            body: [
+              "With more than one Claude account, the usage-limit card offers Continue on <account> beside Continue When It Resets, or a menu of them when there are several. It moves the session there and sends what the composer holds, or \"continue\". An account at its own limit is greyed.",
+            ]),
         ]),
     ])
 

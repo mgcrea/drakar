@@ -2716,6 +2716,19 @@ final class Project {
     }
   }
 
+  /// "Continue on <account>": moves the session a usage limit stopped to `account`, then
+  /// sends the composer's text, or `continue` when it is empty, as the held resume would.
+  func continueOnAccount(_ item: ProjectSession, _ account: ClaudeAccount) {
+    guard let candidate = SessionMoves.candidate(for: item) else { return }
+    item.cancelHeldResume(restoring: true)
+    SessionMoves.moveOne(candidate, to: account) { [weak item] in
+      guard let item, item.session.canSend else { return }
+      let draft = item.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+      item.draft = ""
+      item.session.send(draft.isEmpty ? ProjectSession.resumeText : draft)
+    }
+  }
+
   func make(_ session: AgentSession) -> ProjectSession {
     if let executableOverride { session.executableOverride = executableOverride }
     session.windowFolder = folder
