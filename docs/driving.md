@@ -55,6 +55,12 @@ The copy's `cwd` is rewritten to `home/Projects/longread`, so the driven copy li
 project and never opens the real folder. The original is only read. Its tool cards still name the
 person's real paths: don't click one, it would open the real file in the editor.
 
+The fixture's fake `claude` (`home/bin/claude`, a Perl script) answers every control request
+with an empty success, so `initialize` lists no commands and the composer's `/` menu stays empty.
+A `seed/bin/claude` replaces it: copy the fixture's and have it answer `initialize` with
+`{commands: [{name, description, argumentHint, builtin?}]}` (done 2026-12-09 to check the `/`
+menu). Remove `seed/bin` afterwards.
+
 ## Reaching things
 
 - **Home**: `home.project.<absolute folder>`, pressed by accessibility, opens the project.
@@ -85,6 +91,10 @@ the person's covers it.
   opens nothing. So a check holds one ended session open at a time, beside the new-session tab.
 - **Menu shortcuts and SwiftUI commands** are disabled in an app that is never active; reach the
   same thing by a button.
+- **A send opens a permission sheet.** The fixture's scripted reply asks for a permission
+  (`permission.deny`, `permission.allow`), and while that sheet is up, typed keys go to it
+  (`responder: SheetPresentationWindow`) and Quit Drakar does nothing. Press
+  `permission.deny` first (2026-12-09).
 - **Quit through the menu**: `press_menu ["Drakar", "Quit Drakar"]` by pid. It quits at once
   (an isolated launch asks nothing). Then check `ps -p <pid>` is gone and the person's Drakar is
   still running.

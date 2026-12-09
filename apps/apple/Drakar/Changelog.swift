@@ -482,6 +482,12 @@ nonisolated enum Changelog {
             body: [
               "With more than one Claude account, the usage-limit card offers Continue on <account> beside Continue When It Resets, or a menu of them when there are several. It moves the session there and sends what the composer holds, or \"continue\". An account at its own limit is greyed.",
             ]),
+          Entry(
+            ordinal: 3,
+            headline: "Skills complete anywhere in a prompt.",
+            body: [
+              "Type `/` at the start of a word further into a prompt, or back at the start of one already written, and the menu lists the session's skills, narrowed as you type. Tab or Return writes the name in and keeps the rest of the prompt. Further in, Claude Code's model runs the skill with its Skill tool, and Codex is sent the skill as it is for one at the start; Claude Code's own commands, such as `/compact`, still only run from the start, so the menu leaves them out there. Claude Code and Codex sessions only.",
+            ]),
         ]),
     ])
 

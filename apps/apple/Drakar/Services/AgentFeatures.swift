@@ -80,6 +80,10 @@ struct AgentFeatures: Equatable {
   /// The session can be connected to claude.ai and the Claude app, to be driven from there
   /// too (`AgentCommand.remoteControl`).
   var remoteControl = false
+  /// A skill named further in than the prompt's start runs: Claude Code's model calls its
+  /// Skill tool for it, and Codex is sent its item (`CodexInput`). The `/` menu offers
+  /// skills there too.
+  var midPromptSkills = false
 
   var name: String { agent.name }
 
@@ -87,12 +91,13 @@ struct AgentFeatures: Equatable {
     agent: .claude, cancelsQueued: true, slashCommands: true, forks: true, moves: true,
     showsAccount: true, showsPromptCache: true, acceptsPDF: true, usesSettingsDefaults: true,
     picksApplyAtOnce: true, controlsTasks: true, suggestsPrompts: true,
-    remoteControl: true)
+    remoteControl: true, midPromptSkills: true)
 
   static let codex = AgentFeatures(
     agent: .codex, cancelsQueued: false, slashCommands: true, forks: false, moves: false,
     showsAccount: false, showsPromptCache: false, acceptsPDF: false,
-    usesSettingsDefaults: false, picksApplyAtOnce: false, controlsTasks: false)
+    usesSettingsDefaults: false, picksApplyAtOnce: false, controlsTasks: false,
+    midPromptSkills: true)
 
   static let grok = AgentFeatures(
     agent: .grok, cancelsQueued: true, slashCommands: true, forks: false, moves: false,

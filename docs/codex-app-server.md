@@ -301,12 +301,15 @@ data URL included.
   "name":"probe-secret","path":"…/SKILL.md"}]` ran the skill's body, not only its
   description, and `thread/items/list` returns the `userMessage` content exactly as sent.
   The text alone (`/name args` or `$name args`) also worked; the item is the explicit form.
+  The name need not start the text: `Hello there, please run /zebra-probe for me.` with the
+  item ran the skill on 0.174.0 (2026-12-09; the agent read its SKILL.md, then answered as it
+  said).
 - `skills/changed` (no params; types) is a notification: re-run `skills/list` when fresh metadata
   is wanted.
 
 Drakar lists the enabled skills, one per name (repo over user over admin over system), in a
-Codex session's `/` menu and the inspector, and sends a prompt starting `/name` with its
-`skill` item (`CodexSkillList`, `CodexInput`).
+Codex session's `/` menu and the inspector, and sends a prompt with a `skill` item for each
+skill it names as a whole word, `/name` anywhere, once each (`CodexSkillList`, `CodexInput`).
 
 ### Prompts sent mid-turn
 

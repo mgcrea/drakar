@@ -103,9 +103,17 @@ struct CodexSkillsTests {
     #expect(
       items("/data:analyze sales.csv")
         == .array([CodexInput.text("/data:analyze sales.csv"), skillItem(analyze)]))
-    for text in ["/deployed", "/analyze sales.csv", "deploy", "please /deploy", "/Deploy", "/"] {
+    for text in ["/deployed", "/analyze sales.csv", "deploy", "src/deploy", "/Deploy", "/"] {
       #expect(items(text) == .array([CodexInput.text(text)]))
     }
+  }
+
+  /// Further in the prompt too, each skill once, in the order written.
+  @Test func aSkillNamedMidPromptSendsItsItemOnce() {
+    let text = "first /data:analyze sales.csv, then /deploy and /deploy again"
+    #expect(
+      CodexInput.make(text: text, context: [], attachments: [], skills: [analyze, deploy])
+        == .array([CodexInput.text(text), skillItem(analyze), skillItem(deploy)]))
   }
 
   /// A skill without a path cannot be named, and no skills at all is today's input.

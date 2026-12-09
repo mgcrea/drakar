@@ -6,7 +6,10 @@ import SwiftUI
 ///
 /// A `/` at the start opens the commands it lists, narrowed as the name is typed: ↑ and ↓
 /// move, Return runs the highlighted command, Tab fills it in for editing, and Esc closes
-/// the list until the draft changes. Past the name, a command Drakar completes lists what it
+/// the list until the draft changes. A `/` starting a word further in, or one typed back at
+/// the start of a written prompt, lists the skills where the agent runs them there
+/// (`AgentFeatures.midPromptSkills`); Return and Tab write the name in, the rest of the
+/// draft kept. Past the name, a command Drakar completes lists what it
 /// takes (`/mcp reconnect ` the session's servers): Return runs the highlighted row, Tab
 /// writes it in.
 ///
@@ -53,8 +56,10 @@ struct ComposerView: View {
   var cycleMode: (() -> Void)? = nil
   /// What the `/` menu offers: the skills and the CLI's own commands.
   var commands: [SkillEntry] = []
-  /// A command picked in the menu, for the caller to write into the draft.
-  var pickCommand: (SkillEntry) -> Void = { _ in }
+  /// A `/` starting a word past the draft's start opens the menu too, on the skills.
+  var midPromptSkills = false
+  /// A command picked in the menu, and the draft with its name written in, for the caller.
+  var pickCommand: (SkillEntry, String) -> Void = { _, _ in }
   var loadCommands: () -> Void = {}
   /// The rows for a draft whose command's argument is being written; nil for none.
   var completions: (String) -> [CommandCompletion]? = { _ in nil }
@@ -87,6 +92,10 @@ struct ComposerView: View {
   /// The draft the menu was closed on with Esc; it opens again once the draft changes.
   @State private var menuClosedOn: String?
   @State private var pasteMonitor = PasteMonitor()
+  /// The field editor's selection while the field has the keys, in UTF-16 units; nil until
+  /// it is heard, when the caret is taken to be at the end.
+  @State private var selection: NSRange?
+  @State private var caretMonitor = CaretMonitor()
   @State private var shortcutMonitor = ComposerShortcutMonitor()
   @FocusState private var isFocused: Bool
   @Environment(\.colorScheme) private var colorScheme
@@ -202,6 +211,8 @@ struct ComposerView: View {
     .onChange(of: isFocused) { _, focused in if focused { self.focused() } }
     // A new selection is attached again, whatever happened to the last one.
     .onChange(of: context) { leavesContextOut = false }
+    // The caret moved to another `/word`: its list starts at the top.
+    .onChange(of: token?.range.lowerBound) { highlighted = 0 }
     .onChange(of: text) {
       highlighted = 0
       highlightedCompletionID = nil
@@ -224,25 +235,60 @@ struct ComposerView: View {
       WindowReader {
         pasteMonitor.window = $0
         shortcutMonitor.window = $0
+        caretMonitor.window = $0
       }
     )
     .background {
       ShortcutMonitorBinder(monitor: shortcutMonitor) { self.performShortcut($0) }
     }
-    .onAppear { pasteMonitor.install(attach) }
+    .onAppear {
+      pasteMonitor.install(attach)
+      caretMonitor.install { range in if isFocused { selection = range } }
+    }
     .onDisappear {
       pasteMonitor.remove()
       shortcutMonitor.remove()
+      caretMonitor.remove()
     }
-    .onChange(of: isFocused, initial: true) { _, focused in pasteMonitor.isActive = focused }
+    .onChange(of: isFocused, initial: true) { _, focused in
+      pasteMonitor.isActive = focused
+      // A click that focuses the field moves the caret before the focus is told.
+      selection = focused ? caretMonitor.current() : nil
+    }
   }
 
-  /// The commands the draft's `/name` matches, while the field has the keys.
-  private var menu: [SkillEntry] {
-    guard isFocused, menuClosedOn != text, let query = SlashCommand.query(in: text) else {
-      return []
+  /// The `/name` the caret ends, while the field has the keys and nothing is selected. One
+  /// past the draft's start only where the agent runs a skill named there.
+  private var token: SlashCommand.Token? {
+    guard isFocused, menuClosedOn != text else { return nil }
+    var caret = text.endIndex
+    if let selection {
+      // A selection heard before the draft it belongs to converts to nothing.
+      guard selection.length == 0, let range = Range(selection, in: text) else { return nil }
+      caret = range.lowerBound
     }
-    return SlashCommand.matches(query, in: commands)
+    guard let token = SlashCommand.token(in: text, caret: caret),
+      token.atStart || midPromptSkills
+    else { return nil }
+    return token
+  }
+
+  /// The commands the `/name` at the caret matches. Past the draft's start, the skills
+  /// alone: the CLI runs its own commands (`/compact`, `/mcp`) only there.
+  private var menu: [SkillEntry] {
+    guard let token else { return [] }
+    // An MCP server's prompt (`mcp__server__prompt`) is no skill the model can call either.
+    let offered =
+      token.atStart
+      ? commands : commands.filter { !$0.isBuiltin && !$0.name.hasPrefix("mcp__") }
+    return SlashCommand.matches(token.query, in: offered)
+  }
+
+  /// The draft is the `/name` alone: Return runs the highlighted command rather than
+  /// writing it in.
+  private var menuRuns: Bool {
+    guard let token else { return false }
+    return token.atStart && token.range.upperBound == text.endIndex
   }
 
   /// The rows past a command's name, while the field has the keys and no command is matched.
@@ -277,9 +323,17 @@ struct ComposerView: View {
     highlightedCompletionID = nil
   }
 
+  /// Writes `command`'s name over the `/name` at the caret, the rest of the draft kept, and
+  /// puts the caret after it; with none, the draft (empty: a shortcut) becomes the name.
   private func choose(_ command: SkillEntry) {
     autoClose = false
-    pickCommand(command)
+    if let token {
+      let picked = SlashCommand.replacing(token, in: text, with: command.name)
+      pickCommand(command, picked.text)
+      caretMonitor.place(at: picked.caret.utf16Offset(in: picked.text), in: picked.text)
+    } else {
+      pickCommand(command, "/\(command.name) ")
+    }
     highlighted = 0
   }
 
@@ -341,7 +395,7 @@ struct ComposerView: View {
       .textFieldStyle(.plain)
       .lineLimit(1...10)
       .focused($isFocused)
-      .onSubmit(submit)
+      .onSubmit { submit() }
       .onKeyPress(.upArrow) { moveHighlight(-1) }
       .onKeyPress(.downArrow) { moveHighlight(1) }
       .onKeyPress(.escape) {
@@ -644,7 +698,7 @@ struct ComposerView: View {
       }
       // While a turn runs, only once something is typed: it is queued behind the turn.
       if !isRunning || hasContent {
-        Button("Send", systemImage: "arrow.up", action: submit)
+        Button("Send", systemImage: "arrow.up") { submit(writesIn: false) }
           .disabled(!canSend || !hasContent)
           .help(isRunning ? "Queue (Return)" : "Send (Return)")
           .accessibilityIdentifier("composer.send")
@@ -654,14 +708,21 @@ struct ComposerView: View {
     .buttonStyle(SendButtonStyle())
   }
 
-  private func submit() {
+  /// Return, or Send. Return on the menu in a longer draft writes the name in, sendable or
+  /// not; Send sends the draft as typed.
+  private func submit(writesIn: Bool = true) {
+    let menu = menu
+    let picks = menu.indices.contains(highlighted) && (menuRuns || writesIn)
+    if picks, !menuRuns {
+      choose(menu[highlighted])
+      return
+    }
     guard canSend, hasContent else { return }
     if let row = highlightedCompletion, row.run != nil || row.returnFills {
       complete(row)
       return
     }
-    let menu = menu
-    let prompt = menu.indices.contains(highlighted) ? "/\(menu[highlighted].name)" : text
+    let prompt = picks ? "/\(menu[highlighted].name)" : text
     send(prompt, currentContext)
     text = ""
   }
@@ -899,6 +960,70 @@ private struct ShortcutMonitorBinder: View {
     if let monitor { NSEvent.removeMonitor(monitor) }
     monitor = nil
     perform = nil
+  }
+}
+
+/// Where the caret is in the composer's field, which SwiftUI's `TextField` does not say: the
+/// field editor's selection, heard as it changes. The field editor is the window's, shared
+/// by every field in it, so the view keeps what this hears only while the composer has the
+/// keys.
+@MainActor final class CaretMonitor: NSObject {
+  weak var window: NSWindow?
+  private var changed: ((NSRange) -> Void)?
+
+  func install(_ changed: @escaping (NSRange) -> Void) {
+    remove()
+    self.changed = changed
+    // A selector rather than a block: posted on the main thread, where the field editor
+    // lives, and heard there before the view draws the draft it goes with.
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(selectionChanged(_:)),
+      name: NSTextView.didChangeSelectionNotification, object: nil)
+  }
+
+  func remove() {
+    NotificationCenter.default.removeObserver(self)
+    changed = nil
+  }
+
+  @objc private func selectionChanged(_ note: Notification) {
+    guard let editor = note.object as? NSTextView, editor.isFieldEditor, let window,
+      editor.window === window, window.firstResponder === editor
+    else { return }
+    if let pending, editor.string == pending.text {
+      self.pending = nil
+      // Not from inside the field editor's own notification.
+      DispatchQueue.main.async { [weak self] in self?.place(pending.offset, in: pending.text) }
+    }
+    changed?(editor.selectedRange())
+  }
+
+  /// The field being edited's selection, when the field editor has the keys.
+  func current() -> NSRange? {
+    guard let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor else {
+      return nil
+    }
+    return editor.selectedRange()
+  }
+
+  /// A caret waiting for the field to show its text.
+  private var pending: (offset: Int, text: String)?
+
+  /// Puts the caret at `offset` (UTF-16) once the field shows `text`: setting the draft
+  /// reaches the field editor on the view's next update, which puts the caret at the end.
+  /// Tried on the next turn of the run loop, and again when the field editor's selection
+  /// changes to go with `text`, whichever comes first.
+  func place(at offset: Int, in text: String) {
+    pending = (offset, text)
+    DispatchQueue.main.async { [weak self] in self?.place(offset, in: text) }
+  }
+
+  private func place(_ offset: Int, in text: String) {
+    guard let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor,
+      editor.string == text
+    else { return }
+    if pending?.text == text { pending = nil }
+    editor.setSelectedRange(NSRange(location: min(offset, (text as NSString).length), length: 0))
   }
 }
 

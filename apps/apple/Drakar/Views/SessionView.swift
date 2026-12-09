@@ -271,9 +271,13 @@ struct SessionView: View {
               cycleMode: session.readsOnly
                 ? nil : { SessionPills.cycle(session, account: account) },
               commands: project.slashCommands(for: session),
-              pickCommand: { command in
+              midPromptSkills: session.features.midPromptSkills && !toMarked,
+              pickCommand: { command, draft in
+                item.draft = draft
+                // The hint is for a name starting the draft; one further in keeps the
+                // start's.
                 let text = "/\(command.name) "
-                item.draft = text
+                guard draft.hasPrefix(text) else { return }
                 item.prefill =
                   command.takesArguments
                   ? SkillPrefill(text: text, hint: command.argumentHint) : nil
@@ -297,8 +301,9 @@ struct SessionView: View {
               shortcutAgents: toMarked ? nil : project.shortcutAgents(for: item)
             )
             .padding(.horizontal, timelineInset)
-            // The menu's list comes from a short probe, read once the first `/` is typed.
-            .onChange(of: item.draft.hasPrefix("/")) { _, typed in
+            // The menu's list comes from a short probe, read once the first `/` is typed,
+            // anywhere a name can start: a Codex prompt naming a skill needs its path.
+            .onChange(of: SlashCommand.mayName(in: item.draft)) { _, typed in
               if typed { project.loadSlashCommands(for: session) }
             }
           }

@@ -230,6 +230,19 @@ So the composer runs `/mcp reconnect <server>` itself, as `mcp_reconnect` (above
 the rest to the CLI (`MCPCommand`). Enable and disable are `mcp_toggle` (`serverName`,
 `enabled`), which Drakar does not send: it changes the person's settings.
 
+## A skill named further in than the prompt's start (verified 2026-12-09, 2.1.340)
+
+The CLI runs a command only from the prompt's first character. A prompt `/zebra-probe` (a
+project skill) ran the skill's body with no tool call. `please run /zebra-probe now` reached
+the model as typed; the model then called its `Skill` tool (`{"skill":"zebra-probe"}`), whose
+result was "Launching skill: zebra-probe" followed by the body as an `isSynthetic` user
+message, and the skill ran (Haiku did it too). So a skill named mid-prompt costs one tool call
+and depends on the model choosing it, and the CLI's own commands (`/compact`, `/mcp`) do
+nothing there. The composer's `/` menu lists only the skills past the start
+(`SlashCommand.token`, `AgentFeatures.midPromptSkills`). Not checked: a skill with
+`disable-model-invocation`, which `initialize` does not mark and the model presumably cannot
+call.
+
 ## Prompt suggestions (verified 2026-11-28, 2.1.332)
 
 `initialize` with `"promptSuggestions": true` asks the CLI to guess the person's next prompt
