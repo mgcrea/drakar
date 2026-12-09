@@ -302,6 +302,7 @@ struct SessionView: View {
         let _ = (picks, settingsAccount)
         SessionFooter(
           item: item,
+          folder: project.folder,
           windowAccount: session.isOnRunner
             ? nil : AccountStore.shared.windowAccount(for: project.folder),
           elsewhere: session.isReadOnly ? elsewhere : nil,
@@ -710,6 +711,8 @@ enum ElsewhereStatus: Equatable {
 
 private struct SessionFooter: View {
   let item: ProjectSession
+  /// The window's folder, whose account pick an unstarted session's menu changes.
+  let folder: URL
   /// The account new sessions in the window start under; none in a runner's window.
   let windowAccount: ClaudeAccount?
   /// Set for a session another process runs: its state comes from there.
@@ -808,15 +811,57 @@ private struct SessionFooter: View {
       ? String(
         localized: "Starts under the account in \(ContentView.abbreviated(account.directory))")
       : String(localized: "Runs under the account in \(ContentView.abbreviated(account.directory))")
-    if account.key == windowAccount?.key {
-      label.help(help)
-    } else {
-      label
-        .padding(.horizontal, 5)
-        .padding(.vertical, 1)
-        .background(Capsule().fill(.quaternary))
-        .help(help + " " + String(localized: "New sessions in this window start under another."))
+    let isWindows = account.key == windowAccount?.key
+    let marked = Group {
+      if isWindows {
+        label
+      } else {
+        label
+          .padding(.horizontal, 5)
+          .padding(.vertical, 1)
+          .background(Capsule().fill(.quaternary))
+      }
     }
+    let fullHelp =
+      isWindows
+      ? help : help + " " + String(localized: "New sessions in this window start under another.")
+    let accounts = AccountStore.shared.accounts
+    if let action = switchAction, accounts.count > 1 {
+      Menu {
+        ForEach(accounts, id: \.key) { other in
+          let profile = AccountStore.shared.profile(for: other)
+          Toggle(
+            isOn: Binding(
+              get: { other.key == account.key },
+              set: { _ in if other.key != account.key { action(other) } })
+          ) {
+            Text(profile.plan.map { "\(profile.name) (\($0))" } ?? profile.name)
+          }
+        }
+      } label: {
+        marked
+      }
+      .menuStyle(.button)
+      .buttonStyle(.plain)
+      .menuIndicator(.hidden)
+      .fixedSize()
+      .help(fullHelp + " " + String(localized: "Click to switch accounts."))
+      .accessibilityIdentifier("session.account")
+    } else {
+      marked.help(fullHelp)
+    }
+  }
+
+  /// What picking another account in the footer does, or nil when the session cannot switch:
+  /// a started one moves to it as its tab's Move to does, and one not started yet changes the
+  /// window's account it starts under.
+  private var switchAction: ((ClaudeAccount) -> Void)? {
+    if let candidate = SessionMoves.candidate(for: item) {
+      return { SessionMoves.moveOne(candidate, to: $0) }
+    }
+    guard !session.isStarted, session.accountPick == nil, !session.isOnRunner else { return nil }
+    let folder = folder
+    return { AccountStore.shared.pick($0, for: folder) }
   }
 
   /// A runner session's account: the runner's, by its directory there, never one of this
