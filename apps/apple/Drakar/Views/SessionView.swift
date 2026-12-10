@@ -418,7 +418,7 @@ struct SessionView: View {
         }
       },
       allAgents: { project.agentsForAllReview(of: item) },
-      workFiles: { project.footprint(of: item).paths.count })
+      workFiles: { project.workFileCount(of: item) })
   }
 
   private var rewindAction: RewindMenuAction { RewindMenuAction(item: item, project: project) }

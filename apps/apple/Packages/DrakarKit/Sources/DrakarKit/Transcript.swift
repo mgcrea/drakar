@@ -255,6 +255,9 @@ public struct Transcript: Sendable, Equatable {
   /// Bumped by every change, so a view can react to "something changed" without
   /// comparing the whole history.
   public private(set) var revision = 0
+  /// Bumped whenever a file-change call is added, replaced or answered: what the files the
+  /// conversation edited (`SessionFootprint`) can change with, and nothing else does.
+  public private(set) var editCount = 0
   /// Times the agent stopped working: a turn ended, or it asked the person something. The
   /// session host lets the Mac sleep at each, so work that goes on after one is marked again.
   public private(set) var pauses = 0
@@ -519,6 +522,7 @@ public struct Transcript: Sendable, Equatable {
       guard let index = indexByID[id], case .tool(var call) = entries[index].kind else { return }
       call.result = result
       entries[index].kind = .tool(call)
+      noteEdit(at: index)
       noteStarted(call, at: time)
     case .note(let note):
       // Read before the note lands, which would end the scan for it.
@@ -639,6 +643,7 @@ public struct Transcript: Sendable, Equatable {
       if replacing && !Self.isEmptyText(kind) {
         entries[index].kind = kind
         notePrompt(at: index)
+        noteEdit(at: index)
       }
       if replacing, let since = entries[index].thinkingSince {
         entries[index].thinkingSince = nil
@@ -762,11 +767,18 @@ public struct Transcript: Sendable, Equatable {
     if let index = indexByID[entry.id] {
       entries[index] = entry
       notePrompt(at: index)
+      noteEdit(at: index)
     } else {
       indexByID[entry.id] = entries.count
       entries.append(entry)
       notePrompt(at: entries.count - 1)
+      noteEdit(at: entries.count - 1)
     }
+  }
+
+  private mutating func noteEdit(at index: Int) {
+    guard case .tool(let call) = entries[index].kind, case .fileChange = call.kind else { return }
+    editCount += 1
   }
 
   private mutating func notePrompt(at index: Int) {

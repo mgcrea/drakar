@@ -10,6 +10,8 @@ extension Transcript {
     public var title: String?
     /// The first prompt's opening 80 characters: the row's name before there is a title.
     public var firstPrompt: String?
+    /// The first prompt's message id, which a fork taken mid-turn cannot cut before.
+    public var firstPromptMessageID: String?
     public var hasEntries = false
     public var isRunning = false
     public var pendingPermissions: [PendingPermission] = []
@@ -55,6 +57,9 @@ extension Transcript {
     public var usageLimit: APIErrorNote?
     /// The note it came with, whose card offers to wait for it.
     public var usageLimitEntryID: String?
+    /// `Transcript.editCount`: what a count of the files edited is kept by, so that reading
+    /// it does not observe every token.
+    public var editCount = 0
 
     public init() {}
 
@@ -95,6 +100,7 @@ extension Transcript {
     status.hasEntries = !entries.isEmpty
     if let index = firstPromptIndex, case .prompt(let text) = entries[index].kind {
       status.firstPrompt = String(text.prefix(80))
+      status.firstPromptMessageID = entries[index].messageID
     }
     status.isRunning = isRunning
     status.pendingPermissions = pendingPermissions
@@ -126,6 +132,7 @@ extension Transcript {
     status.backgroundWork = backgroundWork
     status.usageLimit = usageLimit
     status.usageLimitEntryID = usageLimitEntryID
+    status.editCount = editCount
     return status
   }
 }

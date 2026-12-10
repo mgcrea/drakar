@@ -1540,13 +1540,13 @@ final class Project {
   /// During a turn, the prompt that opened it, which a fork taken now cuts before; nil with
   /// no turn running, or none to cut at: a turn no prompt Drakar saw opened, the first turn
   /// (nothing before it), or an agent whose fork can't resume at a message (Codex).
+  /// Read from `status`, never the transcript: the composer asks while it draws, and a turn
+  /// running is when the transcript changes on every token.
   func midTurnForkPrompt(_ item: ProjectSession) -> String? {
     let session = item.session
     guard session.status.isRunning, offersForkFrom(item),
-      let prompt = session.turnOpeningPrompt,
-      let first = session.transcript.entries.first(where: {
-        if case .prompt = $0.kind { true } else { false }
-      }), first.messageID != prompt
+      let prompt = session.turnOpeningPrompt, session.status.firstPrompt != nil,
+      session.status.firstPromptMessageID != prompt
     else { return nil }
     return prompt
   }

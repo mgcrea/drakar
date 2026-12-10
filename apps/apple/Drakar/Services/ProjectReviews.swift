@@ -503,6 +503,19 @@ extension Project {
       folder: item.session.folder.path(percentEncoded: false))
   }
 
+  /// How many files `item`'s conversation edited, for Review Work's title. Counted again only
+  /// once an edit landed or a history was read: the composer asks while it draws, and reading
+  /// the transcript there drew it again on every token, walking every entry each time.
+  func workFileCount(of item: ProjectSession) -> Int {
+    let key = ProjectSession.WorkFilesKey(
+      edits: item.session.status.editCount, generation: item.session.transcriptGeneration,
+      earlier: item.earlier.map { $0.transcript?.editCount })
+    if let cached = item.workFiles, cached.key == key { return cached.count }
+    let count = footprint(of: item).paths.count
+    item.workFiles = (key, count)
+    return count
+  }
+
   /// The files the window's other sessions edited, reviewers aside: what a review of
   /// `item`'s work leaves alone. Only histories already read count; a tab restored and
   /// never shown is not read for this.

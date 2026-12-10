@@ -55,6 +55,9 @@ final class AgentSession {
     // Never `oldValue`: reading it would copy the whole transcript on every token.
     didSet { transcriptChanged() }
   }
+  /// Bumped when a history read replaces the transcript whole, rather than changing it: with
+  /// `status.editCount`, which starts again in a new transcript, what tells its edits apart.
+  @ObservationIgnored private(set) var transcriptGeneration = 0
   /// What the rest of the app reads about this session: its row, its window's counts, Home,
   /// attention, keep-awake. Assigned after every change but only observed to change when it
   /// does, so readers are not redrawn per token as readers of `transcript` are.
@@ -1316,6 +1319,7 @@ final class AgentSession {
         ))
       return
     }
+    transcriptGeneration += 1
     self.transcript = transcript
     self.follower = follower
     hasLoadedHistory = true
@@ -1362,6 +1366,7 @@ final class AgentSession {
             text: String(localized: "Codex's history of this session could not be read: \(problem)")
           )))
     }
+    transcriptGeneration += 1
     self.transcript = transcript
     hasLoadedHistory = true
     for prompt in promptsDuringLoad {
@@ -1405,6 +1410,7 @@ final class AgentSession {
             text: String(
               localized: "\(agent.name)'s history of this session could not be read: \(problem)"))))
     }
+    transcriptGeneration += 1
     self.transcript = transcript
     hasLoadedHistory = true
     for prompt in promptsDuringLoad {
@@ -1417,12 +1423,15 @@ final class AgentSession {
   /// What another process appended, for a read-only session.
   func catchUp() {
     guard isReadOnly, var follower else { return }
+    let offset = follower.offset
     do {
       try follower.catchUp(&transcript)
     } catch {
       // A read that reset the transcript, then threw, skipped its `didSet`.
       transcriptChanged()
     }
+    // A file that shrank was read again from the start, into a new transcript.
+    if follower.offset < offset { transcriptGeneration += 1 }
     self.follower = follower
   }
 
@@ -2707,10 +2716,18 @@ final class AgentSession {
         longestReplayHold = max(longestReplayHold, ContinuousClock.now - slice)
         return
       }
-      // Not a point where the main actor is let go: a batch already parsed is taken without
-      // suspending, so `slice` runs on across it. Restarted after this await, it let a log
-      // parsed faster than taken replay whole in one hold, unmeasured.
+      // Not a point where the main actor is let go when the batch is already parsed: it is
+      // taken without suspending, so `slice` runs on across it. Restarted after this await
+      // regardless, it let a log parsed faster than taken replay whole in one hold,
+      // unmeasured. A batch still being parsed does suspend, and what the main actor did
+      // meanwhile is not the replay's hold: `slice` restarts then. Taking a finished task's
+      // value costs microseconds, so a millisecond's wait is a suspension.
+      let waited = ContinuousClock.now
       let lines = await parsing.removeFirst().value
+      if ContinuousClock.now - waited > .milliseconds(1) {
+        longestReplayHold = max(longestReplayHold, waited - slice)
+        slice = .now
+      }
       let end = start + lines.count
       for (record, line) in zip(records[start..<end], lines) {
         take(record, line, to: transport)

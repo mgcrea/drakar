@@ -29,6 +29,7 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 - `make bench` builds again: the driven-home tests were compiled in Release, where what they test is not. `aLongLogReplaysQuickly` prints a `BENCH replay` line.
 - A streaming reply's Markdown restyles only the blocks that changed: 85 µs an update instead of about 1 ms on a 5 KB reply, measured by `MarkdownTextTests/streamingUpdateCost` (`BENCH markdown`).
 - What the transcript works out from every row on each update it draws costs 0.6–0.8 ms instead of 3.3 ms on a 5,000-row session (`TranscriptTimelineTests/bodyDerivationCost`, `BENCH body`).
+- The composer's Review button no longer draws again on every token of a streaming reply: it counted the conversation's edited files from the whole transcript each time, and now keeps the count until an edit lands. The session view no longer looks for the first prompt in the transcript on every token to decide how Fork works mid-turn.
 
 ## [1.16.0] - 2026-12-07
 

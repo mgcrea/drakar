@@ -122,6 +122,15 @@ final class ProjectSession: Identifiable {
   var revealRequest: RevealRequest?
   /// ⌘F in this session's transcript, its query and place kept while another is shown.
   let find = TranscriptFind()
+  /// How many files the conversation edited, and what it was counted at
+  /// (`Project.workFileCount(of:)`).
+  @ObservationIgnored var workFiles: (key: WorkFilesKey, count: Int)?
+
+  struct WorkFilesKey: Equatable {
+    var edits: Int
+    var generation: Int
+    var earlier: [Int?]
+  }
   /// The reviews this session asked for (`Project.review`), until each is used or dismissed:
   /// one round, started together or joined while it ran, every one on the same subject.
   var reviews: [ReviewLink] = []
