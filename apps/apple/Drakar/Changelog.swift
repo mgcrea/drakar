@@ -488,6 +488,12 @@ nonisolated enum Changelog {
             body: [
               "Type `/` at the start of a word further into a prompt, or back at the start of one already written, and the menu lists the session's skills, narrowed as you type. Tab or Return writes the name in and keeps the rest of the prompt. Further in, Claude Code's model runs the skill with its Skill tool, and Codex is sent the skill as it is for one at the start; Claude Code's own commands, such as `/compact`, still only run from the start, so the menu leaves them out there. Claude Code and Codex sessions only.",
             ]),
+          Entry(
+            ordinal: 4,
+            headline: "Pick a search result on Home with the keys.",
+            body: [
+              "While Home's search field has the keys, the first result is highlighted. ↓ or Tab moves the highlight down through the projects, recent folders and sessions, ↑ or ⇧Tab moves it back, and Return opens it. Return used to open the first project only, with nothing showing which.",
+            ]),
         ]),
     ])
 

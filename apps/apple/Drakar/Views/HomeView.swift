@@ -18,6 +18,9 @@ struct HomeView: View {
 
   @State private var query = ""
   @FocusState private var searchFocused: Bool
+  /// The result Return opens, moved by the arrows and Tab; nil, or gone from the list, is
+  /// the first one.
+  @State private var highlightedID: String?
   @State private var choosingFolder = false
   @State private var showsAllSuggestions = false
   @AppStorage("home.projectSort") private var sort: Sort = .lastUsed
@@ -84,7 +87,10 @@ struct HomeView: View {
         await runner.refresh()
       }
     }
-    .onChange(of: query) { resort() }
+    .onChange(of: query) {
+      highlightedID = nil
+      resort()
+    }
     .onChange(of: list.tracked.paths) { resort() }
     .onChange(of: monitor.isLoaded) { resort() }
     // The first count after launch, when the folders were not read yet at the first sort.
@@ -161,8 +167,9 @@ struct HomeView: View {
   }
 
   /// Narrows projects, runner projects and recent folders by path, and lists the sessions
-  /// whose title or folder match, across every account. ⌘F takes the keys, Return opens the
-  /// first matching project, and Escape clears the field, then gives up the keys.
+  /// whose title or folder match, across every account. ⌘F takes the keys. While it holds
+  /// them, the first result is highlighted: ↓ or Tab and ↑ or ⇧Tab move the highlight, Return
+  /// opens it, and Escape clears the field, then gives up the keys.
   private var searchField: some View {
     HStack(spacing: 4) {
       Image(systemName: "magnifyingglass")
@@ -171,7 +178,14 @@ struct HomeView: View {
       TextField("Search projects and sessions", text: $query)
         .textFieldStyle(.plain)
         .focused($searchFocused)
-        .onSubmit { if let first = projects.first { enter(.project(first.url)) } }
+        .onSubmit(openHighlighted)
+        .onKeyPress(.downArrow) { move(1) }
+        .onKeyPress(.upArrow) { move(-1) }
+        // ⇧Tab arrives as backtab.
+        .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")]) { press in
+          let back = press.modifiers.contains(.shift) || press.key == KeyEquivalent("\u{19}")
+          return move(back ? -1 : 1)
+        }
         .onExitCommand {
           if query.isEmpty { searchFocused = false } else { query = "" }
         }
@@ -212,9 +226,36 @@ struct HomeView: View {
     let shownSuggestions =
       showsAllSuggestions ? filteredSuggestions : Array(filteredSuggestions.prefix(8))
     // Each walks every session read, so once a pass, and only while searching.
-    let matchingSessions = query.isEmpty ? [] : self.matchingSessions
+    let matchingSessions = query.isEmpty ? [] : Array(self.matchingSessions.prefix(100))
     let showsAccounts = query.isEmpty ? false : self.showsAccounts
-    return List {
+    let projects = self.projects
+    let highlighted =
+      searchFocused
+      ? Self.highlighted(
+        highlightedID,
+        in: Self.results(projects: projects, folders: shownSuggestions, sessions: matchingSessions))
+      : nil
+    return ScrollViewReader { proxy in
+      resultList(
+        projects: projects, stats: stats, own: own, background: background,
+        openFolders: openFolders, missing: missing, filteredSuggestions: filteredSuggestions,
+        shownSuggestions: shownSuggestions, matchingSessions: matchingSessions,
+        showsAccounts: showsAccounts, highlighted: highlighted?.id
+      )
+      .onChange(of: highlightedID) {
+        if let highlightedID { proxy.scrollTo(highlightedID) }
+      }
+    }
+  }
+
+  private func resultList(
+    projects: [TrackedProjects.Entry], stats: [String: ProjectStats],
+    own: [String: (waiting: Int, running: Int)], background: [String: Int],
+    openFolders: Set<String>, missing: Set<String>, filteredSuggestions: [FolderSuggestion],
+    shownSuggestions: [FolderSuggestion], matchingSessions: [SessionSummary],
+    showsAccounts: Bool, highlighted: String?
+  ) -> some View {
+    List {
       if !projects.isEmpty {
         Section("Projects") {
           ForEach(projects) { entry in
@@ -229,6 +270,8 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
             .contextMenu { menu(for: entry) }
+            .listRowBackground(highlight(Result.project(entry).id, highlighted))
+            .id(Result.project(entry).id)
             .accessibilityIdentifier("home.project.\(entry.path)")
           }
         }
@@ -244,6 +287,8 @@ struct HomeView: View {
             } hide: {
               list.hide(suggestion.path)
             }
+            .listRowBackground(highlight(Result.folder(suggestion).id, highlighted))
+            .id(Result.folder(suggestion).id)
           }
           if filteredSuggestions.count > 8 && !showsAllSuggestions {
             Button("Show All (\(filteredSuggestions.count))") { showsAllSuggestions = true }
@@ -256,7 +301,7 @@ struct HomeView: View {
           if matchingSessions.isEmpty {
             Text("No matching sessions").foregroundStyle(.secondary)
           }
-          ForEach(matchingSessions.prefix(100)) { summary in
+          ForEach(matchingSessions) { summary in
             PickerRow(
               summary: summary, showsAccount: showsAccounts,
               isOpenHere: OpenSessions.shared.locate(summary.sessionID) != nil
@@ -267,6 +312,8 @@ struct HomeView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAction { resume(summary) }
             .accessibilityAddTraits(.isButton)
+            .listRowBackground(highlight(Result.session(summary).id, highlighted))
+            .id(Result.session(summary).id)
             .accessibilityIdentifier("sessions.row.\(summary.sessionID)")
           }
         }
@@ -274,6 +321,70 @@ struct HomeView: View {
     }
     .listStyle(.inset)
     .accessibilityIdentifier("home.list")
+  }
+
+  // MARK: Keys
+
+  /// What the search field's keys move through, in the list's order. The runner's rows are
+  /// left out: they are opened with the pointer.
+  private enum Result: Identifiable {
+    case project(TrackedProjects.Entry)
+    case folder(FolderSuggestion)
+    case session(SessionSummary)
+
+    var id: String {
+      switch self {
+      case .project(let entry): "project:\(entry.path)"
+      case .folder(let suggestion): "folder:\(suggestion.path)"
+      case .session(let summary): "session:\(summary.sessionID)"
+      }
+    }
+  }
+
+  private static func results(
+    projects: [TrackedProjects.Entry], folders: [FolderSuggestion], sessions: [SessionSummary]
+  ) -> [Result] {
+    projects.map(Result.project) + folders.map(Result.folder) + sessions.map(Result.session)
+  }
+
+  /// The one picked with the keys while it is still listed, else the first.
+  private static func highlighted(_ id: String?, in results: [Result]) -> Result? {
+    results.first { $0.id == id } ?? results.first
+  }
+
+  /// The results as the list shows them, read again at each key: the list may have changed
+  /// since the last.
+  private var results: [Result] {
+    let folders = filteredSuggestions
+    return Self.results(
+      projects: projects, folders: showsAllSuggestions ? folders : Array(folders.prefix(8)),
+      sessions: query.isEmpty ? [] : Array(matchingSessions.prefix(100)))
+  }
+
+  private func move(_ step: Int) -> KeyPress.Result {
+    let ids = results.map(\.id)
+    guard !ids.isEmpty else { return .ignored }
+    let current = highlightedID.flatMap(ids.firstIndex(of:)) ?? 0
+    highlightedID = ids[min(max(current + step, 0), ids.count - 1)]
+    return .handled
+  }
+
+  private func openHighlighted() {
+    switch Self.highlighted(highlightedID, in: results) {
+    case .project(let entry): enter(.project(entry.url))
+    case .folder(let suggestion):
+      open([URL(filePath: suggestion.path, directoryHint: .isDirectory)])
+    case .session(let summary): resume(summary)
+    case nil: break
+    }
+  }
+
+  @ViewBuilder private func highlight(_ id: String, _ highlighted: String?) -> some View {
+    if id == highlighted {
+      RoundedRectangle(cornerRadius: 6)
+        .fill(Theme.accent.opacity(0.2))
+        .padding(.horizontal, 6)
+    }
   }
 
   // MARK: Projects
