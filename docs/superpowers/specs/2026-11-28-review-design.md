@@ -105,6 +105,38 @@ read.
 - One card per reviewer; over two or more, "N of M reviews done" and Use All. A plan's Use
   adds to its feedback field rather than replacing it.
 
+## Ideas from other agents (added 2026-12-10)
+
+Two subjects ask other agents for their own answer rather than for findings
+(`ReviewSubject.asksForIdeas`), through the same rounds, cards and send-back:
+
+- **Answer Last Question** (`.question`): the question the last turn ended asking the person
+  (`ProjectSession.lastQuestion`, from `ClosingAsk`, whether or not the person dismissed the
+  mark or has asks marked; an offer is no question). Refused while a turn runs, and when the
+  last turn asked nothing. The guess takes a question a bare "Yes" does not answer before the
+  work, and a yes-or-no one after it, before the last answer.
+- **Brainstorm the Draft** (`.brainstorm`): what the composer holds, its attachments going
+  to each agent too, both leaving the composer as a sent prompt would. Needs no conversation
+  (no `review-context.md` then), and is offered mid-turn and while a request waits.
+- The brief quotes the question or idea, tells the agent it is not the person and must not
+  answer for them, and asks for `Recommendation:` / `Why:` / `Alternatives:` / `Missed:`. The
+  card shows the recommendation. The text is kept on the round (`ReviewLink.idea`, stored),
+  so an agent joining is asked the same, and it goes back with the answers.
+- The question is quoted as the agent wrote it: the closing paragraphs that ask it
+  (`ClosingAsk.askingParagraphs`), not the row's shortened sentence.
+- The round goes back to the session as ideas to weigh: say where the agents agree and
+  differ, give its own recommendation, then wait for the person, not act on it. A brainstorm's
+  message quotes what the person asked, which the session may never have seen.
+- Ideas go back only between turns: while the session's turn runs they wait, and go back
+  when it ends (`Project.turnEnded`). A question round remembers the closing message it
+  answers (`ReviewLink.askID`); once the session moved past it (the person answered), the
+  answers stay on their cards for Use.
+- A PDF in a brainstorm's draft goes only to agents that read one; the others are told it
+  was left out.
+- The tab is named "Ideas · <title>".
+- Not yet: a pending `AskUserQuestion` card (a request waits, so the round keeps its cards;
+  showing each agent's pick on the card's options is the next step); lenses per agent.
+
 ## Not in v1
 
 A model picker for the reviewer; reviewing after every turn; the

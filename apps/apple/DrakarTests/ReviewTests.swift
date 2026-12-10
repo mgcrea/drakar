@@ -616,6 +616,163 @@ struct ReviewTests {
     }
   }
 
+  @Test func aQuestionTheTurnEndedOnGoesToOtherAgentsForIdeas() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      project.executableOverride = try standIn("claude", "cat > /dev/null")
+      let plain = project.attach(try transcript("q0", prompt: "Add logout", answer: "Done."))
+      let item = project.attach(
+        try transcript(
+          "q1", prompt: "Plan the cache", answer: "Two routes. Should we key it by path or by hash?"
+        ))
+      await plain.session.loadHistory()
+      await item.session.loadHistory()
+      #expect(project.reviewRefusal(for: plain, subject: .question) != nil)
+      #expect(project.reviewRefusal(for: item, subject: .question) == nil)
+
+      // An open question wins the guess over uncommitted work.
+      let reviewer = try #require(
+        await project.review(
+          item, with: .codex, changedFiles: { _ in ["/elsewhere/Unclaimed.swift"] }))
+      #expect(item.reviews.first?.subject == .question)
+      // Quoted as written, not as the row shortens it.
+      #expect(item.reviews.first?.idea == "Two routes. Should we key it by path or by hash?")
+      #expect(item.reviews.first?.askID == "m-q1")
+      #expect(reviewer.session.name?.hasPrefix("Ideas · ") == true)
+      let sent = try #require(reviewer.session.transcript.lastPrompt)
+      guard case .prompt(let text) = sent.kind else {
+        Issue.record("No brief sent")
+        return
+      }
+      #expect(text.contains("> Two routes. Should we key it by path or by hash?"))
+      #expect(text.contains("Recommendation:"))
+      #expect(sent.attachments.map(\.name) == [ReviewBrief.documentName])
+    }
+  }
+
+  @Test func aBrainstormTakesTheDraftBeforeAnyConversation() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      project.executableOverride = try standIn("claude", "cat > /dev/null")
+      let fresh = project.newSession(agent: .claude)
+      #expect(project.reviewRefusal(for: fresh, subject: .brainstorm) != nil)
+      fresh.draft = "  Should the index live in SQLite?  "
+      let notes = try Attachment.text("Read-heavy, 40k rows.", name: "notes.md")
+      fresh.attachments = [notes]
+      #expect(project.reviewRefusal(for: fresh, subject: .brainstorm) == nil)
+
+      let advisors = await project.review(fresh, with: [.agy, .grok], subject: .brainstorm)
+      #expect(advisors.map(\.session.agent) == [.agy, .grok])
+      #expect(fresh.reviews.allSatisfy { $0.subject == .brainstorm })
+      #expect(fresh.reviews.first?.idea == "Should the index live in SQLite?")
+      #expect(fresh.draft.isEmpty)
+      #expect(fresh.attachments.isEmpty)
+      let sent = try #require(advisors.first?.session.transcript.lastPrompt)
+      guard case .prompt(let text) = sent.kind else {
+        Issue.record("No brief sent")
+        return
+      }
+      #expect(text.contains("> Should the index live in SQLite?"))
+      #expect(!text.contains(ReviewBrief.documentName))
+      #expect(sent.attachments.map(\.name) == ["notes.md"])
+
+      // Another agent joins on the round's idea, the composer empty.
+      #expect(project.reviewRefusal(for: fresh, subject: .brainstorm, agent: .codex) == nil)
+      let joined = try #require(await project.review(fresh, with: .codex, subject: .brainstorm))
+      guard case .prompt(let joinedText)? = joined.session.transcript.lastPrompt?.kind else {
+        Issue.record("No brief sent")
+        return
+      }
+      #expect(joinedText.contains("> Should the index live in SQLite?"))
+    }
+  }
+
+  @Test func ideasGoBackToBeWeighedNotActedOn() async throws {
+    defer { cleanUp() }
+    let project = Project(folder: folder)
+    defer { project.stopAll() }
+    project.executableOverride = try standIn("claude", "cat > /dev/null")
+    let item = project.attach(try transcript("o9", prompt: "Plan the cache", answer: "Done."))
+    let first = project.attach(
+      try transcript("r9", prompt: "Ideas", answer: "Recommendation: SQLite.\\n\\nWhy: queries."),
+      showing: false)
+    let second = project.attach(
+      try transcript("r10", prompt: "Ideas", answer: "Recommendation: a flat file."),
+      showing: false)
+    await item.session.loadHistory()
+    await first.session.loadHistory()
+    await second.session.loadHistory()
+    for reviewer in [first, second] { reviewer.reviewOf = item.id }
+    item.reviews = [
+      ReviewLink(reviewerID: first.id, agent: .codex, subject: .brainstorm, idea: "Use SQLite?"),
+      ReviewLink(reviewerID: second.id, agent: .grok, subject: .brainstorm, idea: "Use SQLite?"),
+    ]
+    guard case .ready(let result)? = project.reviewState(of: item.reviews[0]) else {
+      Issue.record("No answer read")
+      return
+    }
+    #expect(result.summary == "SQLite.")
+
+    // Both settled already: the first turn end sends the round.
+    #expect(project.reviewerTurnEnded(first, sendsBack: true))
+    let sent = try #require(item.session.transcript.lastPrompt)
+    guard case .prompt(let text) = sent.kind else {
+      Issue.record("No ideas sent back")
+      return
+    }
+    #expect(text.hasPrefix("The person asked Codex and Grok for ideas on this:\n\n> Use SQLite?"))
+    #expect(text.contains("do not act on it yet"))
+    #expect(sent.attachments.map(\.name) == ["review-codex.md", "review-grok.md"])
+    #expect(item.reviews.isEmpty)
+  }
+
+  @Test func answersToAQuestionAnsweredMeanwhileStayOnTheirCards() async throws {
+    defer { cleanUp() }
+    let project = Project(folder: folder)
+    defer { project.stopAll() }
+    project.executableOverride = try standIn("claude", "cat > /dev/null")
+    let item = project.attach(
+      try transcript("o11", prompt: "Plan the cache", answer: "Path or hash?"))
+    let advisor = project.attach(
+      try transcript("r11", prompt: "Ideas", answer: "Recommendation: hash."), showing: false)
+    await item.session.loadHistory()
+    await advisor.session.loadHistory()
+    advisor.reviewOf = item.id
+    item.reviews = [
+      ReviewLink(
+        reviewerID: advisor.id, agent: .codex, subject: .question, idea: "Path or hash?",
+        askID: "an-earlier-message")
+    ]
+    #expect(!project.sendBackIfSettled(item, sendsBack: true))
+    #expect(item.reviews.count == 1)
+    #expect(item.session.transcript.lastPrompt?.kind == .prompt("Plan the cache"))
+
+    // Held while a turn runs: ideas are weighed between turns.
+    let running = project.newSession(agent: .claude, select: false)
+    running.session.send("working")
+    #expect(running.session.status.isRunning)
+    advisor.reviewOf = running.id
+    running.reviews = item.reviews
+    item.reviews = []
+    #expect(!project.sendBackIfSettled(running, sendsBack: true))
+    #expect(running.reviews.count == 1)
+    advisor.reviewOf = item.id
+    item.reviews = running.reviews
+    running.reviews = []
+
+    item.reviews[0].askID = "m-o11"
+    #expect(project.sendBackIfSettled(item, sendsBack: true))
+    guard case .prompt(let text)? = item.session.transcript.lastPrompt?.kind else {
+      Issue.record("No ideas sent back")
+      return
+    }
+    #expect(text.hasPrefix("Codex was given your last question for ideas."))
+  }
+
   @Test func aReviewerStartsWithoutWriteTools() throws {
     let start = AgentStart(
       folder: folder, environment: [:], executableOverride: URL(filePath: "/bin/echo"),

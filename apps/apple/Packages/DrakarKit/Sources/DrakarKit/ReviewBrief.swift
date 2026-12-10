@@ -9,35 +9,66 @@ public enum ReviewSubject: Sendable, Equatable {
   case work(WorkScope)
   /// The approach or conclusion the conversation ended on.
   case answer
+  /// The question the conversation's last turn ended asking the person, as its agent wrote
+  /// it: other agents give their own answer to it, for ideas, never the person's.
+  case question(String)
+  /// A question or an idea the person wrote, for other agents to think through at once, the
+  /// conversation, when there is one yet, for context.
+  case brainstorm(String)
 
   public var kind: Kind {
     switch self {
     case .plan: .plan
     case .work: .work
     case .answer: .answer
+    case .question: .question
+    case .brainstorm: .brainstorm
+    }
+  }
+
+  /// Other agents answer it for ideas rather than review it for findings.
+  public var asksForIdeas: Bool { kind.asksForIdeas }
+
+  /// The question or idea other agents are asked about; nil for a review.
+  public var idea: String? {
+    switch self {
+    case .question(let text), .brainstorm(let text): text
+    case .plan, .work, .answer: nil
     }
   }
 
   /// The subject without its plan text, for a menu or a preference.
   public enum Kind: String, Sendable, CaseIterable {
-    case work, plan, answer
+    case work, plan, answer, question, brainstorm
+
+    /// Other agents answer it for ideas rather than review it for findings.
+    public var asksForIdeas: Bool { self == .question || self == .brainstorm }
 
     public var title: String {
       switch self {
       case .work: String(localized: "Work")
       case .plan: String(localized: "Plan")
       case .answer: String(localized: "Last Answer")
+      case .question: String(localized: "Last Question")
+      case .brainstorm: String(localized: "Brainstorm")
       }
     }
   }
 
-  /// The best guess: a plan waiting first, then the work, when there is uncommitted work of
-  /// the conversation's (`work`, nil without), else the last answer.
-  public static func guess(pendingPlan: String?, work: WorkScope?) -> ReviewSubject {
+  /// The best guess: a plan waiting first; then a question the last turn ended on that a bare
+  /// "Yes" does not answer, a decision the person is asked for; then the work, when there is
+  /// uncommitted work of the conversation's (`work`, nil without); then any question ("Want
+  /// me to build it?"), which asks to weigh what the answer proposed; else the last answer.
+  public static func guess(
+    pendingPlan: String?, question: ClosingAsk? = nil, work: WorkScope?
+  ) -> ReviewSubject {
     if let pendingPlan, !pendingPlan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       return .plan(pendingPlan)
     }
-    return work.map { .work($0) } ?? .answer
+    let question = question.flatMap { $0.kind == .question ? $0 : nil }
+    if let question, !question.isYesOrNo { return .question(question.text) }
+    if let work { return .work(work) }
+    return question.map { .question($0.text) } ?? .answer
   }
 }
 
@@ -119,9 +150,12 @@ public struct ReviewBrief: Sendable, Equatable {
   public static let defaultMaxCharacters = 60_000
 
   public let prompt: String
-  public let document: String
+  /// The conversation, attached as `documentName`; nil for a brainstorm started before
+  /// there was any.
+  public let document: String?
 
-  /// The brief for `subject`, or nil when the transcript holds no conversation yet.
+  /// The brief for `subject`, or nil when the transcript holds no conversation yet, unless
+  /// `subject` is a brainstorm, which needs none.
   /// `inProgress`: the conversation's turn still runs, so its work is unfinished and may
   /// change under the reviewer.
   public init?(
@@ -133,7 +167,12 @@ public struct ReviewBrief: Sendable, Equatable {
     guard
       let (body, heldWith) = TranscriptHandover.conversation(
         of: transcript, earlier: earlier, from: provider, maxCharacters: maxCharacters)
-    else { return nil }
+    else {
+      guard case .brainstorm(let idea) = subject else { return nil }
+      document = nil
+      prompt = Self.brainstormTask(idea, hasConversation: false) + "\n\n" + Self.answerShape
+      return
+    }
     let title = title?.trimmingCharacters(in: .whitespacesAndNewlines)
     var document = [
       "# \(title.flatMap { $0.isEmpty ? nil : $0 } ?? "Review brief")", "",
@@ -146,13 +185,13 @@ public struct ReviewBrief: Sendable, Equatable {
         + plan.trimmingCharacters(in: .whitespacesAndNewlines)
     case .work(let scope) where !scope.isWholeTree:
       document += "\n\n" + Self.changes(scope.files, maxCharacters: maxCharacters / 2)
-    case .work, .answer: break
+    case .work, .answer, .question, .brainstorm: break
     }
     document += "\n\n## Conversation\n\n" + body + "\n"
     self.document = document
     prompt =
       Self.task(subject) + (inProgress ? "\n\n" + Self.inProgressNote : "") + "\n\n"
-      + Self.shape
+      + (subject.asksForIdeas ? Self.answerShape : Self.shape)
   }
 
   /// Told to a reviewer of a conversation whose turn still runs.
@@ -200,6 +239,18 @@ public struct ReviewBrief: Sendable, Equatable {
       its claims and its approach against the code wherever they touch it. Do not edit any \
       file.
       """
+    case .question(let question):
+      "The conversation in the attached \(documentName) ended asking the person this question:"
+        + "\n\n" + quoted(question) + "\n\n"
+          + """
+          The message that asks it is near the end of the conversation. You are not that person and \
+          must not answer for them: they decide, and your answer goes back to the agent that \
+          asked, as one idea among others. Give the answer you would recommend, checked against \
+          the code wherever it touches it, and say what the question misses or gets wrong. Do \
+          not edit any file.
+          """
+    case .brainstorm(let idea):
+      brainstormTask(idea, hasConversation: true)
     }
   }
 
@@ -275,6 +326,43 @@ public struct ReviewBrief: Sendable, Equatable {
     return fence + "diff\n" + body.joined(separator: "\n") + "\n" + fence + "\n"
   }
 
+  /// What a brainstorm asks: the person's text quoted, and the conversation it comes from
+  /// named when there is one.
+  private static func brainstormTask(_ idea: String, hasConversation: Bool) -> String {
+    let context =
+      hasConversation
+      ? " The attached \(documentName) holds the conversation it comes from, for context."
+      : ""
+    return "The person is thinking this through and asked several agents for ideas, you among "
+      + "them:\n\n" + quoted(idea) + "\n\n"
+        + """
+        Your answer goes back to the agent the person works with, as one idea among others.\
+        \(context) Think it through on your own: give the answer you would recommend, checked \
+        against the code in this folder wherever it touches it, and the other routes worth \
+        weighing. Do not edit any file.
+        """
+  }
+
+  /// `text` as a Markdown quote.
+  private static func quoted(_ text: String) -> String {
+    text.trimmingCharacters(in: .whitespacesAndNewlines)
+      .split(separator: "\n", omittingEmptySubsequences: false)
+      .map { $0.isEmpty ? ">" : "> " + $0 }.joined(separator: "\n")
+  }
+
+  /// A question's answer's shape, which `ReviewResult` reads the recommendation from.
+  private static let answerShape = """
+    Answer in this shape, and nothing after it:
+
+    Recommendation: one line, the answer you would give.
+
+    Why: a short paragraph, citing `file:line` where the code settles it.
+
+    Alternatives: the other answers you weighed, and when each would be the better one.
+
+    Missed: what the question leaves out or gets wrong, if anything.
+    """
+
   /// The answer's shape, which `ReviewResult` reads the verdict and the count from.
   private static let shape = """
     Answer in this shape, and nothing after it:
@@ -297,11 +385,16 @@ public struct ReviewResult: Sendable, Equatable {
   public let verdict: String?
   /// Numbered findings.
   public let findingCount: Int
+  /// The `Recommendation:` line's text, which an answer to a question or a brainstorm opens
+  /// with.
+  public let recommendation: String?
 
   public init(text: String) {
     self.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
     var verdict: String?
     var verdictNext = false
+    var recommendation: String?
+    var recommendationNext = false
     var count = 0
     var inFence = false
     for line in self.text.split(separator: "\n", omittingEmptySubsequences: true) {
@@ -320,7 +413,20 @@ public struct ReviewResult: Sendable, Equatable {
           continue
         }
       }
-      if verdict == nil, bare.lowercased().hasPrefix("verdict") {
+      if recommendationNext {
+        recommendationNext = false
+        if !bare.isEmpty {
+          recommendation = bare
+          continue
+        }
+      }
+      if recommendation == nil, verdict == nil, bare.lowercased().hasPrefix("recommendation"),
+        case let after = bare.dropFirst("recommendation".count),
+        after.isEmpty || after.first == ":" || after.first == "*" || after.first == "_"
+      {
+        let rest = after.trimmingCharacters(in: CharacterSet(charactersIn: ":*_ "))
+        if rest.isEmpty { recommendationNext = true } else { recommendation = rest }
+      } else if verdict == nil, bare.lowercased().hasPrefix("verdict") {
         let rest = bare.dropFirst("verdict".count)
           .trimmingCharacters(in: CharacterSet(charactersIn: ":*_ "))
         // `## Verdict` alone: the verdict is the next line.
@@ -330,6 +436,7 @@ public struct ReviewResult: Sendable, Equatable {
       }
     }
     self.verdict = verdict
+    self.recommendation = recommendation
     findingCount = count
   }
 
@@ -360,8 +467,10 @@ public struct ReviewResult: Sendable, Equatable {
     return rest.first == " "
   }
 
-  /// One line for the origin's card: the verdict and how many findings.
+  /// One line for the origin's card: the recommendation, else the verdict and how many
+  /// findings.
   public var summary: String {
+    if verdict == nil, let recommendation { return recommendation }
     let count =
       switch findingCount {
       case 0: String(localized: "no findings")
@@ -377,13 +486,19 @@ public struct ReviewResult: Sendable, Equatable {
     "# Review by \(reviewer)\n\n\(text)\n"
   }
 
-  /// The prompt the origin's composer gets with `document` attached.
-  public static func prompt(by reviewer: String, of subject: ReviewSubject.Kind) -> String {
+  /// The prompt the origin's composer gets with `document` attached. `idea`: what the person
+  /// asked a brainstorm, which the origin may never have seen.
+  public static func prompt(
+    by reviewer: String, of subject: ReviewSubject.Kind, idea: String? = nil
+  ) -> String {
+    if subject.asksForIdeas {
+      return ideasPrompt(by: [reviewer], documents: [documentName], of: subject, idea: idea)
+    }
     let what =
       switch subject {
       case .work: "the work"
       case .plan: "the plan"
-      case .answer: "your last answer"
+      case .answer, .question, .brainstorm: "your last answer"
       }
     return """
       \(reviewer) reviewed \(what). Its findings are in the attached \(documentName). Address \
@@ -414,8 +529,13 @@ public struct ReviewResult: Sendable, Equatable {
   /// `failed` names the reviewers that gave none. One review and no failure: `prompt(by:of:)`.
   public static func prompt(
     by reviews: [(reviewer: String, document: String)], of subject: ReviewSubject.Kind,
-    failed: [String] = []
+    idea: String? = nil, failed: [String] = []
   ) -> String {
+    if subject.asksForIdeas {
+      return ideasPrompt(
+        by: reviews.map(\.reviewer), documents: reviews.map(\.document), of: subject, idea: idea)
+        + failedNote(failed, what: "answer")
+    }
     if reviews.count == 1, failed.isEmpty, let only = reviews.first,
       only.document == documentName
     {
@@ -425,7 +545,7 @@ public struct ReviewResult: Sendable, Equatable {
       switch subject {
       case .work: "the work"
       case .plan: "the plan"
-      case .answer: "your last answer"
+      case .answer, .question, .brainstorm: "your last answer"
       }
     let names = list(reviews.map(\.reviewer))
     let documents = list(reviews.map(\.document))
@@ -460,11 +580,41 @@ public struct ReviewResult: Sendable, Equatable {
       """ + failedNote(failed)
   }
 
-  private static func failedNote(_ failed: [String]) -> String {
+  /// What answers to a question or a brainstorm go back with: they are ideas, not the
+  /// person's answer, so the origin weighs them and waits.
+  private static func ideasPrompt(
+    by reviewers: [String], documents: [String], of subject: ReviewSubject.Kind, idea: String?
+  ) -> String {
+    let one = reviewers.count == 1
+    let names = list(reviewers)
+    var text =
+      if subject == .brainstorm, let idea = idea?.trimmingCharacters(in: .whitespacesAndNewlines),
+        !idea.isEmpty
+      {
+        "The person asked \(names) for ideas on this:\n\n"
+          + idea.split(separator: "\n", omittingEmptySubsequences: false)
+          .map { $0.isEmpty ? ">" : "> " + $0 }.joined(separator: "\n") + "\n\n"
+      } else {
+        "\(names) \(one ? "was" : "were") given your last question for ideas. "
+      }
+    text +=
+      one
+      ? "Its answer is in the attached \(list(documents)). It is not the person and did not "
+        + "answer for them. Say where you agree with it and where you don't, "
+      : "Their answers are in the attached \(list(documents)), one each. They are not the "
+        + "person and did not answer for them. Say where they agree and where they differ, "
+    text +=
+      subject == .brainstorm
+      ? "give your own recommendation, then wait for the person: do not act on it yet."
+      : "give your own recommendation, then wait for the person's answer: do not act on it yet."
+    return text
+  }
+
+  private static func failedNote(_ failed: [String], what: String = "review") -> String {
     switch failed.count {
     case 0: ""
-    case 1: " \(failed[0])'s review failed, so it is not included."
-    default: " The reviews by \(list(failed)) failed, so they are not included."
+    case 1: " \(failed[0])'s \(what) failed, so it is not included."
+    default: " The \(what)s by \(list(failed)) failed, so they are not included."
     }
   }
 

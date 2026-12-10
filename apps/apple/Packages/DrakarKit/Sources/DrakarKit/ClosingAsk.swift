@@ -83,6 +83,14 @@ public struct ClosingAsk: Codable, Sendable, Hashable {
     return nil
   }
 
+  /// The closing paragraphs an ask is read from, as written: what to quote the question as,
+  /// its code and its reasons kept, where `text` is shortened for a row.
+  public static func askingParagraphs(of text: String) -> String {
+    text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: #/\n[ \t]*\n/#)
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }.suffix(2).joined(separator: "\n\n")
+  }
+
   /// Code, quotes and links taken out: a `?` in a regex, a URL or a quoted message is not
   /// the model asking.
   static func stripped(_ text: String) -> String {

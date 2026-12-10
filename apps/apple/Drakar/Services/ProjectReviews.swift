@@ -8,6 +8,12 @@ struct ReviewLink: Equatable {
   var reviewerID: ProjectSession.ID
   var agent: AgentKind
   var subject: ReviewSubject.Kind
+  /// The question or idea a round asking for ideas is about, which an agent joining it is
+  /// asked too and which goes back with the answers.
+  var idea: String? = nil
+  /// The closing message a question round answers: once the session has moved past it, the
+  /// answers stay on their cards rather than go back.
+  var askID: String? = nil
 }
 
 /// Where a review stands, read from its reviewer tab each time it is asked.
@@ -31,6 +37,10 @@ struct StoredReview: Codable, Equatable {
   /// It took Bypass from its origin (`AgentSession.reviewerBypass`). Optional so that a
   /// review stored before it still decodes.
   var bypass: Bool?
+  /// `ReviewLink.idea`.
+  var idea: String?
+  /// `ReviewLink.askID`.
+  var askID: String?
 }
 
 /// A plan's feedback field, filled by reviews: `serial` so that the same text twice fills
@@ -104,6 +114,8 @@ extension Project {
       case .work: String(localized: "Wait for the review of the work to finish.")
       case .plan: String(localized: "Wait for the review of the plan to finish.")
       case .answer: String(localized: "Wait for the review of the last answer to finish.")
+      case .question: String(localized: "Wait for the answers to the last question to finish.")
+      case .brainstorm: String(localized: "Wait for the brainstorm to finish.")
       }
     }
     if round != nil, let agent, item.reviews.contains(where: { $0.agent == agent }) {
@@ -114,6 +126,17 @@ extension Project {
       return String(localized: "Wait for the session host to reconnect.")
     }
     let subject = subject ?? round
+    // A brainstorm needs no conversation and waits on nothing: its question is the draft's,
+    // or the round's when joining one, and its answers go back when the session can take them.
+    if subject == .brainstorm {
+      if round != .brainstorm, item.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        return String(localized: "Type the question or idea to brainstorm in the composer first.")
+      }
+      if !EntitlementMonitor.allowsWorkNow {
+        return String(localized: "Start a trial or enter a licence key to ask for a review.")
+      }
+      return nil
+    }
     let plan = pendingPlan(of: item)
     let reviewsPlan = plan != nil && (subject == nil || subject == .plan)
     if session.status.isWaitingOnPerson, !reviewsPlan {
@@ -124,6 +147,14 @@ extension Project {
     // the answer is still being written. A guess takes the work, or refuses in `review`.
     if session.status.isRunning, !reviewsPlan, subject == .answer {
       return String(localized: "The answer is still being written. Review the work instead.")
+    }
+    if subject == .question {
+      if session.status.isRunning {
+        return String(localized: "Wait for the turn to end to ask about its question.")
+      }
+      if round != .question, item.lastQuestion == nil {
+        return String(localized: "The last turn didn't end on a question.")
+      }
     }
     if !session.isStarted { return String(localized: "Nothing to review yet.") }
     if !EntitlementMonitor.allowsWorkNow {
@@ -169,10 +200,10 @@ extension Project {
   /// Opens a reviewer of `item` at each of `agents`, right of it and not shown, read-only,
   /// and sends each the brief: the conversation, and what to look at. With no round running,
   /// they start one, the last round's reviews let go; while one runs, they join it on its
-  /// subject, an agent already in it left out. `subject` nil guesses: a plan waiting, else
-  /// the conversation's uncommitted changes, else the last answer. Empty when no review could
-  /// start, said in `item`'s conversation. `changedFiles` stands in for `Self.changedFiles`
-  /// in tests.
+  /// subject, an agent already in it left out. `subject` nil guesses (`ReviewSubject.guess`).
+  /// A brainstorm takes the composer's draft and attachments, which then leave it. Empty when
+  /// no review could start, said in `item`'s conversation. `changedFiles` stands in for
+  /// `Self.changedFiles` in tests.
   @discardableResult func review(
     _ item: ProjectSession, with agents: [AgentKind], subject kind: ReviewSubject.Kind? = nil,
     changedFiles: ((URL) async -> Set<String>?)? = nil
@@ -186,6 +217,9 @@ extension Project {
       return []
     }
     if let refusal = reviewRefusal(for: item, subject: kind) { return refuse(refusal) }
+    // As clicked: the draft may change while the history is read.
+    let draft = item.draft
+    let draftAttachments = item.attachments
     let joining = agents.filter { reviewRefusal(for: item, subject: kind, agent: $0) == nil }
     guard !joining.isEmpty else {
       return agents.first.flatMap { reviewRefusal(for: item, subject: kind, agent: $0) }
@@ -209,13 +243,33 @@ extension Project {
     guard !isStopped, sessions.contains(where: { $0.id == item.id }) else { return [] }
     let round = roundAtClick ?? roundSubject(of: item)
     let kind = kind ?? round
-    let subject: ReviewSubject
+    var subject: ReviewSubject
     let plan = kind == nil || kind == .plan ? pendingPlan(of: item) : nil
+    // Joining a round asking for ideas, the agent is asked what the round was.
+    let joins = round != nil && round == kind
+    let roundIdea = joins ? item.reviews.first?.idea : nil
+    var askID = joins ? item.reviews.first?.askID : nil
+    var takesDraft = false
     switch kind {
     case .plan:
       guard let plan else { return refuse(String(localized: "No plan is waiting.")) }
       subject = .plan(plan)
     case .answer: subject = .answer
+    case .question:
+      let last = item.lastQuestion
+      guard let question = roundIdea ?? last?.asked else {
+        return refuse(String(localized: "The last turn didn't end on a question."))
+      }
+      if roundIdea == nil { askID = last?.messageID }
+      subject = .question(question)
+    case .brainstorm:
+      let idea = roundIdea ?? draft.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !idea.isEmpty else {
+        return refuse(
+          String(localized: "Type the question or idea to brainstorm in the composer first."))
+      }
+      subject = .brainstorm(idea)
+      takesDraft = roundIdea == nil
     case .work, nil:
       var work: WorkScope?
       if plan == nil {
@@ -233,8 +287,16 @@ extension Project {
               "Nothing of this conversation's is uncommitted yet. Review the work once it has changed files."
           ))
       }
+      let last = item.lastQuestion
       subject =
-        kind == .work ? .work(work ?? .wholeTree) : .guess(pendingPlan: plan, work: work)
+        kind == .work
+        ? .work(work ?? .wholeTree)
+        : .guess(pendingPlan: plan, question: last?.ask, work: work)
+      // Quoted as the agent wrote it, not as a row shortens it.
+      if case .question = subject, let last {
+        subject = .question(last.asked)
+        askID = last.messageID
+      }
     }
     let title = item.knownTitle.flatMap(SessionTitle.clean)
     guard
@@ -256,13 +318,24 @@ extension Project {
       for reviewer in previous where closeAsk(for: reviewer) == nil { closeTab(reviewer) }
     }
     var opened: [ProjectSession] = []
+    var attachments = takesDraft ? draftAttachments : []
+    var prompt = brief.prompt
+    if let document = brief.document {
+      if let attached = try? Attachment.text(document, name: ReviewBrief.documentName) {
+        attachments.insert(attached, at: 0)
+      } else {
+        prompt += "\n\n" + document
+      }
+    }
     for agent in agents where !item.reviews.contains(where: { $0.agent == agent }) {
       let reviewerSession = AgentSession(folder: session.folder, agent: agent)
       // It asks no more than the session it reviews.
       reviewerSession.startsReadOnly(
         readsUnasked: PermissionMode(rawValue: session.shownMode) == .bypass)
+      let named = title ?? String(localized: "New session")
       reviewerSession.rename(
-        to: String(localized: "Review · \(title ?? String(localized: "New session"))"))
+        to: subject.asksForIdeas
+          ? String(localized: "Ideas · \(named)") : String(localized: "Review · \(named)"))
       let reviewer = make(reviewerSession)
       reviewer.reviewOf = item.id
       // Right of the session, after the reviewers it has already.
@@ -270,13 +343,26 @@ extension Project {
       let index =
         (after.max() ?? sessions.firstIndex { $0.id == item.id }).map { $0 + 1 } ?? sessions.count
       insertSession(reviewer, at: index)
-      item.reviews.append(ReviewLink(reviewerID: reviewer.id, agent: agent, subject: subject.kind))
-      if let document = try? Attachment.text(brief.document, name: ReviewBrief.documentName) {
-        reviewerSession.send(brief.prompt, attachments: [document])
-      } else {
-        reviewerSession.send(brief.prompt + "\n\n" + brief.document)
+      item.reviews.append(
+        ReviewLink(
+          reviewerID: reviewer.id, agent: agent, subject: subject.kind, idea: subject.idea,
+          askID: askID))
+      // A PDF goes only to an agent that reads one; the others are told it was left out.
+      let pdfs = agent.features.acceptsPDF ? [] : attachments.filter { $0.kind == .pdf }
+      var agentPrompt = prompt
+      if !pdfs.isEmpty {
+        let names = pdfs.map { "`\($0.preview.name ?? "document.pdf")`" }.joined(separator: ", ")
+        agentPrompt +=
+          "\n\nThe person also attached \(names), a PDF that could not be passed on to you here."
       }
+      reviewerSession.send(agentPrompt, attachments: attachments.filter { !pdfs.contains($0) })
       opened.append(reviewer)
+    }
+    // The draft went to the agents, as a prompt sent leaves the composer; text typed since
+    // stays.
+    if takesDraft, !opened.isEmpty {
+      if item.draft == draft { item.draft = "" }
+      item.attachments.removeAll { attachment in draftAttachments.contains(attachment) }
     }
     return opened
   }
@@ -374,6 +460,16 @@ extension Project {
       if case .ready(let result) = state { (link, result) } else { nil }
     }
     guard !ready.isEmpty else { return false }
+    if subject.asksForIdeas {
+      // Ideas are weighed between turns: a running one gets them once it ends (`turnEnded`),
+      // and a question the person answered meanwhile keeps them on their cards.
+      if item.session.status.isRunning { return false }
+      if subject == .question, let askID = item.reviews.first?.askID,
+        item.lastQuestion?.messageID != askID
+      {
+        return false
+      }
+    }
     let failed = states.filter { if case .failed = $0.1 { true } else { false } }
       .map(\.0.agent.name)
     let session = item.session
@@ -392,7 +488,7 @@ extension Project {
       let documents = reviewDocuments(ready, among: item.reviews.count)
       let prompt = ReviewResult.prompt(
         by: documents.map { (reviewer: $0.reviewer, document: $0.name) }, of: subject,
-        failed: failed)
+        idea: item.reviews.first?.idea, failed: failed)
       let attachments = documents.compactMap { try? Attachment.text($0.text, name: $0.name) }
       if attachments.count == documents.count {
         session.send(prompt, attachments: attachments)
@@ -430,6 +526,7 @@ extension Project {
       return (link, result)
     }
     guard let subject = ready.first?.0.subject else { return }
+    let idea = ready.first?.0.idea
     if subject == .plan, let plan = pendingPlanRequest(of: item) {
       let text = ReviewResult.planFeedback(ready.map { (reviewer: $0.0.agent.name, result: $0.1) })
       let earlier = item.planFeedback.flatMap { $0.planID == plan.id ? $0.text : nil }
@@ -439,7 +536,8 @@ extension Project {
     } else {
       let documents = reviewDocuments(ready, among: item.reviews.count)
       let prompt = ReviewResult.prompt(
-        by: documents.map { (reviewer: $0.reviewer, document: $0.name) }, of: subject)
+        by: documents.map { (reviewer: $0.reviewer, document: $0.name) }, of: subject,
+        idea: idea)
       let draft = item.draft.trimmingCharacters(in: .whitespacesAndNewlines)
       item.draft = draft.isEmpty ? prompt : item.draft + "\n\n" + prompt
       for document in documents {
@@ -538,10 +636,11 @@ extension Project {
       guard reviewer.session.readsOnly, let reviewerID = reviewer.session.savedTarget?.sessionID
       else { return nil }
       let origin = origin(of: reviewer)
+      let link = origin?.reviews.first { $0.reviewerID == reviewer.id }
       return StoredReview(
         reviewer: reviewerID, origin: origin?.session.savedTarget?.sessionID,
-        subject: origin?.reviews.first { $0.reviewerID == reviewer.id }?.subject.rawValue,
-        bypass: reviewer.session.reviewerBypass ? true : nil)
+        subject: link?.subject.rawValue, bypass: reviewer.session.reviewerBypass ? true : nil,
+        idea: link?.idea, askID: link?.askID)
     }
   }
 
@@ -562,7 +661,9 @@ extension Project {
       reviewer.reviewOf = origin.id
       if !origin.reviews.contains(where: { $0.reviewerID == reviewer.id }) {
         origin.reviews.append(
-          ReviewLink(reviewerID: reviewer.id, agent: reviewer.session.agent, subject: subject))
+          ReviewLink(
+            reviewerID: reviewer.id, agent: reviewer.session.agent, subject: subject,
+            idea: stored.idea, askID: stored.askID))
       }
       if !reviewer.session.hasLoadedHistory {
         Task { await reviewer.session.loadHistory() }
