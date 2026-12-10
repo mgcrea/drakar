@@ -10,6 +10,30 @@ struct TranscriptStatusTests {
     Transcript.history(lines: lines.map { Data($0.utf8) })
   }
 
+  /// The edit count moves with a file-change call and its answer, and with nothing a reply
+  /// streams, so that a count of the files edited kept by it is read again only then.
+  @Test func theEditCountMovesWithFileChangesOnly() {
+    var transcript = Transcript()
+    transcript.addPrompt("Edit it")
+    func call(_ id: String, _ kind: ToolKind) -> AgentEvent {
+      .itemStarted(
+        .init(
+          id: id, parent: nil,
+          kind: .tool(.init(id: id, name: "T", input: .object([:]), kind: kind))))
+    }
+    transcript.apply(call("read", .read(path: "a.swift")))
+    transcript.apply(.toolResult(callID: "read", .init(content: "", isError: false)))
+    #expect(transcript.status.editCount == 0)
+    transcript.apply(call("edit", .fileChange(path: "a.swift", edits: [])))
+    let added = transcript.status.editCount
+    #expect(added > 0)
+    transcript.apply(.itemStarted(.init(id: "r", parent: nil, kind: .text("Done"))))
+    transcript.apply(.itemDelta(id: "r", .text(" now.")))
+    #expect(transcript.status.editCount == added)
+    transcript.apply(.toolResult(callID: "edit", .init(content: "", isError: true)))
+    #expect(transcript.status.editCount > added)
+  }
+
   @Test func anEmptyTranscriptHasTheEmptyStatus() {
     #expect(Transcript().status == Transcript.Status())
   }

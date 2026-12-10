@@ -67,6 +67,14 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
   window's sidebar, Home, attention and keep-awake, and every token of a session rebuilt its
   composer. `Status` carries what rows, counts, the pane's panels, pills, footer and inspector
   read; add a field there rather than reading the transcript.
+- **A closure called in a body observes what it reads.** The composer's Review button asked
+  `workFiles()`, a closure reading the session's footprint, so it read `session.transcript`
+  and was drawn again on every token, walking every entry each time: the app function heaviest
+  on the main thread in the bench profile (3%, 2026-12-10). It now reads a count kept by
+  `status.editCount`. The same profile led to `Project.midTurnForkPrompt`, which the session
+  view asks for its Fork control and which looked for the first prompt in the transcript just
+  while a turn runs; it reads `status.firstPromptMessageID` now. Grep what a body calls, and
+  the closures it hands down, for `transcript` before trusting them.
 - **The transcript view draws `session.displayedTranscript`**, which takes growing text at
   most every 50 ms (20 a second, the person's choice); a new entry, a queued prompt or a change
   of `status` is drawn at once. Actions (rewind, fork) read `transcript`, the source of truth.
@@ -121,7 +129,9 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
   suspending, so a loop that restarts its slice clock after awaiting the next parsed batch
   never lets the main actor go once parsing outruns taking. The replay did exactly that when
   `JSONParser` made every batch ready ahead: one 180 ms hold for 50,000 lines, longer for
-  longer logs, while its own measure read 5 ms. Only a `Task.yield()` restarts the clock.
+  longer logs, while its own measure read 5 ms. Only a `Task.yield()` restarts the clock, or an
+  await that did suspend: the replay tells one by its wait (a finished task's value takes
+  microseconds), since counting a wait for parsing as a hold made it yield at once after one.
 - **`JSONValue.parse` is a direct parser, `JSONParser`.** `JSONDecoder` reached a
   `JSONValue` by trying each case and throwing away the `DecodingError` of each miss: about
   300 µs for a 2 KB assistant line against 18 µs. It matches `JSONDecoder` on all 78,649 lines

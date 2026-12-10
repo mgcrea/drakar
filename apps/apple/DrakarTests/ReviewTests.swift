@@ -157,6 +157,34 @@ struct ReviewTests {
     }
   }
 
+  /// Review Work's count of files is kept until an edit lands or a history is read, so that
+  /// the composer drawing it does not read the transcript on every token; a history read in
+  /// place of an empty transcript is counted again.
+  @Test func theWorkFileCountIsKeptUntilTheEditsChange() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      project.executableOverride = try standIn("claude", "cat > /dev/null")
+      let item = project.attach(
+        try transcript(
+          "k1", prompt: "Add logout", answer: "Done.", edits: ["Logout.swift", "Done.swift"]))
+      #expect(project.workFileCount(of: item) == 0)
+      await item.session.loadHistory()
+      #expect(project.workFileCount(of: item) == 2)
+      // Kept: told 7, as if counted before, it answers 7 without reading the transcript.
+      item.workFiles = item.workFiles.map { ($0.key, 7) }
+      #expect(project.workFileCount(of: item) == 7)
+
+      // Followed from another app, its file rewritten shorter with as many edits, of one file:
+      // read again from the start, it is counted again.
+      item.session.isReadOnly = true
+      _ = try transcript("k1", prompt: "Add logout", answer: "Ok.", edits: ["A.swift", "A.swift"])
+      item.session.catchUp()
+      #expect(project.workFileCount(of: item) == 1)
+    }
+  }
+
   @Test func refusesWhatThereIsNothingToReviewOrThatIsBusy() async throws {
     defer { cleanUp() }
     let project = Project(folder: folder)
