@@ -47,6 +47,14 @@ struct ReviewButton: View {
         Menu("Review Last Answer") {
           ReviewAgentItems(control: control, subject: .answer, reviewer: reviewer)
         }
+        Menu("Answer Last Question") {
+          ReviewAgentItems(control: control, subject: .question, reviewer: reviewer)
+        }
+      }
+      Section {
+        Menu("Brainstorm the Draft") {
+          ReviewAgentItems(control: control, subject: .brainstorm, reviewer: reviewer)
+        }
       }
       Section {
         Toggle("Send Review Back Automatically", isOn: $sendsBack)
@@ -70,7 +78,7 @@ struct ReviewButton: View {
       refusal
         ?? String(
           localized:
-            "Ask another agent to review: a waiting plan, else this conversation's uncommitted changes, else the last answer. ⌥-click to review with \(reviewer.name) now."
+            "Ask another agent to review: a waiting plan, else the question the last turn asked, else this conversation's uncommitted changes, else the last answer. Brainstorm the Draft asks other agents about what you typed. ⌥-click to review with \(reviewer.name) now."
         )
     )
     .task { await InstalledAgents.shared.refresh() }
@@ -195,9 +203,13 @@ struct ReviewCards: View {
         let done = reviews.filter { !$0.state.isUnsettled }.count
         let ready = reviews.filter { if case .ready = $0.state { true } else { false } }.count
         HStack(spacing: 8) {
-          Text("\(done) of \(reviews.count) reviews done")
-            .font(.callout)
-            .foregroundStyle(.secondary)
+          Text(
+            reviews.first?.link.subject.asksForIdeas == true
+              ? "\(done) of \(reviews.count) answers in"
+              : "\(done) of \(reviews.count) reviews done"
+          )
+          .font(.callout)
+          .foregroundStyle(.secondary)
           Spacer(minLength: 8)
           if ready > 1 {
             Button("Use All", action: useAll)
@@ -211,7 +223,8 @@ struct ReviewCards: View {
       }
       ForEach(reviews, id: \.link.reviewerID) { review in
         ReviewCard(
-          agent: review.link.agent, state: review.state, use: { use(review.link) },
+          agent: review.link.agent, ideas: review.link.subject.asksForIdeas, state: review.state,
+          use: { use(review.link) },
           open: { open(review.link) }, dismiss: { dismiss(review.link) })
       }
     }
@@ -221,6 +234,8 @@ struct ReviewCards: View {
 /// One review's card: what the reviewer is doing, or its verdict, and what to do with it.
 struct ReviewCard: View {
   let agent: AgentKind
+  /// It answers a question or a brainstorm rather than reviews.
+  var ideas = false
   let state: ReviewState
   let use: () -> Void
   let open: () -> Void
@@ -232,7 +247,10 @@ struct ReviewCard: View {
       switch state {
       case .running:
         ProgressView().controlSize(.small)
-        text(String(localized: "Reviewing with \(agent.name)…"))
+        text(
+          ideas
+            ? String(localized: "\(agent.name) is thinking it through…")
+            : String(localized: "Reviewing with \(agent.name)…"))
         Spacer(minLength: 8)
         Button("Open", action: open)
         Button("Cancel", action: dismiss)

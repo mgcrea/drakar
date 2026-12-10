@@ -2686,6 +2686,10 @@ final class Project {
     // A reviewer whose review went back by itself is closed, and one held for the rest of its
     // round says nothing of its own.
     if item.reviewOf != nil, reviewerTurnEnded(item) { return Attention.shared.refresh() }
+    // Ideas held for this turn's end go back now, starting the next.
+    if item.reviews.first?.subject.asksForIdeas == true, sendBackIfSettled(item) {
+      return Attention.shared.refresh()
+    }
     // A forked shortcut's handover was read: the shortcut's own turn starts.
     if followUpTurnEnded(item) { return Attention.shared.refresh() }
     if !item.session.status.backgroundWork.isEmpty {

@@ -294,11 +294,31 @@ final class ProjectSession: Identifiable {
     case .exited, .failed: return nil
     case .idle, .starting, .ready: break
     }
-    let found: (messageID: String, ask: ClosingAsk)?
+    guard let found = newestAsk, found.messageID != dismissedAsk else { return nil }
+    return (found.messageID, found.ask)
+  }
+
+  /// The question the newest turn ended asking, for other agents to answer
+  /// (`ReviewSubject.question`): whether or not the person dismissed it or has asks marked,
+  /// and after the process ended. Nil while a turn runs and for an offer. `asked` is the
+  /// paragraphs that ask it as the agent wrote them; the ask's own text where only the file's
+  /// summary is known.
+  var lastQuestion: (messageID: String, ask: ClosingAsk, asked: String)? {
+    guard !session.status.isRunning, let found = newestAsk, found.ask.kind == .question else {
+      return nil
+    }
+    let asked = found.text.map(ClosingAsk.askingParagraphs(of:)) ?? ""
+    return (found.messageID, found.ask, asked.isEmpty ? found.ask.text : asked)
+  }
+
+  /// The newest ask since the person last wrote, and the text it was read from when that is
+  /// in memory.
+  private var newestAsk: (messageID: String, ask: ClosingAsk, text: String?)? {
+    let found: (messageID: String, ask: ClosingAsk, text: String?)?
     // The file's summary stands in only while nothing is in memory: a session started here
     // has no history to read, and the summary of its file lags the live turn.
     if !session.status.hasEntries, let preview {
-      found = preview.closingMessageID.flatMap { id in preview.closingAsk.map { (id, $0) } }
+      found = preview.closingMessageID.flatMap { id in preview.closingAsk.map { (id, $0, nil) } }
     } else {
       // The newest ask since the person last wrote: a turn a background task started does
       // not answer what the turn before it asked.
@@ -306,10 +326,9 @@ final class ProjectSession: Identifiable {
       let closings = (status.closingText.map { [$0] } ?? []) + status.earlierClosingTexts
       found =
         closings.lazy.compactMap { closing in
-          self.detect(closing).map { (closing.messageID, $0) }
+          self.detect(closing).map { (closing.messageID, $0, closing.text) }
         }.first
     }
-    guard let found, found.messageID != dismissedAsk else { return nil }
     return found
   }
 
