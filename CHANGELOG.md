@@ -4,13 +4,15 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.16.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.17.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
-## [Unreleased]
+## [1.17.0] - 2026-12-10
+
+**Ask other agents what they would answer.** Send your session's last question, or your draft, to the other agents, and get their advice back. Switch a session's Claude account from its footer, or when it hits its limit.
 
 ### Added
 

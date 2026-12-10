@@ -213,7 +213,66 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_16_0, v1_15_0, v1_14_0, v1_13_2, v1_13_1]
+  static let releases: [Release] = [v1_17_0, v1_16_0, v1_15_0, v1_14_0, v1_13_2]
+
+  // swift-format-ignore
+  private static let v1_17_0: Release = Release(
+    version: "1.17.0",
+    date: "2026-12-10",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Ask other agents what they would answer.",
+            body: [
+              "When a session ends its turn asking you something, Review › Answer Last Question sends the question to another agent, or to all of them at once, with the conversation for context. Review › Brainstorm the Draft does the same with whatever you typed in the composer, attachments included, even in a session that hasn't started yet. Each agent reads the code and gives its recommendation and the alternatives it weighed, without editing anything. Their answers go back to your session, which says where they agree and where they differ, gives its own recommendation and waits for you.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "Reconnect an MCP server from the composer.",
+            body: [
+              "Type `/mcp reconnect ` and the menu lists the session's MCP servers with their status, failed ones first, narrowed as you type. Return reconnects the highlighted one, at once even while a turn runs, and the transcript says whether it came back. With two or more failed, the first row reconnects them all. Claude Code refuses `/mcp reconnect` outside a terminal, so Drakar does it, as Inspector › Connectors does; `/mcp` alone still goes to Claude Code, which answers with a count of its servers.",
+            ]),
+          Entry(
+            ordinal: 2,
+            headline: "Switch a session's account from its footer.",
+            body: [
+              "Click the account name under the composer, such as \"Personal (Max 20x)\", for a menu of your Claude accounts. Picking one moves a started session there, as its tab's Move to does; a tab not started yet starts under it, and so do the window's next sessions.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: "Go on under another account when one hits its limit.",
+            body: [
+              "With more than one Claude account, the usage-limit card offers Continue on <account> beside Continue When It Resets, or a menu of them when there are several. It moves the session there and sends what the composer holds, or \"continue\". An account at its own limit is greyed.",
+            ]),
+          Entry(
+            ordinal: 4,
+            headline: "Skills complete anywhere in a prompt.",
+            body: [
+              "Type `/` at the start of a word further into a prompt, or back at the start of one already written, and the menu lists the session's skills, narrowed as you type. Tab or Return writes the name in and keeps the rest of the prompt. Further in, Claude Code's model runs the skill with its Skill tool, and Codex is sent the skill as it is for one at the start; Claude Code's own commands, such as `/compact`, still only run from the start, so the menu leaves them out there. Claude Code and Codex sessions only.",
+            ]),
+          Entry(
+            ordinal: 5,
+            headline: "Pick a search result on Home with the keys.",
+            body: [
+              "While Home's search field has the keys, the first result is highlighted. ↓ or Tab moves the highlight down through the projects, recent folders and sessions, ↑ or ⇧Tab moves it back, and Return opens it. Return used to open the first project only, with nothing showing which.",
+            ]),
+        ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 6,
+            headline: "Long sessions come back faster.",
+            body: [
+              "Reading a session's lines is about 17 times quicker, so a long conversation reopened after a relaunch, a transcript loaded from disk, and the sidebar's scans of your sessions all take less time. A 50,000-line session the session host kept is replayed in 0.8 s instead of 1.8 s, without the app pausing while it does.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_16_0: Release = Release(
@@ -426,95 +485,11 @@ nonisolated enum Changelog {
         ]),
     ])
 
-  // swift-format-ignore
-  private static let v1_13_1: Release = Release(
-    version: "1.13.1",
-    date: "2026-12-04",
-    sections: [
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "A transcript you open again draws at once.",
-            body: [
-              "It lays out on the first pass and stays at its end while row heights settle, instead of a blank pane until you scroll. A scroll you are making is not pulled back to the bottom. A row you had left at is returned to only on the next update, then left alone if you have moved on.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "An image sent while a turn runs has a file.",
-            body: [
-              "For a Claude Code session on this Mac, the image is saved and named the way one that opens a turn is, so the agent can copy or attach the photo. The path stays out of the prompt. A session on the runner is unchanged, because that agent cannot read a file on this Mac.",
-            ]),
-        ]),
-    ])
-
   /// Work that is written down but not shipped.
   ///
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  // swift-format-ignore
-  private static let unreleasedRelease: Release = Release(
-    version: "Unreleased",
-    date: "",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Ask other agents what they would answer.",
-            body: [
-              "When a session ends its turn asking you something, Review › Answer Last Question sends the question to another agent, or to all of them at once, with the conversation for context. Review › Brainstorm the Draft does the same with whatever you typed in the composer, attachments included, even in a session that hasn't started yet. Each agent reads the code and gives its recommendation and the alternatives it weighed, without editing anything. Their answers go back to your session, which says where they agree and where they differ, gives its own recommendation and waits for you.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Reconnect an MCP server from the composer.",
-            body: [
-              "Type `/mcp reconnect ` and the menu lists the session's MCP servers with their status, failed ones first, narrowed as you type. Return reconnects the highlighted one, at once even while a turn runs, and the transcript says whether it came back. With two or more failed, the first row reconnects them all. Claude Code refuses `/mcp reconnect` outside a terminal, so Drakar does it, as Inspector › Connectors does; `/mcp` alone still goes to Claude Code, which answers with a count of its servers.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "Switch a session's account from its footer.",
-            body: [
-              "Click the account name under the composer, such as \"Personal (Max 20x)\", for a menu of your Claude accounts. Picking one moves a started session there, as its tab's Move to does; a tab not started yet starts under it, and so do the window's next sessions.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "Go on under another account when one hits its limit.",
-            body: [
-              "With more than one Claude account, the usage-limit card offers Continue on <account> beside Continue When It Resets, or a menu of them when there are several. It moves the session there and sends what the composer holds, or \"continue\". An account at its own limit is greyed.",
-            ]),
-          Entry(
-            ordinal: 4,
-            headline: "Skills complete anywhere in a prompt.",
-            body: [
-              "Type `/` at the start of a word further into a prompt, or back at the start of one already written, and the menu lists the session's skills, narrowed as you type. Tab or Return writes the name in and keeps the rest of the prompt. Further in, Claude Code's model runs the skill with its Skill tool, and Codex is sent the skill as it is for one at the start; Claude Code's own commands, such as `/compact`, still only run from the start, so the menu leaves them out there. Claude Code and Codex sessions only.",
-            ]),
-          Entry(
-            ordinal: 5,
-            headline: "Pick a search result on Home with the keys.",
-            body: [
-              "While Home's search field has the keys, the first result is highlighted. ↓ or Tab moves the highlight down through the projects, recent folders and sessions, ↑ or ⇧Tab moves it back, and Return opens it. Return used to open the first project only, with nothing showing which.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 6,
-            headline: "Long sessions come back faster.",
-            body: [
-              "Reading a session's lines is about 17 times quicker, so a long conversation reopened after a relaunch, a transcript loaded from disk, and the sidebar's scans of your sessions all take less time. A 50,000-line session the session host kept is replayed in 0.8 s instead of 1.8 s, without the app pausing while it does.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  static let unreleased: Release? = unreleasedRelease
+  static let unreleased: Release? = nil
   // </generated:changelog>
 }
