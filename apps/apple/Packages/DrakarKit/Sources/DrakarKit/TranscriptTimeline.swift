@@ -56,7 +56,11 @@ public struct TranscriptTimeline: Sendable, Equatable {
 
   public private(set) var turns: [Turn] = []
   /// The calendar `startsDay` is reckoned in.
-  public var calendar = Calendar.current
+  public var calendar: Calendar {
+    get { sameDay.calendar }
+    set { sameDay = SameDay(calendar: newValue) }
+  }
+  private var sameDay = SameDay()
   /// When the newest dated turn so far started, across parts.
   private var lastStart: Date?
   /// Every listed row, by the turn it belongs to, so that what is on screen names turns.
@@ -74,8 +78,9 @@ public struct TranscriptTimeline: Sendable, Equatable {
   ) {
     // Each part starts a turn of its own: an earlier part's last turn is not this one's.
     var isFirst = true
+    turnByRow.reserveCapacity(turnByRow.count + entries.count)
     for entry in entries {
-      let row = idPrefix + entry.id
+      let row = idPrefix.isEmpty ? entry.id : idPrefix + entry.id
       let isPrompt = if case .prompt = entry.kind { true } else { false }
       if isPrompt || isFirst {
         isFirst = false
@@ -92,7 +97,7 @@ public struct TranscriptTimeline: Sendable, Equatable {
       if let at = entry.at {
         if turns[index].startedAt == nil {
           turns[index].startedAt = at
-          turns[index].startsDay = lastStart.map { !calendar.isDate($0, inSameDayAs: at) } ?? true
+          turns[index].startsDay = lastStart.map { !sameDay.check(at, as: $0) } ?? true
           lastStart = at
         }
         turns[index].lastAt = at

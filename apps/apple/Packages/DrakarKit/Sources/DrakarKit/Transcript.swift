@@ -30,12 +30,19 @@ public struct Transcript: Sendable, Equatable {
     /// request, which its card draws rather than the bare text.
     public var apiError: APIErrorNote?
 
-    /// On a prompt, its first line with text: what a glance at it needs.
+    /// On a prompt, its first line with text: what a glance at it needs. Read no further than
+    /// that line: the rail and the bar ask on every update they draw, and a prompt can be a
+    /// pasted log.
     public var headline: String? {
       guard case .prompt(let text) = kind else { return nil }
-      return text.split(whereSeparator: \.isNewline).lazy
-        .map { $0.trimmingCharacters(in: .whitespaces) }
-        .first { !$0.isEmpty }
+      var rest = text[...]
+      while !rest.isEmpty {
+        let end = rest.firstIndex(where: \.isNewline) ?? rest.endIndex
+        let line = rest[..<end].trimmingCharacters(in: .whitespaces)
+        if !line.isEmpty { return line }
+        rest = end == rest.endIndex ? "" : rest[rest.index(after: end)...]
+      }
+      return nil
     }
   }
 
@@ -737,9 +744,10 @@ public struct Transcript: Sendable, Equatable {
     in entries: [Entry], after previous: inout Date?, calendar: Calendar = .current
   ) -> Set<String> {
     var starts: Set<String> = []
+    var sameDay = SameDay(calendar: calendar)
     for entry in entries {
       guard case .prompt = entry.kind, let at = entry.at else { continue }
-      if previous.map({ !calendar.isDate($0, inSameDayAs: at) }) ?? true {
+      if previous.map({ !sameDay.check(at, as: $0) }) ?? true {
         starts.insert(entry.id)
       }
       previous = at

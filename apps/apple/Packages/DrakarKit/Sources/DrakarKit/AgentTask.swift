@@ -104,6 +104,9 @@ extension Transcript {
   /// under, by its id. Only a listed call's card holds lines: a line whose call is not in the
   /// transcript, or is itself inside a card (a subagent's subagent), is listed.
   public func grouped() -> (top: [Entry], children: [String: [Entry]]) {
+    // Nothing run under a call, as in a session without subagents: the entries themselves,
+    // shared rather than copied one by one (450 µs at 5,000 entries, on every update drawn).
+    guard entries.contains(where: { $0.parentToolUseID != nil }) else { return (entries, [:]) }
     var top: [Entry] = []
     var children: [String: [Entry]] = [:]
     let calls = Set(

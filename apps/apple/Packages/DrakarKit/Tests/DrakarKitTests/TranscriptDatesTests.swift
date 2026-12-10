@@ -21,6 +21,33 @@ struct TranscriptDatesTests {
 
   private func line(_ json: String) throws -> JSONValue { try JSONValue.parse(Data(json.utf8)) }
 
+  /// Asked once per day met, it answers as `isDate(_:inSameDayAs:)` does: on the day, across
+  /// midnight both ways, and for a pair on another day than the one it last looked up.
+  @Test func sameDayAgreesWithTheCalendar() {
+    var sameDay = SameDay(calendar: Self.calendar)
+    let dates = [
+      "2026-11-28T09:00:00.000Z", "2026-11-28T23:59:59.000Z", "2026-11-29T00:00:00.000Z",
+      "2026-11-28T12:00:00.000Z", "2026-12-03T08:00:00.000Z", "2026-12-03T22:00:00.000Z",
+    ].map(date)
+    for earlier in dates {
+      for later in dates {
+        #expect(
+          sameDay.check(later, as: earlier)
+            == Self.calendar.isDate(earlier, inSameDayAs: later), "\(earlier) \(later)")
+      }
+    }
+  }
+
+  /// A prompt's headline is its first line with text, trimmed, however long the rest.
+  @Test func aHeadlineIsTheFirstLineWithText() {
+    var transcript = Transcript()
+    transcript.addPrompt(
+      "\n  \n\t  Fix the build  \nIt fails on CI\n" + String(repeating: "log\n", count: 1000))
+    transcript.addPrompt("One line")
+    transcript.addPrompt(" \n\n ")
+    #expect(transcript.entries.map(\.headline) == ["Fix the build", "One line", nil])
+  }
+
   @Test func aHistoryDatesItsEntriesByTheirLines() throws {
     var feed = ClaudeFeed()
     for json in [

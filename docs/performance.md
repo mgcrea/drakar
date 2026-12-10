@@ -49,6 +49,10 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
   …`); run it like the replay one. Far steadier than the streaming bench for this path: on
   2026-12-10 an interleaved A/B of `make bench` (4 runs each way, load 6–9) read 3.4–5.0 ms a
   token for both builds, bimodal, and could not see the 0.3 ms this one measured.
+- **What `TranscriptView.body` works out from the whole transcript** (rows grouped under their
+  calls, the rail's turns, the day dividers) on every update it draws:
+  `DRAKAR_BENCH=1 swift test -c release --filter TranscriptTimelineTests/bodyDerivationCost`
+  in DrakarKit, on 5,000 rows, prints `BENCH body: …`.
 - **The SwiftUI Instruments template's timings are wrong.** It records a backtrace on every
   observation `willSet`, so its own symbolication (`dyld findClosestDefinedSymbol`) shows up
   as the app's cost: one run blamed 17% of the main thread on `AgentSession.transcript.modify`
@@ -125,6 +129,14 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
   JSONParserTests`), Foundation's leniencies included: trailing commas, and the first of
   repeated keys wins. Its nesting limit is 128, since each level recurses on a
   cooperative-pool thread's small stack.
+
+- **Whole-transcript work in `TranscriptView.body` runs 20 times a second while a reply
+  streams**, so its cost per row is paid by long sessions on every token batch. At 5,000 rows
+  on 2026-12-10 it was 3.3 ms an update, 7% of a core: `Calendar.isDate(_:inSameDayAs:)` at
+  about a microsecond a prompt, twice (`SameDay` now asks once per day met), and `grouped()`
+  copying every entry (it now hands back `entries` itself when nothing ran under a call).
+  After: about 0.6–0.8 ms, nearly all of it the rail's row-to-turn index. `Entry.headline`
+  reads no further than the first line with text, since a prompt can be a pasted log.
 
 ## What was tried and did not help
 

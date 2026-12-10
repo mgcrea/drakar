@@ -240,4 +240,47 @@ struct TranscriptTimelineTests {
     timeline.append(transcript.grouped().top)
     #expect(timeline.readingTurn(onScreen: ["earlier:X:e1", timeline.turns[1].id]) == 0)
   }
+
+  /// Not a test: what `TranscriptView.body` works out from the whole transcript on every
+  /// update it draws (20 a second while a reply streams), on a long session: 500 turns of a
+  /// prompt, 8 tool calls and a reply, 5,000 rows. `DRAKAR_BENCH=1 swift test -c release
+  /// --filter TranscriptTimelineTests`.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil))
+  func bodyDerivationCost() {
+    var transcript = Transcript()
+    for turn in 0..<500 {
+      transcript.addPrompt("Turn \(turn): fix the next thing, then run the tests again")
+      for step in 0..<8 {
+        transcript.apply(call("t\(turn).\(step)", .shell(command: "make test")))
+      }
+      transcript.apply(text("r\(turn)", String(repeating: "word ", count: 120)))
+      transcript.apply(.turnEnded(TurnSummary(outcome: .completed)))
+    }
+    let rounds = 50
+    let clock = ContinuousClock()
+    var groups = transcript.grouped()
+    let grouped = clock.measure { for _ in 0..<rounds { groups = transcript.grouped() } }
+    let timeline = clock.measure {
+      for _ in 0..<rounds {
+        var timeline = TranscriptTimeline()
+        timeline.append(groups.top)
+        timeline.settle(transcript)
+      }
+    }
+    let days = clock.measure {
+      for _ in 0..<rounds {
+        var previous: Date?
+        _ = Transcript.dayStarts(in: groups.top, after: &previous)
+      }
+    }
+    func each(_ d: Duration) -> String {
+      String(
+        format: "%.0f µs",
+        (Double(d.components.seconds) * 1e6 + Double(d.components.attoseconds) / 1e12)
+          / Double(rounds))
+    }
+    print(
+      "BENCH body: \(transcript.entries.count) entries; per update grouped \(each(grouped)), timeline \(each(timeline)), day starts \(each(days))"
+    )
+  }
 }
