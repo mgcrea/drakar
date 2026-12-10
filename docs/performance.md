@@ -148,6 +148,15 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
   After: about 0.6–0.8 ms, nearly all of it the rail's row-to-turn index. `Entry.headline`
   reads no further than the first line with text, since a prompt can be a pasted log.
 
+- **A text view is measured at widths it is never drawn at.** On each update SwiftUI asked every
+  `MarkdownText` its size twice over, unconstrained, at zero and at the column width (840 in the
+  bench). Measured in the view's one container, each change of width laid the whole text out
+  again, about 4.5 ms a pass for a 5 KB reply: `LinkText.measureSize` was 32–41% of the main
+  thread while streaming (2026-12-10). The coordinator now measures none and zero in layouts of
+  their own on the same storage, each kept at its width, and keeps each size until the text
+  changes: 0.5%. A probe also found `ensureLayout(for:)` costs milliseconds on long text even
+  laid out already, so a cached size skips it.
+
 ## What was tried and did not help
 
 - **The composer's `safeAreaInset`.** In the bench profile, sizing the inset makes the

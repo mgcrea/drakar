@@ -175,6 +175,59 @@ struct MarkdownTextTests {
     }
   }
 
+  /// A size measured is kept for its width until the text changes, and the container is left
+  /// at the width last asked for, as measuring leaves it.
+  @Test func aMeasuredSizeIsKeptUntilTheTextChanges() throws {
+    let view = MarkdownNSTextView(usingTextLayoutManager: false)
+    let coordinator = MarkdownText.Coordinator()
+    LinkText.configureTextView(view, delegate: coordinator)
+    let storage = try #require(view.textStorage)
+    storage.setAttributedString(
+      MarkdownText.attributedString(for: MarkdownBlock.parse("A short line.")))
+    func size(_ width: CGFloat) -> CGSize? {
+      coordinator.size(
+        proposal: ProposedViewSize(width: width, height: nil), in: view, fillProposedWidth: false)
+    }
+    let short = try #require(size(300))
+    #expect(size(300) == short)
+    _ = size(80)
+    #expect(size(300) == short)
+    #expect(view.textContainer?.size.width == 300)
+
+    storage.setAttributedString(
+      MarkdownText.attributedString(
+        for: MarkdownBlock.parse(String(repeating: "A longer paragraph now. ", count: 20))))
+    coordinator.textChanged()
+    let long = try #require(size(300))
+    #expect(long.height > short.height)
+    #expect(
+      long
+        == LinkText.measureSize(
+          proposal: ProposedViewSize(width: 300, height: nil), in: view, fillProposedWidth: false))
+
+    // Its ideal size and its size at zero are measured beside the view's own layout, which
+    // stays at the width it was last given, and agree with measuring them in it.
+    let ideal = coordinator.size(
+      proposal: ProposedViewSize(width: nil, height: nil), in: view, fillProposedWidth: false)
+    let zero = coordinator.size(
+      proposal: ProposedViewSize(width: 0, height: nil), in: view, fillProposedWidth: false)
+    #expect(view.textContainer?.size.width == 300)
+    #expect(
+      ideal
+        == LinkText.measureSize(
+          proposal: ProposedViewSize(width: nil, height: nil), in: view, fillProposedWidth: false))
+    #expect(
+      zero
+        == LinkText.measureSize(
+          proposal: ProposedViewSize(width: 0, height: nil), in: view, fillProposedWidth: false))
+    // And they follow the text as it grows.
+    storage.append(NSAttributedString(string: "\nOne more line."))
+    coordinator.textChanged()
+    let grown = coordinator.size(
+      proposal: ProposedViewSize(width: nil, height: nil), in: view, fillProposedWidth: false)
+    #expect(grown.map(\.height) ?? 0 > ideal.map(\.height) ?? 0)
+  }
+
   @Test func completingAStreamedLinkKeepsItsSelectedText() throws {
     let view = MarkdownNSTextView(usingTextLayoutManager: false)
     let storage = try #require(view.textStorage)

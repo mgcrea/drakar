@@ -48,12 +48,13 @@ struct LinkText: NSViewRepresentable {
     )
     guard let storage = view.textStorage, !storage.isEqual(to: string) else { return }
     storage.setAttributedString(string)
+    context.coordinator.textChanged()
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextView, context: Context)
     -> CGSize?
   {
-    Self.measureSize(proposal: proposal, in: nsView, fillProposedWidth: true)
+    context.coordinator.size(proposal: proposal, in: nsView, fillProposedWidth: true)
   }
 
   static func configureTextView(_ view: NSTextView, delegate: NSTextViewDelegate) {
@@ -81,6 +82,16 @@ struct LinkText: NSViewRepresentable {
     let proposed = proposal.width.flatMap { $0.isFinite ? $0 : nil }
     container.size = NSSize(
       width: proposed ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+    return measure(
+      layout: layout, container: container, proposed: proposed,
+      fillProposedWidth: fillProposedWidth)
+  }
+
+  /// The size of the text laid out in `container`, already at the width proposed.
+  fileprivate static func measure(
+    layout: NSLayoutManager, container: NSTextContainer, proposed: CGFloat?,
+    fillProposedWidth: Bool
+  ) -> CGSize {
     layout.ensureLayout(for: container)
     let used = layout.usedRect(for: container)
     let width: CGFloat
@@ -146,6 +157,71 @@ struct LinkText: NSViewRepresentable {
 
   class Coordinator: NSObject, NSTextViewDelegate {
     var openURL: OpenURLAction?
+    /// The sizes measured since the text last changed, by the width proposed. SwiftUI asks on
+    /// every layout pass, for rows whose text has not changed too, and measuring lays the text
+    /// out and walks its lines: about 10 ms for 20 KB even when it is laid out already
+    /// (`ensureLayout(for:)` alone, 5 ms; 2026-12-10, macOS 27.2).
+    private var measured: [MeasureKey: CGSize] = [:]
+
+    private struct MeasureKey: Hashable {
+      let width: CGFloat?
+      let fillsWidth: Bool
+    }
+
+    /// The text view's text was written: what was measured no longer holds.
+    func textChanged() { measured = [:] }
+
+    /// Layouts of the view's own text at the widths SwiftUI asks about on every pass but
+    /// never draws at, none (its ideal size) and zero, each kept at its width. Measured in the
+    /// view's own container, every pass moved it from one width to the next and back, and each
+    /// move laid the whole text out again: three times a pass for a streaming reply, 4.5 ms an
+    /// update at 5 KB. Kept apart, each lays out only what was appended (2026-12-10).
+    private var sideLayouts: [CGFloat: NSLayoutManager] = [:]
+
+    /// `LinkText.measureSize`, or what it said for this width since the text last changed. A
+    /// width the view is drawn at is measured in its own container, as `measureSize` does;
+    /// none or zero in a layout of their own (`sideLayouts`).
+    func size(proposal: ProposedViewSize, in view: NSTextView, fillProposedWidth: Bool)
+      -> CGSize?
+    {
+      let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+      let key = MeasureKey(width: width, fillsWidth: fillProposedWidth)
+      if let size = measured[key] {
+        // A width it is drawn at is still given to its container, as measuring would: what is
+        // drawn is laid out at the width last proposed.
+        if let width, width > 0, let container = view.textContainer,
+          container.size.width != width
+        {
+          container.size = NSSize(width: width, height: .greatestFiniteMagnitude)
+        }
+        return size
+      }
+      let size: CGSize?
+      if width == nil || width == 0, let storage = view.textStorage {
+        let side = sideLayout(width: width ?? .greatestFiniteMagnitude, of: storage)
+        size = side.textContainers.first.map {
+          LinkText.measure(
+            layout: side, container: $0, proposed: width, fillProposedWidth: fillProposedWidth)
+        }
+      } else {
+        size = LinkText.measureSize(
+          proposal: proposal, in: view, fillProposedWidth: fillProposedWidth)
+      }
+      if let size { measured[key] = size }
+      return size
+    }
+
+    private func sideLayout(width: CGFloat, of storage: NSTextStorage) -> NSLayoutManager {
+      if let layout = sideLayouts[width] { return layout }
+      let layout = NSLayoutManager()
+      let container = NSTextContainer(
+        size: NSSize(width: width, height: .greatestFiniteMagnitude))
+      container.lineFragmentPadding = 0
+      layout.addTextContainer(container)
+      storage.addLayoutManager(layout)
+      sideLayouts[width] = layout
+      return layout
+    }
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
       guard let openURL else { return false }

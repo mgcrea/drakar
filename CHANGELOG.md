@@ -30,6 +30,7 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 - A streaming reply's Markdown restyles only the blocks that changed: 85 µs an update instead of about 1 ms on a 5 KB reply, measured by `MarkdownTextTests/streamingUpdateCost` (`BENCH markdown`).
 - What the transcript works out from every row on each update it draws costs 0.6–0.8 ms instead of 3.3 ms on a 5,000-row session (`TranscriptTimelineTests/bodyDerivationCost`, `BENCH body`).
 - The composer's Review button no longer draws again on every token of a streaming reply: it counted the conversation's edited files from the whole transcript each time, and now keeps the count until an edit lands. The session view no longer looks for the first prompt in the transcript on every token to decide how Fork works mid-turn.
+- A Markdown reply is no longer laid out from scratch several times on each update while it streams: SwiftUI's questions about its size at no width and at zero are answered from layouts of their own (`LinkText.measureSize` went from about a third of the main thread to 0.5% in the streaming bench).
 
 ## [1.16.0] - 2026-12-07
 

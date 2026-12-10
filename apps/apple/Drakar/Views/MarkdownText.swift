@@ -41,6 +41,7 @@ struct MarkdownText: NSViewRepresentable {
       if let storage = view.textStorage {
         Self.updateStorage(storage, in: view, with: string, unchanged: unchanged)
       }
+      context.coordinator.textChanged()
       // A rewrite of the storage drops the temporary attributes past where it starts.
       context.coordinator.findWasWiped()
     }
@@ -53,7 +54,7 @@ struct MarkdownText: NSViewRepresentable {
     -> CGSize?
   {
     let containsRule = blocks.contains { if case .rule = $0 { true } else { false } }
-    return LinkText.measureSize(
+    return context.coordinator.size(
       proposal: proposal, in: nsView, fillProposedWidth: containsRule)
   }
 
