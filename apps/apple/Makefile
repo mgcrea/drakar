@@ -185,6 +185,8 @@ profile: ## Time-profile the running Drakar's main thread (SECONDS_PROFILED=30)
 
 # The streaming benchmark, optimised as the app ships but testable, in a build folder of its
 # own so it never rewrites the Release app that may be running. It prints BENCH lines.
+# It compiles the whole test target in Release, which nothing else does: a test of code kept
+# under `#if DEBUG` needs the same guard, or this stops building (DrivenHomeTests did).
 bench: sparkle ## Main-thread cost of a session streaming on screen (prints BENCH figures)
 	TEST_RUNNER_DRAKAR_BENCH=1 xcodebuild test $(XCODE_PLUGIN_FLAGS) -project $(PROJECT) -scheme $(SCHEME) \
 		-configuration Release ENABLE_TESTABILITY=YES -destination '$(DESTINATION)' \

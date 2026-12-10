@@ -44,6 +44,11 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
   replay's own. Run it in Release with the bench's `-derivedDataPath .build/bench` and
   `-only-testing:'DrakarTests/ReattachTests/aLongLogReplaysQuickly()'`. On 2026-12-09:
   1.77–2.31 s with `JSONDecoder`, 0.80 s with `JSONParser`, ticker 23 ms both ways.
+- **Drawing a streaming reply's Markdown**: `MarkdownTextTests/streamingUpdateCost` takes the
+  bench's reply 3 tokens at a time and prints each step's cost per update (`BENCH markdown:
+  …`); run it like the replay one. Far steadier than the streaming bench for this path: on
+  2026-12-10 an interleaved A/B of `make bench` (4 runs each way, load 6–9) read 3.4–5.0 ms a
+  token for both builds, bimodal, and could not see the 0.3 ms this one measured.
 - **The SwiftUI Instruments template's timings are wrong.** It records a backtrace on every
   observation `willSet`, so its own symbolication (`dyld findClosestDefinedSymbol`) shows up
   as the app's cost: one run blamed 17% of the main thread on `AgentSession.transcript.modify`
@@ -130,6 +135,14 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
   over it with `safeAreaPadding` (still `InsetViewLayout`); the same with
   `contentMargins(.bottom, …, for: .scrollContent)`. The lazy stack measures on each layout
   pass whatever wraps it: the lever was fewer passes, which `displayedTranscript` gives.
+- **Batching `transcriptChanged()` in a replay.** Measured before building it, on 2026-12-10
+  (e1924c4, Release, `aLongLogReplaysQuickly`): skipping it entirely while replaying took the
+  main actor's time in `take()` from 178 to 111 ms for 50,000 lines, about 1.3 µs an event,
+  and the replay from 0.83–0.88 to 0.77–0.80 s. A batch can save no more than that, and would
+  let anything reading `session.status` mid-batch read it stale (`receive()` reads
+  `status.isRunning` between events), so it was left alone. Live it is 1.3 µs a token against
+  milliseconds of drawing. The replay's wall time is mostly off the main actor (0.18 of
+  0.8 s): parsing, or `hosted.replay()` fetching the records, not yet told apart.
 
 ## Where it stands
 
@@ -142,7 +155,10 @@ What is left of each update, from the bench profile, largest first:
 - SwiftUI laying the transcript out again, the lazy stack's estimates across every entry
   included: long sessions cost more per update.
 - `MarkdownView` parsing the whole streaming message again (`MarkdownBlock.parse` in its
-  body).
+  body): 103 µs an update at 5 KB, about 35 µs a token, left as it is. Styling every block
+  again was the larger cost, 705–784 µs, and the storage diff's compare 219 µs: `MarkdownText`
+  now keeps the blocks it rendered and restyles only those that changed (39–46 µs), and tells
+  the diff where the unchanged text ends (44 µs).
 - `TextSelection.Configuration.textLayoutManager` in layout, about 4%.
 - `WorkingIndicator`: a `TimelineView` every 0.12 s, and its verb retyped every 40 ms.
 - `LastPromptBar` reading `Entry.headline`, about 1%.

@@ -27,6 +27,7 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 ### Internal
 
 - `make bench` builds again: the driven-home tests were compiled in Release, where what they test is not. `aLongLogReplaysQuickly` prints a `BENCH replay` line.
+- A streaming reply's Markdown restyles only the blocks that changed: 85 µs an update instead of about 1 ms on a 5 KB reply, measured by `MarkdownTextTests/streamingUpdateCost` (`BENCH markdown`).
 
 ## [1.16.0] - 2026-12-07
 

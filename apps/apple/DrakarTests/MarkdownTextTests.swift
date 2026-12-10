@@ -149,6 +149,32 @@ struct MarkdownTextTests {
     #expect((view.string as NSString).substring(with: view.selectedRange()) == "paragraph.\nSecond")
   }
 
+  /// Blocks taken from the last render, and the prefix they say is unchanged, leave the view
+  /// holding what rendering every block again does: as a reply grows, when a block before the
+  /// end changes, when the last block stops being last (its spacing changes), and when the
+  /// text shrinks.
+  @Test func reusedBlocksRenderAsAFreshRenderDoes() throws {
+    let view = MarkdownNSTextView(usingTextLayoutManager: false)
+    let storage = try #require(view.textStorage)
+    let fresh = MarkdownNSTextView(usingTextLayoutManager: false)
+    let freshStorage = try #require(fresh.textStorage)
+    var rendered: [MarkdownText.RenderedBlock] = []
+    for text in [
+      "# Title\n\nFirst **bold**", "# Title\n\nFirst **bold** paragraph.",
+      "# Title\n\nFirst **bold** paragraph.\n\n- one\n- two",
+      "# Title\n\nFirst *edited* paragraph.\n\n- one\n- two\n\n> quoted",
+      "# Title\n\nFirst *edited* paragraph.\n\n---\n\nAfter the rule.", "# Title",
+    ] {
+      let blocks = MarkdownBlock.parse(text)
+      let (string, unchanged) = MarkdownText.attributedString(
+        for: blocks, stripFileLinks: false, folder: nil, reusing: &rendered)
+      MarkdownText.updateStorage(storage, in: view, with: string, unchanged: unchanged)
+      MarkdownText.updateStorage(
+        freshStorage, in: fresh, with: MarkdownText.attributedString(for: blocks))
+      #expect(storage.isEqual(to: freshStorage), "\(text)")
+    }
+  }
+
   @Test func completingAStreamedLinkKeepsItsSelectedText() throws {
     let view = MarkdownNSTextView(usingTextLayoutManager: false)
     let storage = try #require(view.textStorage)
@@ -244,6 +270,55 @@ struct MarkdownTextTests {
     let hosted = try #require(
       descendants(of: shortController.view, as: MarkdownNSTextView.self).first)
     #expect(hosted.bounds.width < 120)
+  }
+
+  /// Not a test: what each step of drawing a streaming reply costs per update, on the
+  /// reply `SessionStreamingBench` streams, taken 3 tokens at a time (60 a second, drawn
+  /// every 50 ms). Run in Release, `TEST_RUNNER_DRAKAR_BENCH=1`.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil))
+  func streamingUpdateCost() {
+    var text = ""
+    var texts: [String] = []
+    for i in 0..<1_000 {
+      text += i % 40 == 0 ? "\n\n**Point** " : i % 40 == 20 ? "\n- `item` " : "word "
+      if i % 3 == 2 { texts.append(text) }
+    }
+    let view = MarkdownNSTextView(usingTextLayoutManager: false)
+    var parse = Duration.zero
+    var group = Duration.zero
+    var attributed = Duration.zero
+    var reusing = Duration.zero
+    var rendered: [MarkdownText.RenderedBlock] = []
+    var storage = Duration.zero
+    let clock = ContinuousClock()
+    for text in texts {
+      var blocks: [MarkdownBlock] = []
+      parse += clock.measure { blocks = MarkdownBlock.parse(text) }
+      var sections: [MarkdownSection] = []
+      group += clock.measure { sections = MarkdownSection.group(blocks) }
+      guard case .prose(let prose) = sections.last else { continue }
+      var string = NSAttributedString()
+      attributed += clock.measure { string = MarkdownText.attributedString(for: prose) }
+      var unchanged = 0
+      reusing += clock.measure {
+        (string, unchanged) = MarkdownText.attributedString(
+          for: prose, stripFileLinks: false, folder: nil, reusing: &rendered)
+      }
+      storage += clock.measure {
+        if let store = view.textStorage {
+          MarkdownText.updateStorage(store, in: view, with: string, unchanged: unchanged)
+        }
+      }
+    }
+    func perUpdate(_ d: Duration) -> String {
+      String(
+        format: "%.0f µs",
+        Double(d.components.attoseconds) / 1e12 / Double(texts.count)
+          + Double(d.components.seconds) * 1e6 / Double(texts.count))
+    }
+    print(
+      "BENCH markdown: \(texts.count) updates to \(text.utf8.count) bytes; per update parse \(perUpdate(parse)), group \(perUpdate(group)), attributed \(perUpdate(attributed)), reusing blocks \(perUpdate(reusing)), storage \(perUpdate(storage))"
+    )
   }
 
   private func descendants<T: NSView>(of root: NSView, as type: T.Type) -> [T] {
