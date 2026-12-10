@@ -90,9 +90,10 @@ extension JSONValue: Codable {
 }
 
 extension JSONValue {
-  /// Parses one line of the protocol.
+  /// Parses one line of the protocol, by `JSONParser`'s direct descent rather than
+  /// `JSONDecoder`, which reaches each value through a throw per case it is not.
   public static func parse(_ data: Data) throws -> JSONValue {
-    try JSONDecoder().decode(JSONValue.self, from: data)
+    try JSONParser.parse(data)
   }
 
   /// One line of the protocol: compact, keys sorted so an encoding is reproducible, and

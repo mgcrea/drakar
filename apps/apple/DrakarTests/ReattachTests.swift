@@ -663,6 +663,9 @@ struct ReattachTests {
     ticker.stop()
     await ticking.value
     defer { session.stop() }
+    print(
+      "BENCH replay: 50000 lines in \(took); longest main-actor hold \(session.longestReplayHold), longest tick gap \(ticker.longest)"
+    )
     #expect(session.transcript.entries.count == 50_000)
     #expect(took < .seconds(5), "took \(took)")
     #expect(

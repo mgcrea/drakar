@@ -38,6 +38,12 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
   in work, and an idle one waits in `mach_msg2_trap`.
 - **The live app under real agents is not a benchmark.** Its load is whatever the agents are
   doing: the same build measured 47% busy with several streaming and 1.5% with one.
+- **Replaying a long log**: `ReattachTests/aLongLogReplaysQuickly` takes a 50,000-line host
+  log back and prints `BENCH replay: …`, its time, the longest hold the replay measured and
+  the longest gap a 10 ms ticker saw on the main actor. Trust the ticker's figure over the
+  replay's own. Run it in Release with the bench's `-derivedDataPath .build/bench` and
+  `-only-testing:'DrakarTests/ReattachTests/aLongLogReplaysQuickly()'`. On 2026-12-09:
+  1.77–2.31 s with `JSONDecoder`, 0.80 s with `JSONParser`, ticker 23 ms both ways.
 - **The SwiftUI Instruments template's timings are wrong.** It records a backtrace on every
   observation `willSet`, so its own symbolication (`dyld findClosestDefinedSymbol`) shows up
   as the app's cost: one run blamed 17% of the main thread on `AgentSession.transcript.modify`
@@ -102,6 +108,19 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
   live sample it was about 6%. Cupertino, window managers and assistive apps all count as
   clients. Drakar cannot turn it off without breaking them; fewer updates is the lever.
 
+- **An `await` is not a yield.** Awaiting a task that has already finished returns without
+  suspending, so a loop that restarts its slice clock after awaiting the next parsed batch
+  never lets the main actor go once parsing outruns taking. The replay did exactly that when
+  `JSONParser` made every batch ready ahead: one 180 ms hold for 50,000 lines, longer for
+  longer logs, while its own measure read 5 ms. Only a `Task.yield()` restarts the clock.
+- **`JSONValue.parse` is a direct parser, `JSONParser`.** `JSONDecoder` reached a
+  `JSONValue` by trying each case and throwing away the `DecodingError` of each miss: about
+  300 µs for a 2 KB assistant line against 18 µs. It matches `JSONDecoder` on all 78,649 lines
+  of a real `~/.claude/projects` folder (`DRAKAR_JSON_CORPUS=<folder> swift test --filter
+  JSONParserTests`), Foundation's leniencies included: trailing commas, and the first of
+  repeated keys wins. Its nesting limit is 128, since each level recurses on a
+  cooperative-pool thread's small stack.
+
 ## What was tried and did not help
 
 - **The composer's `safeAreaInset`.** In the bench profile, sizing the inset makes the
@@ -116,6 +135,8 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
 
 `make bench` per token: 9.46 ms on e59b6cb; 7.5–8.7 ms after 9d9c95b (only `LiveTranscript`
 reads the transcript in the session pane); 5.2–5.5 ms after 06ebcc8 (20 updates a second).
+On 2026-12-09 (690e6a5, the Mac loaded: idle control 1.5–3.3 s, so a rough figure) it read
+3.84 ms streaming, deck shown 5.65, hidden 2.30, never shown 2.61.
 What is left of each update, from the bench profile, largest first:
 
 - SwiftUI laying the transcript out again, the lazy stack's estimates across every entry

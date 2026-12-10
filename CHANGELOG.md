@@ -18,6 +18,14 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 - **Switch a session's account from its footer.** Click the account name under the composer, such as "Personal (Max 20x)", for a menu of your Claude accounts. Picking one moves a started session there, as its tab's Move to does; a tab not started yet starts under it, and so do the window's next sessions.
 - **Go on under another account when one hits its limit.** With more than one Claude account, the usage-limit card offers Continue on <account> beside Continue When It Resets, or a menu of them when there are several. It moves the session there and sends what the composer holds, or "continue". An account at its own limit is greyed.
 
+### Changed
+
+- **Long sessions come back faster.** Reading a session's lines is about 17 times quicker, so a long conversation reopened after a relaunch, a transcript loaded from disk, and the sidebar's scans of your sessions all take less time. A 50,000-line session the session host kept is replayed in 0.8 s instead of 1.8 s, without the app pausing while it does.
+
+### Internal
+
+- `make bench` builds again: the driven-home tests were compiled in Release, where what they test is not. `aLongLogReplaysQuickly` prints a `BENCH replay` line.
+
 ## [1.16.0] - 2026-12-07
 
 **Your iPhone is told when a session needs you.** A permission, a question, a plan, or the end of a turn you sent from the phone notifies it. Allow, Deny and Reply work from the notification. Review work while a turn runs, or drop files to start a session.

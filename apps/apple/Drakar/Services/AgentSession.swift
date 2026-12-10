@@ -2703,11 +2703,14 @@ final class AgentSession {
         parsing.append(Self.lines(of: records, from: handed, count: batch))
         handed += batch
       }
-      let held = ContinuousClock.now - slice
-      longestReplayHold = max(longestReplayHold, held)
-      guard !parsing.isEmpty else { return }
+      guard !parsing.isEmpty else {
+        longestReplayHold = max(longestReplayHold, ContinuousClock.now - slice)
+        return
+      }
+      // Not a point where the main actor is let go: a batch already parsed is taken without
+      // suspending, so `slice` runs on across it. Restarted after this await, it let a log
+      // parsed faster than taken replay whole in one hold, unmeasured.
       let lines = await parsing.removeFirst().value
-      slice = .now
       let end = start + lines.count
       for (record, line) in zip(records[start..<end], lines) {
         take(record, line, to: transport)
