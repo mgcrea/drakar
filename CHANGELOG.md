@@ -4,18 +4,24 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.18.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.19.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
-## [Unreleased]
+## [1.19.0] - 2026-12-11
+
+**Markdown files open rendered.** A `.md` file in the editor reads like a reply in the transcript, with a switch to its source, and an agent can open a file for you with the lines it means selected.
 
 ### Added
 
 - **Agents can show you a file.** A new MCP tool, `drakar_open_file`, opens a file in the editor of the window whose folder holds it, with the lines or the passage the agent names selected: the code a finding is about, or the plan it just wrote. The window comes to the front without taking the keyboard from the app you are in. It needs Allow writes, and changes nothing on disk.
 - **Markdown files open rendered.** A `.md` file in the editor shows as the transcript shows a reply: headings, tables, code, its YAML front matter as a block, and its images, a thumbnail for a file beside it and a link for one on the web, which Drakar does not fetch. The switch at the right of the editor's tabs, or ⇧⌘V, shows the source; each tab keeps its own choice. Its links open files in the editor and jump to its headings, ⌘F searches it, and it follows the file as an agent changes it. Opening it at a line, or a change on disk that clashes with your edits, shows the source.
+
+### Fixed
+
+- **An agent starting a Codex, Antigravity or Grok Build session gets the model it names.** `drakar_start_session` now matches the model against the agent's own list: part of one model's name picks that model, and a name that matches none, or several, is refused with the list before anything starts. Codex used to take an unknown name as is and fail the first turn with a misleading ChatGPT-account error. Claude Code models are passed on as given.
 
 ## [1.18.0] - 2026-12-11
 

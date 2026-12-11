@@ -213,7 +213,42 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_18_0, v1_17_0, v1_16_0, v1_15_0, v1_14_0]
+  static let releases: [Release] = [v1_19_0, v1_18_0, v1_17_0, v1_16_0, v1_15_0]
+
+  // swift-format-ignore
+  private static let v1_19_0: Release = Release(
+    version: "1.19.0",
+    date: "2026-12-11",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Agents can show you a file.",
+            body: [
+              "A new MCP tool, `drakar_open_file`, opens a file in the editor of the window whose folder holds it, with the lines or the passage the agent names selected: the code a finding is about, or the plan it just wrote. The window comes to the front without taking the keyboard from the app you are in. It needs Allow writes, and changes nothing on disk.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "Markdown files open rendered.",
+            body: [
+              "A `.md` file in the editor shows as the transcript shows a reply: headings, tables, code, its YAML front matter as a block, and its images, a thumbnail for a file beside it and a link for one on the web, which Drakar does not fetch. The switch at the right of the editor's tabs, or ⇧⌘V, shows the source; each tab keeps its own choice. Its links open files in the editor and jump to its headings, ⌘F searches it, and it follows the file as an agent changes it. Opening it at a line, or a change on disk that clashes with your edits, shows the source.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 2,
+            headline: "An agent starting a Codex, Antigravity or Grok Build session gets the model it names.",
+            body: [
+              "`drakar_start_session` now matches the model against the agent's own list: part of one model's name picks that model, and a name that matches none, or several, is refused with the list before anything starts. Codex used to take an unknown name as is and fail the first turn with a misleading ChatGPT-account error. Claude Code models are passed on as given.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_18_0: Release = Release(
@@ -445,82 +480,11 @@ nonisolated enum Changelog {
         ]),
     ])
 
-  // swift-format-ignore
-  private static let v1_14_0: Release = Release(
-    version: "1.14.0",
-    date: "2026-12-05",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "A started tab says who started it.",
-            body: [
-              "A reviewer, and a session started through `drakar_start_session`, show a mark on their tab, “Review of …” or “Started by …” in its tooltip, and Show Parent Session in its menu. The link survives closing and reopening the tab, and moving either session to another provider.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 1,
-            headline: "A session an agent starts opens beside it.",
-            body: [
-              "It opens as a tab in the starting session's window, running in the folder the agent asked for, instead of in a window of its own behind the others. When Drakar cannot tell which session asked, the folder's own window takes it as before.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "Home's project rows no longer show a context gauge.",
-            body: [
-              "It redrew every row each time any agent wrote a line.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 3,
-            headline: "Drakar no longer holds a core at 100% with many sessions running.",
-            body: [
-              "Next Session Needing You, in the toolbar and on ⌘J, re-read every project's sessions on each line any agent wrote, in every window. It now checks once per burst of changes. Home counts its sessions once per change, not on every redraw, the Dock badge waits for the end of a burst of writes, and the banner of a session running elsewhere watches only its own transcript.",
-            ]),
-        ]),
-    ])
-
   /// Work that is written down but not shipped.
   ///
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  // swift-format-ignore
-  private static let unreleasedRelease: Release = Release(
-    version: "Unreleased",
-    date: "",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Agents can show you a file.",
-            body: [
-              "A new MCP tool, `drakar_open_file`, opens a file in the editor of the window whose folder holds it, with the lines or the passage the agent names selected: the code a finding is about, or the plan it just wrote. The window comes to the front without taking the keyboard from the app you are in. It needs Allow writes, and changes nothing on disk.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Markdown files open rendered.",
-            body: [
-              "A `.md` file in the editor shows as the transcript shows a reply: headings, tables, code, its YAML front matter as a block, and its images, a thumbnail for a file beside it and a link for one on the web, which Drakar does not fetch. The switch at the right of the editor's tabs, or ⇧⌘V, shows the source; each tab keeps its own choice. Its links open files in the editor and jump to its headings, ⌘F searches it, and it follows the file as an agent changes it. Opening it at a line, or a change on disk that clashes with your edits, shows the source.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  static let unreleased: Release? = unreleasedRelease
+  static let unreleased: Release? = nil
   // </generated:changelog>
 }
