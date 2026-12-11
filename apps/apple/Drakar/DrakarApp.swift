@@ -56,6 +56,7 @@ struct DrakarApp: App {
         InspectorCommand()
         TerminalCommand()
         EditorSideCommand()
+        MarkdownSourceCommand()
         TimelineCommand()
       }
       // ⌘P, as in VS Code and Zed: Drakar prints nothing.
@@ -226,6 +227,21 @@ private struct EditorSideCommand: View {
       editorLeads.toggle()
     }
     .keyboardShortcut("e", modifiers: [.command, .option])
+  }
+}
+
+/// View › Show Markdown Source (⇧⌘V, VS Code's preview key): the active Markdown file between
+/// its rendering and its text.
+private struct MarkdownSourceCommand: View {
+  @FocusedValue(\.workspace) private var workspace
+
+  var body: some View {
+    let document = workspace?.active
+    Button(document?.showsRendered == true ? "Show Markdown Source" : "Show Rendered Markdown") {
+      workspace?.toggleSource()
+    }
+    .keyboardShortcut("v", modifiers: [.command, .shift])
+    .disabled(document?.isMarkdown != true || document?.conflict != nil)
   }
 }
 
@@ -674,7 +690,7 @@ private struct CloseCommands: View {
 
   private var target: CloseTarget {
     CloseTarget.resolve(
-      focusedPane: workspace?.focusedPane, hasActiveDocument: workspace?.activeTab != nil,
+      focusedPane: workspace?.paneWithKeys, hasActiveDocument: workspace?.activeTab != nil,
       hasSelectedTab: project?.selected != nil)
   }
 

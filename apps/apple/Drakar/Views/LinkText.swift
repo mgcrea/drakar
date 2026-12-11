@@ -11,7 +11,7 @@ struct LinkText: NSViewRepresentable {
   var textAlignment: MarkdownBlock.TableAlignment = .leading
 
   static func holdsLink(_ text: AttributedString) -> Bool {
-    text.runs.contains { $0.link != nil }
+    text.runs.contains { $0.link != nil || $0.imageURL != nil }
   }
 
   /// `text` with its file links made plain text, for a runner session: its paths are the
@@ -21,8 +21,11 @@ struct LinkText: NSViewRepresentable {
   {
     var text = text
     for run in text.runs {
-      guard let url = run.link, FileLink(url, relativeTo: folder) != nil else { continue }
-      text[run.range].link = nil
+      if let url = run.link, FileLink(url, relativeTo: folder) != nil { text[run.range].link = nil }
+      // An image inside the text, which `styled` links: a runner's file too.
+      if let url = run.imageURL, FileLink(url, relativeTo: folder) != nil {
+        text[run.range].imageURL = nil
+      }
     }
     return text
   }
@@ -148,7 +151,8 @@ struct LinkText: NSViewRepresentable {
       if intent.contains(.strikethrough) {
         attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
       }
-      if let link = run.link { attributes[.link] = link }
+      // An image inside a line of text shows its alt text, linked to the image.
+      if let link = run.link ?? run.imageURL { attributes[.link] = link }
       result.append(
         NSAttributedString(string: String(text[run.range].characters), attributes: attributes))
     }

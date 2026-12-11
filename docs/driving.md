@@ -95,6 +95,12 @@ the person's covers it.
   (`permission.deny`, `permission.allow`), and while that sheet is up, typed keys go to it
   (`responder: SheetPresentationWindow`) and Quit Drakar does nothing. Press
   `permission.deny` first (2026-12-09).
+- **⌘F, ⌘P and the editor's focus are out of reach** (2026-12-11). ⌘F is caught by an
+  `NSEvent` local monitor (`FindRouting`), which a channel key never passes through, and ⌘P is
+  a SwiftUI command, disabled in a copy that is never active. After a press on a Files row the
+  keys stay with the sidebar's hosting view: a file's text view never takes them, so a key
+  typed next goes nowhere useful. Check those with unit tests and by hand. Links in a rendered
+  Markdown file are `AXLink`s, and pressing one follows it.
 - **Quit through the menu**: `press_menu ["Drakar", "Quit Drakar"]` by pid. It quits at once
   (an isolated launch asks nothing). Then check `ps -p <pid>` is gone and the person's Drakar is
   still running.

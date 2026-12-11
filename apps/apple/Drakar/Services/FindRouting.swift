@@ -31,7 +31,8 @@ enum FindRouting {
     }
   }
 
-  enum Pane: Equatable { case editor, transcript }
+  /// `rendered` is a Markdown file the editor shows rendered, searched as a transcript is.
+  enum Pane: Equatable { case editor, transcript, rendered }
 
   private nonisolated(unsafe) static var monitor: Any?
 
@@ -118,6 +119,12 @@ enum FindRouting {
     if let field = workspace.editorFind.state.focusedField, workspace.editorFind.state.isPresented {
       return (.editor, field)
     }
+    if let field = workspace.renderedFind.state.focusedField,
+      workspace.renderedFind.state.isPresented,
+      workspace.activeRendered != nil
+    {
+      return (.rendered, field)
+    }
     if let find = workspace.shownTranscriptFind(), find.state.isPresented,
       let field = find.state.focusedField
     {
@@ -131,15 +138,40 @@ enum FindRouting {
     if let box = focusedBox(in: workspace, window: window) { return box.pane }
     let hasEditor = workspace.editorFind.hasTextView
     let hasTranscript = workspace.shownTranscriptFind() != nil
+    let hasRendered = workspace.activeRendered != nil
     let responder = window.firstResponder
     if responder is CodeNSTextView { return hasEditor ? .editor : nil }
     // A terminal keeps its keys.
     if responder is TerminalView { return nil }
+    if hasRendered {
+      if let text = responder as? NSTextView {
+        // A selection in the rendering, not one in the transcript beside it.
+        if !text.isFieldEditor, isInRendered(text, workspace: workspace) { return .rendered }
+      } else if workspace.focusedPane == .editor {
+        // The rendering itself, a SwiftUI view whose keys its hosting view holds.
+        return .rendered
+      }
+    }
+    let fallback: Pane? =
+      hasTranscript ? .transcript : hasEditor ? .editor : hasRendered ? .rendered : nil
     if responder == nil || responder === window {
       if workspace.focusedPane == .editor, hasEditor { return .editor }
-      return hasTranscript ? .transcript : hasEditor ? .editor : nil
+      return fallback
     }
-    return hasTranscript ? .transcript : hasEditor ? .editor : nil
+    return fallback
+  }
+
+  /// Whether `view` (a text of the rendering, selected) lies in the rendered Markdown file
+  /// rather than in the transcript, whose texts are of the same kind.
+  static func isInRendered(_ view: NSView, workspace: Workspace) -> Bool {
+    guard let rendered = workspace.renderedView, let window = view.window,
+      rendered.window === window
+    else { return false }
+    let visible = view.visibleRect
+    guard !visible.isEmpty else { return false }
+    let area = rendered.convert(rendered.bounds, to: nil)
+    let shown = view.convert(visible, to: nil)
+    return area.contains(CGPoint(x: shown.midX, y: shown.midY))
   }
 
   /// Does `action` in the pane it is for; false when there is none, so the key goes on.
@@ -157,7 +189,8 @@ enum FindRouting {
       return true
     default: break
     }
-    switch pane(in: workspace, window: window) {
+    let pane = pane(in: workspace, window: window)
+    switch pane {
     case .editor:
       let find = workspace.editorFind
       switch action {
@@ -172,8 +205,10 @@ enum FindRouting {
       case .toggleMatchCase, .toggleWholeWord, .toggleRegex: break
       }
       return true
-    case .transcript:
-      guard let find = workspace.shownTranscriptFind() else { return false }
+    case .transcript, .rendered:
+      guard
+        let find = pane == .rendered ? workspace.renderedFind : workspace.shownTranscriptFind()
+      else { return false }
       let selected = selectedText(in: window)
       switch action {
       case .show: find.show(seed: selected)

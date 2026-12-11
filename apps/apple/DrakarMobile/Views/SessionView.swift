@@ -281,6 +281,9 @@ struct MarkdownText: View {
       Divider()
     case .directive(let name, let attributes):
       Text(MarkdownSection.directiveTitle(name: name, attributes: attributes)).font(.headline)
+    case .image(let alt, _):
+      Label(alt.isEmpty ? String(localized: "Image") : alt, systemImage: "photo")
+        .foregroundStyle(.secondary)
     @unknown default:
       EmptyView()
     }

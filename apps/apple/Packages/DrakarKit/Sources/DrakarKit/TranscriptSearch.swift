@@ -81,11 +81,17 @@ public enum TranscriptSearch {
 
   /// A reply's sections as `MarkdownView` draws them, `md.<index>`: prose and code, which
   /// draw marks; tables and directives keep their index but are not searched.
+  /// A Markdown file the editor renders, searched as one reply under `rowID`: its sections
+  /// are the fields `MarkdownView` draws its marks in.
+  public static func document(_ markdown: String, rowID: String) -> Source {
+    Source(entries: [Transcript.Entry(id: rowID, kind: .text(markdown))])
+  }
+
   static func markdownFields(_ markdown: String) -> [Field] {
     MarkdownSection.group(MarkdownBlock.parse(markdown)).enumerated().compactMap {
       switch $0.element {
       case .prose, .code: Field("md.\($0.offset)", $0.element.displayedText)
-      case .table, .directive: nil
+      case .table, .directive, .image: nil
       }
     }
   }

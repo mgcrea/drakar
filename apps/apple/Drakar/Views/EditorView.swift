@@ -22,6 +22,10 @@ struct EditorView: View {
       } else if let tab = workspace.activeTab?.changes {
         ChangesTabView(tab: tab, workspace: workspace)
           .id(tab.id)
+      } else if let document = workspace.active, document.showsRendered {
+        DiskBanner(document: document)
+        RenderedMarkdownView(document: document, workspace: workspace)
+          .id(document.id)
       } else if let document = workspace.active {
         DiskBanner(document: document)
         CodeTextView(
@@ -83,6 +87,19 @@ private struct TabStrip: View {
   @AppStorage(PreferenceKey.editorLeads) private var editorLeads = false
 
   var body: some View {
+    HStack(spacing: 0) {
+      tabs
+      if let document = workspace.active, document.isMarkdown {
+        Divider()
+        MarkdownModePicker(document: document, workspace: workspace)
+          .padding(.horizontal, 6)
+      }
+    }
+    .frame(height: 30)
+    .background(.background.secondary)
+  }
+
+  private var tabs: some View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 0) {
         ForEach(workspace.tabs) { tab in
@@ -113,13 +130,43 @@ private struct TabStrip: View {
         }
       }
     }
-    .frame(height: 30)
-    .background(.background.secondary)
     .contextMenu {
       Button(editorLeads ? "Move Editor to the Right" : "Move Editor to the Left") {
         editorLeads.toggle()
       }
     }
+  }
+}
+
+/// Rendered or Source, for the active Markdown file (⇧⌘V). Held on the source while the file
+/// is in conflict with the disk.
+private struct MarkdownModePicker: View {
+  let document: EditorDocument
+  let workspace: Workspace
+
+  var body: some View {
+    Picker(
+      "Markdown",
+      selection: Binding(
+        get: { document.showsSource },
+        set: { if $0 != document.showsSource { workspace.toggleSource() } })
+    ) {
+      Image(systemName: "doc.richtext")
+        .accessibilityLabel("Rendered")
+        .tag(false)
+      Image(systemName: "chevron.left.forwardslash.chevron.right")
+        .accessibilityLabel("Source")
+        .tag(true)
+    }
+    .pickerStyle(.segmented)
+    .labelsHidden()
+    .controlSize(.small)
+    .fixedSize()
+    .disabled(document.conflict != nil)
+    .help(
+      document.conflict != nil
+        ? Text("The file changed on disk: choose a version first")
+        : Text("Rendered or source (⇧⌘V)"))
   }
 }
 

@@ -1,4 +1,5 @@
 import DrakarRender
+import Foundation
 import Testing
 
 @Suite("Splitting Markdown into blocks")
@@ -123,5 +124,60 @@ struct MarkdownTests {
     for text in ["::browser-complete", "::a{b} c", #"::a{title="x}"#, "::std::move(x)"] {
       #expect(MarkdownBlock.parse(text) == [.paragraph(text)])
     }
+  }
+}
+
+@Suite("Images and front matter")
+struct MarkdownImageTests {
+  @Test func readsAnImageAloneOnItsLine() {
+    #expect(
+      MarkdownBlock.parse("Intro\n\n![The window](docs/shot.png)\n\nAfter") == [
+        .paragraph("Intro"), .image(alt: "The window", source: "docs/shot.png"),
+        .paragraph("After"),
+      ])
+    #expect(
+      MarkdownBlock.parse("![a](x.png \"A title\")") == [.image(alt: "a", source: "x.png")])
+    #expect(
+      MarkdownBlock.parse("![](<my shot.png>)") == [.image(alt: "", source: "my shot.png")])
+    #expect(
+      MarkdownBlock.parse("![logo](https://example.com/logo.svg)") == [
+        .image(alt: "logo", source: "https://example.com/logo.svg")
+      ])
+  }
+
+  @Test func leavesInlineImagesInTheirParagraph() {
+    #expect(MarkdownBlock.parse("See ![a](x.png) here") == [.paragraph("See ![a](x.png) here")])
+    #expect(MarkdownBlock.parse("![a](x.png)![b](y.png)") == [.paragraph("![a](x.png)![b](y.png)")])
+    #expect(MarkdownBlock.parse("![a](x.png) and ![b](y.png)").count == 1)
+    #expect(
+      MarkdownBlock.parse("![a](x.png) (caption)") == [.paragraph("![a](x.png) (caption)")])
+    #expect(MarkdownBlock.parse("![a](x.png (a title))") == [.image(alt: "a", source: "x.png")])
+  }
+
+  @Test func groupsAnImageAsItsOwnSection() {
+    let sections = MarkdownSection.group(MarkdownBlock.parse("Text\n\n![a](x.png)\n\nMore"))
+    #expect(sections.count == 3)
+    #expect(sections[1] == .image(alt: "a", source: "x.png"))
+  }
+
+  @Test func fencesFrontMatter() {
+    let text = "---\ntitle: Drakar\ntags: [a, b]\n---\n# Heading"
+    #expect(
+      MarkdownDocument.renderable(text) == "```yaml\ntitle: Drakar\ntags: [a, b]\n```\n# Heading")
+    #expect(
+      MarkdownBlock.parse(MarkdownDocument.renderable(text)) == [
+        .code(language: "yaml", text: "title: Drakar\ntags: [a, b]"),
+        .heading(level: 1, text: "Heading"),
+      ])
+    // A rule further down, or a first rule never closed, is no front matter.
+    #expect(MarkdownDocument.renderable("# A\n---\nb") == "# A\n---\nb")
+    #expect(MarkdownDocument.renderable("---\nno close") == "---\nno close")
+  }
+
+  @Test func knowsMarkdownFiles() {
+    #expect(MarkdownDocument.isMarkdown(URL(filePath: "/a/README.md")))
+    #expect(MarkdownDocument.isMarkdown(URL(filePath: "/a/notes.MARKDOWN")))
+    #expect(MarkdownDocument.isMarkdown(URL(filePath: "/a/page.mdx")))
+    #expect(!MarkdownDocument.isMarkdown(URL(filePath: "/a/main.swift")))
   }
 }

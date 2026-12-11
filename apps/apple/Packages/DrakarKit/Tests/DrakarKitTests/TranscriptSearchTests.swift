@@ -5,6 +5,20 @@ import Testing
 
 @Suite("Find in the transcript")
 struct TranscriptSearchTests {
+  @Test func searchesARenderedFileAsOneRow() {
+    let source = TranscriptSearch.document(
+      "# Drakar\n\nRuns agents.\n\n```\nagents here\n```\n\n![agents](a.png)", rowID: "rendered")
+    guard case .success(let matches) = TranscriptSearch.search(TextFind("agents"), in: [source])
+    else {
+      Issue.record("no search")
+      return
+    }
+    // The prose and the code block; an image's alt text draws no marks, so it is not counted.
+    #expect(matches.map(\.target.key) == ["md.0", "md.1"])
+    #expect(matches.allSatisfy { $0.rowID == "rendered" })
+    #expect(matches[0].position < matches[1].position)
+  }
+
   private func entry(
     _ id: String, _ kind: Transcript.Kind, parent: String? = nil
   ) -> Transcript.Entry {

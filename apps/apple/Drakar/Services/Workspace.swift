@@ -47,6 +47,11 @@ final class Workspace {
   var isQuickOpenShown = false
   /// ⌘F in the editor.
   let editorFind = EditorFind()
+  /// ⌘F in a rendered Markdown file: the transcript's find, over the one rendering.
+  let renderedFind = TranscriptFind()
+  /// Where a rendered Markdown file lies in its window, for ⌘F to tell a click in it from one
+  /// in the transcript; set by the rendering while it shows.
+  @ObservationIgnored weak var renderedView: NSView?
   /// ⌘F in the shown session's transcript; set by the project.
   @ObservationIgnored var shownTranscriptFind: () -> TranscriptFind? = { nil }
   /// The pane that last took the keys, kept with the window. A pane taking them is the
@@ -224,11 +229,40 @@ final class Workspace {
     choose(tab)
   }
 
-  /// A subagent's, a commit's or a diff's tab chosen: it has no text view to take the keys, so ⌘W
-  /// closes it as it would a file's.
+  /// A subagent's, a commit's or a diff's tab chosen, or a rendered Markdown file's: it has no
+  /// text view to take the keys, so ⌘W closes it as it would a file's.
   func choose(_ tab: WorkspaceTab) {
     activate(tab)
-    if tab.document == nil { focusedPane = .editor }
+    if tab.document?.showsSource != true { focusedPane = .editor }
+  }
+
+  /// The pane with the keys, for ⌘W: the editor's too while a text of a rendered Markdown file
+  /// is selected, which takes the keys from SwiftUI's focus without telling it.
+  var paneWithKeys: FocusedPane? {
+    if activeRendered != nil, let text = window?.firstResponder as? NSTextView, !text.isFieldEditor,
+      FindRouting.isInRendered(text, workspace: self)
+    {
+      return .editor
+    }
+    return focusedPane
+  }
+
+  /// The active tab's Markdown file, while it shows rendered.
+  var activeRendered: EditorDocument? {
+    active.flatMap { $0.showsRendered ? $0 : nil }
+  }
+
+  /// ⇧⌘V: the active Markdown file between its rendering and its source. Rendered, it has no
+  /// text view to take the keys, so the editor is kept as the pane that has them, for ⌘W.
+  func toggleSource() {
+    guard let document = active, document.isMarkdown else { return }
+    document.toggleSource()
+    if document.showsRendered {
+      holdsEditorFocus = false
+      focusedPane = .editor
+    } else {
+      renderedFind.close()
+    }
   }
 
   /// After the active tab, as editors open a new one.
@@ -636,6 +670,14 @@ final class EditorDocument: Identifiable {
   private(set) var isDeleted = false
   /// The selection in UTF-16 offsets, kept while the tab is in the background.
   @ObservationIgnored private(set) var selectedRange = NSRange(location: 0, length: 0)
+  /// A Markdown file, which the editor shows rendered until asked for its source.
+  let isMarkdown: Bool
+  /// Whether a Markdown file shows its text rather than its rendering. Every other file
+  /// always does.
+  var showsSource: Bool
+  /// Counts the times the text was replaced from outside the text view (the disk's version
+  /// taken), for a rendering, which does not watch the storage, to draw it again.
+  private(set) var revision = 0
 
   static let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
   static var attributes: [NSAttributedString.Key: Any] {
@@ -646,16 +688,32 @@ final class EditorDocument: Identifiable {
     self.url = url
     saved = text
     storage = NSTextStorage(string: text, attributes: Self.attributes)
+    isMarkdown = MarkdownDocument.isMarkdown(url)
+    showsSource = !isMarkdown
+  }
+
+  /// Rendered Markdown on screen rather than text.
+  var showsRendered: Bool { !showsSource }
+
+  /// Rendered ⇄ source, for the tab bar's toggle and ⇧⌘V. A file in conflict with the disk
+  /// stays on its source, where the banner's choice can be seen against the text.
+  func toggleSource() {
+    guard isMarkdown, conflict == nil else { return }
+    showsSource.toggle()
   }
 
   var path: String { url.path(percentEncoded: false) }
   var name: String { url.lastPathComponent }
   var lineCount: Int { storage.string.reduce(into: 1) { if $1 == "\n" { $0 += 1 } } }
 
+  /// What the agent is told is selected: nothing of a rendered file, whose text selection the
+  /// person cannot see.
   var selection: EditorSelection {
-    EditorSelection(
-      filePath: path, contents: storage.string,
-      range: selectedRange.location..<NSMaxRange(selectedRange))
+    let range =
+      showsRendered
+      ? selectedRange.location..<selectedRange.location
+      : selectedRange.location..<NSMaxRange(selectedRange)
+    return EditorSelection(filePath: path, contents: storage.string, range: range)
   }
 
   /// The text view on screen for this document, if its tab is the active one.
@@ -669,8 +727,15 @@ final class EditorDocument: Identifiable {
     selectedRange = range
   }
 
-  /// Selects `range` and scrolls to it, now if the tab is showing, else when it shows.
+  /// Selects `range` and scrolls to it, now if the tab is showing, else when it shows. A
+  /// rendered Markdown file turns to its source: a line or a passage was asked for.
   func select(_ range: NSRange) {
+    if !showsSource { showsSource = true }
+    restore(range)
+  }
+
+  /// Selects `range` without turning a rendering to its source, as a reload keeps the caret.
+  private func restore(_ range: NSRange) {
     let range = NSIntersectionRange(range, NSRange(location: 0, length: storage.length))
     selectedRange = range
     if let textView {
@@ -697,6 +762,7 @@ final class EditorDocument: Identifiable {
     case .conflict(let text):
       conflict = text
       isDeleted = false
+      showsSource = true
     case .deleted: isDeleted = true
     }
   }
@@ -720,7 +786,8 @@ final class EditorDocument: Identifiable {
         with: NSAttributedString(string: text, attributes: Self.attributes))
       // The history no longer matches the text: undoing into it would corrupt it.
       undoManager.removeAllActions()
-      select(selection)
+      restore(selection)
+      revision += 1
     }
     saved = text
     isDirty = false

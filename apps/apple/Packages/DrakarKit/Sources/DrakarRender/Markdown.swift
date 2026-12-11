@@ -22,6 +22,9 @@ public enum MarkdownBlock: Sendable, Equatable {
   /// for its own UI (`::browser-complete{title="…"}` ends a computer-use task), which other
   /// clients would otherwise print as written.
   case directive(name: String, attributes: [String: String])
+  /// An image alone on its line, `![alt](source "title")`: `source` as written, a path
+  /// relative to the file or a URL. An image inside a line of text stays inline, its alt text.
+  case image(alt: String, source: String)
 
   public enum TableAlignment: Sendable, Equatable {
     case leading, center, trailing
@@ -66,6 +69,9 @@ private struct Parser {
     } else if let directive = Self.directive(trimmed) {
       flush()
       blocks.append(directive)
+    } else if let image = Self.image(trimmed) {
+      flush()
+      blocks.append(image)
     } else if let heading = Self.heading(trimmed) {
       flush()
       blocks.append(heading)
@@ -233,6 +239,38 @@ private struct Parser {
       }
     }
     return .directive(name: String(name), attributes: attributes)
+  }
+
+  /// `![alt](source)` or `![alt](source "title")`, nothing else on the line. A source in
+  /// angle brackets may hold spaces, as CommonMark allows.
+  static func image(_ line: Substring) -> MarkdownBlock? {
+    let line = line.trimmingCharacters(in: .whitespaces)
+    guard line.hasPrefix("!["), line.hasSuffix(")"),
+      let middle = line.range(of: "](")
+    else { return nil }
+    let alt = String(line[line.index(line.startIndex, offsetBy: 2)..<middle.lowerBound])
+    guard !alt.contains("]") else { return nil }
+    var target = line[middle.upperBound..<line.index(before: line.endIndex)]
+      .trimmingCharacters(in: .whitespaces)
+    if target.hasPrefix("<") {
+      guard let close = target.firstIndex(of: ">") else { return nil }
+      target = String(target[target.index(after: target.startIndex)..<close])
+    } else {
+      if let space = target.firstIndex(where: \.isWhitespace) {
+        // A title after the source: `"title"`, `'title'` or `(title)`, closed.
+        let title = target[space...].trimmingCharacters(in: .whitespaces)
+        guard let first = title.first, let last = title.last, title.count >= 2,
+          (first == "\"" && last == "\"") || (first == "'" && last == "'")
+            || (first == "(" && last == ")")
+        else { return nil }
+        target = String(target[..<space])
+      }
+      // Two images on the line (`![a](x)![b](y)`), or one with text after it
+      // (`![a](x.png) (caption)`), are not one image alone.
+      guard !target.contains("(") && !target.contains(")") else { return nil }
+    }
+    guard !target.isEmpty else { return nil }
+    return .image(alt: alt, source: target)
   }
 
   static func isRule(_ line: Substring) -> Bool {

@@ -7,6 +7,7 @@ public enum MarkdownSection: Sendable, Equatable {
   case code(String)
   case table(header: [String], alignments: [MarkdownBlock.TableAlignment], rows: [[String]])
   case directive(name: String, attributes: [String: String])
+  case image(alt: String, source: String)
 
   /// Merges consecutive prose blocks (headings, paragraphs, lists, quotes, rules) into one
   /// selectable surface while keeping code blocks and tables separate.
@@ -31,6 +32,9 @@ public enum MarkdownSection: Sendable, Equatable {
       case .directive(let name, let attributes):
         flushProse()
         sections.append(.directive(name: name, attributes: attributes))
+      case .image(let alt, let source):
+        flushProse()
+        sections.append(.image(alt: alt, source: source))
       case .heading, .paragraph, .listItem, .quote, .rule:
         prose.append(block)
       }
@@ -51,6 +55,7 @@ public enum MarkdownSection: Sendable, Equatable {
         .joined(separator: "\n")
     case .directive(let name, let attributes):
       Self.directiveTitle(name: name, attributes: attributes)
+    case .image(let alt, _): alt
     }
   }
 
@@ -60,7 +65,7 @@ public enum MarkdownSection: Sendable, Equatable {
       case .heading(_, let text), .paragraph(let text), .quote(let text): inline(text)
       case .listItem(let marker, _, let text): (marker ?? "•") + " " + inline(text)
       case .rule: " "
-      case .code, .table, .directive: ""
+      case .code, .table, .directive, .image: ""
       }
     }
     .joined(separator: "\n")
