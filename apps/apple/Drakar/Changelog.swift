@@ -213,7 +213,31 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_17_0, v1_16_0, v1_15_0, v1_14_0, v1_13_2]
+  static let releases: [Release] = [v1_18_0, v1_17_0, v1_16_0, v1_15_0, v1_14_0]
+
+  // swift-format-ignore
+  private static let v1_18_0: Release = Release(
+    version: "1.18.0",
+    date: "2026-12-11",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Tabs in the terminal pane.",
+            body: [
+              "The + in the terminal pane's header, or ⌘T while a shell has the keys, opens another shell in the project's folder, in a tab of its own, named after the shell (\"zsh 2\"). ⌘W in a shell, or the tab's ×, closes it; closing the last one hides the pane. Outside the terminal, ⌘T and ⌘W still start a session and close a tab.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "Copy Path and Show in Finder on a project's tab.",
+            body: [
+              "Right-click a project window's tab for its folder's path, or to show the folder in Finder, above the tab's own items. A runner project's path can be copied only.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_17_0: Release = Release(
@@ -463,24 +487,6 @@ nonisolated enum Changelog {
             headline: "Drakar no longer holds a core at 100% with many sessions running.",
             body: [
               "Next Session Needing You, in the toolbar and on ⌘J, re-read every project's sessions on each line any agent wrote, in every window. It now checks once per burst of changes. Home counts its sessions once per change, not on every redraw, the Dock badge waits for the end of a burst of writes, and the banner of a session running elsewhere watches only its own transcript.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  private static let v1_13_2: Release = Release(
-    version: "1.13.2",
-    date: "2026-12-04",
-    sections: [
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "A text file sent while a turn runs reaches the agent.",
-            body: [
-              "Claude Code keeps only the text of a prompt that joins a running turn, so a file attached to it was dropped and the agent got your one line without it, such as a review sent back without its `review.md`. Drakar now puts the file's text inline in the prompt, as it already does for Codex and Antigravity, and the history still shows it as the prompt's attachment.",
             ]),
         ]),
     ])

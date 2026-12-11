@@ -4,11 +4,20 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.17.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.18.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
+
+## [1.18.0] - 2026-12-11
+
+**Several shells in the terminal pane.** Open more than one terminal in a project's folder, each in its own tab, and copy a project's path from its tab.
+
+### Added
+
+- **Tabs in the terminal pane.** The + in the terminal pane's header, or ⌘T while a shell has the keys, opens another shell in the project's folder, in a tab of its own, named after the shell ("zsh 2"). ⌘W in a shell, or the tab's ×, closes it; closing the last one hides the pane. Outside the terminal, ⌘T and ⌘W still start a session and close a tab.
+- **Copy Path and Show in Finder on a project's tab.** Right-click a project window's tab for its folder's path, or to show the folder in Finder, above the tab's own items. A runner project's path can be copied only.
 
 ## [1.17.0] - 2026-12-10
 
