@@ -489,6 +489,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     Changelog.markSeenIfUnset()
     // ⌘F and its keys, to whichever pane of the key window has the keys.
     FindRouting.install()
+    // Copy Path and Show in Finder on a project tab's context menu.
+    ProjectTabMenu.install()
     // Starts the editor bridge when entitled, as armada starts its watchers here; while
     // nothing is sold that is always, exactly as before the gate.
     EntitlementMonitor.shared.apply()
