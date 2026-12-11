@@ -36,6 +36,52 @@ struct ProjectTerminalTests {
     #expect(try !TerminalShortcut.matches(#require(NSEvent(cgEvent: key))))
   }
 
+  @Test func commandTIsTheNewTabKeyAlone() throws {
+    func key(_ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags) throws
+      -> NSEvent
+    {
+      try #require(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+          windowNumber: 0, context: nil, characters: characters,
+          charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+    }
+
+    #expect(try ProjectTerminal.isNewTabKey(key("t", code: 0x11, modifiers: .command)))
+    #expect(try !ProjectTerminal.isNewTabKey(key("t", code: 0x11, modifiers: [.command, .shift])))
+    #expect(try !ProjectTerminal.isNewTabKey(key("t", code: 0x11, modifiers: [.command, .option])))
+    #expect(try !ProjectTerminal.isNewTabKey(key("t", code: 0x11, modifiers: [])))
+    #expect(try ProjectTerminal.isCloseTabKey(key("w", code: 0x0D, modifiers: .command)))
+    #expect(
+      try !ProjectTerminal.isCloseTabKey(key("w", code: 0x0D, modifiers: [.command, .shift])))
+    #expect(try !ProjectTerminal.isNewTabKey(key("w", code: 0x0D, modifiers: .command)))
+  }
+
+  @Test func tabsOpenSelectAndCloseToANeighbour() throws {
+    let folder = FileManager.default.temporaryDirectory
+    let terminal = ProjectTerminal()
+    defer { terminal.stop() }
+    terminal.start(in: folder)
+    terminal.start(in: folder)
+    terminal.start(in: folder)
+    #expect(terminal.tabs.count == 3)
+    let (first, second, third) = (terminal.tabs[0], terminal.tabs[1], terminal.tabs[2])
+    #expect(terminal.selected === third)
+    #expect(terminal.view === third.view)
+
+    terminal.selectedID = second.id
+    terminal.close(second)
+    #expect(terminal.tabs.map(\.id) == [first.id, third.id])
+    #expect(terminal.selected === third)
+    terminal.close(third)
+    #expect(terminal.selected === first)
+    #expect(!terminal.title(of: first).contains(" "))
+
+    terminal.restart(in: folder)
+    #expect(terminal.tabs.count == 1)
+    #expect(terminal.selected !== first)
+  }
+
   @Test func hidingThePaneKeepsTheSameShellInTheProjectFolder() async throws {
     let folder = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -114,6 +160,29 @@ struct ProjectTerminalTests {
     let hit = try #require(surface.hitTest(surfaceSuperview.convert(centerPoint, from: nil)))
     hit.mouseDown(with: click)
     #expect(window.firstResponder === view)
+
+    // ⌘T in the focused shell opens a second tab and ⌘W closes it, rather than reaching
+    // the menu.
+    func command(_ key: String, code: UInt16) throws -> NSEvent {
+      try #require(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+          windowNumber: window.windowNumber, context: nil, characters: key,
+          charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+    }
+    NSApp.sendEvent(try command("t", code: 0x11))
+    #expect(terminal.tabs.count == 2)
+    let added = try #require(terminal.tabs.last)
+    #expect(terminal.selected === added)
+    host.layoutSubtreeIfNeeded()
+    for _ in 0..<100 where window.firstResponder !== added.view {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(window.firstResponder === added.view)
+    NSApp.sendEvent(try command("w", code: 0x0D))
+    #expect(terminal.tabs.count == 1)
+    host.layoutSubtreeIfNeeded()
+    #expect(terminal.view === view)
 
     defaults.set(19, forKey: PreferenceKey.terminalFontSize)
     defaults.set("visual", forKey: PreferenceKey.terminalBell)

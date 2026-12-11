@@ -1,25 +1,50 @@
 import AppKit
+import Carbon
 import Observation
 import SwiftTerm
 import SwiftUI
 
-/// The project window retains the terminal while its pane is hidden.
+/// One shell in the terminal pane's tab strip.
+@MainActor
+@Observable
+final class TerminalTab: Identifiable {
+  let id = UUID()
+  let view: LocalProcessTerminalView
+  /// Set once the shell has ended or failed to start.
+  fileprivate(set) var status: String?
+
+  fileprivate init(view: LocalProcessTerminalView) { self.view = view }
+}
+
+/// The project window's shells, kept while the pane is hidden: one per tab, ⌘T adding one
+/// and ⌘W closing it while a shell has the focus, as Terminal and VS Code do. Closing the
+/// last one hides the pane.
 @MainActor
 @Observable
 final class ProjectTerminal {
-  private(set) var view: LocalProcessTerminalView?
-  private(set) var status: String?
+  private(set) var tabs: [TerminalTab] = []
+  var selectedID: TerminalTab.ID?
 
+  var selected: TerminalTab? {
+    tabs.first { $0.id == selectedID } ?? tabs.last
+  }
+  /// The selected tab's shell.
+  var view: LocalProcessTerminalView? { selected?.view }
+  var status: String? { selected?.status }
+
+  /// Opens a shell in a new tab after the others and shows it.
   func start(in folder: URL) {
     let view = ShellTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 200))
-    view.onExit = { [weak self, weak view] status in
-      guard let self, let view, self.view === view else { return }
-      self.status = status
+    let tab = TerminalTab(view: view)
+    view.onExit = { [weak tab] status in tab?.status = status }
+    view.onNewTab = { [weak self] in self?.start(in: folder) }
+    view.onCloseTab = { [weak self, weak tab] in
+      if let self, let tab { self.close(tab) }
     }
     // SwiftTerm keeps its native renderer available when Metal initialization fails.
     try? view.setUseMetal(true)
-    status = nil
-    self.view = view
+    tabs.append(tab)
+    selectedID = tab.id
 
     var environment = ProcessInfo.processInfo.environment
     let shell = environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
@@ -32,11 +57,57 @@ final class ProjectTerminal {
       currentDirectory: folder.path(percentEncoded: false))
   }
 
+  /// Starts a new shell in place of the selected tab's ended one.
+  func restart(in folder: URL) {
+    guard let tab = selected, let index = tabs.firstIndex(where: { $0 === tab }) else {
+      return start(in: folder)
+    }
+    start(in: folder)
+    let fresh = tabs.removeLast()
+    tabs[index] = fresh
+    tab.view.terminate()
+  }
+
+  /// Ends a tab's shell and shows its neighbour.
+  func close(_ tab: TerminalTab) {
+    guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
+    tabs.remove(at: index)
+    if selectedID == tab.id {
+      selectedID = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id
+    }
+    tab.view.terminate()
+  }
+
   func stop() {
-    let previous = view
-    view = nil
-    status = nil
-    previous?.terminate()
+    let previous = tabs
+    tabs = []
+    selectedID = nil
+    for tab in previous { tab.view.terminate() }
+  }
+
+  /// ⌘T and nothing else held.
+  nonisolated static func isNewTabKey(_ event: NSEvent) -> Bool {
+    isCommand(event, key: "t", code: kVK_ANSI_T)
+  }
+
+  /// ⌘W and nothing else held.
+  nonisolated static func isCloseTabKey(_ event: NSEvent) -> Bool {
+    isCommand(event, key: "w", code: kVK_ANSI_W)
+  }
+
+  private nonisolated static func isCommand(_ event: NSEvent, key: String, code: Int) -> Bool {
+    event.modifierFlags.intersection([.control, .option, .shift, .command]) == .command
+      && (event.keyCode == UInt16(code) || event.charactersIgnoringModifiers == key)
+  }
+
+  /// "zsh", or "zsh 2" and so on once there are several.
+  func title(of tab: TerminalTab) -> String {
+    let shell = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHELL"] ?? "zsh")
+      .lastPathComponent
+    guard tabs.count > 1, let index = tabs.firstIndex(where: { $0 === tab }) else {
+      return shell
+    }
+    return "\(shell) \(index + 1)"
   }
 }
 
@@ -51,16 +122,28 @@ struct ProjectTerminalPane: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 8) {
-        Text("Terminal")
-          .font(.caption.weight(.semibold))
+        if terminal.tabs.count > 1 {
+          tabStrip
+        } else {
+          Text("Terminal")
+            .font(.caption.weight(.semibold))
+        }
         if let status = terminal.status {
           Text(status)
             .font(.caption)
             .foregroundStyle(.secondary)
             .lineLimit(1)
-          Button("New Shell") { terminal.start(in: folder) }
+          Button("New Shell") { terminal.restart(in: folder) }
         }
         Spacer()
+        Button {
+          terminal.start(in: folder)
+        } label: {
+          Image(systemName: "plus")
+        }
+        .buttonStyle(.borderless)
+        .help("New Terminal (⌘T in the terminal)")
+        .accessibilityLabel("New Terminal")
         Button(action: hide) {
           Image(systemName: "xmark")
         }
@@ -89,8 +172,67 @@ struct ProjectTerminalPane: View {
       }
     }
     .task {
-      if terminal.view == nil { terminal.start(in: folder) }
+      if terminal.tabs.isEmpty { terminal.start(in: folder) }
     }
+    // The last shell closed: the pane goes, and showing it again starts a fresh one.
+    .onChange(of: terminal.tabs.isEmpty) { _, empty in
+      if empty { hide() }
+    }
+  }
+
+  private var tabStrip: some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(spacing: 2) {
+        ForEach(terminal.tabs) { tab in
+          TerminalTabButton(
+            title: terminal.title(of: tab), ended: tab.status != nil,
+            isSelected: tab === terminal.selected,
+            select: { terminal.selectedID = tab.id },
+            close: { terminal.close(tab) })
+        }
+      }
+    }
+    .fixedSize(horizontal: false, vertical: true)
+  }
+}
+
+private struct TerminalTabButton: View {
+  let title: String
+  let ended: Bool
+  let isSelected: Bool
+  let select: () -> Void
+  let close: () -> Void
+  @State private var hovering = false
+
+  var body: some View {
+    HStack(spacing: 4) {
+      Image(systemName: "terminal")
+        .imageScale(.small)
+      Text(title)
+        .font(.caption.weight(isSelected ? .semibold : .regular))
+        .strikethrough(ended)
+        .lineLimit(1)
+      Button(action: close) {
+        Image(systemName: "xmark")
+          .imageScale(.small)
+      }
+      .buttonStyle(.borderless)
+      .opacity(hovering || isSelected ? 1 : 0)
+      .help("Close Terminal")
+      .accessibilityLabel("Close \(title)")
+    }
+    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+    .padding(.horizontal, 6)
+    .padding(.vertical, 2)
+    .background(
+      RoundedRectangle(cornerRadius: 4)
+        .fill(isSelected ? Color.primary.opacity(0.08) : Color.clear)
+    )
+    .contentShape(Rectangle())
+    .onTapGesture(perform: select)
+    .onHover { hovering = $0 }
+    .accessibilityElement(children: .contain)
+    .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
   }
 }
 
@@ -255,6 +397,36 @@ private nonisolated final class LayerBackgroundObserver: NSObject, @unchecked Se
 
 private final class ShellTerminalView: LocalProcessTerminalView {
   var onExit: ((String) -> Void)?
+  /// ⌘T while this shell has the focus: a new terminal tab rather than File › New Session.
+  var onNewTab: (() -> Void)?
+  /// ⌘W while this shell has the focus: closes its tab rather than the session's.
+  var onCloseTab: (() -> Void)?
+  private var keyMonitor: Any?
+
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+    keyMonitor = nil
+    super.viewWillMove(toWindow: newWindow)
+    guard newWindow != nil else { return }
+    // A monitor, because the menu's ⌘T (New Session) and ⌘W (close the session tab) would
+    // otherwise take the key first.
+    keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      guard let self, let window = self.window, event.window === window,
+        window.firstResponder === self, window.attachedSheet == nil
+      else { return event }
+      let action: (() -> Void)?
+      if ProjectTerminal.isNewTabKey(event) {
+        action = self.onNewTab
+      } else if ProjectTerminal.isCloseTabKey(event) {
+        action = self.onCloseTab
+      } else {
+        return event
+      }
+      guard let action else { return event }
+      if !event.isARepeat { action() }
+      return nil
+    }
+  }
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
