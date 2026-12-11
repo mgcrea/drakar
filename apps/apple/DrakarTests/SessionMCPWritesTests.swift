@@ -791,6 +791,31 @@ struct SessionMCPWritesTests {
     #expect(project.sessions.count == before)
   }
 
+  /// A Codex model named by a part several models share, or by none, is refused with the
+  /// list before anything starts, and the row made for it goes.
+  @Test func startWithAModelCodexLacksLeavesNoRow() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    ModelCatalog.shared.recordCodex([
+      ModelOption(value: "gpt-6.2-astra", displayName: "GPT-6.2-Astra"),
+      ModelOption(value: "gpt-6-astra", displayName: "GPT-6-Astra"),
+    ])
+    let before = project.sessions.count
+    for name in ["astra", "sol"] {
+      let error = await #expect(throws: SessionError.self) {
+        _ = try await source(open).start(
+          StartRequest(
+            folder: project.folder.path(percentEncoded: false), prompt: "Go", agent: .codex,
+            model: name))
+      }
+      #expect(error?.message.contains("gpt-6.2-astra, gpt-6-astra") == true)
+    }
+    #expect(project.sessions.count == before)
+  }
+
   /// A window's row carries the conversation's cost and the agent's last line.
   @Test func aRowCarriesCostAndLastLine() async throws {
     let (project, open, window) = try window()

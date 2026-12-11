@@ -103,8 +103,41 @@ public struct ModelOption: Sendable, Hashable, Identifiable {
     }
   }
 
+  /// What a model named by hand (`astra`, `GPT-6.2-Astra`) is among `models`: a value, or
+  /// display name, written in any case is that model. Else a name that is one of a value's
+  /// dash-separated parts (`astra` in `gpt-6.2-astra`) or ends its display name stands for
+  /// the models it is in: one is that model, several are `ambiguous`, in the list's order.
+  public static func match(_ name: String, in models: [ModelOption]) -> ModelMatch {
+    let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard !key.isEmpty else { return .unknown }
+    if let exact = models.first(where: {
+      $0.value.lowercased() == key || $0.displayName.lowercased() == key
+    }) {
+      return .model(exact.value)
+    }
+    let found = models.filter { option in
+      option.value.lowercased().split(separator: "-").contains { $0 == key }
+        || option.displayName.lowercased().hasSuffix(" " + key)
+        || option.displayName.lowercased().hasSuffix("-" + key)
+    }
+    switch found.count {
+    case 0: return .unknown
+    case 1: return .model(found[0].value)
+    default: return .ambiguous(found.map(\.value))
+    }
+  }
+
   /// A full model id rather than an alias.
   private var isPinned: Bool { value.hasPrefix("claude-") }
+}
+
+/// What `ModelOption.match` found for a name.
+public enum ModelMatch: Sendable, Equatable {
+  /// The value to run.
+  case model(String)
+  /// Several models the name is part of, as their values.
+  case ambiguous([String])
+  case unknown
 }
 
 /// An effort level, as the CLI names it: `low`, `medium`, `high`, `xhigh`, `max`. The model

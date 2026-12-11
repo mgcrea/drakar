@@ -127,4 +127,37 @@ struct ModeAndModelTests {
     #expect(EffortLevel.applied(fromSettings: reply) == nil)
     #expect(ModelName.applied(fromSettings: .object([:])) == nil)
   }
+
+  /// Codex's list as `model/list` gives it, newest first.
+  private let codexModels = [
+    ModelOption(value: "gpt-6.2-sol", displayName: "GPT-6.2-Sol"),
+    ModelOption(value: "gpt-6.2-astra", displayName: "GPT-6.2-Astra"),
+    ModelOption(value: "gpt-6.1-terra", displayName: "GPT-6.1 Terra"),
+    ModelOption(value: "gpt-6-astra", displayName: "GPT-6-Astra"),
+    ModelOption(value: "gpt-5.6-luna", displayName: "GPT-5.6-Luna"),
+  ]
+
+  /// A model named by hand is the list's value, written in any case or as its display name.
+  @Test func aModelNamedExactlyIsThatModel() {
+    #expect(ModelOption.match("gpt-6.2-astra", in: codexModels) == .model("gpt-6.2-astra"))
+    #expect(ModelOption.match(" GPT-6.2-Astra ", in: codexModels) == .model("gpt-6.2-astra"))
+    #expect(ModelOption.match("GPT-6.1 Terra", in: codexModels) == .model("gpt-6.1-terra"))
+  }
+
+  /// A part of one value is that model; a part of several names none of them.
+  @Test func aPartOfANameIsTheOneModelItIsIn() {
+    #expect(ModelOption.match("luna", in: codexModels) == .model("gpt-5.6-luna"))
+    #expect(ModelOption.match("Terra", in: codexModels) == .model("gpt-6.1-terra"))
+    #expect(
+      ModelOption.match("astra", in: codexModels) == .ambiguous(["gpt-6.2-astra", "gpt-6-astra"]))
+    #expect(ModelOption.match("gpt", in: codexModels) == .ambiguous(codexModels.map(\.value)))
+  }
+
+  /// A name no model has, or a piece of a part, is not guessed at.
+  @Test func anUnknownNameIsNotGuessed() {
+    #expect(ModelOption.match("gemini", in: codexModels) == .unknown)
+    #expect(ModelOption.match("astr", in: codexModels) == .unknown)
+    #expect(ModelOption.match("", in: codexModels) == .unknown)
+    #expect(ModelOption.match("astra", in: []) == .unknown)
+  }
 }

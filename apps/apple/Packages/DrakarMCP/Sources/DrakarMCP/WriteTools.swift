@@ -82,7 +82,9 @@ extension Tools {
             "description": .string(agentHelp),
           ],
           "model": [
-            "type": "string", "description": "The model to run; left out, the agent's default.",
+            "type": "string",
+            "description":
+              "The model to run, as the agent names it (gpt-6.2-astra); left out, the agent's default. For Codex, Antigravity and Grok, a part of only one model's name (luna) is that model, and a name in none or several is refused with the list.",
           ],
           "read_only": ["type": "boolean", "description": .string(readOnlyHelp)],
           "mode": [

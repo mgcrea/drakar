@@ -199,13 +199,52 @@ extension SessionMCPSource {
       }
     }
     if request.readOnly { item.session.startsReadOnly(readsUnasked: request.readsUnasked) }
-    if let model = request.model { item.session.setModel(model) }
+    if let model = request.model {
+      do {
+        item.session.setModel(try Self.model(named: model, for: item.session))
+      } catch {
+        if item !== blank { project.remove(item) }
+        throw error
+      }
+    }
     // As the composer's mode picker sets it before a first prompt: kept for the start.
     if let mode = request.mode { item.session.setMode(mode) }
     project.forAgent { item.session.send(request.prompt) }
     return try await sessionID(
       of: item, in: project,
       startedIn: route.folder?.path(percentEncoded: false) ?? request.folder)
+  }
+
+  /// The model `session` runs for `name` as a start asked for it: Codex, Antigravity and Grok
+  /// take only a model of their list, so a name in one of its models (`astra`) is that model,
+  /// and a name in none or in several is refused with the list. Claude Code also takes pinned
+  /// ids its list leaves out, and a list not read yet checks nothing: those pass as given.
+  @MainActor private static func model(named name: String, for session: AgentSession) throws
+    -> String
+  {
+    guard session.agent != .claude else { return name }
+    guard let models = SessionPills.models(for: session, account: nil), !models.isEmpty else {
+      switch session.agent {
+      case .codex: ModelCatalog.shared.loadCodex()
+      case .agy: ModelCatalog.shared.loadAgy()
+      case .grok: ModelCatalog.shared.loadGrok()
+      case .claude: break
+      }
+      return name
+    }
+    let agent = session.agent.name
+    switch ModelOption.match(name, in: models) {
+    case .model(let value):
+      return value
+    case .ambiguous(let values):
+      throw SessionError(
+        "\"\(name)\" is in several of \(agent)'s models: \(values.joined(separator: ", ")). "
+          + "Name one.")
+    case .unknown:
+      throw SessionError(
+        "\(agent) has no model \"\(name)\"; it offers "
+          + models.map(\.value).joined(separator: ", ") + ".")
+    }
   }
 
   /// How long a start looks for the session making it: its call can reach the server a
