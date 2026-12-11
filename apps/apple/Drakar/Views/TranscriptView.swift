@@ -1,5 +1,6 @@
 import AppKit
 import DrakarKit
+import SupportKitChrome
 import SwiftUI
 
 /// The column the transcript, the composer and the cards between them share.
@@ -546,11 +547,10 @@ private struct LastPromptBar: View {
       .foregroundStyle(.secondary)
       .padding(.horizontal, 12)
       .padding(.vertical, 6)
-      // As the Latest button floats: a material card over the transcript.
-      .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-      .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
-      .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+      // As the Latest button floats: a glass card over the transcript, interactive as the
+      // fleet's chrome controls are, since a press scrolls back to the message.
       .contentShape(RoundedRectangle(cornerRadius: 10))
+      .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 10))
       .frame(maxWidth: ConversationColumn.card)
       .padding(.horizontal, 16)
       .padding(.top, 8)
@@ -592,10 +592,8 @@ private struct FollowButton: View {
       .font(.callout)
       .padding(.horizontal, 12)
       .padding(.vertical, 6)
-      .background(.regularMaterial, in: Capsule())
-      .overlay(Capsule().strokeBorder(.separator))
-      .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
       .contentShape(Capsule())
+      .glassEffect(.regular.interactive(), in: .capsule)
     }
     .buttonStyle(.plain)
     .help("Scroll to the newest output and keep following it")

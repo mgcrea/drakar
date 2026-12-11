@@ -36,6 +36,7 @@
 		2F455B3E74E673B6342C9633 /* Sparkle.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = ADE50A70A5B8AF2B2D076906 /* Sparkle.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		F1696363A8ABFC2D1B25C480 /* SupportKitTestHost in Frameworks */ = {isa = PBXBuildFile; productRef = 46DC658CEED4F093ABBE66E5 /* SupportKitTestHost */; };
 		9A2A8571220B1AE16A73E9D0 /* SupportKitTestHost in Frameworks */ = {isa = PBXBuildFile; productRef = D228C0D57AB4623CEBFC8AC0 /* SupportKitTestHost */; };
+		05CF5E5D7769D3BC9079DB9C /* SupportKitChrome in Frameworks */ = {isa = PBXBuildFile; productRef = 45F9598273B15A2E61910DC7 /* SupportKitChrome */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -163,6 +164,7 @@
 				6B92CDB6218E9F51660781CA /* Sparkle.framework in Frameworks */,
 				A510ED304D6F4B14A1000001 /* SwiftTerm in Frameworks */,
 				F1696363A8ABFC2D1B25C480 /* SupportKitTestHost in Frameworks */,
+				05CF5E5D7769D3BC9079DB9C /* SupportKitChrome in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -295,6 +297,7 @@
 				875EF516850CB6A529011EF7 /* MCPKitUI */,
 				93324D17A4A6C05223BB449B /* MCPKitWiring */,
 				46DC658CEED4F093ABBE66E5 /* SupportKitTestHost */,
+				45F9598273B15A2E61910DC7 /* SupportKitChrome */,
 			);
 			productName = Drakar;
 			productReference = 47660703AFB87958CFE6D8C8 /* Drakar.app */;
@@ -1025,7 +1028,7 @@
 			repositoryURL = "https://github.com/mgcrea/swift-support-kit.git";
 			requirement = {
 				kind = upToNextMinorVersion;
-				minimumVersion = 1.31.0;
+				minimumVersion = 1.32.0;
 			};
 		};
 		3ED43B2421854EB5C52BFD70 /* XCRemoteSwiftPackageReference "swift-mcp-kit" */ = {
@@ -1161,6 +1164,11 @@
 		AF0539DC121BD40023D060BB /* DrakarRemote */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = DrakarRemote;
+		};
+		45F9598273B15A2E61910DC7 /* SupportKitChrome */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DDA411622527A1114A78C853 /* XCRemoteSwiftPackageReference "swift-support-kit" */;
+			productName = SupportKitChrome;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

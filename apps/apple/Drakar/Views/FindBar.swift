@@ -1,6 +1,7 @@
 import AppKit
 import DrakarKit
 import SupportKit
+import SupportKitChrome
 import SwiftUI
 
 /// Match Case, Whole Word and Regular Expression, shared by every find box and kept across
@@ -183,9 +184,7 @@ struct FindBar: View {
       }
     }
     .padding(5)
-    .background(.bar, in: RoundedRectangle(cornerRadius: 7))
-    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.separator))
-    .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
+    .chromePanel(cornerRadius: 10)
     // Narrower in a narrow pane, rather than running over what is beside it.
     .frame(maxWidth: 420)
     .padding(.leading, 12)

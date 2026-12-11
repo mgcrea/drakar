@@ -1,4 +1,5 @@
 import DrakarKit
+import SupportKitChrome
 import SwiftUI
 
 /// The conversation at a glance, down the transcript's trailing edge: each prompt a tick in
@@ -238,9 +239,7 @@ private struct TurnLabel: View {
     .font(.callout)
     .padding(.horizontal, 10)
     .padding(.vertical, 6)
-    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-    .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+    .chromePanel(cornerRadius: 10)
   }
 
   private var detail: String? {
