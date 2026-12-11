@@ -25,7 +25,8 @@ public enum Tools {
 
     The person decides what an agent may do, in Settings › MCP Server. With Allow writes \
     off, every tool here only reads. Allow writes lets an agent start a session, send one a \
-    message, interrupt its turn, end it, and answer its questions and forms. Let agents \
+    message, interrupt its turn, end it, answer its questions and forms, and show the \
+    person a file in Drakar's editor (drakar_open_file). Let agents \
     answer permission prompts, which needs Allow writes too, lets an agent allow or deny a \
     session's tool calls. A tool refused by a switch says which one: tell the person rather \
     than working around it. Sending work also needs a licence that allows it, and a refusal \

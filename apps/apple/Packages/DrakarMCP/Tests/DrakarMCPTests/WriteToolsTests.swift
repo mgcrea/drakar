@@ -13,7 +13,8 @@ struct WriteToolsTests {
   static let id = "aaaaaaaa-1111"
   static let names = [
     "drakar_start_session", "drakar_send_message", "drakar_interrupt", "drakar_end_session",
-    "drakar_reload_connectors", "drakar_answer_question", "drakar_answer_permission",
+    "drakar_reload_connectors", "drakar_open_file", "drakar_answer_question",
+    "drakar_answer_permission",
   ]
 
   private func call(_ name: String, _ arguments: MCPKit.JSONValue = [:]) async -> ToolResult {
@@ -278,6 +279,74 @@ struct WriteToolsTests {
     let result = await call("drakar_reload_connectors", ["session": .string(Self.id)])
     #expect(result.isError)
     #expect(source.calls.isEmpty)
+  }
+
+  // MARK: - drakar_open_file
+
+  @Test("A file opens with its lines selected, ~ expanded")
+  func openFileLines() async {
+    source.opened = OpenedFile(
+      path: "/Users/me/app/a.swift", window: "/Users/me/app", selected: "lines 3–5")
+    let result = await call(
+      "drakar_open_file",
+      ["path": "/Users/me/app/a.swift", "line": .int(3), "end_line": .int(5)])
+    #expect(!result.isError)
+    #expect(
+      result.text
+        == "Opened /Users/me/app/a.swift in the editor of the window on /Users/me/app, lines 3–5 selected."
+    )
+    #expect(
+      source.openRequest
+        == OpenFileRequest(path: "/Users/me/app/a.swift", selection: .lines(first: 3, last: 5)))
+    #expect(result.structuredContent?["selected"] == true)
+
+    _ = await call("drakar_open_file", ["path": "~/notes.md", "bring_forward": false])
+    #expect(
+      source.openRequest
+        == OpenFileRequest(
+          path: NSString(string: "~/notes.md").expandingTildeInPath, bringForward: false))
+  }
+
+  @Test("A passage is selected by its text, one line alone by line")
+  func openFileText() async {
+    _ = await call(
+      "drakar_open_file", ["path": "/a/b.md", "start_text": "## Plan", "end_text": "## Next"])
+    #expect(source.openRequest?.selection == .text(start: "## Plan", end: "## Next"))
+    _ = await call("drakar_open_file", ["path": "/a/b.md", "line": .int(7)])
+    #expect(source.openRequest?.selection == .lines(first: 7, last: 7))
+  }
+
+  @Test(
+    "Selections that can't be read are refused before the source is asked",
+    arguments: [
+      ["path": "relative/a.swift"],
+      ["path": "/a", "line": .int(2), "start_text": "x"],
+      ["path": "/a", "line": .int(5), "end_line": .int(4)],
+      ["path": "/a", "line": .int(0)],
+      ["path": "/a", "end_line": .int(4)],
+      ["path": "/a", "end_text": "x"],
+      ["path": "/a", "line": .int(1), "end_text": "x"],
+    ] as [MCPKit.JSONValue])
+  func openFileRefusals(_ arguments: MCPKit.JSONValue) async {
+    let result = await call("drakar_open_file", arguments)
+    #expect(result.isError)
+    #expect(source.calls.isEmpty)
+  }
+
+  @Test("What was not found, and a file shown in its own app, are said")
+  func openFileOutcomes() async {
+    source.opened = OpenedFile(
+      path: "/a/b.swift", window: "/a", notFound: "It has 12 lines: nothing selected.")
+    var result = await call("drakar_open_file", ["path": "/a/b.swift", "line": .int(40)])
+    #expect(
+      result.text
+        == "Opened /a/b.swift in the editor of the window on /a. It has 12 lines: nothing selected."
+    )
+    #expect(result.structuredContent?["selected"] == false)
+    source.opened = OpenedFile(path: "/a/shot.png", window: nil)
+    result = await call("drakar_open_file", ["path": "/a/shot.png"])
+    #expect(result.text == "Opened /a/shot.png in its own app.")
+    #expect(result.structuredContent?["window"] == .null)
   }
 
   // MARK: - drakar_answer_question

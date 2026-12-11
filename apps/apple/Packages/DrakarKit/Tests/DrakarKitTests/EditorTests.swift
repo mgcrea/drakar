@@ -236,6 +236,29 @@ struct EditorSelectionTests {
     #expect(OpenFile(filePath: "/abs/x").resolvedPath(workspaceFolders: ["/p"]) == "/abs/x")
   }
 
+  @Test func selectsLinesByNumber() {
+    func lines(_ first: Int, _ last: Int, in text: String) -> String? {
+      guard let range = OpenFile.lines(first, through: last, in: text) else { return nil }
+      return (text as NSString).substring(
+        with: NSRange(location: range.lowerBound, length: range.count))
+    }
+    let text = "one\ntwo\r\nthree\n"
+    #expect(lines(1, 1, in: text) == "one")
+    #expect(lines(2, 2, in: text) == "two")
+    #expect(lines(1, 3, in: text) == "one\ntwo\r\nthree")
+    #expect(lines(2, 99, in: text) == "two\r\nthree")
+    #expect(lines(4, 4, in: text) == nil)
+    #expect(lines(3, 3, in: "one\ntwo\nthree") == "three")
+    #expect(lines(1, 1, in: "") == "")
+    #expect(lines(2, 2, in: "") == nil)
+    #expect(lines(2, 1, in: text) == nil)
+    #expect(lines(0, 1, in: text) == nil)
+    #expect(lines(2, 2, in: "a\n\nb") == "")
+    #expect(OpenFile.lineCount(in: text) == 3)
+    #expect(OpenFile.lineCount(in: "a\nb") == 2)
+    #expect(OpenFile.lineCount(in: "") == 1)
+  }
+
   @Test func readsOpenFilesArguments() throws {
     let line =
       #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"openFile","arguments":{"filePath":"/p/x","startText":"a","makeFrontmost":false}}}"#

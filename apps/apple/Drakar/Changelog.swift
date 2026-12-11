@@ -496,6 +496,25 @@ nonisolated enum Changelog {
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  static let unreleased: Release? = nil
+  // swift-format-ignore
+  private static let unreleasedRelease: Release = Release(
+    version: "Unreleased",
+    date: "",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Agents can show you a file.",
+            body: [
+              "A new MCP tool, `drakar_open_file`, opens a file in the editor of the window whose folder holds it, with the lines or the passage the agent names selected: the code a finding is about, or the plan it just wrote. The window comes to the front without taking the keyboard from the app you are in. It needs Allow writes, and changes nothing on disk.",
+            ]),
+        ]),
+    ])
+
+  // swift-format-ignore
+  static let unreleased: Release? = unreleasedRelease
   // </generated:changelog>
 }

@@ -226,6 +226,49 @@ public struct StartRequest: Sendable, Equatable {
   }
 }
 
+/// A file to show in Drakar's editor, and what to select in it.
+public struct OpenFileRequest: Sendable, Equatable {
+  public enum Selection: Sendable, Equatable {
+    /// Lines `first` through `last`, 1-based.
+    case lines(first: Int, last: Int)
+    /// The first match of `start`; with `end`, through its first match after that.
+    case text(start: String, end: String?)
+  }
+
+  /// Absolute, `~` expanded.
+  public var path: String
+  public var selection: Selection?
+  /// Its window comes to the front, without taking the keyboard from the app in use.
+  public var bringForward: Bool
+
+  public init(path: String, selection: Selection? = nil, bringForward: Bool = true) {
+    self.path = path
+    self.selection = selection
+    self.bringForward = bringForward
+  }
+}
+
+/// Where a file was shown.
+public struct OpenedFile: Sendable, Equatable {
+  public var path: String
+  /// The folder of the window it opened in; nil when it opened in its own app (an image, a
+  /// PDF), no text view showing it.
+  public var window: String?
+  /// What was selected, as the lede says it: nil when nothing was asked for.
+  public var selected: String?
+  /// What was asked for and not found (a line past the end, a text nowhere in the file).
+  public var notFound: String?
+
+  public init(
+    path: String, window: String?, selected: String? = nil, notFound: String? = nil
+  ) {
+    self.path = path
+    self.window = window
+    self.selected = selected
+    self.notFound = notFound
+  }
+}
+
 /// What became of a message: sent now, or queued behind the running turn.
 public enum SendOutcome: String, Sendable {
   case sent, queued
@@ -301,6 +344,9 @@ public protocol SessionSource: Sendable {
   /// the MCP config again. Mid-turn, once the turn ends, `message` then sent; between turns,
   /// now, `message` sent only when given. Claude Code on this Mac only.
   func reloadConnectors(_ id: String, message: String?) async throws -> ReloadOutcome
+  /// Shows a file of this Mac in the editor of the window whose folder holds it, or else of
+  /// the window last used, selecting what `request` asks for.
+  func openFile(_ request: OpenFileRequest) async throws -> OpenedFile
   /// Answers the request `requestID.raw` names, refused as no longer waiting unless it still
   /// asks what the caller read (`RequestID.names`).
   func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision)
@@ -322,6 +368,11 @@ public protocol SessionSource: Sendable {
 }
 
 extension SessionSource {
+  /// No editor to show it in: a source that lists sessions and nothing more.
+  public func openFile(_ request: OpenFileRequest) async throws -> OpenedFile {
+    throw SessionError("Drakar can't show files here.")
+  }
+
   /// What Home and the Dock count: no background sessions.
   public func attention() async -> [AttentionItem] { await attention(includeBackground: false) }
 

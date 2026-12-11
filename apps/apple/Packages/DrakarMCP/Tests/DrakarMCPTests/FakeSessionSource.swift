@@ -252,6 +252,22 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
     try record("reload \(id)" + (message.map { " \($0)" } ?? "")) { _reloadOutcome }
   }
 
+  /// The last file asked for, and what `openFile` answers.
+  var openRequest: OpenFileRequest? { lock.withLock { _openRequest } }
+  private var _openRequest: OpenFileRequest?
+  var opened: OpenedFile? {
+    get { lock.withLock { _opened } }
+    set { lock.withLock { _opened = newValue } }
+  }
+  private var _opened: OpenedFile?
+
+  func openFile(_ request: OpenFileRequest) async throws -> OpenedFile {
+    try record("open \(request.path)") {
+      _openRequest = request
+      return _opened ?? OpenedFile(path: request.path, window: "/Users/me/app")
+    }
+  }
+
   func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision)
     async throws
   {

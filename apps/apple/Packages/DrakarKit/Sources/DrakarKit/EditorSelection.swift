@@ -177,6 +177,45 @@ public struct OpenFile: Sendable, Equatable {
       "Opened file and selected text from \"\(startText)\" to \"\(endText)\""
     )
   }
+
+  /// The lines `lines(_:through:in:)` can select in `contents`: a line break at the very end
+  /// starts none.
+  public static func lineCount(in contents: String) -> Int {
+    let text = contents as NSString
+    var count = 0
+    var location = 0
+    while location < text.length {
+      location = NSMaxRange(text.lineRange(for: NSRange(location: location, length: 0)))
+      count += 1
+    }
+    return max(count, 1)
+  }
+
+  /// The range (UTF-16 offsets) of lines `first` through `last` (1-based) in `contents`,
+  /// without the last line's line break; nil when there is no line `first`. A `last` past
+  /// the end stops at the last line.
+  public static func lines(_ first: Int, through last: Int, in contents: String) -> Range<Int>? {
+    guard first >= 1, last >= first else { return nil }
+    let text = contents as NSString
+    guard text.length > 0 else { return first == 1 ? 0..<0 : nil }
+    var location = 0
+    for _ in 1..<first {
+      location = NSMaxRange(text.lineRange(for: NSRange(location: location, length: 0)))
+      // Past the last line break there is no line, only the end of the file.
+      guard location < text.length else { return nil }
+    }
+    var end = location
+    var line = first
+    while true {
+      var lineEnd = 0
+      var contentsEnd = 0
+      text.getLineStart(
+        nil, end: &lineEnd, contentsEnd: &contentsEnd, for: NSRange(location: end, length: 0))
+      guard line < last, lineEnd < text.length else { return location..<contentsEnd }
+      end = lineEnd
+      line += 1
+    }
+  }
 }
 
 /// A tab, for `getOpenEditors`.

@@ -17,7 +17,8 @@ extension Tools {
   /// `.requiresWrites`, in table order. A test keeps the two the same.
   public static let writeTools = [
     "drakar_start_session", "drakar_send_message", "drakar_interrupt", "drakar_end_session",
-    "drakar_reload_connectors", "drakar_answer_question", "drakar_answer_permission",
+    "drakar_reload_connectors", "drakar_open_file", "drakar_answer_question",
+    "drakar_answer_permission",
   ]
 
   /// The write tools, added after the reads in the order `writeTools` lists them.
@@ -27,6 +28,7 @@ extension Tools {
     addInterrupt(to: &table, source: source)
     addEndSession(to: &table, source: source)
     addReloadConnectors(to: &table, source: source)
+    addOpenFile(to: &table, source: source)
     addAnswerQuestion(to: &table, source: source)
     addAnswerPermission(to: &table, source: source)
   }
@@ -254,6 +256,95 @@ extension Tools {
           + "one."
         : "Reloaded \(id)'s connectors: it runs in a new process."
       return .answer(lede, ["outcome": .string(outcome.rawValue)])
+    }
+  }
+
+  private static func addOpenFile(to table: inout ToolTable, source: some SessionSource) {
+    table.add(
+      MCPTool(
+        name: "drakar_open_file",
+        description:
+          "Show the person a file of this Mac in Drakar's editor, as a tab of the window whose "
+          + "folder holds it (else the window they used last), and select lines or a passage "
+          + "in it: the code a finding is about, the plan you wrote. Its window comes to the "
+          + "front without taking the keyboard from the app they are in. A file no text view "
+          + "shows (an image, a PDF) opens in its own app. Changes nothing on disk.",
+        properties: [
+          "path": [
+            "type": "string",
+            "description": "The file: an absolute path (~/ is the home folder).",
+          ],
+          "line": [
+            "type": "integer", "minimum": 1,
+            "description": "The first line to select, 1-based.",
+          ],
+          "end_line": [
+            "type": "integer", "minimum": 1,
+            "description": "The last line to select, with line; left out, line alone.",
+          ],
+          "start_text": [
+            "type": "string",
+            "description": "Text to select, its first match; instead of line.",
+          ],
+          "end_text": [
+            "type": "string",
+            "description":
+              "With start_text: the selection runs on through this text's first match after it.",
+          ],
+          "bring_forward": [
+            "type": "boolean", "default": true,
+            "description":
+              "Bring its window to the front; false opens the tab and leaves windows as they are.",
+          ],
+        ],
+        required: ["path"],
+        gate: .requiresWrites,
+        annotations: .mutating(destructive: false, idempotent: true))
+    ) { arguments in
+      let path = try Arguments.requiredString(arguments["path"], name: "path")
+      guard path.hasPrefix("/") || path.hasPrefix("~/") else {
+        throw SessionError("path must be an absolute path, starting with / or ~/.")
+      }
+      let line = try Arguments.int(arguments["line"], name: "line")
+      let endLine = try Arguments.int(arguments["end_line"], name: "end_line")
+      let startText = try Arguments.string(arguments["start_text"], name: "start_text")
+      let endText = try Arguments.string(arguments["end_text"], name: "end_text")
+      let bringForward =
+        try Arguments.bool(arguments["bring_forward"], name: "bring_forward") ?? true
+      let selection: OpenFileRequest.Selection?
+      switch (line, startText) {
+      case (.some, .some):
+        throw SessionError("Pass line or start_text, not both.")
+      case (.some(let line), nil):
+        guard endText == nil else { throw SessionError("end_text goes with start_text.") }
+        let last = endLine ?? line
+        guard line >= 1, last >= line else {
+          throw SessionError("line must be 1 or more, and end_line no less than line.")
+        }
+        selection = .lines(first: line, last: last)
+      case (nil, .some(let start)):
+        guard endLine == nil else { throw SessionError("end_line goes with line.") }
+        selection = .text(start: start, end: endText)
+      case (nil, nil):
+        guard endLine == nil else { throw SessionError("end_line goes with line.") }
+        guard endText == nil else { throw SessionError("end_text goes with start_text.") }
+        selection = nil
+      }
+      let expanded = NSString(string: path).expandingTildeInPath
+      let opened = try await source.openFile(
+        OpenFileRequest(path: expanded, selection: selection, bringForward: bringForward))
+      var lede =
+        opened.window == nil
+        ? "Opened \(opened.path) in its own app."
+        : "Opened \(opened.path) in the editor of the window on \(opened.window ?? "")"
+          + (opened.selected.map { ", \($0) selected." } ?? ".")
+      if let notFound = opened.notFound { lede += " \(notFound)" }
+      return .answer(
+        lede,
+        [
+          "path": .string(opened.path), "window": Encoding.string(opened.window),
+          "selected": .bool(opened.selected != nil),
+        ])
     }
   }
 
