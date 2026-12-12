@@ -34,6 +34,10 @@ public struct AgyTranslator: Sendable {
   /// Whether an `invoke_subagent` call is reported as a task too, for the agent map: live
   /// only, as Claude Code's tasks are, so a reloaded session lists no agents.
   private var reportsTasks = true
+  /// A usage limit was just reported and nothing has come from the model since: the
+  /// `usage_update` that follows it says the context's size, not that a reply came, so it
+  /// must not lift the limit.
+  private var isLimited = false
 
   public init() {}
 
@@ -41,22 +45,32 @@ public struct AgyTranslator: Sendable {
     questionOutcomes[callID] = outcome
   }
 
-  /// Translates one ACP `session/update` payload (its `params["update"]` object).
-  public mutating func translate(update: JSONValue) -> [AgentEvent] {
+  /// Translates one ACP `session/update` payload (its `params["update"]` object). `time` is
+  /// when it came, which a usage limit's "Resets in 4h47m12s" counts from; nil for a replay.
+  public mutating func translate(update: JSONValue, at time: Date? = nil) -> [AgentEvent] {
     guard let kind = update["sessionUpdate"]?.stringValue else { return [] }
     switch kind {
     case "agent_message_chunk":
       guard let chunk = Self.chunkText(update["content"]), !chunk.isEmpty else { return [] }
+      if let limit = Self.limit(in: chunk, at: time) {
+        isLimited = true
+        var events = finishOpenStream()
+        events.append(.note(.init(text: limit.text, isFailure: true, apiError: limit)))
+        return events
+      }
+      isLimited = false
       return appendText(chunk)
     case "agent_thought_chunk":
       guard let chunk = Self.chunkText(update["content"]), !chunk.isEmpty else { return [] }
+      isLimited = false
       return appendThinking(chunk)
     case "tool_call", "tool_call_update":
+      isLimited = false
       var events = finishOpenStream()
       events += translateToolCall(update)
       return events
     case "usage_update":
-      guard let used = update["used"]?.intValue else { return [] }
+      guard !isLimited, let used = update["used"]?.intValue else { return [] }
       let window = update["size"]?.intValue
       return [
         .usage(
@@ -632,5 +646,42 @@ public struct AgyQuestionPrompt: Sendable, Equatable {
         interrupt ? .interrupted : .declined
       )
     }
+  }
+}
+
+// MARK: - Usage limit
+
+extension AgyTranslator {
+  /// A request Antigravity's servers refused for its quota, which `agy acp` streams as the
+  /// agent's own text (`\n⚠ %s\n`) and then ends the turn as if it had answered:
+  /// `⚠ Individual quota reached. Please upgrade your subscription to increase your limits.
+  /// Resets in 4h47m12s.` Nil for any other text, a warning that is not about a limit
+  /// included. The reset counts from `time`; a replay, which has none, names no reset.
+  static func limit(in chunk: String, at time: Date?) -> APIErrorNote? {
+    var text = chunk.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard text.hasPrefix("⚠") else { return nil }
+    text = String(text.drop(while: { $0 == "⚠" || $0 == "\u{FE0F}" || $0.isWhitespace }))
+    let lower = text.lowercased()
+    guard
+      ["quota", "resource_exhausted", "rate limit", "out of ai credits"].contains(where: {
+        lower.contains($0)
+      })
+    else { return nil }
+    var note = APIErrorNote(kind: .rateLimit, text: text)
+    if let time, let wait = resetDelay(in: text) { note.resetsAt = time.addingTimeInterval(wait) }
+    return note
+  }
+
+  /// `Resets in 4h47m12s`, a Go duration: seconds from when it was written.
+  static func resetDelay(in text: String) -> TimeInterval? {
+    guard
+      let match = text.firstMatch(
+        of: #/(?i)resets\s+in\s+(?:(?<h>\d+)h)?(?:(?<m>\d+)m(?!s))?(?:(?<s>\d+(?:\.\d+)?)s)?/#)
+    else { return nil }
+    let hours = match.h.flatMap { Double($0) } ?? 0
+    let minutes = match.m.flatMap { Double($0) } ?? 0
+    let seconds = match.s.flatMap { Double($0) } ?? 0
+    let total = hours * 3600 + minutes * 60 + seconds
+    return total > 0 ? total : nil
   }
 }

@@ -421,7 +421,7 @@ public struct AgySession: Sendable {
       guard method == "session/update", let update = params["update"] else { break }
       // Ignore updates for another session if one ever arrives.
       if let sid = params["sessionId"]?.stringValue, let mine = sessionID, sid != mine { break }
-      notified(update: update, into: &step)
+      notified(update: update, at: time, into: &step)
     }
     return step
   }
@@ -623,7 +623,7 @@ public struct AgySession: Sendable {
     }
   }
 
-  private mutating func notified(update: JSONValue, into step: inout Step) {
+  private mutating func notified(update: JSONValue, at time: Date?, into step: inout Step) {
     switch update["sessionUpdate"]?.stringValue {
     case "available_commands_update":
       if let commands = AgyInput.commands(from: update) {
@@ -652,7 +652,7 @@ public struct AgySession: Sendable {
         step.signals.append(.modeAdopted(parsed.rawValue))
       }
     default:
-      step.events += translator.translate(update: update)
+      step.events += translator.translate(update: update, at: time)
     }
   }
 

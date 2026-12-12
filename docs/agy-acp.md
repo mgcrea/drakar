@@ -80,6 +80,13 @@ agy acp
   - `available_commands_update`: `{availableCommands: [{name, description, input?: {hint}}]}`.
   - `config_option_update`: `{configOptions: […]}`.
   - `current_mode_update`: `{currentModeId}`.
+- **Usage limit** (seen live 2026-12-12): a request the servers refuse (HTTP 429,
+  `RESOURCE_EXHAUSTED`) is not a JSON-RPC error. The CLI streams it as agent text, `"\n⚠ %s\n"`
+  (`⚠ Individual quota reached. Please upgrade your subscription to increase your limits.
+  Resets in 4h47m12s.`), and the prompt resolves with `stopReason: "end_turn"`. `AgyTranslator`
+  turns such a warning into a usage-limit note (the reset is a Go duration counted from the
+  line's arrival) and ignores the `usage_update` until the model speaks again. The reason is
+  in `~/.gemini/antigravity-cli/log/acp-server-*.log`, not in the conversation's transcript.
 - **Cancel**: notification `{"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": "…"}}`.
   Running tools fail cleanly and `session/prompt` resolves with `stopReason: "cancelled"`.
 - **Mid-turn prompts**: queued client-side in `AgySession`, so individual queued messages can

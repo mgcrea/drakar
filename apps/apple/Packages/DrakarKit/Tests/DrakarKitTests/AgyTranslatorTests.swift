@@ -1,6 +1,7 @@
-import DrakarKit
 import Foundation
 import Testing
+
+@testable import DrakarKit
 
 @Suite("Agy ACP translator")
 struct AgyTranslatorTests {
@@ -265,5 +266,56 @@ struct AgyTranslatorTests {
     #expect(calls.map(\.summary) == ["asc · p-42", "asc · list builds", "asc", "asc · 6798"])
     #expect(calls.last?.kind == .mcp(server: "asc", tool: "bastion_call_tool"))
     #expect(calls.first?.kind == .mcp(server: "asc", tool: "bastion_call_write_tool"))
+  }
+
+  @Test func aQuotaWarningIsAUsageLimitWithItsReset() throws {
+    var translator = AgyTranslator()
+    var transcript = Transcript()
+    transcript.addPrompt("Go on")
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let updates = [
+      #"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Working on it."}}"#,
+      #"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h47m12s.\n"}}"#,
+      #"{"sessionUpdate":"usage_update","used":12000,"size":1048576}"#,
+    ]
+    for raw in updates {
+      for event in translator.translate(update: try json(raw), at: now) {
+        transcript.apply(event, at: now)
+      }
+    }
+    for event in translator.finishOpenStream() { transcript.apply(event, at: now) }
+
+    let limit = try #require(transcript.usageLimit)
+    #expect(limit.kind == .rateLimit)
+    #expect(limit.text.hasPrefix("Individual quota reached."))
+    #expect(limit.resetsAt == now.addingTimeInterval(4 * 3600 + 47 * 60 + 12))
+    #expect(transcript.entries.count == 3)
+    #expect(transcript.entries[1].kind == .text("Working on it."))
+    #expect(transcript.entries[2].apiError == limit)
+  }
+
+  @Test func aReplyAfterTheLimitLiftsIt() throws {
+    var translator = AgyTranslator()
+    var transcript = Transcript()
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let updates = [
+      #"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"⚠ Individual quota reached. Resets in 12m3s."}}"#,
+      #"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Back."}}"#,
+      #"{"sessionUpdate":"usage_update","used":12000,"size":1048576}"#,
+    ]
+    for raw in updates {
+      for event in translator.translate(update: try json(raw), at: now) {
+        transcript.apply(event, at: now)
+      }
+    }
+    #expect(transcript.usageLimit == nil)
+  }
+
+  @Test func otherWarningsStayText() {
+    #expect(AgyTranslator.limit(in: "⚠ Settings Error", at: .now) == nil)
+    #expect(AgyTranslator.limit(in: "The quota ⚠ is fine", at: .now) == nil)
+    #expect(AgyTranslator.resetDelay(in: "Resets in 45s.") == 45)
+    #expect(AgyTranslator.resetDelay(in: "Resets in 1h0m0s.") == 3600)
+    #expect(AgyTranslator.limit(in: "⚠ Out of AI credits", at: nil)?.resetsAt == nil)
   }
 }
