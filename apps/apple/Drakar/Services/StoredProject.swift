@@ -77,10 +77,11 @@ struct StoredFork: Codable, Equatable {
   var movedFrom: String?
 }
 
-/// Each project's `StoredProject`, app-wide in `UserDefaults` by folder. A window's scene
-/// storage comes back only when macOS restores windows at launch, which quitting closes by
-/// default: without this, a window opened after a relaunch lost its sessions to Ended.
-/// Removing a row from the window is what lets it go.
+/// Each project's `StoredProject`, app-wide in `UserDefaults` by folder and runner: the only
+/// place a window's sessions come back from. Not the window's scene storage, which macOS
+/// brings back only when it restores windows (quitting closes them by default), and which
+/// after a crash came back paired with another window's route, showing its sessions under
+/// the wrong project. Removing a row from the window is what lets it go.
 enum ProjectMemory {
   static let key = "drakar.projectSessions"
 

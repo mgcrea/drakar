@@ -27,8 +27,6 @@ struct ContentView: View {
   @SceneStorage("drakar.inspectorShown") private var inspectorShown = false
   /// Whether the sidebar column is shown, kept per window: View › Hide Sidebar (⌘B, ⌃⌘S).
   @SceneStorage("drakar.sidebarShown") private var sidebarShown = true
-  /// The attached sessions and the one shown, as JSON (`StoredProject`).
-  @SceneStorage("drakar.project") private var storedProject = ""
 
   var body: some View {
     Group {
@@ -202,8 +200,6 @@ struct ContentView: View {
     // A write the tracker had waiting when the window left the project: the window may show
     // Home or another project now, which must not restore this one's sessions.
     guard self.project === project else { return }
-    storedProject =
-      (try? String(decoding: JSONEncoder().encode(stored), as: UTF8.self)) ?? ""
     ProjectMemory.remember(stored, for: project.folder, runner: project.runner)
   }
 
@@ -335,9 +331,9 @@ struct ContentView: View {
     Binding(get: { workspace.isSearchShown }, set: { workspace.isSearchShown = $0 })
   }
 
-  /// The project for `route`, restored the first time from scene storage, or from what the
-  /// app remembers of the folder when the window comes back without it. A runner's folder is
-  /// none of the projects home lists, which are this Mac's.
+  /// The project for `route`, restored the first time from what the app remembers of its
+  /// folder (`ProjectMemory`). A runner's folder is none of the projects home lists, which
+  /// are this Mac's.
   private func open(_ route: WindowRoute?) {
     guard let route, let folder = route.folder else { return }
     let runner = route.runner
@@ -346,9 +342,10 @@ struct ContentView: View {
     if project?.folder.standardizedFileURL != folder.standardizedFileURL
       || project?.runner != runner
     {
-      let stored =
-        (try? JSONDecoder().decode(StoredProject.self, from: Data(storedProject.utf8)))
-        ?? ProjectMemory.stored(for: folder, runner: runner)
+      // Only what is remembered under the folder and runner: a window's own scene storage
+      // came back paired with another window's route after a crash, and its sessions showed
+      // under the wrong project.
+      let stored = ProjectMemory.stored(for: folder, runner: runner)
       let project = Project(folder: folder, runner: runner, restoring: stored)
       resetTerminal()
       self.project = project
@@ -418,8 +415,6 @@ struct ContentView: View {
     // The window shows Home now: nothing of the project's answers for it, ⌘F among them.
     project?.workspace.window = nil
     OpenSessions.shared.unregister(window: windowID)
-    // The next project this window opens must not restore this one's sessions.
-    storedProject = ""
     project = nil
     route = .picker()
   }

@@ -662,8 +662,8 @@ struct ProjectTests {
     #expect(item.sessionID == "a" && !item.isWatching && item.session.isReadOnly)
   }
 
-  /// A window opened after a relaunch, without its scene storage, gets its rows back; one
-  /// left with none forgets the folder.
+  /// A window opened after a relaunch gets its folder's rows back, never another folder's;
+  /// one left with none forgets the folder.
   @Test func theAppRemembersEachFoldersSessions() throws {
     let suite = ScratchDefaults.name()
     let defaults = try #require(UserDefaults(suiteName: suite))
