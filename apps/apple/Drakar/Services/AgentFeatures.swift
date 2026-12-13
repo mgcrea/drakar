@@ -80,6 +80,9 @@ struct AgentFeatures: Equatable {
   /// The session can be connected to claude.ai and the Claude app, to be driven from there
   /// too (`AgentCommand.remoteControl`).
   var remoteControl = false
+  /// Messages from other sessions can be held for the person's review, and answered from a
+  /// card (`AgentCommand.decidePeerMessage`).
+  var holdsPeerMessages = false
   /// A skill named further in than the prompt's start runs: Claude Code's model calls its
   /// Skill tool for it, and Codex is sent its item (`CodexInput`). The `/` menu offers
   /// skills there too.
@@ -91,7 +94,7 @@ struct AgentFeatures: Equatable {
     agent: .claude, cancelsQueued: true, slashCommands: true, forks: true, moves: true,
     showsAccount: true, showsPromptCache: true, acceptsPDF: true, usesSettingsDefaults: true,
     picksApplyAtOnce: true, controlsTasks: true, suggestsPrompts: true,
-    remoteControl: true, midPromptSkills: true)
+    remoteControl: true, holdsPeerMessages: true, midPromptSkills: true)
 
   static let codex = AgentFeatures(
     agent: .codex, cancelsQueued: false, slashCommands: true, forks: false, moves: false,

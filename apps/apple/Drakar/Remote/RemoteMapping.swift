@@ -26,10 +26,18 @@ nonisolated enum RemoteMapping {
       case .elicitation: .elicitation
       case .askedInText: .askedInText
       case .offeredInText: .offeredInText
+      // Read on the phone as an ask, never answered there.
+      case .heldMessage: .askedInText
       }
     return WireAttention(
-      session: session(item.session), kind: kind, text: item.text ?? item.pending.map(text(of:)),
-      requestID: item.pending.map { RequestID($0).description }, answerable: item.answerable,
+      session: session(item.session), kind: kind,
+      text: item.kind == .heldMessage
+        ? item.text.map { String(localized: "Message from \($0) waiting for your review") }
+        : item.text ?? item.pending.map(text(of:)),
+      // A held message's names it apart on the phone, which never answers it (`answerable`).
+      requestID: item.pending.map { RequestID($0).description }
+        ?? item.holdID.map { "held:\($0)" },
+      answerable: item.answerable,
       pending: item.pending.map(pending))
   }
 
@@ -242,6 +250,7 @@ nonisolated enum RemoteMapping {
     case .elicitation: .form
     case .askedInText: .ask
     case .offeredInText: .offer
+    case .heldMessage: .ask
     }
   }
 
@@ -256,6 +265,9 @@ nonisolated enum RemoteMapping {
       return elicitation.message
     case (_, let pending?):
       return text(of: pending)
+    case (.heldMessage, nil):
+      return String(
+        localized: "Message from \(item.text ?? "another session") waiting for your review")
     case (_, nil):
       if let text = item.text ?? item.session.waitingFor, !text.isEmpty { return text }
       return switch item.kind {
@@ -265,6 +277,7 @@ nonisolated enum RemoteMapping {
       case .elicitation: String(localized: "An MCP server needs an answer")
       case .askedInText: String(localized: "Asked you something")
       case .offeredInText: String(localized: "Offered to do more")
+      case .heldMessage: String(localized: "A message from another session waits for your review")
       }
     }
   }

@@ -65,6 +65,8 @@ enum Encoding {
     switch item.kind {
     case .askedInText, .offeredInText:
       wants = ["text": string(item.text)]
+    case .heldMessage:
+      wants = ["sender": string(item.text)]
     case .permission, .question, .plan, .elicitation:
       wants = item.pending.map(pending) ?? .null
     }

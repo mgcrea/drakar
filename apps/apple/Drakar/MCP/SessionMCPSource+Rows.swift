@@ -114,9 +114,13 @@ extension SessionMCPSource {
     let waiting = pending(of: item).map {
       AttentionItem(session: row, kind: Self.kind(of: $0), pending: $0)
     }
-    guard waiting.isEmpty, let ask = item.closingAsk else { return waiting }
+    // A held message holds up no turn: the ask the turn ended on stands beside it.
+    let held = item.session.status.pendingPeerMessages.map {
+      AttentionItem(session: row, kind: .heldMessage, text: $0.sender, holdID: $0.holdID)
+    }
+    guard waiting.isEmpty, let ask = item.closingAsk else { return waiting + held }
     let kind: AttentionKind = ask.kind == .question ? .askedInText : .offeredInText
-    return [AttentionItem(session: row, kind: kind, text: ask.text)]
+    return [AttentionItem(session: row, kind: kind, text: ask.text)] + held
   }
 
   /// An `AskUserQuestion` is a question, `ExitPlanMode` a plan, any other tool a permission.
@@ -285,6 +289,7 @@ extension SessionMCPSource {
     case .question, .plan: .choice
     case .askedInText: .question
     case .offeredInText: .offer
+    case .heldMessage: .permission
     }
   }
 }

@@ -184,6 +184,8 @@ final class CodexBackend: AgentBackend {
     case .pauseSuggestions: nil
     // `features.remoteControl` is false: nothing sends it.
     case .remoteControl: nil
+    // `features.holdsPeerMessages` is false: nothing sends them.
+    case .peerDelivery, .decidePeerMessage: nil
     }
   }
 }

@@ -34,6 +34,9 @@ public struct AgyTranslator: Sendable {
   /// Whether an `invoke_subagent` call is reported as a task too, for the agent map: live
   /// only, as Claude Code's tasks are, so a reloaded session lists no agents.
   private var reportsTasks = true
+  /// Grok Build's background tasks still running, by `task_id`: the call that started each,
+  /// which is what the transcript keys a task by.
+  private var backgroundCalls: [String: String] = [:]
   /// A usage limit was just reported and nothing has come from the model since: the
   /// `usage_update` that follows it says the context's size, not that a reply came, so it
   /// must not lift the limit.
@@ -97,9 +100,73 @@ public struct AgyTranslator: Sendable {
         return Todo(content: content, activeForm: nil, status: status)
       }
       return todos.isEmpty ? [] : [.todos(todos)]
+    case "task_backgrounded", "task_completed", "background_tasks":
+      return reportsTasks ? backgroundTask(update, kind: kind) : []
     default:
       return []
     }
+  }
+
+  /// Grok Build's `_x.ai` task updates: a shell command or a monitor sent to the background
+  /// (`task_backgrounded`), its end (`task_completed`), and the list of them all
+  /// (`background_tasks`), which ends any it no longer says runs. Each is a task of the call
+  /// that started it, so the session waits on it once its turn ends, as on Claude Code's.
+  private mutating func backgroundTask(_ update: JSONValue, kind: String) -> [AgentEvent] {
+    switch kind {
+    case "task_backgrounded":
+      guard let call = update["tool_call_id"]?.stringValue,
+        let taskID = update["task_id"]?.stringValue
+      else { return [] }
+      backgroundCalls[taskID] = call
+      var task = AgentTaskUpdate()
+      task.isStart = true
+      task.taskID = taskID
+      task.taskType = update["monitor_description"] != nil ? "monitor" : "bash"
+      task.description = update["description"]?.stringValue
+      task.isSubagent = false
+      task.isBackgrounded = true
+      task.status = "running"
+      task.outputFile = update["output_file"]?.stringValue
+      return [.agentTask(callID: call, task)]
+    case "task_completed":
+      let snapshot = update["task_snapshot"] ?? .null
+      guard let taskID = snapshot["task_id"]?.stringValue else { return [] }
+      return endBackgroundTask(taskID, status: Self.taskStatus(snapshot))
+    default:
+      let listed = Dictionary(
+        (update["tasks"]?.arrayValue ?? []).compactMap { task in
+          task["task_id"]?.stringValue.map { ($0, task) }
+        },
+        uniquingKeysWith: { first, _ in first })
+      return backgroundCalls.keys.sorted().flatMap { taskID -> [AgentEvent] in
+        guard let task = listed[taskID] else { return endBackgroundTask(taskID, status: "ended") }
+        let status = task["status"]?.stringValue ?? "running"
+        return status == "running" ? [] : endBackgroundTask(taskID, status: Self.taskStatus(task))
+      }
+    }
+  }
+
+  private mutating func endBackgroundTask(_ taskID: String, status: String) -> [AgentEvent] {
+    guard let call = backgroundCalls.removeValue(forKey: taskID) else { return [] }
+    var task = AgentTaskUpdate()
+    task.taskID = taskID
+    task.status = status
+    return [.agentTask(callID: call, task)]
+  }
+
+  /// A finished task's status as the transcript names it, from a `task_snapshot` or an entry
+  /// of `background_tasks`.
+  private static func taskStatus(_ task: JSONValue) -> String {
+    if task["explicitly_killed"]?.boolValue == true { return "stopped" }
+    switch task["status"]?.stringValue {
+    case "running": return "running"
+    case "killed", "stopped", "cancelled": return "stopped"
+    case "failed": return "failed"
+    default: break
+    }
+    if let code = task["exit_code"]?.intValue { return code == 0 ? "completed" : "failed" }
+    if let signal = task["signal"], signal != .null { return "failed" }
+    return "completed"
   }
 
   /// Closes any open streaming text or thinking item (at turn end, or before a tool call).

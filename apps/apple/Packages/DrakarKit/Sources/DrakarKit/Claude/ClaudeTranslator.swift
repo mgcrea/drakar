@@ -66,6 +66,8 @@ public struct ClaudeTranslator: Sendable {
       }
     case .system(.backgroundTasks(let tasks)):
       events.append(.backgroundTasks(tasks))
+    case .system(.peerMessageHold(let hold)):
+      events.append(.peerMessage(hold))
     case .rateLimit(let info):
       switch info["status"]?.stringValue {
       case "rejected": rejection = info

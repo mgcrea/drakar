@@ -143,6 +143,15 @@ public struct Transcript: Sendable, Equatable {
   /// A permission or a question waits on the person: the turn cannot go on without them.
   public var isWaitingOnPerson: Bool { !pendingPermissions.isEmpty || !pendingElicitations.isEmpty }
   public var waitingCount: Int { pendingPermissions.count + pendingElicitations.count }
+  /// Messages from other sessions held for the person's review, in arrival order. They do
+  /// not hold up a turn, which goes on without them, so they are not `isWaitingOnPerson`.
+  public private(set) var pendingPeerMessages: [PeerMessageHold] = []
+  /// The conversation's choice to deliver messages from other sessions without review.
+  public private(set) var alwaysDeliver: AlwaysDeliver?
+  /// The messages a notice said were held: only theirs are said released.
+  private var announcedPeerMessages: Set<String> = []
+  /// Everything that wants the person: what changes the attention counts.
+  public var attentionCount: Int { waitingCount + pendingPeerMessages.count }
   /// How the newest turn ended; nil while it runs, before any turn, and after a prompt.
   /// Live, from its `result`; in history, which has none, from `stop_reason: end_turn`.
   public private(set) var turnEnd: TurnEnd?
@@ -449,6 +458,22 @@ public struct Transcript: Sendable, Equatable {
     isRunning = false
     pendingPermissions.removeAll()
     pendingElicitations.removeAll()
+    // The CLI says nothing of the holds it lost with the process.
+    if !pendingPeerMessages.isEmpty {
+      let count = pendingPeerMessages.count
+      addNotice(
+        count == 1
+          ? String(
+            localized:
+              "A held message from another session was dropped when the session stopped. Ask its sender to send it again."
+          )
+          : String(
+            localized:
+              "\(count) held messages from other sessions were dropped when the session stopped. Ask their senders to send them again."
+          ))
+    }
+    pendingPeerMessages.removeAll()
+    alwaysDeliver = nil
     stopThinking()
     // What waited behind its turn will never run.
     if !queuedPrompts.isEmpty {
@@ -616,6 +641,49 @@ public struct Transcript: Sendable, Equatable {
       let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
       // A guess that comes in after the next turn began is about the one before.
       suggestedPrompt = text.isEmpty || isRunning ? nil : text
+    case .peerMessage(let hold):
+      apply(hold)
+    case .peerMessageAnswered(let answer):
+      guard let index = pendingPeerMessages.firstIndex(where: { $0.holdID == answer.holdID })
+      else { return }
+      if answer.took {
+        pendingPeerMessages.remove(at: index)
+        return
+      }
+      let sender = pendingPeerMessages[index].sender
+      if answer.outcome == nil {
+        // The CLI refused the request: the message is still held, and can be answered again.
+        addNotice(
+          String(
+            localized:
+              "Couldn't send your answer to the held message from \(sender): \(answer.error ?? "no reason given"). Try again."
+          ))
+        return
+      }
+      pendingPeerMessages.remove(at: index)
+      addNotice(
+        answer.outcome == "not-decidable"
+          ? String(
+            localized:
+              "The held message from \(sender) can no longer be answered here: a setting now holds it."
+          )
+          : String(localized: "The held message from \(sender) was already answered or dropped."))
+    case .alwaysDeliver(let choice):
+      alwaysDeliver = choice
+    }
+  }
+
+  /// A held message's frame: its card while it can be answered, and a notice of what became
+  /// of it.
+  private mutating func apply(_ hold: PeerMessageHold) {
+    let index = pendingPeerMessages.firstIndex { $0.holdID != nil && $0.holdID == hold.holdID }
+    if hold.isAnswerable {
+      if let index { pendingPeerMessages[index] = hold } else { pendingPeerMessages.append(hold) }
+    } else if let index {
+      pendingPeerMessages.remove(at: index)
+    }
+    if let notice = hold.notice(shown: &announcedPeerMessages, hasCard: hold.isAnswerable) {
+      addNotice(notice)
     }
   }
 

@@ -339,6 +339,61 @@ Not checked yet: whether a prompt typed in claude.ai shows in the stream as a `u
 and whether a permission answered there reaches Drakar as a `control_cancel_request`, so
 that its card closes.
 
+## Messages from other sessions (captured 2026-12-13, 2.1.346; extension 2.1.341)
+
+Another session can send this one a message (the cross-session socket, Remote Control, or
+the host's stdin). Claude Code holds it back from the model when this session or the
+sender bypasses permission prompts and the other does not (`mode-mismatch`), when this
+session bypasses and the sender stated no mode (`no-mode-asserted`), or when a
+`crossSessionInbound` setting says `hold` (`explicit-setting`, `repo-setting`,
+`managed-setting`; `invalid-setting` for a value it does not know). A message that only
+waits for room in the queue is held with no cause.
+
+Each change is a line (captured: a `default`-mode `claude -p` receiving from a bypassing
+session over the local socket; `lane` and `preview.other_blocks` are there too):
+
+```json
+{"type":"system","subtype":"peer_message_hold","state":"held","hold_id":"…","message_uuid":"…",
+ "from":"…","from_name":"…","verified_pid":42,"cause":"mode-mismatch","can_deliver":true,
+ "always_scope":"mine","session_class":"…","preview":{"text":"…","is_whole":true,"total_chars":13}}
+```
+
+`state` is `held`, `released` or `dropped` (with `outcome`: `expired`, `refused`, `denied`,
+`discarded`, `dropped`). `hold_id` is the same on every frame of one message. `preview` is
+sent only to a host that said it shows held messages, and is the sender's words: untrusted,
+kept from every model until released. `can_deliver` is false where a setting holds it or it
+only waits for the queue. `always_scope` (`mine` or `any`) is the narrowest always choice
+that covers the sender; `session_class` is what the always choice's `made_in` takes.
+
+- `set_peer_delivery {shows_held_messages: true}`: the host lets a person answer held
+  messages. Held frames then carry `preview`, and a hold lasts until answered (unless
+  `dialogExpiry` is set). Without it the CLI drops a held message after `dialogExpiry`,
+  5 minutes by default. `{session: null}` ends the conversation's always-deliver choice; `{}`
+  changes nothing and reads it back. Each answers `{always_deliver: {session}}`, `session`
+  being `{scope, paused, session_id, made_in}` or null.
+- `decide_held_peer_message {hold_id, decision: "deliver"|"drop", always?: {scope, made_in}}`,
+  only for the person's own press: `always` delivers later messages of that scope for the
+  rest of the conversation. Answers `{outcome, always_deliver}`; `outcome` is `delivered`,
+  `waiting` (delivered when the queue has room), `dropped`, `denied`, `refused`,
+  `not-decidable` (a setting now holds it) or `gone` (already released or dropped).
+
+Captured: `shows_held_messages: true` answered `{"always_deliver":{"session":null,"account":false}}`;
+`decide_held_peer_message` with `always` answered `{"outcome":"delivered","always_deliver":
+{"session":{"scope":"mine","made_in":"prompting","session_id":"…","paused":false}}}`, after a
+`released` frame for the hold; `{}` read the same session back, and `{session: null}` answered
+`session: null`. `session_class` was `prompting` for a session that asks before acting.
+
+The CLI does not push a change to the always choice: `paused` turns true while the session
+bypasses permissions. The extension reads it again (`{}`) after `system/init`, a
+`system/status` carrying `permissionMode`, a `peer_message_hold` and a `conversation_reset`,
+while a choice stands. Drakar does the same.
+
+Drakar sends `shows_held_messages: true` at each start, after `initialize`, so a held message
+waits for the person even while the app is closed and the session host keeps the process.
+Its card (`HeldMessageCard`) sits above the composer: a held message holds up no turn. The
+extension's "always deliver in every session on this computer", which writes
+`crossSessionInbound: "accept"` to the user's settings, is left out.
+
 ## Mode and model (verified 2026-10-06, 2.1.288)
 
 Before any prompt, no API call:

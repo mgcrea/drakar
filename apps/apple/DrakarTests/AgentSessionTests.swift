@@ -253,13 +253,14 @@ struct AgentSessionTests {
   @Test func anEndedSessionStartsAgain() async throws {
     let session = AgentSession(folder: folder)
     session.executableOverride = fake
+    // Each start writes `initialize`, `get_settings`, `set_peer_delivery`, then the prompt.
     session.send("one")
-    _ = try await lines(count: 2)
+    _ = try await lines(count: 4)
     session.stop()
     #expect(!session.isProcessRunning)
     #expect(session.canSend)
     session.send("two")
-    let lines = try await lines(count: 4)
+    let lines = try await lines(count: 8)
     session.stop()
     #expect(lines.filter { $0.contains(#""subtype":"initialize""#) }.count == 2)
   }

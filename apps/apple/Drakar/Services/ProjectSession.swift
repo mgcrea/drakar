@@ -228,15 +228,25 @@ final class ProjectSession: Identifiable {
     session.status.pendingElicitations.first
   }
 
+  /// The first message from another session held for the person's review.
+  var heldPeerMessage: PeerMessageHold? {
+    session.status.pendingPeerMessages.first
+  }
+
   /// What the first waiting permission request wants, "Bash: make test", else what the
-  /// first waiting question asks, "linear: Which team?".
+  /// first waiting question asks, "linear: Which team?", else whose held message waits. Never
+  /// a held message's words, which are the sender's.
   var waitingFor: String? {
     if let pending = session.status.pendingPermissions.first {
       let name = pending.request.displayName ?? pending.request.toolName
       let summary = pending.request.summary
       return summary.isEmpty ? name : "\(name): \(summary)"
     }
-    guard let elicitation = pendingElicitation?.elicitation else { return nil }
+    guard let elicitation = pendingElicitation?.elicitation else {
+      return heldPeerMessage.map {
+        String(localized: "Message from \($0.sender) waiting for your review")
+      }
+    }
     let server =
       elicitation.serverLabel.isEmpty
       ? String(localized: "An MCP server") : elicitation.serverLabel
@@ -252,9 +262,11 @@ final class ProjectSession: Identifiable {
       pending.request.isChoice || pending.request.isPlan ? Urgency.choice : .permission
     }
     let question: Urgency? = pendingElicitation == nil ? nil : .permission
+    // A held message holds up no turn, but nothing reaches Claude until the person answers.
+    let held: Urgency? = heldPeerMessage == nil ? nil : .permission
     let unanswered: Urgency? =
       session.phase == .ready && session.earlierQuestion != nil ? .choice : nil
-    if let waiting = [permission, question, unanswered].compactMap(\.self).max() {
+    if let waiting = [permission, question, held, unanswered].compactMap(\.self).max() {
       return waiting
     }
     switch closingAsk?.kind {
@@ -272,11 +284,15 @@ final class ProjectSession: Identifiable {
     if let pending = session.status.pendingPermissions.first, pending.request.isPlan {
       return String(localized: "Claude has finished a plan and is waiting for your review.")
     }
-    if let waitingFor { return waitingFor }
+    // A held message alone holds up nothing: the turn's own ask goes first.
+    let onlyHeld =
+      session.status.pendingPermissions.isEmpty && pendingElicitation == nil
+      && heldPeerMessage != nil
+    if !onlyHeld, let waitingFor { return waitingFor }
     if session.phase == .ready, let unanswered = session.earlierQuestion {
       return UserQuestion.list(unanswered.input).first?.question ?? closingAsk?.text
     }
-    return closingAsk?.text
+    return closingAsk?.text ?? waitingFor
   }
 
   /// The question or offer the newest turn ended on, while it waits: nil once a prompt

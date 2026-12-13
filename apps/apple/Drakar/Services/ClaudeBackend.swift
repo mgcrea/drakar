@@ -21,6 +21,10 @@ final class ClaudeBackend: AgentBackend {
   /// Reads and server reconnects sent and not yet answered, under `rules-`, `plan-`,
   /// `servers-` and `reconnect-` UUID ids, so that a reply to one never sent says nothing.
   private var readRequests: Set<String> = []
+  /// The conversation's always-deliver choice as the CLI last answered it, which outlives
+  /// the process: a process started again for the same conversation is given it back. Read
+  /// off the log by a replay too.
+  private var alwaysDeliver: RestoredAlways?
 
   var notFoundMessage: String { ClaudeLaunch.notFound }
   let features = AgentFeatures.claude
@@ -73,6 +77,12 @@ final class ClaudeBackend: AgentBackend {
     readRequests.removeAll()
     try process.send(.initialize(requestID: nextRequestID("init"), promptSuggestions: true))
     askAppliedSettings(process)
+    // Held messages from other sessions get a card here, so the CLI holds them until the
+    // person answers rather than dropping them after its `dialogExpiry`.
+    try process.send(
+      .setPeerDelivery(
+        requestID: "\(Self.peersPrefix)\(UUID().uuidString)",
+        alwaysDeliver.map(PeerDeliveryChange.watchingKeeping) ?? .watching(true)))
     if let first { try send(first, to: process) }
   }
 
@@ -148,6 +158,17 @@ final class ClaudeBackend: AgentBackend {
       // which sent nothing, reads the answer as the live session did.
       let id = "\(enabled ? Self.remoteOnPrefix : Self.remoteOffPrefix)\(UUID().uuidString)"
       return (.remoteControl(requestID: id, enabled: enabled, name: name), id)
+    case .peerDelivery(let change):
+      // Off `requestCount`, never noted: the answer in the log is what a replay reads.
+      return (.setPeerDelivery(requestID: "\(Self.peersPrefix)\(UUID().uuidString)", change), nil)
+    case .decidePeerMessage(let holdID, let decision):
+      // The hold the answer is about rides in the id, which a replay reads back as the live
+      // session did: `held-<uuid>-<hold id>`.
+      return (
+        .decideHeldPeerMessage(
+          requestID: "\(Self.heldPrefix)\(UUID().uuidString)-\(holdID)", holdID: holdID, decision),
+        nil
+      )
     case .pauseSuggestions(let paused):
       // Off `requestCount`, as the task controls are: never noted, so never replayed.
       return (
@@ -215,6 +236,25 @@ final class ClaudeBackend: AgentBackend {
             ? nil
             : response.error.flatMap { $0.isEmpty ? nil : $0 }
               ?? String(localized: "Claude Code refused it.")))
+      return output
+    case .controlResponse(let response) where response.requestID.hasPrefix(Self.peersPrefix):
+      if response.isSuccess {
+        alwaysDeliver = RestoredAlways(reply: response.response)
+        output.events.append(.alwaysDeliver(AlwaysDeliver.session(inReply: response.response)))
+      }
+      return output
+    case .controlResponse(let response) where response.requestID.hasPrefix(Self.heldPrefix):
+      guard let holdID = Self.holdID(inRequestID: response.requestID) else { return output }
+      output.events.append(
+        .peerMessageAnswered(
+          PeerMessageAnswer(
+            holdID: holdID,
+            outcome: response.isSuccess ? response.response?["outcome"]?.stringValue ?? "" : nil,
+            error: response.isSuccess ? nil : response.error)))
+      if response.isSuccess {
+        alwaysDeliver = RestoredAlways(reply: response.response)
+        output.events.append(.alwaysDeliver(AlwaysDeliver.session(inReply: response.response)))
+      }
       return output
     case .controlResponse(let response) where response.requestID.hasPrefix("suggestions-"):
       // Nothing to learn: a CLI that has not enabled the pause yet acknowledges it and keeps
@@ -293,8 +333,13 @@ final class ClaudeBackend: AgentBackend {
       return output
     case .system(.initialized(let info)):
       if let mode = info.permissionMode { output.signals.append(.modeAdopted(mode)) }
+      output.signals.append(.peerDeliveryMayChange)
     case .system(.status(_, let mode?)):
       output.signals.append(.modeAdopted(mode))
+      // Bypassing permissions pauses an always-deliver choice, and leaving it resumes it.
+      output.signals.append(.peerDeliveryMayChange)
+    case .system(.peerMessageHold), .unknown("conversation_reset", _):
+      output.signals.append(.peerDeliveryMayChange)
     case .system(.other("bridge_state", let raw)):
       if let state = BridgeState(raw) { output.signals.append(.bridgeState(state)) }
     case .system(.commandsChanged(let commands)):
@@ -356,6 +401,18 @@ final class ClaudeBackend: AgentBackend {
 
   /// The ids of `remoteControl` requests: which way each went, read back from the answer.
   static let remoteOnPrefix = "remote-on-"
+  /// `set_peer_delivery` and `decide_held_peer_message` ids, off `requestCount`.
+  static let peersPrefix = "peers-"
+  static let heldPrefix = "held-"
+
+  /// The hold a `decide_held_peer_message` id names: what follows its UUID.
+  static func holdID(inRequestID id: String) -> String? {
+    let rest = id.dropFirst(heldPrefix.count)
+    guard id.hasPrefix(heldPrefix), rest.count > 37,
+      UUID(uuidString: String(rest.prefix(36))) != nil
+    else { return nil }
+    return String(rest.dropFirst(37))
+  }
   static let remoteOffPrefix = "remote-off-"
 
   private func taskRequestID(_ prefix: String, for target: String) -> String {

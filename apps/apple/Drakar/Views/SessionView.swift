@@ -105,6 +105,24 @@ struct SessionView: View {
               dismiss: { project.dismissReviews(item, [$0]) })
           }
         }
+        if !session.isReadOnly, let held = session.status.pendingPeerMessages.first {
+          // Above the composer and any panel in its place: it holds up no turn, so Stop, the
+          // mode and a plan or a form stay where they are.
+          Docked {
+            HeldMessageCard(
+              held: held, waiting: session.status.pendingPeerMessages,
+              answer: { session.answer(held, $0) }
+            )
+            .id(held.id)
+            .padding(.horizontal, timelineInset)
+          }
+        }
+        if !session.isReadOnly, let always = session.status.alwaysDeliver {
+          Docked {
+            AlwaysDeliverStrip(choice: always, turnOff: session.stopAlwaysDeliver)
+              .padding(.horizontal, timelineInset)
+          }
+        }
         if session.isReadOnly {
           Docked {
             ReadOnlyBanner(

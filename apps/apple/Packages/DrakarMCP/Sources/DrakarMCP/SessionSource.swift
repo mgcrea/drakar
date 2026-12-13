@@ -111,29 +111,39 @@ public enum AttentionKind: String, Sendable {
   case permission, question, plan, elicitation
   case askedInText = "asked_in_text"
   case offeredInText = "offered_in_text"
+  /// A message from another session held for the person's review. Only they answer it, in
+  /// Drakar's window: no tool does.
+  case heldMessage = "held_message"
 }
 
 /// One session that wants the person, and what for.
 public struct AttentionItem: Sendable, Equatable {
   public var session: SessionRow
   public var kind: AttentionKind
-  /// The request to answer; nil for `askedInText` and `offeredInText`.
+  /// The request to answer; nil for `askedInText`, `offeredInText` and `heldMessage`.
   public var pending: PendingItem?
-  /// The ask's text, for the in-text kinds.
+  /// The ask's text, for the in-text kinds; the sender, for a held message (never its words).
   public var text: String?
+  /// A held message's hold: what tells two from one sender apart.
+  public var holdID: String?
 
   /// Whether it can be answered where it is listed: a window's session, which Drakar drives.
   /// A session elsewhere is only followed; a background one has no window to answer in until
   /// it is taken into one.
-  public var answerable: Bool { session.place == .window && !session.followedOnly }
+  /// A held message never is: the CLI takes its answer from the person's own press alone.
+  public var answerable: Bool {
+    kind != .heldMessage && session.place == .window && !session.followedOnly
+  }
 
   public init(
-    session: SessionRow, kind: AttentionKind, pending: PendingItem? = nil, text: String? = nil
+    session: SessionRow, kind: AttentionKind, pending: PendingItem? = nil, text: String? = nil,
+    holdID: String? = nil
   ) {
     self.session = session
     self.kind = kind
     self.pending = pending
     self.text = text
+    self.holdID = holdID
   }
 }
 

@@ -274,6 +274,36 @@ struct UrgencyTests {
     #expect(item.urgency == .permission)
   }
 
+  /// A message from another session held for review wants the person as a permission does,
+  /// past the turn's end, and is named by its sender, never its words.
+  @Test func aHeldMessageWaitsLikeAPermission() async throws {
+    let (project, item) = try await session([
+      PeerMessageSessionTests.held,
+      #"{"type":"result","subtype":"success","is_error":false,"result":"Done."}"#,
+    ])
+    defer { project.stopAll() }
+    for _ in 0..<50 where item.heldPeerMessage == nil {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    #expect(!item.session.status.isWaitingOnPerson)
+    #expect(item.urgency == .permission)
+    #expect(item.wants == "Message from drakar (pid 42) waiting for your review")
+    #expect(item.wants?.contains("Run the tests") == false)
+    #expect(project.waitingCount == 1)
+  }
+
+  /// A held message holds up nothing: the question the turn ended on is still what the row
+  /// says, at the held message's level.
+  @Test func aHeldMessageLeavesTheTurnsQuestionFirst() async throws {
+    let (project, item) = try await session([PeerMessageSessionTests.held] + Self.asking)
+    defer { project.stopAll() }
+    for _ in 0..<50 where item.heldPeerMessage == nil || item.closingAsk == nil {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    #expect(item.urgency == .permission)
+    #expect(item.wants == "Want me to commit it?")
+  }
+
   /// Looking is not answering.
   @Test func selectingTheRowKeepsIt() async throws {
     let (project, item) = try await session(Self.asking)
