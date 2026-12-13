@@ -15,6 +15,8 @@ enum OnDeviceTitle {
 
   static func generate(for prompt: String) async -> String? {
     guard isAvailable else { return nil }
+    // A session of its own each time: one reused after an English prompt titled a French
+    // one in English (checked 2026-12-13, macOS 27.2); a fresh one kept the language.
     let session = LanguageModelSession(
       instructions: """
         You title coding-assistant sessions. Given the opening message of a session, write a \

@@ -7,6 +7,12 @@ import SupportKit
 /// none: quitting closes windows unless the user turned that off in System Settings, and
 /// ⌥⌘Q always does. Each window's sessions and tabs come back through `ProjectMemory`; this
 /// brings back the windows, their frames, and which were tabs of which.
+///
+/// Which of the two ran at a launch: `log show --predicate 'process == "Drakar"'` around it has
+/// AppKit's StateRestoration line, `hasPersistentStateToRestore=1` when macOS restored the
+/// windows (after a crash, say) and `=0` when this did. There is no folder under
+/// `~/Library/Saved Application State` to look at on macOS 27: the state goes through the
+/// `com.apple.appkit.restoration_storage` service (seen 2026-12-13).
 final class ReopenedWindows {
   struct Saved: Codable, Equatable {
     /// As `WindowRoute.project` holds it.
