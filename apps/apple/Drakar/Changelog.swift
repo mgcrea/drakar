@@ -213,7 +213,95 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_19_0, v1_18_0, v1_17_0, v1_16_0, v1_15_0]
+  static let releases: [Release] = [v1_20_0, v1_19_0, v1_18_0, v1_17_0, v1_16_0]
+
+  // swift-format-ignore
+  private static let v1_20_0: Release = Release(
+    version: "1.20.0",
+    date: "2026-12-13",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Claude Code sessions get a title.",
+            body: [
+              "After your first prompt, Drakar asks Claude Code for a short title, as the VS Code extension does, and shows it in the tab, the sidebar and Home; Claude Code's own resume list shows it too. A name you give with Rename still wins. Turn it off in Settings › Agents › Claude Code › Title sessions.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "Codex sessions can be titled on this Mac.",
+            body: [
+              "The Codex session title model has a new choice, On this Mac: Apple Intelligence writes the title, with no Codex request.",
+            ]),
+          Entry(
+            ordinal: 2,
+            headline: "Messages held from other sessions ask you.",
+            body: [
+              "When one session sends another a message and only one of them bypasses permission prompts, Claude Code holds the message back. Drakar now shows it as a card above the composer, with its sender, the reason and a preview: Deny, Deliver, or Always Deliver in This Session, which a strip lets you turn off again. Before, the message was dropped unseen after five minutes.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: "Codex and Antigravity usage limits show their card.",
+            body: [
+              "A Codex turn refused for its usage limit, or Antigravity's \"Individual quota reached\" warning, now shows the usage-limit card with its reset, marks the session Limited, and offers Continue When It Resets, as Claude Code's limits do.",
+            ]),
+        ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 4,
+            headline: "The floating cards and the find bar are on glass",
+            body: [
+              ", as the rest of macOS's floating controls are.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 5,
+            headline: "Project windows come back after a quit or a crash.",
+            body: [
+              "Every project window is saved at quit, a quit while windows are still reopening keeps the ones not open yet, and a window shows only its own project's sessions after a crash, never another's.",
+            ]),
+          Entry(
+            ordinal: 6,
+            headline: "Grok Build background tasks hold the session.",
+            body: [
+              "A turn that left a monitor or a background command running no longer reads as done, so a shortcut's close-after-turn waits for it instead of closing the tab and killing it, and the turn Grok starts by itself to read a finished task's report is shown as one.",
+            ]),
+          Entry(
+            ordinal: 7,
+            headline: "The context gauge of a Codex or Antigravity session uses its own window",
+            body: [
+              ", the one the agent reports, rather than Claude Code's 200k.",
+            ]),
+          Entry(
+            ordinal: 8,
+            headline: "Clicking beside a rendered Markdown file's text gives the file the keys",
+            body: [
+              ", which the composer used to keep, so ⌘F and scrolling keys reach the file.",
+            ]),
+          Entry(
+            ordinal: 9,
+            headline: "Committing no longer risks a crash in the Changes and Branches panes",
+            body: [
+              ", which keep one list under their status messages.",
+            ]),
+          Entry(
+            ordinal: 10,
+            headline: "A working session's transcript costs less.",
+            body: [
+              "Its spinner and streaming code blocks take a fraction of the CPU they did.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_19_0: Release = Release(
@@ -410,106 +498,11 @@ nonisolated enum Changelog {
         ]),
     ])
 
-  // swift-format-ignore
-  private static let v1_15_0: Release = Release(
-    version: "1.15.0",
-    date: "2026-12-06",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Move to Project and Fork into Project.",
-            body: [
-              "Right-click a session's row or tab to move a Claude Code session to another project's folder, or to fork it there and leave the original as it is. Its conversation, its picks of mode, model and effort, and its draft come along, it opens in that folder's window, and your next prompt tells the agent the folder it came from.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "A shortcut can run with another agent.",
-            body: [
-              "Set Run with on a composer shortcut, Grok for `/commit-task` say. In a new tab it switches the tab to that agent and runs there. In a session that has already started it runs in the session as before, and with ⌥ held (on the button or its keys), or when the session lacks that skill, it opens a tab of that agent beside the session, hands it the conversation so far, and runs there, leaving the session as it was.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "Archive old ended sessions from the header.",
-            body: [
-              "Hover Ended's header for an archive menu: sessions older than 24 hours, older than a week, or all of them, each with its count. It was only in the header's context menu, all or nothing.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "A subagent's card names its model.",
-            body: [
-              "The card shows the model the subagent runs on and the effort its call set, Opus 5.5 · high say, while it runs, not only once it has ended.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 4,
-            headline: "Shortcuts work during a turn.",
-            body: [
-              "A shortcut pressed while the agent is working is queued behind the turn, as a prompt typed then is, instead of being greyed out. One bound to another agent still waits for the turn to end before it hands the conversation over.",
-            ]),
-          Entry(
-            ordinal: 5,
-            headline: "An idle session too small to compact says so.",
-            body: [
-              "When its cache is about to expire, a session under the size Drakar compacts from now shows a note saying so, with its size, instead of nothing, which looked like a timer that missed.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 6,
-            headline: "A started session kept in the background reads Background, not Ended.",
-            body: [
-              "A Grok Build or Antigravity session another session started, whose tab was closed mid-turn, shows as Background or Waiting in its parent's agents pill, opens from the agent map, and End Session there ends it.",
-            ]),
-          Entry(
-            ordinal: 7,
-            headline: "Drakar's MCP tools say where a session runs.",
-            body: [
-              "A session running in another folder than its project's, a worktree say, lists that folder, and filtering by folder finds it by either.",
-            ]),
-        ]),
-    ])
-
   /// Work that is written down but not shipped.
   ///
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  // swift-format-ignore
-  private static let unreleasedRelease: Release = Release(
-    version: "Unreleased",
-    date: "",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Claude Code sessions get a title.",
-            body: [
-              "After your first prompt, Drakar asks Claude Code for a short title, as the VS Code extension does, and shows it in the tab, the sidebar and Home; Claude Code's own resume list shows it too. A name you give with Rename still wins. Turn it off in Settings › Agents › Claude Code › Title sessions.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Codex sessions can be titled on this Mac.",
-            body: [
-              "The Codex session title model has a new choice, On this Mac: Apple Intelligence writes the title, with no Codex request.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  static let unreleased: Release? = unreleasedRelease
+  static let unreleased: Release? = nil
   // </generated:changelog>
 }

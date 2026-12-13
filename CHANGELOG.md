@@ -4,18 +4,35 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.19.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.20.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
-## [Unreleased]
+## [1.20.0] - 2026-12-13
+
+**Sessions get real titles, and every agent's usage limit shows.** Claude Code names a session from what you asked, a message held from another session asks you, and Codex and Antigravity limits show their card.
 
 ### Added
 
 - **Claude Code sessions get a title.** After your first prompt, Drakar asks Claude Code for a short title, as the VS Code extension does, and shows it in the tab, the sidebar and Home; Claude Code's own resume list shows it too. A name you give with Rename still wins. Turn it off in Settings › Agents › Claude Code › Title sessions.
 - **Codex sessions can be titled on this Mac.** The Codex session title model has a new choice, On this Mac: Apple Intelligence writes the title, with no Codex request.
+- **Messages held from other sessions ask you.** When one session sends another a message and only one of them bypasses permission prompts, Claude Code holds the message back. Drakar now shows it as a card above the composer, with its sender, the reason and a preview: Deny, Deliver, or Always Deliver in This Session, which a strip lets you turn off again. Before, the message was dropped unseen after five minutes.
+- **Codex and Antigravity usage limits show their card.** A Codex turn refused for its usage limit, or Antigravity's "Individual quota reached" warning, now shows the usage-limit card with its reset, marks the session Limited, and offers Continue When It Resets, as Claude Code's limits do.
+
+### Changed
+
+- **The floating cards and the find bar are on glass**, as the rest of macOS's floating controls are.
+
+### Fixed
+
+- **Project windows come back after a quit or a crash.** Every project window is saved at quit, a quit while windows are still reopening keeps the ones not open yet, and a window shows only its own project's sessions after a crash, never another's.
+- **Grok Build background tasks hold the session.** A turn that left a monitor or a background command running no longer reads as done, so a shortcut's close-after-turn waits for it instead of closing the tab and killing it, and the turn Grok starts by itself to read a finished task's report is shown as one.
+- **The context gauge of a Codex or Antigravity session uses its own window**, the one the agent reports, rather than Claude Code's 200k.
+- **Clicking beside a rendered Markdown file's text gives the file the keys**, which the composer used to keep, so ⌘F and scrolling keys reach the file.
+- **Committing no longer risks a crash in the Changes and Branches panes**, which keep one list under their status messages.
+- **A working session's transcript costs less.** Its spinner and streaming code blocks take a fraction of the CPU they did.
 
 ## [1.19.0] - 2026-12-11
 
