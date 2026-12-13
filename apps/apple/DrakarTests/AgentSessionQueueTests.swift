@@ -112,6 +112,8 @@ struct AgentSessionQueueTests {
       while IFS= read -r line; do
         printf '%s\\n' "$line" >> "$0.stdin"
         case "$line" in
+          # A title request repeats the prompt's text: only the prompt is answered.
+          *generate_session_title*) ;;
           *'"second"'*)
             uuid=$(printf '%s' "$line" | sed -n 's/.*"uuid":"\\([^"]*\\)".*/\\1/p')
             printf '%s\\n' '\(result)'

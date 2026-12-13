@@ -156,7 +156,10 @@ struct TwoAppsTests {
   /// The lines the stand-ins were sent that hold `text`.
   private func sent(_ text: String) -> Int {
     let log = (try? String(contentsOf: received, encoding: .utf8)) ?? ""
-    return log.split(separator: "\n").count { $0.contains(text) }
+    // A title request repeats the prompt's text: only the prompt counts.
+    return log.split(separator: "\n").count {
+      $0.contains(text) && !$0.contains("generate_session_title")
+    }
   }
 
   /// Shown read-only, sending nothing and starting nothing: what a row of another app's

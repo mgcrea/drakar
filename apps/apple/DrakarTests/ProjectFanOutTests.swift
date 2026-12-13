@@ -215,7 +215,10 @@ struct ProjectFanOutTests {
   /// How many prompts the stand-in was sent.
   private func sent(_ text: String, by script: URL) -> Int {
     let log = (try? String(contentsOf: script.appendingPathExtension("stdin"), encoding: .utf8))
-    return (log ?? "").split(separator: "\n").count { $0.contains(text) }
+    // A title request repeats the prompt's text: only the prompt counts.
+    return (log ?? "").split(separator: "\n").count {
+      $0.contains(text) && !$0.contains("generate_session_title")
+    }
   }
 
   /// A batch over a relaunch: the stored window says one running and two waiting; the host
