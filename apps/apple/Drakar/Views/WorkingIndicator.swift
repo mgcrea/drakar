@@ -10,6 +10,8 @@ struct WorkingIndicator: View {
   @State private var verb: String
   /// The line as drawn, mid-way through typing in `verb` over the one before it.
   @State private var shown = String(repeating: " ", count: Self.width)
+  /// The spinner's frame, stepped by `spin()`; nil until it first runs.
+  @State private var glyph: String?
 
   init(agent: AgentKind = .claude, status: String? = nil) {
     self.agent = agent
@@ -20,18 +22,28 @@ struct WorkingIndicator: View {
   var body: some View {
     let style = Self.style(for: agent)
     HStack(spacing: 4) {
-      TimelineView(.periodic(from: .now, by: style.frameInterval)) { context in
-        Text(style.frame(at: context.date))
-          .font(.system(size: 18, design: .monospaced))
-          .foregroundStyle(style.foreground)
-          .frame(width: 24)
-      }
+      Text(glyph ?? style.frame(at: .now))
+        .font(.system(size: 18, design: .monospaced))
+        .foregroundStyle(style.foreground)
+        .frame(width: 24)
       Text(shown).fontWeight(.medium)
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(status ?? "Working")
     .task(id: agent) { await rotateVerbs() }
+    .task(id: agent) { await spin() }
     .task(id: status ?? verb) { await typeIn((status ?? verb) + "...") }
+  }
+
+  /// Steps the glyph from a task rather than a `TimelineView`: in the transcript a periodic
+  /// timeline cost about 13 ms of the main thread a frame, against under 2 for a state
+  /// change, which kept a visible working session at a tenth of a core with nothing arriving.
+  private func spin() async {
+    let style = Self.style(for: agent)
+    while !Task.isCancelled {
+      glyph = style.frame(at: .now)
+      do { try await Task.sleep(for: .seconds(style.frameInterval)) } catch { return }
+    }
   }
 
   /// A new verb after 2s, then 3s, then every 5s.
