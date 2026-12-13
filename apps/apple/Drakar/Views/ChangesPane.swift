@@ -55,7 +55,36 @@ struct ChangesPane: View {
     if case .repository(let repository) = workspace.gitStatus { repository.branch } else { nil }
   }
 
-  @ViewBuilder private var contents: some View {
+  /// One list whatever the status, the status drawn over it when it has no rows. Swapping
+  /// the list for a message tore its outline view down as a commit cleaned the tree, and
+  /// SwiftUI could trap doing that (TableViewListCore_Mac2, Drakar 1.19.0, 2026-12-13).
+  private var contents: some View {
+    let repository: GitStatus? =
+      if case .repository(let repository) = workspace.gitStatus { repository } else { nil }
+    return List {
+      if let repository {
+        ForEach(repository.sections, id: \.group) { section in
+          Section(isExpanded: expansion(of: section.group)) {
+            ForEach(section.entries) { entry in
+              row(entry, in: repository)
+            }
+          } header: {
+            HStack {
+              Text(section.group.title)
+              Spacer(minLength: 4)
+              CountBadge(count: section.entries.count)
+                .help("\(section.entries.count) files")
+            }
+            .accessibilityIdentifier("changes.section.\(section.group.rawValue)")
+          }
+        }
+      }
+    }
+    .listStyle(.sidebar)
+    .overlay { status }
+  }
+
+  @ViewBuilder private var status: some View {
     switch workspace.gitStatus {
     case .none:
       ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -64,28 +93,7 @@ struct ChangesPane: View {
     case .unavailable:
       message("Git status unavailable")
     case .repository(let repository):
-      if repository.changes.isEmpty {
-        message("No changes")
-      } else {
-        List {
-          ForEach(repository.sections, id: \.group) { section in
-            Section(isExpanded: expansion(of: section.group)) {
-              ForEach(section.entries) { entry in
-                row(entry, in: repository)
-              }
-            } header: {
-              HStack {
-                Text(section.group.title)
-                Spacer(minLength: 4)
-                CountBadge(count: section.entries.count)
-                  .help("\(section.entries.count) files")
-              }
-              .accessibilityIdentifier("changes.section.\(section.group.rawValue)")
-            }
-          }
-        }
-        .listStyle(.sidebar)
-      }
+      if repository.changes.isEmpty { message("No changes") }
     }
   }
 
