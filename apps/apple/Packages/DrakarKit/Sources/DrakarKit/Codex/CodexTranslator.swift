@@ -16,6 +16,12 @@ public struct CodexTranslator: Sendable {
   private var placedReasoning: Set<String> = []
   /// An `error` said Codex retries: the next line says it is over.
   private var isRetrying = false
+  /// The account's newest plan limits (`account/rateLimits/updated` and `/read`), which a
+  /// refusal's card takes its window and reset from: Codex's own text names only a clock time.
+  public var rateLimits: CodexUsage?
+  /// A usage limit was reported in this turn: the failed `turn/completed` after the `error`
+  /// says it again, and a token count after it is the refused request's, not a reply.
+  private var isLimited = false
 
   public init() {}
 
@@ -26,6 +32,10 @@ public struct CodexTranslator: Sendable {
       let text = params["error"]?["message"]?.stringValue ?? String(localized: "Codex failed.")
       guard params["willRetry"]?.boolValue == true else {
         isRetrying = false
+        if let limit = limit(in: params["error"], at: time) {
+          isLimited = true
+          return [.retrying(nil), .note(.init(text: limit.text, isFailure: true, apiError: limit))]
+        }
         return [.retrying(nil), .note(.init(text: text, isFailure: true))]
       }
       isRetrying = true
@@ -37,6 +47,8 @@ public struct CodexTranslator: Sendable {
       events.append(.retrying(nil))
     }
     switch method {
+    case "turn/started":
+      isLimited = false
     case "thread/started":
       guard let thread = params["thread"], let id = thread["id"]?.stringValue else { break }
       events.append(
@@ -73,7 +85,7 @@ public struct CodexTranslator: Sendable {
       guard let id = CodexRPC.ID(params["requestId"]) else { break }
       events.append(.permissionWithdrawn(requestID: id.text))
     case "thread/tokenUsage/updated":
-      guard let usage = params["tokenUsage"], let last = usage["last"],
+      guard !isLimited, let usage = params["tokenUsage"], let last = usage["last"],
         let input = last["inputTokens"]?.intValue, let output = last["outputTokens"]?.intValue
       else { break }
       let cached = last["cachedInputTokens"]?.intValue ?? 0
@@ -93,15 +105,51 @@ public struct CodexTranslator: Sendable {
         case "failed": .failed
         default: .completed
         }
+      var failureText = turn["error"]?["message"]?.stringValue
+      if outcome == .failed, let limit = limit(in: turn["error"], at: time) {
+        if !isLimited {
+          isLimited = true
+          events.append(.note(.init(text: limit.text, isFailure: true, apiError: limit)))
+        }
+        failureText = nil
+      }
       events.append(
         .turnEnded(
           TurnSummary(
-            outcome: outcome, failureText: turn["error"]?["message"]?.stringValue,
-            durationMS: turn["durationMs"]?.intValue)))
+            outcome: outcome, failureText: failureText, durationMS: turn["durationMs"]?.intValue)))
     default:
       break
     }
     return events
+  }
+
+  /// A turn error (`{message, codexErrorInfo}`) that is the plan's usage limit, as the note
+  /// Claude's refusals carry, so the session shows the limit card and its Limited state. Its
+  /// window and reset are the newest rate limits': the window refused (or full), else the
+  /// fuller one still running.
+  func limit(in error: JSONValue?, at time: Date?) -> APIErrorNote? {
+    guard let error, Self.isUsageLimit(error["codexErrorInfo"]) else { return nil }
+    let text = error["message"]?.stringValue ?? String(localized: "You've hit your usage limit.")
+    let now = time ?? .now
+    let windows: [(UsageWindow, APIErrorNote.Window)] = [
+      rateLimits?.usage.fiveHour.map { ($0, .fiveHour) },
+      rateLimits?.usage.sevenDay.map { ($0, .sevenDay) },
+    ].compactMap { $0 }.filter { window, _ in window.resetsAt.map { $0 > now } ?? true }
+    let full = windows.filter { window, _ in window.isRejected || window.percent >= 100 }
+    let refused =
+      full.max { ($0.0.resetsAt ?? .distantFuture) < ($1.0.resetsAt ?? .distantFuture) }
+      ?? windows.max { $0.0.percent < $1.0.percent }
+    return APIErrorNote(
+      kind: .rateLimit, text: text, resetsAt: refused?.0.resetsAt, window: refused?.1)
+  }
+
+  /// `codexErrorInfo` is a string (`"usageLimitExceeded"`) or an object keyed by the kind.
+  static func isUsageLimit(_ info: JSONValue?) -> Bool {
+    switch info {
+    case .string(let kind)?: kind == "usageLimitExceeded" || kind == "usage_limit_exceeded"
+    case .object(let fields)?: fields["usageLimitExceeded"] != nil
+    default: false
+    }
   }
 
   /// A thread's stored items (`thread/items/list` entries, `{turnId, item, …}`), oldest

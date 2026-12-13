@@ -87,23 +87,18 @@ struct BranchesPane: View {
     }
   }
 
-  @ViewBuilder private var contents: some View {
-    switch workspace.branches {
-    case .none:
-      ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-    case .noRepository:
-      message("No Git repository")
-    case .unavailable:
-      message("Branches unavailable")
-    case .repository(let branches):
-      let sessions = WorktreeSessions(
-        project: project, worktrees: branches.worktrees.map(\.worktree))
-      // Git names folders with their links resolved; the window keeps the spelling it was
-      // opened with.
-      let shown = GitWorktree.owner(
-        of: ProjectPath.resolved(ProjectPath.normalize(project.changesFolder)),
-        among: branches.worktrees.map(\.worktree))?.path
-      List {
+  /// One list whatever the state, the state drawn over it when it has no rows, so a
+  /// refresh never tears the outline view down (see `ChangesPane.contents`).
+  private var contents: some View {
+    List {
+      if case .repository(let branches) = workspace.branches {
+        let sessions = WorktreeSessions(
+          project: project, worktrees: branches.worktrees.map(\.worktree))
+        // Git names folders with their links resolved; the window keeps the spelling it was
+        // opened with.
+        let shown = GitWorktree.owner(
+          of: ProjectPath.resolved(ProjectPath.normalize(project.changesFolder)),
+          among: branches.worktrees.map(\.worktree))?.path
         Section("Worktrees") {
           ForEach(branches.worktrees) { worktree in
             worktreeRow(
@@ -119,7 +114,21 @@ struct BranchesPane: View {
           }
         }
       }
-      .listStyle(.sidebar)
+    }
+    .listStyle(.sidebar)
+    .overlay { status }
+  }
+
+  @ViewBuilder private var status: some View {
+    switch workspace.branches {
+    case .none:
+      ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+    case .noRepository:
+      message("No Git repository")
+    case .unavailable:
+      message("Branches unavailable")
+    case .repository:
+      EmptyView()
     }
   }
 

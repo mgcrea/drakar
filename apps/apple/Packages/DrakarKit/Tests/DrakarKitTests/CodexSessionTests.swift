@@ -802,6 +802,92 @@ struct CodexSessionTests {
     #expect(methods(failed) == ["account/rateLimits/read"])
   }
 
+  // MARK: Usage limit
+
+  /// Folds each line's events into `transcript`, as the app does.
+  private func feed(
+    _ session: inout CodexSession, _ lines: [String], into transcript: inout Transcript,
+    at time: Date
+  ) {
+    for line in lines {
+      for event in session.receive(json(line), at: time).events { transcript.apply(event) }
+    }
+  }
+  private let fullFiveHours =
+    #"{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","planType":"plus","primary":{"usedPercent":100,"windowDurationMins":300,"resetsAt":1797133234},"secondary":{"usedPercent":22,"windowDurationMins":10080,"resetsAt":1797666721}}}}"#
+  private let tokenUsage =
+    #"{"method":"thread/tokenUsage/updated","params":{"threadId":"t-1","turnId":"turn-1","tokenUsage":{"last":{"inputTokens":168417,"cachedInputTokens":168192,"outputTokens":191},"modelContextWindow":258400}}}"#
+  private let limitMessage =
+    "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 4:40 AM."
+
+  /// The refusal of 2026-12-12 (thread 01a26c73), as app-server says it: the error, a token
+  /// count for the refused request, then the failed turn.
+  @Test func aUsageLimitIsTheLimitCardWithTheFullWindowsReset() throws {
+    var session = try running()
+    var transcript = Transcript()
+    transcript.addPrompt("one")
+    let time = Date(timeIntervalSince1970: 1_797_119_066)
+    let error =
+      #"{"message":"\#(limitMessage)","codexErrorInfo":"usageLimitExceeded","additionalDetails":null}"#
+    feed(
+      &session,
+      [
+        fullFiveHours, tokenUsage,
+        #"{"method":"error","params":{"threadId":"t-1","turnId":"turn-1","willRetry":false,"error":\#(error)}}"#,
+        tokenUsage,
+        #"{"method":"turn/completed","params":{"threadId":"t-1","turn":{"id":"turn-1","status":"failed","error":\#(error)}}}"#,
+      ], into: &transcript, at: time)
+    let limit = try #require(transcript.status.usageLimit)
+    #expect(limit.window == .fiveHour)
+    #expect(limit.resetsAt == Date(timeIntervalSince1970: 1_797_133_234))
+    #expect(limit.text == limitMessage)
+    #expect(limit.isLimit(at: time))
+    let failures = transcript.entries.filter {
+      if case .failure = $0.kind { true } else { false }
+    }
+    #expect(failures.count == 1)
+    #expect(transcript.status.contextWindow == 258_400)
+
+    // The next turn's reply lifts it.
+    feed(
+      &session,
+      [
+        #"{"method":"turn/started","params":{"threadId":"t-1","turn":{"id":"turn-2"}}}"#,
+        tokenUsage,
+      ],
+      into: &transcript, at: time)
+    #expect(transcript.status.usageLimit == nil)
+  }
+
+  @Test func aFailedTurnAloneIsALimitToo() throws {
+    var session = try running()
+    var transcript = Transcript()
+    transcript.addPrompt("one")
+    feed(
+      &session,
+      [
+        #"{"method":"turn/completed","params":{"threadId":"t-1","turn":{"id":"turn-1","status":"failed","error":{"message":"You’ve hit your usage limit.","codexErrorInfo":{"usageLimitExceeded":{}}}}}}"#
+      ], into: &transcript, at: Date(timeIntervalSince1970: 1_797_119_066))
+    let limit = try #require(transcript.status.usageLimit)
+    // No rate limits read yet: no window, held until a reply comes.
+    #expect(limit.window == nil)
+    #expect(limit.resetsAt == nil)
+  }
+
+  @Test func anotherFailureIsNoLimit() throws {
+    var session = try running()
+    var transcript = Transcript()
+    transcript.addPrompt("one")
+    feed(
+      &session,
+      [
+        fullFiveHours,
+        #"{"method":"turn/completed","params":{"threadId":"t-1","turn":{"id":"turn-1","status":"failed","error":{"message":"Overloaded.","codexErrorInfo":"serverOverloaded"}}}}"#,
+      ], into: &transcript, at: Date(timeIntervalSince1970: 1_797_119_066))
+    #expect(transcript.status.usageLimit == nil)
+    #expect(transcript.entries.contains { $0.kind == .failure("Overloaded.") })
+  }
+
   // MARK: Compaction
 
   @Test func aCompactBetweenTurnsStartsACompactionNotATurn() throws {

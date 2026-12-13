@@ -108,6 +108,12 @@ Sparkle is not committed: `apps/apple/Vendor/` is fetched and checked against it
 digest by `make -C apps/apple sparkle`, which every `make build` runs first. On a fresh
 checkout, run it (or any `make build`) once before building from Xcode.
 
+A test run stopped part way can leave `DrakarTests.xctest` unsigned inside
+`apps/apple/.build/Build/Products/Debug/Drakar.app/Contents/PlugIns/`, and every `make build`
+after it fails at CodeSign ("code object is not signed at all", in subcomponent
+`DrakarTests.xctest`) though everything compiled. Delete that bundle and build again (seen
+2026-12-09).
+
 The Swift half has no Node dependencies; the scripts, the Worker and the site need Node 24
 and pnpm (`pnpm install`). Formatting is `xcrun swift-format` with the root
 `.swift-format`, and oxfmt and oxlint for the rest; `make format-swift-check`,

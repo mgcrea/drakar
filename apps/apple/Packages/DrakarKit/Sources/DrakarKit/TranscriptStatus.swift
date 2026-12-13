@@ -29,6 +29,8 @@ extension Transcript {
     /// The newest main-thread request's tokens and model, for the context gauge.
     public var contextUsage: TokenUsage?
     public var contextModelID: String?
+    /// The model's context window, when the agent says it (Codex, Antigravity).
+    public var contextWindow: Int?
     /// The newest todo list the main thread wrote.
     public var todos: [Todo]?
     /// The question the conversation ended on, unanswered: its card answers it.
@@ -118,6 +120,7 @@ extension Transcript {
     status.pauses = pauses
     status.contextUsage = contextUsage
     status.contextModelID = contextModelID
+    status.contextWindow = contextWindow
     status.todos = todos
     status.unansweredQuestion = unansweredQuestion
     if let id = pendingPermissions.first(where: { $0.request.isChoice })?.request.toolUseID {
