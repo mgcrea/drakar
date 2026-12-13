@@ -974,8 +974,9 @@ private struct ShortcutMonitorBinder: View {
   func install(_ changed: @escaping (NSRange) -> Void) {
     remove()
     self.changed = changed
-    // A selector rather than a block: posted on the main thread, where the field editor
-    // lives, and heard there before the view draws the draft it goes with.
+    // A selector rather than a block: Swift 6 refuses to send the block's non-Sendable
+    // `Notification` into `MainActor.assumeIsolated`. Posted on the main thread, where the
+    // field editor lives, so it is heard before the view draws the draft it goes with.
     NotificationCenter.default.addObserver(
       self, selector: #selector(selectionChanged(_:)),
       name: NSTextView.didChangeSelectionNotification, object: nil)
