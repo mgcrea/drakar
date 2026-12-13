@@ -91,7 +91,10 @@ all reopened.
 - **HTML preview** (2026-12-13): an `.html` file opened from the Files pane (`files.header`,
   then `file.<name>`) shows its page. Unlike the transcript, WebKit lists the page's
   elements by accessibility: its texts are `AXStaticText` values (have a test page write
-  its results into a paragraph and read them back), and its links press. The bar over the
+  its results into a paragraph and read them back). A link pressed by accessibility opens
+  nothing, and neither does a channel click, which WebKit ignores (the page's `onclick`
+  never runs): a link opens a tab or the browser only right after a real click or key
+  press, so following one is a hand check. The bar over the
   page is `htmlPreview.blocked` ("Remote content blocked (N)"), and the Preview/Source
   switch has segments named `Preview` and `Source`. A seeded project's files can be changed
   under `home/Projects/<name>/` while the copy runs: the folder watcher sees them.
