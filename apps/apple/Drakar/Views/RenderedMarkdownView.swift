@@ -9,7 +9,9 @@ struct RenderedMarkdownView: View {
   let document: EditorDocument
   let workspace: Workspace
   /// Whether the rendering has the keys, as a file's text view would: ⌘F and ⌘W are the
-  /// editor's then. Taken on appearing, not when a relaunch leaves the keys elsewhere.
+  /// editor's then. Taken on appearing, not when a relaunch leaves the keys elsewhere. A
+  /// SwiftUI focus rather than `makeFirstResponder(nil)`: with the window as first responder,
+  /// SwiftUI's focus system hands the keys straight back to the composer (seen 2026-12-11).
   @FocusState private var hasKeys: Bool
 
   /// The one row the find scrolls to.
@@ -50,7 +52,14 @@ struct RenderedMarkdownView: View {
     )
     .environment(\.openInEditor, OpenInEditorAction(workspace: workspace))
     .background(RenderedArea(workspace: workspace))
-    .simultaneousGesture(TapGesture().onEnded { workspace.focusedPane = .editor })
+    .simultaneousGesture(
+      TapGesture().onEnded {
+        workspace.focusedPane = .editor
+        // A click outside its texts (a margin, a code block, an image) takes the keys from the
+        // composer; a click in its prose leaves them with the selection that click made.
+        if !holdsKeysInText { hasKeys = true }
+      }
+    )
     .onChange(of: hasKeys) { _, has in if has { workspace.focusedPane = .editor } }
     .overlay(alignment: .topTrailing) {
       if find.state.isPresented {
@@ -64,6 +73,14 @@ struct RenderedMarkdownView: View {
       if !workspace.holdsEditorFocus { hasKeys = true }
     }
     .onChange(of: document.revision) { searchThis(text) }
+  }
+
+  /// Whether one of the rendering's own texts has the keys, a selection in its prose.
+  private var holdsKeysInText: Bool {
+    guard let text = workspace.renderedView?.window?.firstResponder as? NSTextView else {
+      return false
+    }
+    return !text.isFieldEditor && FindRouting.isInRendered(text, workspace: workspace)
   }
 
   /// The find searches this file from now on, again if its box is open.
