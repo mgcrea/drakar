@@ -15,7 +15,9 @@ and `channel: true`. It answers `channel: true`, a pid and `ready: true`, and st
 person's Drakar. Put that pid on every verb.
 
 **One driven copy at a time.** A second one refuses to start (`another driven Drakar is
-running`) and exits 75: both would write the same home.
+running`) and exits 75: both would write the same home. Other sessions drive copies from their own worktrees,
+and the `seed/` folder is shared too: check `pgrep -fl DrivingChannel` before writing a seed, or
+their next launch picks it up.
 
 ## What a driven copy does differently
 
