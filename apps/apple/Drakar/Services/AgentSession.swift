@@ -2676,6 +2676,9 @@ final class AgentSession {
       // empties without a turn, should it be cancelled or refused instead.
       if !transcript.queuedPrompts.isEmpty {
         turnEndDeferred = true
+      } else if status.isRunning {
+        // Another turn started in the same lines, as Grok Build's to read a background
+        // task's report: the session is not done, and that turn's end is said instead.
       } else if !isReplaying {
         if goesOn || idle { Attention.shared.refresh() } else { onTurnEnded?() }
       }
