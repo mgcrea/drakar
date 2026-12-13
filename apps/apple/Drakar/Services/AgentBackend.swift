@@ -105,6 +105,12 @@ enum AgentCommand: Codable, Equatable {
   /// claude.ai lists the session as. Sent without a note: what the process answered is in
   /// its log, which a replay reads for the state, and a replay must not connect it again.
   case remoteControl(enabled: Bool, name: String?)
+  /// `set_peer_delivery` (`AgentFeatures.holdsPeerMessages`). Sent without a note, as
+  /// `remoteControl` is: the answer in the log is what a replay reads.
+  case peerDelivery(PeerDeliveryChange)
+  /// The person's answer to a held message from another session. Sent without a note: its
+  /// answer, and the frames after it, are in the log.
+  case decidePeerMessage(holdID: String, PeerMessageDecision)
 }
 
 /// How a running process answered for its permission rules.
@@ -180,4 +186,7 @@ enum SessionSignal: Equatable {
   /// what the reply did not say.
   case remoteControlAvailable(Bool)
   case remoteControlLock(String?)
+  /// A line after which the conversation's always-deliver choice may have changed without
+  /// the CLI saying: it is read again, while there is one (`AgentFeatures.holdsPeerMessages`).
+  case peerDeliveryMayChange
 }

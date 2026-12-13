@@ -111,9 +111,13 @@ extension SessionMCPSource {
 
   /// One item per request a window's session waits on; with none, the ask its turn ended on.
   static func attentionItems(of item: ProjectSession, row: SessionRow) -> [AttentionItem] {
-    let waiting = pending(of: item).map {
-      AttentionItem(session: row, kind: Self.kind(of: $0), pending: $0)
-    }
+    let waiting =
+      pending(of: item).map {
+        AttentionItem(session: row, kind: Self.kind(of: $0), pending: $0)
+      }
+      + item.session.status.pendingPeerMessages.map {
+        AttentionItem(session: row, kind: .heldMessage, text: $0.sender)
+      }
     guard waiting.isEmpty, let ask = item.closingAsk else { return waiting }
     let kind: AttentionKind = ask.kind == .question ? .askedInText : .offeredInText
     return [AttentionItem(session: row, kind: kind, text: ask.text)]
@@ -285,6 +289,7 @@ extension SessionMCPSource {
     case .question, .plan: .choice
     case .askedInText: .question
     case .offeredInText: .offer
+    case .heldMessage: .permission
     }
   }
 }

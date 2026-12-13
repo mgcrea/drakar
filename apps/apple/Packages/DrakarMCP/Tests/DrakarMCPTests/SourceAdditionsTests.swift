@@ -74,6 +74,17 @@ struct SourceAdditionsTests {
     #expect(items?.map { $0["answerable"] } == [true, false, false])
   }
 
+  @Test("A held message is listed by its sender, and no tool answers it")
+  func heldMessage() async {
+    source.attentionItems = [
+      AttentionItem(session: Self.row(state: .idle), kind: .heldMessage, text: "drakar (pid 42)")
+    ]
+    let items = await call("drakar_needs_attention").structuredContent?["sessions"]?.arrayValue
+    #expect(items?.first?["kind"] == "held_message")
+    #expect(items?.first?["wants"]?["sender"] == "drakar (pid 42)")
+    #expect(items?.first?["answerable"] == false)
+  }
+
   @Test("Background sessions are listed only when asked for, after the others")
   func background() async {
     let window = AttentionItem(session: Self.row(state: .waiting), kind: .askedInText)

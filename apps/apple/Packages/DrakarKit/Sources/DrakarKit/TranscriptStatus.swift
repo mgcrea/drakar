@@ -16,6 +16,10 @@ extension Transcript {
     public var isRunning = false
     public var pendingPermissions: [PendingPermission] = []
     public var pendingElicitations: [PendingElicitation] = []
+    /// Messages from other sessions held for review: they want the person, without holding
+    /// up a turn.
+    public var pendingPeerMessages: [PeerMessageHold] = []
+    public var alwaysDeliver: AlwaysDeliver?
     /// What the newest turn ended on; nil while it runs and while anything waits.
     public var closingText: ClosingText?
     /// What earlier turns since the newest prompt ended on, newest first, while the newest
@@ -105,6 +109,8 @@ extension Transcript {
     status.isRunning = isRunning
     status.pendingPermissions = pendingPermissions
     status.pendingElicitations = pendingElicitations
+    status.pendingPeerMessages = pendingPeerMessages
+    status.alwaysDeliver = alwaysDeliver
     status.closingText = closingText
     if turnEnd == .completed, !isRunning, !isWaitingOnPerson {
       status.earlierClosingTexts = earlierClosingTexts.reversed()

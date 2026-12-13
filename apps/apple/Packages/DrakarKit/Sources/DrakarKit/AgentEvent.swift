@@ -50,6 +50,12 @@ public enum AgentEvent: Sendable, Equatable {
   /// What the person may want to send next, guessed by the agent once a turn ended: offered
   /// in the empty composer until a prompt or a turn starts.
   case promptSuggested(String)
+  /// A message from another session was held, released or dropped (Claude Code only).
+  case peerMessage(PeerMessageHold)
+  /// The person's answer to a held message came back.
+  case peerMessageAnswered(PeerMessageAnswer)
+  /// The conversation's always-deliver choice, as the CLI last said it: nil for none.
+  case alwaysDeliver(AlwaysDeliver?)
 
   public struct Item: Sendable, Equatable {
     public var id: String

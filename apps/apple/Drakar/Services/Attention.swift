@@ -149,9 +149,11 @@ final class Attention: NSObject, UNUserNotificationCenterDelegate {
     guard let level = item.urgency, AttentionChoice.isOn(level, .notifies),
       !inView(item, in: project), let wants = item.wants
     else { return }
-    // A server's question says itself; only a tool is something it wants to use.
+    // A server's question and a held message say themselves; only a tool is something it
+    // wants to use.
     let asksQuestion =
-      item.pendingElicitation != nil && item.session.status.pendingPermissions.isEmpty
+      (item.pendingElicitation != nil || item.heldPeerMessage != nil)
+      && item.session.status.pendingPermissions.isEmpty
     let trusting = item.session.status.pendingPermissions.first?.request.trustedFolder
     let body =
       if let trusting {

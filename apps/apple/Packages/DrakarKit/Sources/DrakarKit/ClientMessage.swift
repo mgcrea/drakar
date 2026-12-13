@@ -79,6 +79,13 @@ public enum ClientMessage: Sendable, Equatable {
   /// `name` is what claude.ai lists the session as (docs/claude-stream-json.md, "Remote
   /// Control").
   case remoteControl(requestID: String, enabled: Bool, name: String?)
+  /// Whether this host shows held messages from other sessions, the end of the
+  /// conversation's always-deliver choice, or a read of it. Answered with
+  /// `always_deliver.session` (docs/claude-stream-json.md, "Messages from other sessions").
+  case setPeerDelivery(requestID: String, PeerDeliveryChange)
+  /// The person's answer to a held message from another session, only ever for their own
+  /// press. Answered with `outcome` and `always_deliver.session`.
+  case decideHeldPeerMessage(requestID: String, holdID: String, PeerMessageDecision)
   /// The answer to a request Drakar cannot serve, so that the CLI stops waiting on it.
   case refuse(requestID: String, error: String)
 
@@ -96,6 +103,10 @@ public enum ClientMessage: Sendable, Equatable {
         ["subtype": .string("remote_control"), "enabled": .bool(enabled)].merging(
           name.map { ["name": .string($0)] } ?? [:]
         ) { first, _ in first })
+    case .setPeerDelivery(let id, let change):
+      Self.setPeerDelivery(id, change)
+    case .decideHeldPeerMessage(let id, let holdID, let decision):
+      Self.decideHeldPeerMessage(id, holdID: holdID, decision)
     case .setPromptSuggestionsPaused(let id, let paused):
       Self.controlRequest(
         id, ["subtype": .string("set_prompt_suggestions_paused"), "paused": .bool(paused)])
@@ -222,6 +233,29 @@ public enum ClientMessage: Sendable, Equatable {
     var blocks = context.map(textBlocks) + attachments
     if !text.isEmpty || !context.isEmpty { blocks.append(textBlocks(text)) }
     return .array(blocks)
+  }
+
+  private static func setPeerDelivery(_ id: String, _ change: PeerDeliveryChange) -> JSONValue {
+    var request: [String: JSONValue] = ["subtype": .string("set_peer_delivery")]
+    switch change {
+    case .watching(let watching): request["shows_held_messages"] = .bool(watching)
+    case .endAlways: request["session"] = .null
+    case .read: break
+    }
+    return controlRequest(id, request)
+  }
+
+  private static func decideHeldPeerMessage(
+    _ id: String, holdID: String, _ decision: PeerMessageDecision
+  ) -> JSONValue {
+    var request: [String: JSONValue] = [
+      "subtype": .string("decide_held_peer_message"), "hold_id": .string(holdID),
+      "decision": .string(decision == .drop ? "drop" : "deliver"),
+    ]
+    if case .alwaysInSession(let scope, let madeIn) = decision {
+      request["always"] = .object(["scope": .string(scope), "made_in": .string(madeIn)])
+    }
+    return controlRequest(id, request)
   }
 
   private static func controlRequest(_ id: String, _ request: [String: JSONValue]) -> JSONValue {

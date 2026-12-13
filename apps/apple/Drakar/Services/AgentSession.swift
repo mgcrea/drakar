@@ -1915,6 +1915,36 @@ final class AgentSession {
     }
   }
 
+  /// The person's answer to a message another session sent, which Claude Code held for their
+  /// review: only ever from their own press, never from an agent.
+  func answer(_ held: PeerMessageHold, _ decision: PeerMessageDecision) {
+    guard let holdID = held.holdID else { return }
+    sendPeerCommand(.decidePeerMessage(holdID: holdID, decision))
+    onReplied?()
+  }
+
+  /// Ends this conversation's choice to deliver messages from other sessions unreviewed.
+  func stopAlwaysDeliver() {
+    sendPeerCommand(.peerDelivery(.endAlways))
+  }
+
+  /// Not `write`: a note would have a replay send it again; the answer, in the log, is what a
+  /// replay reads.
+  private func sendPeerCommand(_ command: AgentCommand) {
+    guard features.holdsPeerMessages, !isReplaying, !isReconnecting, let process,
+      !(process is ReplayTransport)
+    else { return }
+    do {
+      try backend.send(command, to: process)
+    } catch {
+      transcript.addNotice(
+        String(
+          localized:
+            "Couldn't send your answer about a message from another session: \(error.localizedDescription)"
+        ))
+    }
+  }
+
   /// The question the conversation ends on, which its process ended before it was answered
   /// (`Transcript.unansweredQuestion`): offered again in place of the composer, as the
   /// extension offers it, while nothing runs or waits and until it is dismissed.
@@ -2041,7 +2071,7 @@ final class AgentSession {
   /// idle, and the runner's host keeps it. `lettingGo` lets any hosted one go so, for
   /// `handOver(to:)`.
   func stop(handingOver: Bool = false, ending: Bool = false, lettingGo: Bool = false) {
-    let waiting = transcript.waitingCount
+    let waiting = transcript.attentionCount
     defer { permissionsMayHaveChanged(from: waiting) }
     stopCount += 1
     dropPendingPrompt()
@@ -2446,13 +2476,13 @@ final class AgentSession {
   }
 
   private func notingPermissions(_ change: () -> Void) {
-    let waiting = transcript.waitingCount
+    let waiting = transcript.attentionCount
     change()
     permissionsMayHaveChanged(from: waiting)
   }
 
   private func permissionsMayHaveChanged(from waiting: Int) {
-    if !isReplaying, transcript.waitingCount != waiting { onPermissionsChanged?() }
+    if !isReplaying, transcript.attentionCount != waiting { onPermissionsChanged?() }
   }
 
   private func handle(_ event: AgentProcess.Event) {
@@ -2625,7 +2655,7 @@ final class AgentSession {
     guard let process else { return }
     let output = backend.receive(line, from: process, at: time)
     for signal in output.signals { handle(signal, at: time) }
-    let waiting = transcript.waitingCount
+    let waiting = transcript.attentionCount
     var turnEnded = false
     var dueReload = false
     let known = sessionID
@@ -2652,7 +2682,7 @@ final class AgentSession {
     if agent == .codex { codexTurns += output.events.turnsEnded }
     if agent == .agy || agent == .grok { agyTurns += output.events.turnsEnded }
     if unsentName != nil { sendUnsentName() }
-    if !isReplaying, transcript.waitingCount > waiting { onPermissionRequested?() }
+    if !isReplaying, transcript.attentionCount > waiting { onPermissionRequested?() }
     permissionsMayHaveChanged(from: waiting)
     if turnEndDeferred, output.signals.contains(.queueChanged) {
       if status.isRunning {
@@ -2893,6 +2923,9 @@ final class AgentSession {
       remoteControlAvailable = available
     case .remoteControlLock(let reason):
       remoteControlLock = reason
+    case .peerDeliveryMayChange:
+      // Only while a choice stands, for the CLI never says when one pauses or ends.
+      if !isReplaying, status.alwaysDeliver != nil { sendPeerCommand(.peerDelivery(.read)) }
     case .unusable(let message):
       stop()
       phase = .failed(message)

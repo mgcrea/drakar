@@ -90,6 +90,8 @@ public enum SystemEvent: Sendable, Equatable {
   /// An MCP server says the step a URL elicitation sent the person to is done, before its
   /// tool's result (2.1.311, `Fixture.elicitation`).
   case elicitationComplete(serverName: String, elicitationID: String?)
+  /// A message from another session was held, released or dropped (2.1.341).
+  case peerMessageHold(PeerMessageHold)
   case other(subtype: String, raw: JSONValue)
 
   init?(_ json: JSONValue) {
@@ -120,6 +122,9 @@ public enum SystemEvent: Sendable, Equatable {
       guard let server = json["mcp_server_name"]?.stringValue else { return nil }
       self = .elicitationComplete(
         serverName: server, elicitationID: json["elicitation_id"]?.stringValue)
+    case "peer_message_hold":
+      guard let hold = PeerMessageHold(json) else { return nil }
+      self = .peerMessageHold(hold)
     case "background_tasks_changed":
       self = .backgroundTasks((json["tasks"]?.arrayValue ?? []).compactMap(BackgroundTask.init))
     case _ where TaskEvent.Kind(rawValue: subtype) != nil:
