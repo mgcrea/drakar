@@ -341,8 +341,9 @@ final class ProjectSession: Identifiable {
     return ask
   }
 
-  /// The gauge from what this session knows: its process's report, its own model, the
-  /// account's, the newest message's.
+  /// The gauge from what this session knows: its process's report (Claude Code's
+  /// `get_context_usage`, or the window Codex and Antigravity send with their usage), its own
+  /// model, the account's, the newest message's.
   func gauge(accountModel: String?) -> ContextGauge? {
     let status = session.status
     if status.contextUsage == nil, let preview = unloadedPreview {
@@ -352,7 +353,8 @@ final class ProjectSession: Identifiable {
         messageModelID: preview.context?.modelID)
     }
     return ContextGauge.make(
-      usage: status.contextUsage, reportedLimit: session.reportedContext?.maxTokens,
+      usage: status.contextUsage,
+      reportedLimit: session.reportedContext?.maxTokens ?? status.contextWindow,
       initModelID: status.session?.model, attachmentModelID: nil,
       accountModelID: accountModel, messageModelID: status.contextModelID)
   }

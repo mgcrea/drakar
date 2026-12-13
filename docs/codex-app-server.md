@@ -258,7 +258,18 @@ to a mode that lets more through is honoured by Drakar answering the approvals i
 `turn.status` is `completed`, `interrupted`, `failed` or `inProgress`; `turn.error` is
 `{message, codexErrorInfo, additionalDetails}`, `codexErrorInfo` naming
 `contextWindowExceeded`, `usageLimitExceeded`, `rateLimitExceeded`, `serverOverloaded`,
-`unauthorized`, … (types). A failed turn was not seen.
+`unauthorized`, … (types).
+
+A usage limit was seen on 2026-12-12 (codex-cli 0.177.4, a Plus account): the rollout ends
+the turn with `task_complete {error: {message: "You’ve hit your usage limit. … try again at
+4:40 AM.", codex_error_info: "usage_limit_exceeded"}}`, after a `token_count` whose 5-hour
+window reads `used_percent: 100` with its `resets_at`. The text names a clock time only, so
+Drakar takes the reset from the newest rate limits: the full (or refused) window's
+`resetsAt`, else the fuller one's. Live, `CodexTranslator` turns `usageLimitExceeded` on the
+final `error` or the failed `turn/completed` into the usage-limit note Claude's refusals
+carry (the card, the Limited state, Continue When It Resets), once per turn, and ignores
+token counts until the next `turn/started`. `thread/items/list` keeps no turn error, so a
+reopened thread shows no card.
 
 ### Input
 

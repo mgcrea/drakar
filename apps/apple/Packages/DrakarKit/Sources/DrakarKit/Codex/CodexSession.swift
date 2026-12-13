@@ -277,9 +277,7 @@ public struct CodexSession: Sendable {
       if endsTurn {
         let turnResult = params["turn"] ?? .null
         let status = turnResult["status"]?.stringValue
-        let errorInfo = turnResult["error"]?["codexErrorInfo"]?.stringValue
-        if status == "failed",
-          errorInfo == "usageLimitExceeded" || errorInfo == "usage_limit_exceeded"
+        if status == "failed", CodexTranslator.isUsageLimit(turnResult["error"]?["codexErrorInfo"])
         {
           step.writes.append(calls.make("account/rateLimits/read", .object([:]), for: .rateLimits))
         }
@@ -345,6 +343,7 @@ public struct CodexSession: Sendable {
       if let limits = result["rateLimits"],
         let usage = CodexUsage(appServer: limits, at: .now)
       {
+        translator.rateLimits = usage.merged(translator.rateLimits)
         step.signals.append(.rateLimit(usage))
       }
     case .thread:
@@ -455,6 +454,7 @@ public struct CodexSession: Sendable {
       if let limits = params["rateLimits"],
         let usage = CodexUsage(appServer: limits, at: time ?? .now)
       {
+        translator.rateLimits = usage.merged(translator.rateLimits)
         step.signals.append(.rateLimit(usage))
       }
     case "serverRequest/resolved":
