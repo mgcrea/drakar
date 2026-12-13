@@ -149,16 +149,14 @@ final class Attention: NSObject, UNUserNotificationCenterDelegate {
     guard let level = item.urgency, AttentionChoice.isOn(level, .notifies),
       !inView(item, in: project), let wants = item.wants
     else { return }
-    // A server's question and a held message say themselves; only a tool is something it
-    // wants to use.
-    let asksQuestion =
-      (item.pendingElicitation != nil || item.heldPeerMessage != nil)
-      && item.session.status.pendingPermissions.isEmpty
-    let trusting = item.session.status.pendingPermissions.first?.request.trustedFolder
+    // Only a tool is something it wants to use. A server's question, a held message, a
+    // choice and a plan say themselves. Read from what `wants` came from, not the level,
+    // which a held message beside a question raises.
+    let first = item.session.status.pendingPermissions.first?.request
     let body =
-      if let trusting {
+      if let trusting = first?.trustedFolder {
         String(localized: "Asks you to trust \(URL(filePath: trusting).lastPathComponent)")
-      } else if level == .choice || asksQuestion {
+      } else if first == nil || first?.isChoice == true || first?.isPlan == true {
         wants
       } else {
         String(localized: "Wants to use \(wants)")

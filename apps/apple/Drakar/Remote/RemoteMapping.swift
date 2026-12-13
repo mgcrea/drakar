@@ -34,7 +34,10 @@ nonisolated enum RemoteMapping {
       text: item.kind == .heldMessage
         ? item.text.map { String(localized: "Message from \($0) waiting for your review") }
         : item.text ?? item.pending.map(text(of:)),
-      requestID: item.pending.map { RequestID($0).description }, answerable: item.answerable,
+      // A held message's names it apart on the phone, which never answers it (`answerable`).
+      requestID: item.pending.map { RequestID($0).description }
+        ?? item.holdID.map { "held:\($0)" },
+      answerable: item.answerable,
       pending: item.pending.map(pending))
   }
 

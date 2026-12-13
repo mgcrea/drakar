@@ -672,6 +672,11 @@ final class AgentSession {
       toldSuggestionsPaused = false
     }
     for line in owed { try? hosted.send(line: line) }
+    // Said again, for one started before Drakar showed held messages, so kept by the host
+    // across the update. It changes nothing for one told already.
+    if replayedStart, features.holdsPeerMessages {
+      _ = try? backend.send(.peerDelivery(.watching(true)), to: hosted)
+    }
     syncSuggestionsPause()
     sendMeta()
     follow(hosted.live(), of: hosted)
@@ -1919,8 +1924,9 @@ final class AgentSession {
   /// review: only ever from their own press, never from an agent.
   func answer(_ held: PeerMessageHold, _ decision: PeerMessageDecision) {
     guard let holdID = held.holdID else { return }
+    // `onReplied` once the CLI says it took (`receive`): until then the hold still waits,
+    // and Next After Replying would stay.
     sendPeerCommand(.decidePeerMessage(holdID: holdID, decision))
-    onReplied?()
   }
 
   /// Ends this conversation's choice to deliver messages from other sessions unreviewed.
@@ -2683,6 +2689,13 @@ final class AgentSession {
     if agent == .agy || agent == .grok { agyTurns += output.events.turnsEnded }
     if unsentName != nil { sendUnsentName() }
     if !isReplaying, transcript.attentionCount > waiting { onPermissionRequested?() }
+    if !isReplaying,
+      output.events.contains(where: {
+        if case .peerMessageAnswered(let answer) = $0 { answer.took } else { false }
+      })
+    {
+      onReplied?()
+    }
     permissionsMayHaveChanged(from: waiting)
     if turnEndDeferred, output.signals.contains(.queueChanged) {
       if status.isRunning {

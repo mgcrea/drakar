@@ -77,7 +77,8 @@ struct SourceAdditionsTests {
   @Test("A held message is listed by its sender, and no tool answers it")
   func heldMessage() async {
     source.attentionItems = [
-      AttentionItem(session: Self.row(state: .idle), kind: .heldMessage, text: "drakar (pid 42)")
+      AttentionItem(
+        session: Self.row(state: .idle), kind: .heldMessage, text: "drakar (pid 42)", holdID: "h-1")
     ]
     let items = await call("drakar_needs_attention").structuredContent?["sessions"]?.arrayValue
     #expect(items?.first?["kind"] == "held_message")

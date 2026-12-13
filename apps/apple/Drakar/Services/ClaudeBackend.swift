@@ -21,6 +21,10 @@ final class ClaudeBackend: AgentBackend {
   /// Reads and server reconnects sent and not yet answered, under `rules-`, `plan-`,
   /// `servers-` and `reconnect-` UUID ids, so that a reply to one never sent says nothing.
   private var readRequests: Set<String> = []
+  /// The conversation's always-deliver choice as the CLI last answered it, which outlives
+  /// the process: a process started again for the same conversation is given it back. Read
+  /// off the log by a replay too.
+  private var alwaysDeliver: RestoredAlways?
 
   var notFoundMessage: String { ClaudeLaunch.notFound }
   let features = AgentFeatures.claude
@@ -76,7 +80,9 @@ final class ClaudeBackend: AgentBackend {
     // Held messages from other sessions get a card here, so the CLI holds them until the
     // person answers rather than dropping them after its `dialogExpiry`.
     try process.send(
-      .setPeerDelivery(requestID: "\(Self.peersPrefix)\(UUID().uuidString)", .watching(true)))
+      .setPeerDelivery(
+        requestID: "\(Self.peersPrefix)\(UUID().uuidString)",
+        alwaysDeliver.map(PeerDeliveryChange.watchingKeeping) ?? .watching(true)))
     if let first { try send(first, to: process) }
   }
 
@@ -233,6 +239,7 @@ final class ClaudeBackend: AgentBackend {
       return output
     case .controlResponse(let response) where response.requestID.hasPrefix(Self.peersPrefix):
       if response.isSuccess {
+        alwaysDeliver = RestoredAlways(reply: response.response)
         output.events.append(.alwaysDeliver(AlwaysDeliver.session(inReply: response.response)))
       }
       return output
@@ -245,6 +252,7 @@ final class ClaudeBackend: AgentBackend {
             outcome: response.isSuccess ? response.response?["outcome"]?.stringValue ?? "" : nil,
             error: response.isSuccess ? nil : response.error)))
       if response.isSuccess {
+        alwaysDeliver = RestoredAlways(reply: response.response)
         output.events.append(.alwaysDeliver(AlwaysDeliver.session(inReply: response.response)))
       }
       return output

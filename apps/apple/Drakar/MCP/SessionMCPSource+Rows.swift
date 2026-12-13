@@ -111,16 +111,16 @@ extension SessionMCPSource {
 
   /// One item per request a window's session waits on; with none, the ask its turn ended on.
   static func attentionItems(of item: ProjectSession, row: SessionRow) -> [AttentionItem] {
-    let waiting =
-      pending(of: item).map {
-        AttentionItem(session: row, kind: Self.kind(of: $0), pending: $0)
-      }
-      + item.session.status.pendingPeerMessages.map {
-        AttentionItem(session: row, kind: .heldMessage, text: $0.sender)
-      }
-    guard waiting.isEmpty, let ask = item.closingAsk else { return waiting }
+    let waiting = pending(of: item).map {
+      AttentionItem(session: row, kind: Self.kind(of: $0), pending: $0)
+    }
+    // A held message holds up no turn: the ask the turn ended on stands beside it.
+    let held = item.session.status.pendingPeerMessages.map {
+      AttentionItem(session: row, kind: .heldMessage, text: $0.sender, holdID: $0.holdID)
+    }
+    guard waiting.isEmpty, let ask = item.closingAsk else { return waiting + held }
     let kind: AttentionKind = ask.kind == .question ? .askedInText : .offeredInText
-    return [AttentionItem(session: row, kind: kind, text: ask.text)]
+    return [AttentionItem(session: row, kind: kind, text: ask.text)] + held
   }
 
   /// An `AskUserQuestion` is a question, `ExitPlanMode` a plan, any other tool a permission.

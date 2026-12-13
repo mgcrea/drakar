@@ -173,10 +173,36 @@ public enum PeerMessageDecision: Sendable, Equatable, Codable {
 public enum PeerDeliveryChange: Sendable, Equatable, Codable {
   /// Whether the host lets a person answer held messages.
   case watching(Bool)
+  /// Watching, in a process started again for a conversation whose always-deliver choice
+  /// stood: the choice goes on, as the extension carries it over. The CLI applies it only
+  /// to the conversation `sessionID` names.
+  case watchingKeeping(RestoredAlways)
   /// Ends this conversation's always-deliver choice.
   case endAlways
   /// Changes nothing: reads back the always-deliver choice.
   case read
+}
+
+/// An always-deliver choice as `set_peer_delivery`'s `session` takes it back.
+public struct RestoredAlways: Sendable, Equatable, Codable {
+  public var scope: String
+  public var madeIn: String
+  public var sessionID: String
+
+  public init(scope: String, madeIn: String, sessionID: String) {
+    self.scope = scope
+    self.madeIn = madeIn
+    self.sessionID = sessionID
+  }
+
+  /// The reply's `always_deliver.session`, whole: nil for none, or one missing a part.
+  public init?(reply response: JSONValue?) {
+    guard let session = response?["always_deliver"]?["session"],
+      let scope = session["scope"]?.stringValue, let madeIn = session["made_in"]?.stringValue,
+      let sessionID = session["session_id"]?.stringValue
+    else { return nil }
+    self.init(scope: scope, madeIn: madeIn, sessionID: sessionID)
+  }
 }
 
 /// What became of a `decide_held_peer_message`.

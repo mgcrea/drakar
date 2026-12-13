@@ -124,6 +124,8 @@ public struct AttentionItem: Sendable, Equatable {
   public var pending: PendingItem?
   /// The ask's text, for the in-text kinds; the sender, for a held message (never its words).
   public var text: String?
+  /// A held message's hold: what tells two from one sender apart.
+  public var holdID: String?
 
   /// Whether it can be answered where it is listed: a window's session, which Drakar drives.
   /// A session elsewhere is only followed; a background one has no window to answer in until
@@ -134,12 +136,14 @@ public struct AttentionItem: Sendable, Equatable {
   }
 
   public init(
-    session: SessionRow, kind: AttentionKind, pending: PendingItem? = nil, text: String? = nil
+    session: SessionRow, kind: AttentionKind, pending: PendingItem? = nil, text: String? = nil,
+    holdID: String? = nil
   ) {
     self.session = session
     self.kind = kind
     self.pending = pending
     self.text = text
+    self.holdID = holdID
   }
 }
 

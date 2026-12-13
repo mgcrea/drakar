@@ -69,7 +69,7 @@ nonisolated struct NotifyCore: Sendable {
     init(_ item: AttentionItem) {
       session = item.session.id
       kind = item.kind
-      detail = item.pending?.requestID ?? item.text ?? ""
+      detail = item.pending?.requestID ?? item.holdID ?? item.text ?? ""
     }
   }
 

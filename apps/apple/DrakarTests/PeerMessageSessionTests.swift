@@ -88,7 +88,11 @@ struct PeerMessageSessionTests {
     let held = try #require(session.status.pendingPeerMessages.first)
     #expect(!session.status.isWaitingOnPerson)
 
+    var replied = 0
+    session.onReplied = { replied += 1 }
     session.answer(held, .deliver)
+    // Not before the CLI says it took: the hold still waits until then.
+    #expect(replied == 0)
     let decide = try #require(requests("decide_held_peer_message", in: transport).first)
     #expect(decide["request"]?["hold_id"]?.stringValue == "h-1")
     #expect(decide["request"]?["decision"]?.stringValue == "deliver")
@@ -97,6 +101,28 @@ struct PeerMessageSessionTests {
     try await settle { session.status.pendingPeerMessages.isEmpty }
     #expect(session.status.pendingPeerMessages.isEmpty)
     #expect(session.status.alwaysDeliver == nil)
+    #expect(replied == 1)
+  }
+
+  /// The always choice outlives its process: one started again for the conversation is
+  /// given it back with the first `set_peer_delivery`.
+  @Test func aRestartedProcessKeepsTheAlwaysChoice() throws {
+    let backend = ClaudeBackend()
+    let first = ScriptedTransport()
+    _ = backend.receive(
+      .json(
+        try JSONValue.parse(
+          Data(
+            #"{"type":"control_response","response":{"subtype":"success","request_id":"peers-x","response":{"always_deliver":{"session":{"scope":"mine","made_in":"prompting","session_id":"s-1","paused":false}}}}}"#
+              .utf8))), from: first, at: .now)
+    let second = ScriptedTransport()
+    try backend.started(second, then: nil)
+    let watching = try #require(
+      second.sent.compactMap { try? JSONValue.parse(Data($0.utf8)) }
+        .first { $0["request"]?["subtype"]?.stringValue == "set_peer_delivery" })
+    #expect(watching["request"]?["shows_held_messages"]?.boolValue == true)
+    #expect(watching["request"]?["session"]?["session_id"]?.stringValue == "s-1")
+    #expect(watching["request"]?["session"]?["made_in"]?.stringValue == "prompting")
   }
 
   @Test func keepsTheAlwaysChoiceUpToDateAndTurnsItOff() async throws {

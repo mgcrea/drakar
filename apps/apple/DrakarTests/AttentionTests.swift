@@ -292,6 +292,18 @@ struct UrgencyTests {
     #expect(project.waitingCount == 1)
   }
 
+  /// A held message holds up nothing: the question the turn ended on is still what the row
+  /// says, at the held message's level.
+  @Test func aHeldMessageLeavesTheTurnsQuestionFirst() async throws {
+    let (project, item) = try await session([PeerMessageSessionTests.held] + Self.asking)
+    defer { project.stopAll() }
+    for _ in 0..<50 where item.heldPeerMessage == nil || item.closingAsk == nil {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    #expect(item.urgency == .permission)
+    #expect(item.wants == "Want me to commit it?")
+  }
+
   /// Looking is not answering.
   @Test func selectingTheRowKeepsIt() async throws {
     let (project, item) = try await session(Self.asking)

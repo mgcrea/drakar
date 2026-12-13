@@ -89,6 +89,17 @@ struct PeerMessageTests {
         + "\n")
   }
 
+  /// A process started again for the conversation is given its always choice back.
+  @Test func encodesTheChoiceCarriedOver() throws {
+    #expect(
+      try text(
+        .setPeerDelivery(
+          requestID: "peers-4",
+          .watchingKeeping(.init(scope: "mine", madeIn: "prompting", sessionID: "s-1"))))
+        == #"{"request":{"session":{"made_in":"prompting","scope":"mine","session_id":"s-1"},"shows_held_messages":true,"subtype":"set_peer_delivery"},"request_id":"peers-4","type":"control_request"}"#
+        + "\n")
+  }
+
   @Test func readsTheAlwaysDeliverChoice() throws {
     let on = try JSONValue.parse(
       Data(#"{"always_deliver":{"session":{"scope":"any","paused":true,"session_id":"s"}}}"#.utf8))
@@ -179,5 +190,9 @@ struct PeerMessageTests {
     transcript.processExited()
     #expect(transcript.pendingPeerMessages.isEmpty)
     #expect(transcript.alwaysDeliver == nil)
+    // The CLI says nothing of a hold it lost with its process: the transcript does.
+    #expect(
+      notices(transcript).last?.hasPrefix("A held message from another session was dropped") == true
+    )
   }
 }

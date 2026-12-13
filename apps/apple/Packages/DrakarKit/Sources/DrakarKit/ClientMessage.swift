@@ -239,6 +239,12 @@ public enum ClientMessage: Sendable, Equatable {
     var request: [String: JSONValue] = ["subtype": .string("set_peer_delivery")]
     switch change {
     case .watching(let watching): request["shows_held_messages"] = .bool(watching)
+    case .watchingKeeping(let always):
+      request["shows_held_messages"] = .bool(true)
+      request["session"] = .object([
+        "scope": .string(always.scope), "made_in": .string(always.madeIn),
+        "session_id": .string(always.sessionID),
+      ])
     case .endAlways: request["session"] = .null
     case .read: break
     }

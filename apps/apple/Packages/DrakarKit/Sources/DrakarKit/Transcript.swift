@@ -458,6 +458,20 @@ public struct Transcript: Sendable, Equatable {
     isRunning = false
     pendingPermissions.removeAll()
     pendingElicitations.removeAll()
+    // The CLI says nothing of the holds it lost with the process.
+    if !pendingPeerMessages.isEmpty {
+      let count = pendingPeerMessages.count
+      addNotice(
+        count == 1
+          ? String(
+            localized:
+              "A held message from another session was dropped when the session stopped. Ask its sender to send it again."
+          )
+          : String(
+            localized:
+              "\(count) held messages from other sessions were dropped when the session stopped. Ask their senders to send them again."
+          ))
+    }
     pendingPeerMessages.removeAll()
     alwaysDeliver = nil
     stopThinking()
