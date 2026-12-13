@@ -114,6 +114,18 @@ public struct AgySession: Sendable {
   private var isSessionReady = false
   private var isOpeningSession = false
   private var isTurnRunning = false
+  /// The running turn is one Grok Build started itself, to read the report of a background
+  /// task that ended: no `session/prompt` answers it, its `turn_completed` ends it.
+  private var isWokenTurn = false
+  /// A background task ended while a turn ran and Grok Build will start a turn to read its
+  /// report (`will_wake`): that turn starts as the running one ends, so nothing takes the
+  /// session for done in between.
+  private var wakesAfterTurn = false
+  /// The `promptId` of the turn Drakar's own prompt ran, whose late `turn_completed` must not
+  /// end a woken turn.
+  private var promptTurnID: String?
+  /// The prompt's turn said `turn_completed`, though its `session/prompt` is not answered yet.
+  private var promptTurnCompleted = false
   private var cancelsWhenStarted = false
   /// The running turn is a `/compact`.
   private var isCompacting = false
@@ -254,9 +266,13 @@ public struct AgySession: Sendable {
           beforeSession = Array(beforeSession.prefix(1))
         }
       }
+      // Stop is not the moment for a turn to read a task's report.
+      wakesAfterTurn = false
       if isTurnRunning, let sid = sessionID {
         step.writes.append(
           AgyRPC.notification("session/cancel", params: .object(["sessionId": .string(sid)])))
+        // No `session/prompt` answers a woken turn, and its end may never be said once cancelled.
+        if isWokenTurn { endWokenTurn(stopReason: "cancelled", into: &step) }
       } else if !beforeSession.isEmpty {
         cancelsWhenStarted = true
       }
@@ -418,7 +434,11 @@ public struct AgySession: Sendable {
         grokCompacted(params["update"] ?? .null, into: &step)
         break
       }
-      guard method == "session/update", let update = params["update"] else { break }
+      // Grok Build says what is its own (background tasks, turn ends) as `_x.ai` updates.
+      let isUpdate =
+        method == "session/update" || method == "_x.ai/session/update"
+        || method == "_x.ai/session_notification"
+      guard isUpdate, let update = params["update"] else { break }
       // Ignore updates for another session if one ever arrives.
       if let sid = params["sessionId"]?.stringValue, let mine = sessionID, sid != mine { break }
       notified(update: update, at: time, into: &step)
@@ -456,6 +476,7 @@ public struct AgySession: Sendable {
 
     case .prompt:
       isTurnRunning = false
+      promptTurnCompleted = false
       approvals.removeAll()
       questionPrompts.removeAll()
       elicitations.removeAll()
@@ -476,7 +497,7 @@ public struct AgySession: Sendable {
         .turnEnded(
           TurnSummary(
             outcome: outcome, failureText: failureText, cachedReadTokens: cachedReadTokens)))
-      drainNextQueued(into: &step)
+      wakeOrDrain(into: &step)
 
     case .setMode(let target):
       step.signals.append(.modeAdopted(target.rawValue))
@@ -576,6 +597,8 @@ public struct AgySession: Sendable {
       failOpen(message, into: &step)
     case .prompt:
       isTurnRunning = false
+      promptTurnCompleted = false
+      wakesAfterTurn = false
       approvals.removeAll()
       questionPrompts.removeAll()
       elicitations.removeAll()
@@ -624,7 +647,42 @@ public struct AgySession: Sendable {
   }
 
   private mutating func notified(update: JSONValue, at time: Date?, into step: inout Step) {
+    if isTurnRunning, !isWokenTurn, !promptTurnCompleted,
+      let promptID = update["_meta"]?["promptId"]?.stringValue
+    {
+      promptTurnID = promptID
+    }
     switch update["sessionUpdate"]?.stringValue {
+    case "user_message_chunk":
+      // Grok Build's own prompt, the report of a background task that ended: a turn starts
+      // that Drakar did not ask for. Drakar's prompts are echoed too, and are not synthetic.
+      guard update["_meta"]?["syntheticPrompt"]?.boolValue == true, !isWokenTurn else { return }
+      if !isTurnRunning {
+        wakesAfterTurn = false
+        startWokenTurn(into: &step)
+      } else {
+        // Read inside the running turn, or as the next one once it is answered.
+        wakesAfterTurn = promptTurnCompleted
+      }
+    case "task_completed":
+      // The turn that reads the report starts before the task ends here: a session whose
+      // last task ended is otherwise done, and its tab may close under that turn.
+      if update["will_wake"]?.boolValue == true {
+        if !isTurnRunning {
+          startWokenTurn(into: &step)
+        } else if !isWokenTurn {
+          wakesAfterTurn = true
+        }
+      }
+      step.events += translator.translate(update: update, at: time)
+    case "turn_completed":
+      let promptID = update["prompt_id"]?.stringValue
+      if isWokenTurn {
+        guard promptID == nil || promptID != promptTurnID else { return }
+        endWokenTurn(stopReason: update["stop_reason"]?.stringValue, into: &step)
+      } else if isTurnRunning {
+        promptTurnCompleted = true
+      }
     case "available_commands_update":
       if let commands = AgyInput.commands(from: update) {
         step.signals.append(.commands(commands))
@@ -785,6 +843,40 @@ public struct AgySession: Sendable {
         completed
           ? .finished(note: Transcript.compactionNote(trigger: "manual", preTokens: nil), at: nil)
           : .stopped))
+  }
+
+  private mutating func startWokenTurn(into step: inout Step) {
+    isTurnRunning = true
+    isWokenTurn = true
+    step.events.append(.turnStarted)
+  }
+
+  private mutating func endWokenTurn(stopReason: String?, into step: inout Step) {
+    isTurnRunning = false
+    isWokenTurn = false
+    approvals.removeAll()
+    questionPrompts.removeAll()
+    elicitations.removeAll()
+    step.events += translator.finishOpenStream()
+    let outcome: Transcript.TurnEnd =
+      switch stopReason {
+      case "cancelled", "interrupted": .interrupted
+      case "refusal": .failed
+      default: .completed
+      }
+    step.events.append(.turnEnded(TurnSummary(outcome: outcome)))
+    wakeOrDrain(into: &step)
+  }
+
+  /// A turn ended: the one Grok Build said it would wake into starts, or else the next
+  /// queued prompt.
+  private mutating func wakeOrDrain(into step: inout Step) {
+    if wakesAfterTurn {
+      wakesAfterTurn = false
+      startWokenTurn(into: &step)
+    } else {
+      drainNextQueued(into: &step)
+    }
   }
 
   private mutating func startPrompt(_ prompt: Waiting, into step: inout Step) {
