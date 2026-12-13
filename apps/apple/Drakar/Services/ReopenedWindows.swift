@@ -34,8 +34,18 @@ final class ReopenedWindows {
   /// The window reopened last: the next one joins it when it is a tab.
   private weak var previous: NSWindow?
 
-  init(defaults: UserDefaults = SupportDefaults.store) {
+  /// The window already showing a route, if any: a saved one open by then is not opened
+  /// again, which would only bring it forward and never let the next one open.
+  private let openWindow: (WindowRoute) -> NSWindow?
+
+  init(
+    defaults: UserDefaults = SupportDefaults.store,
+    openWindow: @escaping (WindowRoute) -> NSWindow? = {
+      OpenSessions.shared.window(for: $0)
+    }
+  ) {
     self.defaults = defaults
+    self.openWindow = openWindow
   }
 
   var saved: [Saved] {
@@ -49,7 +59,7 @@ final class ReopenedWindows {
   }
 
   /// At quit: the project windows on screen, back to front so the front one opens last, each
-  /// tab group in its tab order.
+  /// tab group in its tab order, then those saved still waiting to reopen.
   func record() {
     var folders: [ObjectIdentifier: (folder: String, runner: String?)] = [:]
     for project in OpenSessions.shared.projects.values {
@@ -58,9 +68,19 @@ final class ReopenedWindows {
         ProjectPath.normalize(project.folder.path(percentEncoded: false)), project.runner
       )
     }
+    save(windows(onScreen: folders))
+  }
+
+  /// `record`'s list: the windows `folders` names in `ordered` (front to back), then `queue`.
+  /// A quit before every saved window was back keeps the rest for the next launch, where
+  /// saving only those on screen had lost them.
+  func windows(
+    onScreen folders: [ObjectIdentifier: (folder: String, runner: String?)],
+    ordered: [NSWindow] = NSApp.orderedWindows
+  ) -> [Saved] {
     var windows: [Saved] = []
     var seen: Set<ObjectIdentifier> = []
-    for window in NSApp.orderedWindows.reversed() where !seen.contains(ObjectIdentifier(window)) {
+    for window in ordered.reversed() where !seen.contains(ObjectIdentifier(window)) {
       var joins = false
       for member in window.tabbedWindows ?? [window] {
         seen.insert(ObjectIdentifier(member))
@@ -71,7 +91,11 @@ final class ReopenedWindows {
         joins = true
       }
     }
-    save(windows)
+    for waiting in queue
+    where !windows.contains(where: { $0.folder == waiting.folder && $0.runner == waiting.runner }) {
+      windows.append(waiting)
+    }
+    return windows
   }
 
   /// The launch's first window asks, once: with no route, macOS restored nothing, and it
@@ -83,7 +107,7 @@ final class ReopenedWindows {
     hasBegun = true
     guard launchRoute == nil else { return nil }
     queue = saved.filter { $0.runner != nil || FileManager.default.fileExists(atPath: $0.folder) }
-    return queue.first?.route
+    return nextToOpen()
   }
 
   /// Whether `folder`, as `ProjectPath.normalize` writes it, on `runner` (nil for this Mac),
@@ -107,6 +131,13 @@ final class ReopenedWindows {
       previous.addTabbedWindow(window, ordered: .above)
     }
     previous = window
+    return nextToOpen()
+  }
+
+  /// The first saved route still to open, those already open passed over: opening one would
+  /// bring its window forward, no window would arrive, and the rest would never open.
+  private func nextToOpen() -> WindowRoute? {
+    while let next = queue.first, openWindow(next.route) != nil { queue.removeFirst() }
     return queue.first?.route
   }
 

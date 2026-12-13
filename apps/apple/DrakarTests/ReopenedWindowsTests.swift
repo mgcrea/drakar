@@ -68,6 +68,53 @@ struct ReopenedWindowsTests {
     #expect(reopened.arrived(window(), folder: first) == nil)
   }
 
+  /// A saved window already open by the time it comes up is passed over, so the ones after
+  /// it still open: opening it would only bring it forward, and no window would arrive.
+  @Test func aWindowAlreadyOpenIsPassedOver() throws {
+    defer { ScratchDefaults.discard(suite) }
+    let third = first.deletingLastPathComponent().appending(
+      path: "third", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: third, withIntermediateDirectories: true)
+    let alreadyOpen = window()
+    let reopened = ReopenedWindows(defaults: defaults) {
+      $0 == .project(folder: self.path(self.second)) ? alreadyOpen : nil
+    }
+    reopened.save([
+      .init(folder: path(first)), .init(folder: path(second), joinsPrevious: true),
+      .init(folder: path(third), joinsPrevious: true),
+    ])
+
+    #expect(reopened.begin(launchRoute: nil) == .project(folder: path(first)))
+    #expect(reopened.arrived(window(), folder: first) == .project(folder: path(third)))
+    #expect(!reopened.willReopen(path(second)))
+  }
+
+  /// Quitting before every saved window was back keeps the rest for the next launch, after
+  /// the windows on screen; one opened by hand meanwhile is saved once.
+  @Test func aQuitMidwayKeepsTheWindowsStillToOpen() throws {
+    defer { ScratchDefaults.discard(suite) }
+    let third = first.deletingLastPathComponent().appending(
+      path: "third", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: third, withIntermediateDirectories: true)
+    let reopened = ReopenedWindows(defaults: defaults) { _ in nil }
+    reopened.save([
+      .init(folder: path(first)), .init(folder: path(second), joinsPrevious: true),
+      .init(folder: path(third), joinsPrevious: true),
+    ])
+    _ = reopened.begin(launchRoute: nil)
+    let one = window()
+    _ = reopened.arrived(one, folder: first)
+    // `third` was opened by hand meanwhile; `second` and `third` never arrived.
+    let byHand = window()
+
+    let windows = reopened.windows(
+      onScreen: [
+        ObjectIdentifier(one): (path(first), nil), ObjectIdentifier(byHand): (path(third), nil),
+      ], ordered: [byHand, one])
+    #expect(windows.map(\.folder) == [path(first), path(third), path(second)])
+    #expect(windows.map(\.joinsPrevious) == [false, false, true])
+  }
+
   @Test func whatIsSavedReadsBack() {
     defer { ScratchDefaults.discard(suite) }
     let windows: [ReopenedWindows.Saved] = [
