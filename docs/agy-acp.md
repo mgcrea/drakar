@@ -180,3 +180,13 @@ names few). What found these, 2026-11-29:
 The closed session stays in `~/.grok/sessions` with no title and `num_messages` at 1 (0 before
 `session/close`; one prompt makes it 2 even mid-turn), so `ProviderSessionIndex` leaves out
 untitled Grok sessions of at most one message.
+
+## Grok session titles (verified 2026-12-13, grok 1.0.112)
+
+Grok titles a session itself: as the first turn ends it sends
+`session/update` `{"sessionUpdate":"session_info_update","title":"…"}`, the same shape as
+Antigravity's, so `AgyTranslator` shows it with nothing Grok-specific, and writes it to the
+session's `summary.json` as `generated_title`, which `ProviderSessionIndex` reads. Its
+`_x.ai/session_notification` also carries `session_summary_generated` (the same text) and, at
+each turn end, `last_turn_summary`, which Drakar ignores. A session that never finished a turn
+has no title, hence the filter above.
