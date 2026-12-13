@@ -339,7 +339,7 @@ Not checked yet: whether a prompt typed in claude.ai shows in the stream as a `u
 and whether a permission answered there reaches Drakar as a `control_cancel_request`, so
 that its card closes.
 
-## Messages from other sessions (read 2026-12-13 from the 2.1.346 schema and extension 2.1.341; not yet captured live)
+## Messages from other sessions (captured 2026-12-13, 2.1.346; extension 2.1.341)
 
 Another session can send this one a message (the cross-session socket, Remote Control, or
 the host's stdin). Claude Code holds it back from the model when this session or the
@@ -349,7 +349,8 @@ session bypasses and the sender stated no mode (`no-mode-asserted`), or when a
 `managed-setting`; `invalid-setting` for a value it does not know). A message that only
 waits for room in the queue is held with no cause.
 
-Each change is a line:
+Each change is a line (captured: a `default`-mode `claude -p` receiving from a bypassing
+session over the local socket; `lane` and `preview.other_blocks` are there too):
 
 ```json
 {"type":"system","subtype":"peer_message_hold","state":"held","hold_id":"…","message_uuid":"…",
@@ -375,6 +376,12 @@ that covers the sender; `session_class` is what the always choice's `made_in` ta
   rest of the conversation. Answers `{outcome, always_deliver}`; `outcome` is `delivered`,
   `waiting` (delivered when the queue has room), `dropped`, `denied`, `refused`,
   `not-decidable` (a setting now holds it) or `gone` (already released or dropped).
+
+Captured: `shows_held_messages: true` answered `{"always_deliver":{"session":null,"account":false}}`;
+`decide_held_peer_message` with `always` answered `{"outcome":"delivered","always_deliver":
+{"session":{"scope":"mine","made_in":"prompting","session_id":"…","paused":false}}}`, after a
+`released` frame for the hold; `{}` read the same session back, and `{session: null}` answered
+`session: null`. `session_class` was `prompting` for a session that asks before acting.
 
 The CLI does not push a change to the always choice: `paused` turns true while the session
 bypasses permissions. The extension reads it again (`{}`) after `system/init`, a
