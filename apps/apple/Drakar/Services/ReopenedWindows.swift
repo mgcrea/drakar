@@ -61,35 +61,53 @@ final class ReopenedWindows {
   /// At quit: the project windows on screen, back to front so the front one opens last, each
   /// tab group in its tab order, then those saved still waiting to reopen.
   func record() {
-    var folders: [ObjectIdentifier: (folder: String, runner: String?)] = [:]
-    for project in OpenSessions.shared.projects.values {
-      guard let window = project.workspace.window else { continue }
-      folders[ObjectIdentifier(window)] = (
-        ProjectPath.normalize(project.folder.path(percentEncoded: false)), project.runner
-      )
+    let projects = OpenSessions.shared.projects.values.compactMap { project in
+      project.workspace.window.map {
+        ProjectWindow(
+          window: $0, folder: ProjectPath.normalize(project.folder.path(percentEncoded: false)),
+          runner: project.runner)
+      }
     }
-    save(windows(onScreen: folders))
+    save(windows(of: projects))
   }
 
-  /// `record`'s list: the windows `folders` names in `ordered` (front to back), then `queue`.
-  /// A quit before every saved window was back keeps the rest for the next launch, where
-  /// saving only those on screen had lost them.
-  func windows(
-    onScreen folders: [ObjectIdentifier: (folder: String, runner: String?)],
-    ordered: [NSWindow] = NSApp.orderedWindows
-  ) -> [Saved] {
+  struct ProjectWindow {
+    let window: NSWindow
+    /// As `ProjectPath.normalize` writes it.
+    let folder: String
+    let runner: String?
+  }
+
+  /// `record`'s list: the project windows in `ordered` (front to back), each tab group in its
+  /// tab order; then those `ordered` missed, by folder; then `queue`. A window `ordered` does
+  /// not hold (another Space's, say) is kept all the same: a quit after the crash of
+  /// 2026-12-13 saved two windows of eight. A quit before every saved window was back keeps
+  /// the rest for the next launch, where saving only those on screen had lost them.
+  func windows(of projects: [ProjectWindow], ordered: [NSWindow] = NSApp.orderedWindows)
+    -> [Saved]
+  {
+    var byWindow: [ObjectIdentifier: ProjectWindow] = [:]
+    for project in projects { byWindow[ObjectIdentifier(project.window)] = project }
     var windows: [Saved] = []
     var seen: Set<ObjectIdentifier> = []
     for window in ordered.reversed() where !seen.contains(ObjectIdentifier(window)) {
       var joins = false
       for member in window.tabbedWindows ?? [window] {
         seen.insert(ObjectIdentifier(member))
-        guard let (folder, runner) = folders[ObjectIdentifier(member)] else { continue }
+        guard let project = byWindow[ObjectIdentifier(member)] else { continue }
         windows.append(
           Saved(
-            folder: folder, runner: runner, frame: member.frameDescriptor, joinsPrevious: joins))
+            folder: project.folder, runner: project.runner, frame: member.frameDescriptor,
+            joinsPrevious: joins))
         joins = true
       }
+    }
+    let missed = projects.filter { !seen.contains(ObjectIdentifier($0.window)) }
+      .sorted { ($0.folder, $0.runner ?? "") < ($1.folder, $1.runner ?? "") }
+    for project in missed {
+      windows.append(
+        Saved(
+          folder: project.folder, runner: project.runner, frame: project.window.frameDescriptor))
     }
     for waiting in queue
     where !windows.contains(where: { $0.folder == waiting.folder && $0.runner == waiting.runner }) {
@@ -142,8 +160,39 @@ final class ReopenedWindows {
   }
 
   /// Not when the app hosts the tests, whose windows are not the user's: their launch must
-  /// not reopen the user's projects, nor their quit forget them.
+  /// not reopen the user's projects, nor their quit forget them. Nor in a driven copy, unless
+  /// a check seeded the windows it reopens (`seedDrivenCopy`).
   static var isEnabled: Bool {
-    !AppEnvironment.isIsolated
+    !AppEnvironment.isIsolated || drivenCopyReopens
   }
+
+  #if DEBUG
+    /// `reopen-windows.json` in the driven home, put there through the seed folder
+    /// (`docs/driving.md`): the projects, under the home's `Projects/`, a driven copy reopens
+    /// at launch as one window and its tabs, the way the person's Drakar does after a quit.
+    static var drivenCopySeed: URL {
+      DrivenHome.home.appending(path: "reopen-windows.json")
+    }
+
+    private static let drivenCopyReopens =
+      DrivenMode.isEnabled && FileManager.default.fileExists(atPath: drivenCopySeed.path)
+
+    /// Called after the driven copy's preferences are emptied, before any window: the seed's
+    /// project names saved as the windows open at the last quit.
+    static func seedDrivenCopy() {
+      guard drivenCopyReopens, let data = try? Data(contentsOf: drivenCopySeed),
+        let names = try? JSONDecoder().decode([String].self, from: data)
+      else { return }
+      let projects = DrivenHome.home.appending(path: "Projects", directoryHint: .isDirectory)
+      shared.save(
+        names.enumerated().map { index, name in
+          Saved(
+            folder: ProjectPath.normalize(
+              projects.appending(path: name, directoryHint: .isDirectory)),
+            joinsPrevious: index > 0)
+        })
+    }
+  #else
+    private static let drivenCopyReopens = false
+  #endif
 }

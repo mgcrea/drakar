@@ -20,6 +20,7 @@ enum DrakarMain {
       // A driven copy (`docs/driving.md`) does the same, keeping the app's bundle.
       DrivenHome.enter()
       DrivenHome.forgetEarlierRuns()
+      ReopenedWindows.seedDrivenCopy()
     #endif
     DrakarApp.main()
   }

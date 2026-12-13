@@ -34,7 +34,8 @@ A Debug launch with `-DrivingChannel YES` (`DrivenHome`, `DrivenMode`):
 - **Isolated as a capture is** (`AppEnvironment.isIsolated`, `isSecondCopy`): no session host,
   runner, iCloud settings, MCP server, update check, keep-awake, `drakar` command, editor bridge,
   notification or Dock badge. The licence gate lets it work.
-- **Reopens none of the person's windows and saves none over them** (`DrivenLaunch`).
+- **Reopens none of the person's windows and saves none over them** (`DrivenLaunch`), and none
+  of its own unless seeded (below).
 - **Counts its window as in sight** (`NSWindow.isInSight`). It is always under the person's
   windows, and Drakar stops drawing a covered window's transcript, so without this every
   transcript stays as it was when the window was first covered.
@@ -60,6 +61,17 @@ with an empty success, so `initialize` lists no commands and the composer's `/` 
 A `seed/bin/claude` replaces it: copy the fixture's and have it answer `initialize` with
 `{commands: [{name, description, argumentHint, builtin?}]}` (done 2026-12-09 to check the `/`
 menu). Remove `seed/bin` afterwards.
+
+### Reopening windows at launch
+
+A `seed/reopen-windows.json` holding project names under the home's `Projects/`
+(`["atlas-api", "fieldnotes"]`; `""` is `Projects/` itself) turns on `ReopenedWindows` in the
+driven copy: it reopens them at launch as one window and its tabs, the way the person's Drakar
+does after a quit (`ReopenedWindows.seedDrivenCopy`). The window list it saves at ⌘Q is in
+`~/Library/Preferences/io.mgcrea.Drakar.driven.plist` (`drakar.openWindows`) until the next
+launch empties it. Only the front tab is an accessibility window; its title is the last one
+opened. Remove the seed afterwards. Used 2026-12-13: six projects, and a parent folder second,
+all reopened.
 
 ## Reaching things
 

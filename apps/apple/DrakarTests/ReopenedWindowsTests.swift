@@ -108,11 +108,28 @@ struct ReopenedWindowsTests {
     let byHand = window()
 
     let windows = reopened.windows(
-      onScreen: [
-        ObjectIdentifier(one): (path(first), nil), ObjectIdentifier(byHand): (path(third), nil),
+      of: [
+        .init(window: one, folder: path(first), runner: nil),
+        .init(window: byHand, folder: path(third), runner: nil),
       ], ordered: [byHand, one])
     #expect(windows.map(\.folder) == [path(first), path(third), path(second)])
     #expect(windows.map(\.joinsPrevious) == [false, false, true])
+  }
+
+  /// A project window the app's ordered list does not hold (another Space's, say) is saved
+  /// all the same, after those it holds.
+  @Test func aWindowOutOfTheOrderedListIsSavedAllTheSame() {
+    defer { ScratchDefaults.discard(suite) }
+    let reopened = ReopenedWindows(defaults: defaults) { _ in nil }
+    let shown = window()
+    let elsewhere = window()
+    let windows = reopened.windows(
+      of: [
+        .init(window: elsewhere, folder: path(second), runner: nil),
+        .init(window: shown, folder: path(first), runner: nil),
+      ], ordered: [shown])
+    #expect(windows.map(\.folder) == [path(first), path(second)])
+    #expect(windows.map(\.joinsPrevious) == [false, false])
   }
 
   @Test func whatIsSavedReadsBack() {
