@@ -53,6 +53,16 @@ struct MarkdownTests {
       ])
   }
 
+  /// A fence's lines are appended in place: a long block keeps every line, in order.
+  @Test func keepsEveryLineOfALongFence() {
+    let lines = (0..<2000).map { "line \($0)" }
+    let text = "```sh\n" + lines.joined(separator: "\n") + "\n```\nafter"
+    #expect(
+      MarkdownBlock.parse(text) == [
+        .code(language: "sh", text: lines.joined(separator: "\n")), .paragraph("after"),
+      ])
+  }
+
   /// Streaming cuts a message anywhere; an open fence is code in progress.
   @Test func showsAnUnclosedFenceAsCode() {
     #expect(

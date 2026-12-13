@@ -49,13 +49,12 @@ private struct Parser {
   mutating func consume(_ line: String) {
     let trimmed = line.drop { $0 == " " || $0 == "\t" }
 
-    if var open = fence {
-      if trimmed.hasPrefix("```") {
+    if fence != nil {
+      if trimmed.hasPrefix("```"), let open = fence {
         blocks.append(.code(language: open.language, text: open.lines.joined(separator: "\n")))
         fence = nil
       } else {
-        open.lines.append(line)
-        fence = open
+        fence?.lines.append(line)
       }
       return
     }

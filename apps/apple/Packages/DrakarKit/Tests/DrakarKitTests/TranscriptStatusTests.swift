@@ -34,6 +34,29 @@ struct TranscriptStatusTests {
     #expect(transcript.status.editCount > added)
   }
 
+  /// A session skips taking the status for an event `keepsStatus` names, so the status
+  /// taken after one must be the one before: text growing while a turn runs. Once the turn
+  /// has ended the closing text reads it, and the status is taken again.
+  @Test func textGrowingInARunningTurnKeepsTheStatus() {
+    var transcript = Transcript()
+    transcript.addPrompt("Explain")
+    transcript.apply(.turnStarted)
+    transcript.apply(.itemStarted(.init(id: "t", parent: nil, kind: .thinking("Hm"))))
+    transcript.apply(.itemStarted(.init(id: "r", parent: nil, kind: .text("It"))))
+    for delta in [
+      AgentEvent.itemDelta(id: "r", .text(" works")), .itemDelta(id: "t", .thinking("m")),
+    ] {
+      #expect(transcript.keepsStatus(delta))
+      let before = transcript.status
+      transcript.apply(delta)
+      #expect(transcript.status == before)
+    }
+    transcript.apply(.turnEnded(.init(outcome: .completed)))
+    let delta = AgentEvent.itemDelta(id: "r", .text("."))
+    #expect(!transcript.keepsStatus(delta))
+    #expect(!transcript.keepsStatus(.turnStarted))
+  }
+
   @Test func anEmptyTranscriptHasTheEmptyStatus() {
     #expect(Transcript().status == Transcript.Status())
   }

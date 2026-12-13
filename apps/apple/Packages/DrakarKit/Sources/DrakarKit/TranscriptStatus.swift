@@ -97,6 +97,14 @@ extension Transcript {
     .map(\.1)
   }
 
+  /// Whether applying `event` leaves `status` as it was, so it need not be taken again: text
+  /// or thinking growing while a turn runs. No part of `status` reads an entry's text then;
+  /// the closing text is only looked for once the turn has ended.
+  public func keepsStatus(_ event: AgentEvent) -> Bool {
+    guard isRunning, case .itemDelta = event else { return false }
+    return true
+  }
+
   /// Cheap enough to take after every change: each part is stored or kept as entries
   /// arrive, and the closing text is only looked for once a turn has ended, from the end.
   public var status: Status {

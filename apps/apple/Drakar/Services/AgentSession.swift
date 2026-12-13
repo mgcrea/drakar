@@ -108,16 +108,12 @@ final class AgentSession {
   /// shown. Nil, as before a view said, draws.
   private var isDisplayPaused: Bool { composerOnScreen == false }
 
+  /// Set while an event that leaves the status as it was is applied (`keepsStatus`): a token
+  /// then skips taking the status and comparing it.
+  @ObservationIgnored private var statusKept = false
+
   private func transcriptChanged() {
-    let status = transcript.status
-    let changed = status != self.status
-    if changed {
-      let tasksEnded = !self.status.backgroundWork.isEmpty && status.backgroundWork.isEmpty
-      let startedChanged = status.startedSessions != self.status.startedSessions
-      self.status = status
-      if tasksEnded, !status.isRunning, !isReplaying { backgroundTasksEnded() }
-      if startedChanged { onStartedSessionsChanged?() }
-    }
+    let changed = !statusKept && updateStatus()
     if transcript.suggestedPrompt != suggestedPrompt {
       suggestedPrompt = transcript.suggestedPrompt
     }
@@ -142,6 +138,18 @@ final class AgentSession {
         self?.display()
       }
     }
+  }
+
+  /// Takes the transcript's status, and assigns it only when it changed; true when it did.
+  private func updateStatus() -> Bool {
+    let status = transcript.status
+    guard status != self.status else { return false }
+    let tasksEnded = !self.status.backgroundWork.isEmpty && status.backgroundWork.isEmpty
+    let startedChanged = status.startedSessions != self.status.startedSessions
+    self.status = status
+    if tasksEnded, !status.isRunning, !isReplaying { backgroundTasksEnded() }
+    if startedChanged { onStartedSessionsChanged?() }
+    return true
   }
 
   /// The last background task ended with no turn running. The report a task's end sends
@@ -2703,7 +2711,9 @@ final class AgentSession {
     var wasRunning = status.isRunning
     for event in output.events {
       let promptBefore = transcript.lastPrompt?.id
+      statusKept = transcript.keepsStatus(event)
       transcript.apply(event, at: time)
+      statusKept = false
       if case .turnEnded = event {
         turnEnded = true
         turnOpeningPrompt = nil
