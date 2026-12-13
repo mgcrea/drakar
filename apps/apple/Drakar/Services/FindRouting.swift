@@ -31,8 +31,9 @@ enum FindRouting {
     }
   }
 
-  /// `rendered` is a Markdown file the editor shows rendered, searched as a transcript is.
-  enum Pane: Equatable { case editor, transcript, rendered }
+  /// `rendered` is a Markdown file the editor shows rendered, searched as a transcript is;
+  /// `html` an HTML file's page, searched by WebKit.
+  enum Pane: Equatable { case editor, transcript, rendered, html }
 
   private nonisolated(unsafe) static var monitor: Any?
 
@@ -64,6 +65,13 @@ enum FindRouting {
       window.firstResponder is CodeNSTextView, workspace.editorFind.state.isPresented
     {
       workspace.editorFind.close()
+      return true
+    }
+    if event.keyCode == 0x35,
+      event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
+      window.firstResponder is PreviewWebView, workspace.htmlFind.state.isPresented
+    {
+      workspace.htmlFind.close()
       return true
     }
     guard let action = action(for: event, in: workspace, window: window) else { return false }
@@ -125,6 +133,12 @@ enum FindRouting {
     {
       return (.rendered, field)
     }
+    if let field = workspace.htmlFind.state.focusedField,
+      workspace.htmlFind.state.isPresented,
+      workspace.activeHTMLPreview != nil
+    {
+      return (.html, field)
+    }
     if let find = workspace.shownTranscriptFind(), find.state.isPresented,
       let field = find.state.focusedField
     {
@@ -139,10 +153,14 @@ enum FindRouting {
     let hasEditor = workspace.editorFind.hasTextView
     let hasTranscript = workspace.shownTranscriptFind() != nil
     let hasRendered = workspace.activeRendered != nil
+    let hasHTML = workspace.activeHTMLPreview != nil
     let responder = window.firstResponder
     if responder is CodeNSTextView { return hasEditor ? .editor : nil }
+    if responder is PreviewWebView { return hasHTML ? .html : nil }
     // A terminal keeps its keys.
     if responder is TerminalView { return nil }
+    // The page lost the keys to nothing that takes text, its tab still the editor's.
+    if hasHTML, !(responder is NSTextView), workspace.focusedPane == .editor { return .html }
     if hasRendered {
       if let text = responder as? NSTextView {
         // A selection in the rendering, not one in the transcript beside it.
@@ -153,7 +171,9 @@ enum FindRouting {
       }
     }
     let fallback: Pane? =
-      hasTranscript ? .transcript : hasEditor ? .editor : hasRendered ? .rendered : nil
+      hasTranscript
+      ? .transcript
+      : hasEditor ? .editor : hasRendered ? .rendered : hasHTML ? .html : nil
     if responder == nil || responder === window {
       if workspace.focusedPane == .editor, hasEditor { return .editor }
       return fallback
@@ -203,6 +223,18 @@ enum FindRouting {
       case .replaceAll: find.replaceAll()
       case .hide: find.close()
       case .toggleMatchCase, .toggleWholeWord, .toggleRegex: break
+      }
+      return true
+    case .html:
+      let find = workspace.htmlFind
+      switch action {
+      case .show: find.show(seed: nil)
+      case .next: find.next()
+      case .previous: find.previous()
+      case .useSelection: find.useSelection()
+      case .hide: find.close()
+      case .showReplace, .replace, .replaceAll, .toggleMatchCase, .toggleWholeWord, .toggleRegex:
+        return false
       }
       return true
     case .transcript, .rendered:

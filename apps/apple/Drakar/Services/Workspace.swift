@@ -49,6 +49,11 @@ final class Workspace {
   let editorFind = EditorFind()
   /// ⌘F in a rendered Markdown file: the transcript's find, over the one rendering.
   let renderedFind = TranscriptFind()
+  /// ⌘F in an HTML file's page: WebKit's own find.
+  let htmlFind = HTMLFind()
+  /// The shown HTML page, which hears of files changed under the folder, to load again when
+  /// one of its own did.
+  @ObservationIgnored weak var htmlPreviewPage: HTMLPreviewPage?
   /// Where a rendered Markdown file lies in its window, for ⌘F to tell a click in it from one
   /// in the transcript; set by the rendering while it shows.
   @ObservationIgnored weak var renderedView: NSView?
@@ -237,8 +242,10 @@ final class Workspace {
   }
 
   /// The pane with the keys, for ⌘W: the editor's too while a text of a rendered Markdown file
-  /// is selected, which takes the keys from SwiftUI's focus without telling it.
+  /// is selected, which takes the keys from SwiftUI's focus without telling it, or while an
+  /// HTML file's page has them.
   var paneWithKeys: FocusedPane? {
+    if activeHTMLPreview != nil, window?.firstResponder is PreviewWebView { return .editor }
     if activeRendered != nil, let text = window?.firstResponder as? NSTextView, !text.isFieldEditor,
       FindRouting.isInRendered(text, workspace: self)
     {
@@ -252,16 +259,23 @@ final class Workspace {
     active.flatMap { $0.showsRendered ? $0 : nil }
   }
 
-  /// ⇧⌘V: the active Markdown file between its rendering and its source. Rendered, it has no
-  /// text view to take the keys, so the editor is kept as the pane that has them, for ⌘W.
+  /// The active tab's HTML file, while it shows its page.
+  var activeHTMLPreview: EditorDocument? {
+    active.flatMap { $0.showsHTMLPreview ? $0 : nil }
+  }
+
+  /// ⇧⌘V: the active Markdown or HTML file between its preview and its source. Shown as a
+  /// preview, it has no text view to take the keys, so the editor is kept as the pane that has
+  /// them, for ⌘W.
   func toggleSource() {
-    guard let document = active, document.isMarkdown else { return }
+    guard let document = active, document.preview != .none else { return }
     document.toggleSource()
-    if document.showsRendered {
+    if document.showsPreview {
       holdsEditorFocus = false
       focusedPane = .editor
     } else {
       renderedFind.close()
+      htmlFind.close()
     }
   }
 
@@ -541,6 +555,7 @@ final class Workspace {
     if Self.touchesCapabilities(paths, root: tree.root) { onCapabilityFilesChanged?() }
     if Self.touchesCodexSkills(paths, root: tree.root) { onCodexSkillFilesChanged?() }
     tree.refresh(changedPaths: paths)
+    htmlPreviewPage?.filesChanged(paths)
     for document in documents
     where paths.contains(where: { document.path == $0 || document.path.hasPrefix($0 + "/") }) {
       document.diskChanged()
@@ -670,9 +685,10 @@ final class EditorDocument: Identifiable {
   private(set) var isDeleted = false
   /// The selection in UTF-16 offsets, kept while the tab is in the background.
   @ObservationIgnored private(set) var selectedRange = NSRange(location: 0, length: 0)
-  /// A Markdown file, which the editor shows rendered until asked for its source.
-  let isMarkdown: Bool
-  /// Whether a Markdown file shows its text rather than its rendering. Every other file
+  /// What the file shows as besides its text: a Markdown file rendered, an HTML file as a
+  /// web page, until asked for their source.
+  let preview: PreviewKind
+  /// Whether a file with a preview shows its text rather than the preview. Every other file
   /// always does.
   var showsSource: Bool
   /// Counts the times the text was replaced from outside the text view (the disk's version
@@ -688,17 +704,24 @@ final class EditorDocument: Identifiable {
     self.url = url
     saved = text
     storage = NSTextStorage(string: text, attributes: Self.attributes)
-    isMarkdown = MarkdownDocument.isMarkdown(url)
-    showsSource = !isMarkdown
+    preview = PreviewKind(url)
+    showsSource = preview == .none
   }
 
-  /// Rendered Markdown on screen rather than text.
-  var showsRendered: Bool { !showsSource }
+  var isMarkdown: Bool { preview == .markdown }
+  var isHTML: Bool { preview == .html }
 
-  /// Rendered ⇄ source, for the tab bar's toggle and ⇧⌘V. A file in conflict with the disk
+  /// A preview on screen rather than text.
+  var showsPreview: Bool { !showsSource }
+  /// Rendered Markdown on screen.
+  var showsRendered: Bool { isMarkdown && showsPreview }
+  /// An HTML file's page on screen.
+  var showsHTMLPreview: Bool { isHTML && showsPreview }
+
+  /// Preview ⇄ source, for the tab bar's toggle and ⇧⌘V. A file in conflict with the disk
   /// stays on its source, where the banner's choice can be seen against the text.
   func toggleSource() {
-    guard isMarkdown, conflict == nil else { return }
+    guard preview != .none, conflict == nil else { return }
     showsSource.toggle()
   }
 
@@ -710,7 +733,7 @@ final class EditorDocument: Identifiable {
   /// person cannot see.
   var selection: EditorSelection {
     let range =
-      showsRendered
+      showsPreview
       ? selectedRange.location..<selectedRange.location
       : selectedRange.location..<NSMaxRange(selectedRange)
     return EditorSelection(filePath: path, contents: storage.string, range: range)

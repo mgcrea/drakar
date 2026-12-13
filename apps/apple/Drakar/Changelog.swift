@@ -503,6 +503,25 @@ nonisolated enum Changelog {
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  static let unreleased: Release? = nil
+  // swift-format-ignore
+  private static let unreleasedRelease: Release = Release(
+    version: "Unreleased",
+    date: "",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "HTML files open as a web page.",
+            body: [
+              "An `.html` file in the editor shows as its page, with its scripts, styles and pictures from the project, and the edits you have not saved yet. The switch at the right of the editor's tabs, or ⇧⌘V, shows the source. In a project, it loads again when an agent changes the file or a file it uses. A link to another page or text file of the project opens it in a tab, and a web link opens in your browser. Right-click › Inspect Element opens Safari's Web Inspector. The preview loads nothing from the network: what the page tries to fetch is refused and counted in a bar over it.",
+            ]),
+        ]),
+    ])
+
+  // swift-format-ignore
+  static let unreleased: Release? = unreleasedRelease
   // </generated:changelog>
 }

@@ -88,6 +88,13 @@ all reopened.
   provider: accessibility lists none of them. Read it by picture (below). Scrolling it through the
   channel works, in lines or pixels; positive `dy` goes up.
 - **Composer**: `composer.field`, `composer.send`, `composer.mode`, `session.start`.
+- **HTML preview** (2026-12-13): an `.html` file opened from the Files pane (`files.header`,
+  then `file.<name>`) shows its page. Unlike the transcript, WebKit lists the page's
+  elements by accessibility: its texts are `AXStaticText` values (have a test page write
+  its results into a paragraph and read them back), and its links press. The bar over the
+  page is `htmlPreview.blocked` ("Remote content blocked (N)"), and the Preview/Source
+  switch has segments named `Preview` and `Source`. A seeded project's files can be changed
+  under `home/Projects/<name>/` while the copy runs: the folder watcher sees them.
 
 ## Reading back
 

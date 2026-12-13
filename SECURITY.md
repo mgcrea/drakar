@@ -27,7 +27,8 @@ which carries what Drakar for iPhone shows end to end encrypted: the relay canno
 Everything else that
 reaches the network is the `claude`, `codex`, `agy`, `grok` or, once you name a runner,
 `ssh` you installed, and, once you turn on Sync settings with iCloud, macOS carrying your
-settings to iCloud.
+settings to iCloud. An HTML file opened in the editor shows as a web page, which loads
+nothing from the network.
 
 In detail:
 
@@ -110,6 +111,38 @@ In detail:
   profile embedded beside them. The session host and every other helper carry none. Before
   settings sync the app carried none either; sync is what that was traded for.
 
+## The HTML preview
+
+An `.html` file in the editor shows as a web page, in WebKit, with JavaScript on: generated
+reports and charts need it. WebKit loads in a networking process of its own, which the
+symbol sweep of Drakar's binaries cannot see, so the preview is locked four ways, each
+enough for most of what a page can try, all set up before the page loads:
+
+- **Its own scheme.** The page is never opened as `file:`. It is served under
+  `drakar-preview:` by Drakar's handler, which answers from the tab's text and from regular
+  files of the project (or, outside one, of the page's folder and what is under it; for a
+  page in the home folder or above it, from nothing but its text), symbolic links resolved,
+  no hidden file or folder (`.git`, `.env`), and from nothing else. Every answer carries a
+  Content Security Policy allowing only that scheme, `data:` and `blob:`, for scripts,
+  styles, pictures, frames and connections (`fetch`, XHR, WebSocket, beacons), with forms
+  posting nowhere, and asks for no DNS prefetching of the page's links.
+- **A content blocker** refusing every load but that scheme's, `data:`, `blob:` and
+  `about:`. If it does not compile, the page is not shown.
+- **A dead proxy.** The preview's data store, which keeps nothing past the tab, sends any
+  connection that got past both to a proxy on `127.0.0.1` that is not there, with no
+  fallback to a direct connection.
+- **No WebRTC.** Its ICE traffic is outside the policy, the blocker and the proxy, so peer
+  connections are turned off in WebKit itself (its `peerConnectionEnabled` preference, set
+  before the page loads; a WebKit without it shows no page), and a script run first in each
+  frame takes `RTCPeerConnection` and its kin away as well.
+
+Safe Browsing lookups and force-click link previews are off. A link opens something outside
+the preview only within a second of a click or key press of yours in the page, since WebKit
+takes a script's `link.click()` for a click: a web address in your browser, or a text file
+of the page's own scope in a tab, never a program or a document handed to another app. What
+the page's policy refused is counted in a bar over it; loads the blocker alone refused are
+not counted.
+
 ## Checking it yourself
 
 `scripts/audit-network.sh` exists to falsify that claim, and CI runs it on every release.
@@ -130,8 +163,9 @@ scripts/audit-network.sh --running                # and the Drakar running now
   one; the session host's folder and socket modes and its peer check; outgoing networking
   (`URLSession`, `NWConnection` to a host, `NWBrowser`, `getaddrinfo`) in one file only,
   the CLI version check's, as one GET reading only the three addresses `CLIRelease` names,
-  asked for only by Settings › Agents; one entitlements file, holding exactly the three
-  keys above, and none named in the Xcode project.
+  asked for only by Settings › Agents; one web view, the HTML preview, with all four of
+  its locks (above) in its configuration and its policy; one entitlements file, holding
+  exactly the three keys above, and none named in the Xcode project.
 - **The bundle** (`make audit-release` on the release build): every Mach-O in it, found
   rather than listed, swept with `nm -u` and `otool -L` for URL loading, name lookup and
   TLS, and for Network.framework's outgoing API. A binary the tools could not read fails,
@@ -139,7 +173,8 @@ scripts/audit-network.sh --running                # and the Drakar running now
   exceptions are named in the script, each matched exactly both ways against the symbols
   it was measured to use: Sparkle's framework, the three URL-loading classes it needs to
   fetch the appcast and the update; and Drakar's own executable, its link to
-  Network.framework for the listener and the URL-loading symbols of the CLI version check,
+  Network.framework for the listener, the URL-loading symbols of the CLI version check and
+  the relay connection, and the two with which the HTML preview reads a request's address,
   and no outgoing Network.framework API, name lookup or TLS. A bundle that has lost Sparkle
   or Drakar's executable fails rather than keeping the pardon. Then Sparkle's defaults in
   the shipped Info.plist (no automatic checks, no automatic installs and no option to turn
@@ -150,7 +185,8 @@ scripts/audit-network.sh --running                # and the Drakar running now
   the IDE bridge's port only on the MCP server's; its lock files are 0600 in a folder no
   one else can write; the upgrade is refused without the token or with a wrong one, and
   accepted with it; the session host's socket is 0600, in a 0700 folder, and the session
-  host holds no network socket.
+  host holds no network socket; and WebKit's networking process for Drakar, once a preview
+  has opened one, holds no socket beyond the loopback address.
 
 A failure in any of them is the claim being false, and worth a report.
 

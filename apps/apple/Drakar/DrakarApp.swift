@@ -231,17 +231,26 @@ private struct EditorSideCommand: View {
 }
 
 /// View › Show Markdown Source (⇧⌘V, VS Code's preview key): the active Markdown file between
-/// its rendering and its text.
+/// its rendering and its text, or an HTML file between its page and its text.
 private struct MarkdownSourceCommand: View {
   @FocusedValue(\.workspace) private var workspace
 
   var body: some View {
     let document = workspace?.active
-    Button(document?.showsRendered == true ? "Show Markdown Source" : "Show Rendered Markdown") {
+    Button(title(document)) {
       workspace?.toggleSource()
     }
     .keyboardShortcut("v", modifiers: [.command, .shift])
-    .disabled(document?.isMarkdown != true || document?.conflict != nil)
+    .disabled(document == nil || document?.preview == PreviewKind.none || document?.conflict != nil)
+  }
+
+  private func title(_ document: EditorDocument?) -> LocalizedStringKey {
+    switch (document?.isHTML == true, document?.showsPreview == true) {
+    case (true, true): "Show HTML Source"
+    case (true, false): "Show HTML Preview"
+    case (false, true): "Show Markdown Source"
+    case (false, false): "Show Rendered Markdown"
+    }
   }
 }
 

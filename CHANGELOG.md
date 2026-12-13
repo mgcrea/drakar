@@ -10,6 +10,12 @@ from this file, which is the curated summary. `### Internal` sections are left o
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
+## [Unreleased]
+
+### Added
+
+- **HTML files open as a web page.** An `.html` file in the editor shows as its page, with its scripts, styles and pictures from the project, and the edits you have not saved yet. The switch at the right of the editor's tabs, or ⇧⌘V, shows the source. In a project, it loads again when an agent changes the file or a file it uses. A link to another page or text file of the project opens it in a tab, and a web link opens in your browser. Right-click › Inspect Element opens Safari's Web Inspector. The preview loads nothing from the network: what the page tries to fetch is refused and counted in a bar over it.
+
 ## [1.20.0] - 2026-12-13
 
 **Sessions get real titles, and every agent's usage limit shows.** Claude Code names a session from what you asked, a message held from another session asks you, and Codex and Antigravity limits show their card.

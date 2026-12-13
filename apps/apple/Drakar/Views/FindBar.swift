@@ -51,6 +51,9 @@ import SwiftUI
 
   /// Whether the pane has a replace row at all: the editor does, the transcript does not.
   let canReplace: Bool
+  /// A web page's find, WebKit's: it matches case or not, and says whether it found the text
+  /// but not how many times, so the box has no count and no Whole Word or Regex.
+  let isWeb: Bool
   let options: FindOptions
   var isPresented = false
   var query = ""
@@ -65,8 +68,9 @@ import SwiftUI
   /// The field with the keys, as the box reports it: the key routing reads it.
   var focusedField: Field?
 
-  init(canReplace: Bool, options: FindOptions = .shared) {
+  init(canReplace: Bool, isWeb: Bool = false, options: FindOptions = .shared) {
     self.canReplace = canReplace
+    self.isWeb = isWeb
     self.options = options
   }
 
@@ -87,6 +91,7 @@ import SwiftUI
   var label: String {
     if failure != nil { return String(localized: "No results") }
     if query.isEmpty { return "" }
+    if isWeb { return count == 0 ? String(localized: "No results") : "" }
     return TextFind.countLabel(current: current, count: count)
   }
 
@@ -147,14 +152,16 @@ struct FindBar: View {
         HStack(spacing: 4) {
           field("Find", text: $state.query, field: .query, isInvalid: state.failure != nil) {
             toggle("textformat", "Match Case (⌥⌘C)", isOn: $options.matchCase)
-            toggle("character.textbox", "Match Whole Word (⌥⌘W)", isOn: $options.wholeWord)
-            toggle("asterisk", "Use Regular Expression (⌥⌘R)", isOn: $options.regex)
+            if !state.isWeb {
+              toggle("character.textbox", "Match Whole Word (⌥⌘W)", isOn: $options.wholeWord)
+              toggle("asterisk", "Use Regular Expression (⌥⌘R)", isOn: $options.regex)
+            }
           }
           .help(state.failure ?? "")
           Text(state.label)
             .font(.caption.monospacedDigit())
             .foregroundStyle(state.count == 0 && !state.query.isEmpty ? .red : .secondary)
-            .frame(minWidth: 70, alignment: .leading)
+            .frame(minWidth: state.isWeb ? 0 : 70, alignment: .leading)
             .lineLimit(1)
             .accessibilityIdentifier("find.count")
           iconButton("arrow.up", "Previous Match (⇧⌘G)", disabled: state.count == 0) {

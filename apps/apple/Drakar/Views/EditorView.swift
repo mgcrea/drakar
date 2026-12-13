@@ -26,6 +26,10 @@ struct EditorView: View {
         DiskBanner(document: document)
         RenderedMarkdownView(document: document, workspace: workspace)
           .id(document.id)
+      } else if let document = workspace.active, document.showsHTMLPreview {
+        DiskBanner(document: document)
+        HTMLPreviewView(document: document, workspace: workspace)
+          .id(document.id)
       } else if let document = workspace.active {
         DiskBanner(document: document)
         CodeTextView(
@@ -89,9 +93,9 @@ private struct TabStrip: View {
   var body: some View {
     HStack(spacing: 0) {
       tabs
-      if let document = workspace.active, document.isMarkdown {
+      if let document = workspace.active, document.preview != .none {
         Divider()
-        MarkdownModePicker(document: document, workspace: workspace)
+        PreviewModePicker(document: document, workspace: workspace)
           .padding(.horizontal, 6)
       }
     }
@@ -138,21 +142,21 @@ private struct TabStrip: View {
   }
 }
 
-/// Rendered or Source, for the active Markdown file (⇧⌘V). Held on the source while the file
-/// is in conflict with the disk.
-private struct MarkdownModePicker: View {
+/// Preview or Source, for the active Markdown or HTML file (⇧⌘V). Held on the source while the
+/// file is in conflict with the disk.
+private struct PreviewModePicker: View {
   let document: EditorDocument
   let workspace: Workspace
 
   var body: some View {
     Picker(
-      "Markdown",
+      document.isHTML ? "HTML" : "Markdown",
       selection: Binding(
         get: { document.showsSource },
         set: { if $0 != document.showsSource { workspace.toggleSource() } })
     ) {
-      Image(systemName: "doc.richtext")
-        .accessibilityLabel("Rendered")
+      Image(systemName: document.isHTML ? "globe" : "doc.richtext")
+        .accessibilityLabel(document.isHTML ? "Preview" : "Rendered")
         .tag(false)
       Image(systemName: "chevron.left.forwardslash.chevron.right")
         .accessibilityLabel("Source")
@@ -166,7 +170,7 @@ private struct MarkdownModePicker: View {
     .help(
       document.conflict != nil
         ? Text("The file changed on disk: choose a version first")
-        : Text("Rendered or source (⇧⌘V)"))
+        : document.isHTML ? Text("Preview or source (⇧⌘V)") : Text("Rendered or source (⇧⌘V)"))
   }
 }
 

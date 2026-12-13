@@ -59,7 +59,8 @@ selection so the next one can be added beside it.
 127.0.0.1 and token-gated, for the IDE bridge; the MCP server's, swift-mcp-kit's, made in
 one place, off until you turn it on, its token in the Keychain; one Unix socket for the
 session host, that only your own Drakar can reach; nothing outgoing but Settings › Agents'
-version check, to three named addresses), `make audit-running` against the running app,
+version check, to three named addresses; one web view, the HTML preview, locked offline
+four ways), `make audit-running` against the running app,
 and `make audit-release` against the built bundle (every Mach-O swept for URL loading, DNS
 and TLS, with two exact allowances, Sparkle's URL loading, and Drakar's Network.framework
 link for the listener with the version check's URL loading; exactly the three entitlements

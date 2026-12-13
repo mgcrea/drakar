@@ -258,6 +258,57 @@ callers=$(where 'updates\.check\(|CLIUpdates\.shared\.check\(')
   && pass "the version check is asked for only by Settings › Agents" \
   || fail "CLIUpdates.check expected only from AgentsSettingsPane.swift, found in: $(echo ${callers:-nothing})"
 
+# The HTML preview (Views/HTMLPreviewView.swift): WebKit, whose loads run in its own
+# networking process, out of reach of the symbol sweep below. It is the one web view, and
+# its configuration holds all four locks: every load served by Drakar's scheme handler,
+# the content blocker (refusing everything but that scheme, data:, blob: and about:,
+# compiled before the page loads), a dead loopback proxy with no fallback, and no WebRTC:
+# WebKit's peer connection switch with the start script as a second lock; Safe Browsing
+# off, force-click previews off; links opening anything outside only right after a real
+# click. The policy the handler sends with every answer is pinned in
+# Services/HTMLPreview.swift, directive by directive.
+HTML_VIEW=apps/apple/Drakar/Views/HTMLPreviewView.swift
+HTML_RULES=apps/apple/Drakar/Services/HTMLPreview.swift
+web_views=$(where 'import WebKit|WKWebView|WebView\(|WebPage\(')
+locks=0
+for lock in 'PreviewWebView\(frame: \.zero, configuration: page\.configuration\(rules: rules\)\)' \
+  'setURLSchemeHandler\(self, forURLScheme: HTMLPreview\.scheme\)' \
+  'content\.add\(rules\)' \
+  'httpCONNECTProxy: \.hostPort\(host: \.ipv4\(\.loopback\)' \
+  'proxy\.allowFailover = false' \
+  'store\.proxyConfigurations = \[proxy\]' \
+  'WKWebsiteDataStore\.nonPersistent\(\)' \
+  'source: HTMLPreview\.startScript, injectionTime: \.atDocumentStart, forMainFrameOnly: false' \
+  'setValue\(false, forKey: HTMLPreview\.peerConnectionPreference\)' \
+  'responds\(to: NSSelectorFromString\(HTMLPreview\.peerConnectionSetter\)\)' \
+  'isFraudulentWebsiteWarningEnabled = false' \
+  'allowsLinkPreview = false' \
+  'var headers = HTMLPreview\.headers' \
+  'guard webView\?\.personJustActed == true else \{ return false \}' \
+  'else if let rules = model\.rules'; do
+  [ "$(count_in "$lock" "$HTML_VIEW")" -eq 1 ] && locks=$((locks + 1))
+done
+# One web view and one configuration, so the locks above are the ones it is made with.
+[ "$(count_in 'PreviewWebView\(|WKWebView\(' "$HTML_VIEW")" -eq 1 ] && locks=$((locks + 1))
+[ "$(count_in 'WKWebViewConfiguration\(' "$HTML_VIEW")" -eq 1 ] && locks=$((locks + 1))
+rules_ok=0
+for rule in '"url-filter":"\.\*"\},"action":\{"type":"block"' \
+  '\[scheme, "data", "blob", "about"\]' \
+  '"connect-src \\\(scheme\): data: blob:",$' \
+  '"default-src \\\(scheme\): data: blob: '"'unsafe-inline' 'unsafe-eval'"'",$' \
+  '"form-action '"'none'"'",$' \
+  '"X-DNS-Prefetch-Control": "off"' \
+  '"RTCPeerConnection"' \
+  'static let peerConnectionPreference = "peerConnectionEnabled"$'; do
+  [ "$(count_in "$rule" "$HTML_RULES")" -eq 1 ] && rules_ok=$((rules_ok + 1))
+done
+# And no other directive in the policy than the four pinned.
+[ "$(grep -A6 'static let contentSecurityPolicy = \[' "$HTML_RULES" | grep -c '^    "')" -eq 4 ] \
+  && rules_ok=$((rules_ok + 1))
+[ "$web_views" = "$HTML_VIEW" ] && [ "$locks" -eq 17 ] && [ "$rules_ok" -eq 9 ] \
+  && pass "one web view, the HTML preview, with its four locks: own scheme, content blocker, dead proxy, no WebRTC" \
+  || fail "WebKit used in: $(echo ${web_views:-nothing}) (expected $HTML_VIEW only); locks in its configuration $locks/17; rules and policy $rules_ok/9"
+
 # Exactly three entitlements, from one file `make sign` applies to the app alone: its
 # identity, its team and the iCloud key-value store settings sync needs (docs/icloud-sync.md;
 # Bastion's precedent). No sandbox, no keychain group, no iCloud Drive, nothing that opens a
@@ -406,13 +457,21 @@ SPARKLE_EXPECTED="${SPARKLE_EXPECTED:-1}"
 # to one WebSocket) added, measured 2026-11-30 the same way: its request's header setter,
 # metadata descriptor and bridge to NSURLRequest, the WebSocket task's send and receive and
 # its Message type, and NSURLSessionConfiguration's class (`.ephemeral`).
+#
+# The HTML preview (Views/HTMLPreviewView.swift) added, measured 2026-12-13 the same way:
+# URLRequest's `url` getter and its bridge from NSURLRequest, with which it reads the address
+# of a load WebKit hands its scheme handler or a navigation it decides. They read a request;
+# they load nothing. WebKit's own loading runs in its networking process, which "Sources"
+# and "Running app" watch.
 DRAKAR_BIN='Contents/MacOS/Drakar'
 DRAKAR_ALLOWED=$(
   cat <<'SYMBOLS'
 /System/Library/Frameworks/Network.framework/Versions/A/Network
 _$s10Foundation10URLRequestV15timeoutIntervalSdvs
 _$s10Foundation10URLRequestV19_bridgeToObjectiveCSo12NSURLRequestCyF
+_$s10Foundation10URLRequestV36_unconditionallyBridgeFromObjectiveCyACSo12NSURLRequestCSgFZ
 _$s10Foundation10URLRequestV3url11cachePolicy15timeoutIntervalAcA3URLV_So017NSURLRequestCacheE0VSdtcfC
+_$s10Foundation10URLRequestV3urlAA3URLVSgvg
 _$s10Foundation10URLRequestV8setValue_18forHTTPHeaderFieldySSSg_SStF
 _$s10Foundation10URLRequestVMa
 _$s10Foundation10URLRequestVMn
@@ -713,6 +772,23 @@ if [ "$running" -eq 1 ]; then
     [ "$network" -eq 0 ] && pass "session host $host has no network socket" \
       || fail "session host $host has $network network socket(s)"
   done
+fi
+
+if [ "$running" -eq 1 ]; then
+  echo "HTML preview"
+  # WebKit's networking process for Drakar, made once a preview opens: launchd names the
+  # application domain it runs in. It may hold loopback sockets (the dead proxy), nothing else.
+  found=0
+  for helper in $(pgrep -f 'com\.apple\.WebKit\.Networking$'); do
+    launchctl print "pid/$helper" 2>/dev/null | grep -q 'name = application\.io\.mgcrea\.Drakar\.' \
+      || continue
+    found=1
+    remote=$(lsof -nP -a -p "$helper" -i 2>/dev/null | awk 'NR > 1 {print $9}' \
+      | grep -vE '^(127\.0\.0\.1|\[::1\]|localhost)(:|->)' | grep -vE -- '->(127\.0\.0\.1|\[::1\]):')
+    [ -z "$remote" ] && pass "WebKit networking process $helper holds no socket beyond loopback" \
+      || fail "WebKit networking process $helper reaches beyond loopback: $(echo $remote)"
+  done
+  [ "$found" -eq 1 ] || printf '  skip  no WebKit networking process of Drakar (no HTML preview opened)\n'
 fi
 
 # A gate that passes when it inspected nothing is not a gate.
