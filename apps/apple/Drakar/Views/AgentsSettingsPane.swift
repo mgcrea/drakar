@@ -73,10 +73,14 @@ struct AgentsSettingsPane: View {
         Picker("Session title model", selection: $codexTitleModel) {
           Text("Off").tag("")
           Text("Automatic").tag(CodexTitle.automatic)
+          if OnDeviceTitle.isAvailable || codexTitleModel == CodexTitle.onDevice {
+            Text("On this Mac").tag(CodexTitle.onDevice)
+          }
           ForEach(ModelCatalog.shared.codexModels ?? []) { model in
             Text(model.displayName).tag(model.value)
           }
           if !codexTitleModel.isEmpty, codexTitleModel != CodexTitle.automatic,
+            codexTitleModel != CodexTitle.onDevice,
             ModelCatalog.shared.codexModels?.contains(where: { $0.value == codexTitleModel })
               != true
           {
@@ -84,7 +88,7 @@ struct AgentsSettingsPane: View {
           }
         }
         .accessibilityIdentifier("settings.codexTitleModel")
-        Text("Uses one extra Codex request to title each new session.")
+        Text(CodexTitle.settingNote(for: codexTitleModel))
           .font(.caption)
           .foregroundStyle(.secondary)
         DefaultModePicker(
@@ -153,6 +157,7 @@ private struct ClaudeSection: View {
   @AppStorage(PreferenceKey.defaultMode) private var defaultMode = ""
   @AppStorage(PreferenceKey.defaultEffort) private var defaultEffort = ""
   @AppStorage(PreferenceKey.showsLegacyModels) private var showsLegacyModels = false
+  @AppStorage(PreferenceKey.claudeGeneratesTitles) private var generatesTitles = true
   /// The login shell's `CLAUDE_CONFIG_DIR`, for the account whose models are listed.
   @State private var shellDirectory: String?
   @State private var installs: [Install] = []
@@ -249,6 +254,13 @@ private struct ClaudeSection: View {
       Text("Auto falls back to Ask before edits on a model without it.")
         .font(.caption)
         .foregroundStyle(.secondary)
+      Toggle("Title sessions", isOn: $generatesTitles)
+        .accessibilityIdentifier("settings.claudeGeneratesTitles")
+      Text(
+        "Claude Code titles a session after your first prompt, as it does in VS Code, with one small request. Off, a session keeps its first prompt as its title until you rename it."
+      )
+      .font(.caption)
+      .foregroundStyle(.secondary)
     } header: {
       ProviderHeader(agent: .claude)
     } footer: {

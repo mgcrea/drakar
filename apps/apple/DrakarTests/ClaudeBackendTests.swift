@@ -54,6 +54,26 @@ struct ClaudeBackendTests {
     #expect(output.signals.contains { if case .initialized = $0 { true } else { false } })
   }
 
+  /// The title the process answers is the session's generated one; a null title, none.
+  @Test func aTitleReplyIsTheGeneratedTitle() throws {
+    let backend = ClaudeBackend()
+    let process = try process()
+    defer { process.terminate() }
+    let titled = backend.receive(
+      try line(
+        #"{"type":"control_response","response":{"subtype":"success","request_id":"title-1","response":{"title":"Mac CLI wrapper session names"}}}"#
+      ),
+      from: process, at: .now)
+    #expect(titled.events == [.title(.ai("Mac CLI wrapper session names"))])
+    #expect(titled.signals.isEmpty)
+    let untitled = backend.receive(
+      try line(
+        #"{"type":"control_response","response":{"subtype":"success","request_id":"title-2","response":{"title":null}}}"#
+      ),
+      from: process, at: .now)
+    #expect(untitled.events.isEmpty)
+  }
+
   /// Review Focus 5: each refusal names its own request.
   @Test func aRefusalNamesItsRequest() throws {
     let backend = ClaudeBackend()

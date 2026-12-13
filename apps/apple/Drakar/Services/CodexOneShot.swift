@@ -129,6 +129,25 @@ enum CodexHistory {
 /// Generates a title in a disposable app-server thread under the session's Codex account.
 enum CodexTitle {
   static let automatic = "automatic"
+  /// Titled by Apple's on-device model (`OnDeviceTitle`), with no Codex request.
+  static let onDevice = "onDevice"
+
+  /// What Settings says under the picker for `selection`.
+  static func settingNote(for selection: String) -> String {
+    switch selection {
+    case "": String(localized: "A session keeps its first prompt as its title until you rename it.")
+    case onDevice:
+      OnDeviceTitle.isAvailable
+        ? String(
+          localized:
+            "Apple Intelligence titles each new session on this Mac, with no Codex request.")
+        : String(
+          localized:
+            "Apple Intelligence is not available on this Mac: sessions keep their first prompt as their title."
+        )
+    default: String(localized: "Uses one extra Codex request to title each new session.")
+    }
+  }
   private static let preferredModel = "gpt-5.6-luna"
 
   static func generate(

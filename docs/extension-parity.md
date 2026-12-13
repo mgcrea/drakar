@@ -104,7 +104,7 @@ Protocol changes are the other half and have their own procedure (end of
 | `resolve_session_request` | partial | Find which worktree a session's transcript lives in (Drakar: worktree sessions folded into the project) | `apps/apple/Drakar/Services/SessionMonitor.swift:91` | differ: worktrees folded into the project |
 | `open_held_session` | has | Open a session another process holds (Drakar: Move Here, or Fork a Copy) | `apps/apple/Drakar/Views/SessionView.swift:66` | |
 | `rename_session` | has | Rename a session | `apps/apple/Drakar/Views/RenameSessionPrompt.swift:24` | |
-| `generate_session_title` | partial | Have the CLI generate a title (Drakar: shows the CLI's ai-title, never asks for one) | `apps/apple/Packages/DrakarKit/Sources/DrakarKit/Transcript.swift:134` | differ: the CLI's own title |
+| `generate_session_title` | has | Have the CLI generate a title after the first prompts | `apps/apple/Drakar/Services/AgentSession.swift` (`asksTitle`) | |
 | `archive_session` | no | Archive a session out of the list | | skip for now: VS Code-private state; project windows cover it |
 | `unarchive_session` | no | Unarchive a session | | skip for now: VS Code-private state; project windows cover it |
 | `unarchive_sessions` | no | Unarchive several sessions | | skip for now: VS Code-private state; project windows cover it |
@@ -275,7 +275,7 @@ the SDK sends outside this path.
 | `claude_oauth_wait_for_completion` | no | sign-in | | |
 | `decide_held_peer_message` | sends | `answer_held_peer_message` | The person's answer to a held message from another session (2.1.341) | |
 | `export_conversation` | no | `export_conversation`, `open_export_document` | | |
-| `generate_session_title` | no | `generate_session_title` | | |
+| `generate_session_title` | sends | `generate_session_title` | After the person's first prompts, until a title comes | |
 | `get_chrome_browsers` | no | `get_chrome_browsers` | | |
 | `get_chrome_dialog` | no | `get_chrome_dialog`, `set_chrome_setting` | | |
 | `get_context_usage` | sends | `get_context_usage` | | |

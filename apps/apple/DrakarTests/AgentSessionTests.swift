@@ -50,8 +50,9 @@ struct AgentSessionTests {
     let lines = try await lines(count: 2)
     session.stop()
     #expect(lines.first?.contains(#""subtype":"initialize""#) == true)
-    #expect(lines.last?.contains(#""type":"user""#) == true)
-    #expect(lines.last?.contains("hello") == true)
+    // Followed by the request for a title from it.
+    let prompt = lines.firstIndex { $0.contains(#""type":"user""#) }
+    #expect(prompt.map { $0 > 0 && lines[$0].contains("hello") } == true)
   }
 
   /// The `initialize` reply reaches whoever keeps the project's skills.
@@ -535,6 +536,44 @@ struct AgentSessionTests {
     }
     #expect(rename?.contains(#""session_id":"s-run""#) == true)
     #expect(rename?.contains(#""title":"Mine""#) == true)
+  }
+
+  /// The person's first prompt asks the process for a title from it, as the extension asks;
+  /// a session given a name asks for none.
+  @Test func aFirstPromptAsksForATitle() async throws {
+    func requests(named name: String?) async throws -> [String] {
+      let script = folder.appending(path: "claude-title-\(name ?? "none")")
+      let initLine =
+        #"{"type":"system","subtype":"init","cwd":"/tmp","session_id":"s-title","model":"m"}"#
+      try Data(
+        "#!/bin/sh\nprintf '%s\\n' '\(initLine)'\ncat >> \"$0.stdin\"\n".utf8
+      ).write(to: script)
+      try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+      let session = AgentSession(folder: folder)
+      session.executableOverride = script
+      if let name { #expect(session.rename(to: name)) }
+      session.send("Fix the sidebar's sort")
+      defer { session.stop() }
+      let stdin = script.appendingPathExtension("stdin")
+      var lines: [String] = []
+      for _ in 0..<50 where !lines.contains(where: { $0.contains(#""type":"user""#) }) {
+        try await Task.sleep(for: .milliseconds(100))
+        lines =
+          ((try? String(contentsOf: stdin, encoding: .utf8)) ?? "").split(separator: "\n")
+          .map(String.init)
+      }
+      // The request follows the prompt, written by the same call.
+      try await Task.sleep(for: .milliseconds(200))
+      lines =
+        ((try? String(contentsOf: stdin, encoding: .utf8)) ?? "").split(separator: "\n")
+        .map(String.init)
+      return lines.filter { $0.contains("generate_session_title") }
+    }
+    let asked = try await requests(named: nil)
+    #expect(asked.count == 1)
+    #expect(asked.first?.contains(#""description":"Fix the sidebar's sort""#) == true)
+    #expect(asked.first?.contains(#""persist":true"#) == true)
+    #expect(try await requests(named: "Mine").isEmpty)
   }
 
   /// A session with no transcript yet takes the name when it starts, once.

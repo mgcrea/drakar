@@ -101,6 +101,10 @@ enum AgentCommand: Codable, Equatable {
   /// comes back on screen (`AgentFeatures.suggestsPrompts`). Sent without a note: a replay
   /// tells the process afresh where the composer is.
   case pauseSuggestions(Bool)
+  /// Ask the agent to title the session from `description`, a prompt of the person's
+  /// (`AgentFeatures.generatesTitles`). Sent without a note: the answer in the log is what a
+  /// replay reads, and a replay must not ask again.
+  case generateTitle(description: String)
   /// Turn Remote Control on or off (`AgentFeatures.remoteControl`), `name` being what
   /// claude.ai lists the session as. Sent without a note: what the process answered is in
   /// its log, which a replay reads for the state, and a replay must not connect it again.

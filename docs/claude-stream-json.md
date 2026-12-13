@@ -890,6 +890,19 @@ and so does Drakar (`Transcript.title`, `SessionIndex`).
 
   The CLI answers `control_response` success at once and appends `custom-title` and
   `agent-name` lines. The process keeps the name for its own later writes.
+- **No `ai-title` under stream-json unless asked** (checked 2026-12-13, 2.1.346): none of
+  the `sdk-cli` transcripts on the developer's Mac had one, while the extension's, Claude
+  Desktop's and the terminal's did. The extension asks with `generate_session_title` after
+  each of the person's first prompts, until a title comes, three at most:
+
+  ```jsonc
+  {"type":"control_request","request_id":"…","request":{"subtype":"generate_session_title",
+    "description":"<the prompt's text>","persist":true}}
+  ```
+
+  The CLI answers `{"title":"Mac CLI wrapper session names"}` (null when it made none) a few
+  seconds later, and with `persist` appends the `ai-title` line itself. Drakar asks the same
+  way (`AgentSession.asksTitle`), Settings › Agents › Title sessions allowing.
 - **A sidecar, `<projects>/<encoded cwd>/<id>/custom-title.json`** (`{"customTitle":…}`,
   mode 0600 in a 0700 folder), is written beside the transcript by a rename. The CLI's
   `/resume` list takes a `custom-title` from the transcript's tail first, then the

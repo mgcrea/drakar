@@ -87,6 +87,9 @@ struct AgentFeatures: Equatable {
   /// Skill tool for it, and Codex is sent its item (`CodexInput`). The `/` menu offers
   /// skills there too.
   var midPromptSkills = false
+  /// The agent titles a session when asked (`AgentCommand.generateTitle`), after the
+  /// person's first prompts, if Settings allows it (`ClaudeChoice.generatesTitles`).
+  var generatesTitles = false
 
   var name: String { agent.name }
 
@@ -94,7 +97,7 @@ struct AgentFeatures: Equatable {
     agent: .claude, cancelsQueued: true, slashCommands: true, forks: true, moves: true,
     showsAccount: true, showsPromptCache: true, acceptsPDF: true, usesSettingsDefaults: true,
     picksApplyAtOnce: true, controlsTasks: true, suggestsPrompts: true,
-    remoteControl: true, holdsPeerMessages: true, midPromptSkills: true)
+    remoteControl: true, holdsPeerMessages: true, midPromptSkills: true, generatesTitles: true)
 
   static let codex = AgentFeatures(
     agent: .codex, cancelsQueued: false, slashCommands: true, forks: false, moves: false,

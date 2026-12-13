@@ -169,6 +169,13 @@ final class ClaudeBackend: AgentBackend {
           requestID: "\(Self.heldPrefix)\(UUID().uuidString)-\(holdID)", holdID: holdID, decision),
         nil
       )
+    case .generateTitle(let description):
+      // Off `requestCount`, never noted, as the pause below.
+      return (
+        .generateSessionTitle(
+          requestID: "\(Self.titlePrefix)\(UUID().uuidString)", description: description,
+          persist: true), nil
+      )
     case .pauseSuggestions(let paused):
       // Off `requestCount`, as the task controls are: never noted, so never replayed.
       return (
@@ -254,6 +261,15 @@ final class ClaudeBackend: AgentBackend {
       if response.isSuccess {
         alwaysDeliver = RestoredAlways(reply: response.response)
         output.events.append(.alwaysDeliver(AlwaysDeliver.session(inReply: response.response)))
+      }
+      return output
+    case .controlResponse(let response) where response.requestID.hasPrefix(Self.titlePrefix):
+      // Read in a replay too, from the live session's answer. The process has written the
+      // same title to the transcript as its `ai-title`, which a name given never yields to.
+      if response.isSuccess, let title = response.response?["title"]?.stringValue,
+        let clean = SessionTitle.clean(title)
+      {
+        output.events.append(.title(.ai(clean)))
       }
       return output
     case .controlResponse(let response) where response.requestID.hasPrefix("suggestions-"):
@@ -400,6 +416,7 @@ final class ClaudeBackend: AgentBackend {
   }
 
   /// The ids of `remoteControl` requests: which way each went, read back from the answer.
+  static let titlePrefix = "title-"
   static let remoteOnPrefix = "remote-on-"
   /// `set_peer_delivery` and `decide_held_peer_message` ids, off `requestCount`.
   static let peersPrefix = "peers-"

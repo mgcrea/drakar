@@ -125,9 +125,12 @@ final class CodexBackend: AgentBackend {
     let selection = titleSelection
     let model = titleModel
     titleTask = Task { [weak self, weak process] in
-      guard
-        let title = try? await CodexTitle.generate(
-          for: prompt, selection: selection, sessionModel: model, configuration: configuration),
+      let generated =
+        selection == CodexTitle.onDevice
+        ? await OnDeviceTitle.generate(for: prompt)
+        : try? await CodexTitle.generate(
+          for: prompt, selection: selection, sessionModel: model, configuration: configuration)
+      guard let title = generated,
         !Task.isCancelled, let self, let process, process.isRunning
       else { return }
       guard var session = self.session else { return }
@@ -182,6 +185,8 @@ final class CodexBackend: AgentBackend {
     case .readServers, .reconnectServer: nil
     // `features.suggestsPrompts` is false: nothing sends it.
     case .pauseSuggestions: nil
+    // `features.generatesTitles` is false: Codex is titled by `CodexTitle` instead.
+    case .generateTitle: nil
     // `features.remoteControl` is false: nothing sends it.
     case .remoteControl: nil
     // `features.holdsPeerMessages` is false: nothing sends them.

@@ -40,6 +40,11 @@ public enum ClientMessage: Sendable, Equatable {
   /// Names the session as `/rename` does: the process appends the `custom-title` line and
   /// keeps the name for its own later writes (docs/claude-stream-json.md, "Session titles").
   case renameSession(requestID: String, title: String, sessionID: String)
+  /// Asks for a short title of the session from `description`, a prompt of the person's, as
+  /// the extension asks after its first prompts. With `persist`, the process also writes it
+  /// as the transcript's `ai-title`. Answered with `{"title": …}`, a null title when it made
+  /// none (docs/claude-stream-json.md, "Session titles").
+  case generateSessionTitle(requestID: String, description: String, persist: Bool)
   /// The person's answer to an `elicitation`, which the CLI passes to the server unchanged.
   case answerElicitation(requestID: String, ElicitationAnswer)
   /// Stop a running task: a shell, a Monitor or a subagent. Answered with an empty success,
@@ -166,6 +171,13 @@ public enum ClientMessage: Sendable, Equatable {
         [
           "subtype": .string("rename_session"), "title": .string(title),
           "source": .string("host"), "session_id": .string(sessionID),
+        ])
+    case .generateSessionTitle(let id, let description, let persist):
+      Self.controlRequest(
+        id,
+        [
+          "subtype": .string("generate_session_title"), "description": .string(description),
+          "persist": .bool(persist),
         ])
     case .answerElicitation(let id, let answer):
       .object([

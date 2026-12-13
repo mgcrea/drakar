@@ -227,7 +227,10 @@ settings passed honoured. `lastTurnId` forks through a given turn (types).
   `~/.codex/session_index.jsonl`. `thread.name` carries it in later reads; a fork copies it.
 - **The app-server named nothing on its own.** A persistent thread that completed a turn
   had no index entry and `name: null` minutes later. `thread.preview` is the first prompt.
-  Who writes the generated titles the ChatGPT app shows is open.
+  Who writes the generated titles the ChatGPT app shows is open. Rechecked 2026-12-13 on
+  0.177.4: still no name after a completed turn. Drakar titles a new thread itself, as
+  Settings › Agents › Codex › Session title model says: a one-shot Codex request
+  (`CodexTitle`), or Apple's on-device model (`OnDeviceTitle`), then `thread/name/set`.
 
 ## Turns (verified)
 

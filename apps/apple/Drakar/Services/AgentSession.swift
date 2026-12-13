@@ -445,6 +445,11 @@ final class AgentSession {
   /// the transcript showed of it.
   @ObservationIgnored private var pendingPrompt: AgentCommand?
   @ObservationIgnored private var pendingEffect: NoteEffect = .none
+  /// The prompt a title is asked from once the process `pendingPrompt` starts is running.
+  @ObservationIgnored private var pendingTitleDescription: String?
+  /// How many of the person's prompts a title was asked from (`asksTitle`): asked again on
+  /// the next until one comes, three at most, as the extension asks.
+  @ObservationIgnored private var titleRequests = 0
   /// A name the CLI has not recorded yet: passed with `--name` to the next start, or sent
   /// once a running process has said which session it is.
   @ObservationIgnored private var unsentName: String?
@@ -1487,6 +1492,10 @@ final class AgentSession {
     }
     // Named, so that the CLI's lifecycle lines say when it is taken, and it can be cancelled.
     let uuid = UUID().uuidString.lowercased()
+    // A `/compact` typed by hand says nothing of what the session is about.
+    let titleDescription =
+      byPerson && !text.isEmpty && !CompactionRun.isCompact(text) && asksTitle ? text : nil
+    if titleDescription != nil { titleRequests += 1 }
     if canQueue {
       // Claude Code names a pasted image's file only in a prompt that opens a turn, so
       // Drakar saves one sent mid-turn and names it, for an agent that must copy it. Not on
@@ -1509,6 +1518,7 @@ final class AgentSession {
       transcript.queue(queued)
       onPromptSent?()
       write(command, effect: .queued(queued))
+      if let titleDescription { requestTitle(from: titleDescription) }
       return
     }
     let command = AgentCommand.prompt(
@@ -1524,13 +1534,33 @@ final class AgentSession {
     if process == nil {
       pendingPrompt = command
       pendingEffect = effect
+      pendingTitleDescription = titleDescription
       movedFromInFlight = carriedFrom
       // Counted now, not when the task runs: a `stop()` before then cancels it too.
       let stops = stopCount
       Task { await spawn(unlessStoppedSince: stops) }
     } else {
       write(command, effect: effect)
+      if let titleDescription { requestTitle(from: titleDescription) }
     }
+  }
+
+  /// The next prompt of the person's asks the agent for a title: one that titles sessions
+  /// when asked, Settings allowing, for a session with no name or title of its own, whose
+  /// history is read (a title it holds is not known before), and not three times already.
+  private var asksTitle: Bool {
+    features.generatesTitles && ClaudeChoice.generatesTitles && !readsOnly && !isReadOnly
+      && !isLoadingHistory && title == nil && titleRequests < 3
+  }
+
+  /// Asks the running process for a title from `description`. Not `write`: a replay reads
+  /// the answer from the log, and must not ask again.
+  private func requestTitle(from description: String) {
+    guard let process, !isReplaying, !isReconnecting, !(process is ReplayTransport) else {
+      return
+    }
+    _ = try? backend.send(
+      .generateTitle(description: String(description.prefix(4_000))), to: process)
   }
 
   /// The inspector's Compact can go: a conversation, between turns. Every agent compacts:
@@ -1759,6 +1789,10 @@ final class AgentSession {
       pendingPrompt = nil
       pendingEffect = .none
       movedFromInFlight = nil
+      if let description = pendingTitleDescription {
+        pendingTitleDescription = nil
+        requestTitle(from: description)
+      }
       phase = .ready
       // What changed while the host was being reached.
       sendMeta()
@@ -2470,6 +2504,7 @@ final class AgentSession {
     movedFromInFlight = nil
     pendingPrompt = nil
     pendingEffect = .none
+    pendingTitleDescription = nil
   }
 
   /// `message` nil keeps the reason already in `phase`.

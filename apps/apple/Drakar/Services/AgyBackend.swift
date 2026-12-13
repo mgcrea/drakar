@@ -147,7 +147,8 @@ final class AgyBackend: AgentBackend {
     case .rename:
       nil
     case .stopTask, .backgroundCall, .taskOutput, .rewindFiles, .listPermissionRules, .getPlan,
-      .readServers, .reconnectServer, .pauseSuggestions, .remoteControl, .peerDelivery,
+      .readServers, .reconnectServer, .pauseSuggestions, .generateTitle, .remoteControl,
+      .peerDelivery,
       .decidePeerMessage:
       nil
     }

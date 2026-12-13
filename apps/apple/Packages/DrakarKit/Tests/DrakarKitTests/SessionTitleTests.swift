@@ -104,4 +104,18 @@ struct SessionTitleTests {
         == #"{"request":{"session_id":"abc","source":"host","subtype":"rename_session","title":"Plum"},"request_id":"rename-1","type":"control_request"}"#
         + "\n")
   }
+
+  /// The request the VS Code extension sends after a prompt, which the CLI answered with a
+  /// title and an `ai-title` line (checked on 2.1.346).
+  @Test func encodesATitleRequest() throws {
+    let line = String(
+      decoding: try ClientMessage.generateSessionTitle(
+        requestID: "title-1", description: "Fix the sidebar", persist: true
+      )
+      .line(), as: UTF8.self)
+    #expect(
+      line
+        == #"{"request":{"description":"Fix the sidebar","persist":true,"subtype":"generate_session_title"},"request_id":"title-1","type":"control_request"}"#
+        + "\n")
+  }
 }

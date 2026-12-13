@@ -161,6 +161,7 @@ enum PreferenceKey {
   static let defaultModel = "drakar.defaultModel"
   /// The model new Codex sessions start with; empty for Codex's own (`config.toml`).
   static let codexTitleModel = "drakar.codexTitleModel"
+  static let claudeGeneratesTitles = "drakar.claudeGeneratesTitles"
   static let codexDefaultModel = "drakar.codexDefaultModel"
   /// The model new Antigravity sessions start with; empty for Antigravity's default.
   static let agyDefaultModel = "drakar.agyDefaultModel"
@@ -324,6 +325,12 @@ enum ClaudeChoice {
     case .agy: agyDefaultModel
     case .grok: grokDefaultModel
     }
+  }
+
+  /// Claude Code titles a session after its first prompts, as the extension has it do. On by
+  /// default.
+  static var generatesTitles: Bool {
+    defaults.object(forKey: PreferenceKey.claudeGeneratesTitles) as? Bool ?? true
   }
 
   /// An idle session compacts before its prompt cache expires. On by default.

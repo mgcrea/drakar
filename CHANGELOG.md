@@ -10,6 +10,13 @@ from this file, which is the curated summary. `### Internal` sections are left o
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
+## [Unreleased]
+
+### Added
+
+- **Claude Code sessions get a title.** After your first prompt, Drakar asks Claude Code for a short title, as the VS Code extension does, and shows it in the tab, the sidebar and Home; Claude Code's own resume list shows it too. A name you give with Rename still wins. Turn it off in Settings › Agents › Claude Code › Title sessions.
+- **Codex sessions can be titled on this Mac.** The Codex session title model has a new choice, On this Mac: Apple Intelligence writes the title, with no Codex request.
+
 ## [1.19.0] - 2026-12-11
 
 **Markdown files open rendered.** A `.md` file in the editor reads like a reply in the transcript, with a switch to its source, and an agent can open a file for you with the lines it means selected.
