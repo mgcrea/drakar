@@ -779,8 +779,14 @@ final class EditorDocument: Identifiable {
   }
 
   func diskChanged() {
-    switch TextFile.reconcile(saved: saved, current: storage.string, disk: TextFile.read(url)) {
-    case .none: break
+    let disk = TextFile.read(url)
+    switch TextFile.reconcile(saved: saved, current: storage.string, disk: disk) {
+    case .none:
+      // Back as it was last read or written: what was noted about it meanwhile is over.
+      if case .success(let text) = disk, text == saved {
+        isDeleted = false
+        conflict = nil
+      }
     case .reload(let text): take(text)
     case .conflict(let text):
       conflict = text

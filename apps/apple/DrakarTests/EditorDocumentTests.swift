@@ -90,6 +90,29 @@ struct EditorDocumentTests {
     #expect(!document.isDeleted)
   }
 
+  @Test func aFileBackAsItWasSavedDropsWhatWasNoted() throws {
+    let url = try file("a.txt", "one\n")
+    // Deleted, then put back as it was (a checkout): no longer deleted.
+    let restored = EditorDocument(url: url, text: "one\n")
+    try FileManager.default.removeItem(at: url)
+    restored.diskChanged()
+    #expect(restored.isDeleted)
+    try "one\n".write(to: url, atomically: true, encoding: .utf8)
+    restored.diskChanged()
+    #expect(!restored.isDeleted)
+
+    // Changed under the person's edits, then put back: nothing left to choose between.
+    let edited = EditorDocument(url: url, text: "one\n")
+    type("mine\n", into: edited)
+    try "theirs\n".write(to: url, atomically: true, encoding: .utf8)
+    edited.diskChanged()
+    #expect(edited.conflict == "theirs\n")
+    try "one\n".write(to: url, atomically: true, encoding: .utf8)
+    edited.diskChanged()
+    #expect(edited.conflict == nil)
+    #expect(edited.storage.string == "one\nmine\n")
+  }
+
   /// In place, through the link: a script stays executable and a link stays a link.
   @Test func savesInPlaceThroughALink() throws {
     let target = try file("run.sh", "echo one\n")
