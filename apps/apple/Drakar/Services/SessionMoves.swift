@@ -37,7 +37,8 @@ enum SessionMoves {
   static func held(_ session: AgentSession) -> Held {
     Held(
       hasProcess: session.isProcessRunning,
-      isBusy: session.status.isRunning || session.status.isWaitingOnPerson)
+      // Moving already: a second move of the same files would run beside the first.
+      isBusy: session.status.isRunning || session.status.isWaitingOnPerson || session.isMoving)
   }
 
   /// The open sessions not on `target`, one per id. Only Claude Code's: a Codex session's

@@ -167,6 +167,14 @@ struct SessionMovesRunTests {
     return (session, candidate)
   }
 
+  @Test func aSessionAlreadyMovingIsBusy() throws {
+    let (session, _) = try heldSession("s0")
+    #expect(!SessionMoves.held(session).isBusy)
+    // A second switch asked for while the first still moves its files leaves it alone.
+    session.isMoving = true
+    #expect(SessionMoves.held(session).isBusy)
+  }
+
   @Test func anIdleSessionIsStoppedMovedAndRelocated() async throws {
     defer { try? FileManager.default.removeItem(at: root) }
     let (session, candidate) = try heldSession("s1")
