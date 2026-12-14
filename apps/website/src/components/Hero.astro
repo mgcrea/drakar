@@ -4,15 +4,19 @@
  * thing being sold is a wide window, and a drawing of it at half the page width
  * would be too small to read.
  *
- * The headline is what 1.6.0 made Drakar: several coding agents in one window,
- * working on each other's output. The subhead names the four (as their vendors
- * name them; the app's menus say "Grok"), then the two things they do together,
- * each a CHANGELOG 1.6.0 entry: review and move. The memory figure stays, being
- * checkable: docs/marketing/weight-2026-11-01.md (148 MiB against VS Code's 875
- * MiB; launch time was a tie, so it is not claimed). Last, the claim no other
- * client makes: the CLIs you installed, on your own subscriptions.
+ * The headline says what Drakar is (a native SwiftUI app, not a web view); the
+ * subhead names the four agents (as their vendors name them; the app's menus say
+ * "Grok"), then the three things the site leads with: review with another agent,
+ * several Claude Code accounts, and moving a session between them. Account moves
+ * are Claude Code's only (AgentFeatures.moves) and local only (SessionMoves
+ * refuses a runner's), so the copy names Claude Code.
+ *
+ * The memory figure sits in the fine print, scoped to what was measured:
+ * docs/marketing/weight-2026-11-01.md (the app with one short conversation, no
+ * agent process, no session host; 148 MiB against VS Code's 875 MiB). Launch
+ * time was a tie, so it is not claimed.
  */
-import { AGENTS, APP_VERSION, DOWNLOAD, PRICING, TRIAL } from "../config";
+import { AGENTS, APP_VERSION, DOCS, DOWNLOAD, PRICING, TRIAL } from "../config";
 import AppleGlyph from "./AppleGlyph.astro";
 import AppWindow from "./AppWindow.astro";
 import Button from "./Button.astro";
@@ -35,21 +39,21 @@ import Button from "./Button.astro";
       class="flex items-center gap-2 rounded-full border border-white/12 bg-white/[.03] px-3.5 py-1.5 text-[11.5px] font-medium text-fg-dim backdrop-blur transition-colors hover:border-accent/50 hover:text-fg"
     >
       <span class="block size-1.5 rounded-full bg-ok" aria-hidden="true"></span>
-      {APP_VERSION} is out · ask another agent for a review
+      {APP_VERSION} is out · see what's new
       <span class="text-fg-muted" aria-hidden="true">→</span>
     </a>
 
     <h1
-      class="m-0 max-w-[17ch] font-display text-[clamp(40px,6.4vw,76px)] leading-[1.0] font-semibold tracking-[-0.048em] text-balance"
+      class="m-0 max-w-[15ch] font-display text-[clamp(40px,6.4vw,76px)] leading-[1.0] font-semibold tracking-[-0.048em] text-balance"
     >
-      Your coding agents, <span class="text-plate">together on Mac.</span>
+      Your coding agents, <span class="text-plate">natively on Mac.</span>
     </h1>
 
     <p class="m-0 max-w-[60ch] text-[17px] leading-[1.6] text-pretty text-fg-dim">
-      Run Claude Code, Codex, Grok Build and Antigravity side by side, in a native window that uses a
-      sixth of VS Code's memory. Ask one agent to review another's plan or changes, or move a
-      conversation to another agent and keep going. On the CLIs already on your Mac, and your own
-      subscriptions.
+      A native SwiftUI app, not a web view. Run Claude Code, Codex, Grok Build and Antigravity side
+      by side, and ask one to review another's work. Bring every Claude Code account you have: when
+      one hits its limit, move the session to another and keep going. On the CLIs already on your
+      Mac, and your own subscriptions.
     </p>
 
     <ul class="m-0 flex list-none flex-wrap items-center justify-center gap-2 p-0" aria-label="The agents Drakar runs">
@@ -78,12 +82,16 @@ import Button from "./Button.astro";
       {DOWNLOAD.requires} · free {TRIAL.minutes}-minute trial · {PRICING.refundDays}-day refund · MIT
       source
     </p>
+    <p class="-mt-4 m-0 text-[12px] text-fg-muted">
+      The window itself takes about a sixth of the memory of VS Code with the Claude Code extension,
+      <a href={DOCS.memory} class="underline decoration-white/25 underline-offset-2 hover:text-fg-dim">as measured</a>.
+    </p>
   </div>
 
   <figure class="wrap relative m-0 mt-16 flex flex-col gap-3">
     <AppWindow />
     <figcaption class="text-center font-mono text-[11px] text-fg-muted">
-      A drawing of the session window · the sessions, files and code are examples
+      A drawing of the session window · the sessions, accounts, files and code are examples
     </figcaption>
   </figure>
 </section>

@@ -1,6 +1,7 @@
 ---
 /**
- * Many sessions, many accounts, and sessions that outlive the app: CHANGELOG
+ * Many sessions, and sessions that outlive the app (accounts have their own
+ * card in Agents.astro): CHANGELOG
  * 1.0.0's "Many sessions, one window", "Sessions that outlive the app",
  * "Sessions run elsewhere", "Which claude, and which account", "A Skills
  * window", and 1.1.0's Mark All Sessions. Menu names are the app's own.
@@ -14,19 +15,13 @@ const CARDS = [
   {
     title: "What needs you, first",
     body: "The sidebar sorts sessions waiting on you above the ones working. ⌥⌘↑ and ⌥⌘↓ move between them, and Next After Replying takes you to the next one waiting as soon as you answer.",
-    span: "lg:col-span-2",
+    span: "lg:col-span-3",
     accent: "bg-warn",
-  },
-  {
-    title: "Every account, side by side",
-    body: "Sessions across ~/.claude and every ~/.claude-* folder, each with its own state. Settings › Agents picks the account a new session starts under, and a folder's sessions can move to another account.",
-    span: "lg:col-span-2",
-    accent: "bg-accent",
   },
   {
     title: "Sessions that outlive the app",
     body: "A small helper holds the claude and codex processes, so a quit, a crash or an update leaves them working. The next launch attaches again and replays what they did meanwhile.",
-    span: "lg:col-span-2",
+    span: "lg:col-span-3",
     accent: "bg-ok",
   },
   {
@@ -59,7 +54,7 @@ const KEYS = [
   <div class="wrap relative flex flex-col gap-12">
     <SectionHeader
       eyebrow="Many sessions"
-      heading="Many sessions, every account, one window."
+      heading="Many sessions, one window, none lost."
       class="mb-0!"
     >
       Drakar is built for running several agents at once without losing track of the one that stopped

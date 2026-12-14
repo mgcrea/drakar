@@ -1,7 +1,8 @@
 # Drakar
 
-A native macOS app to drive Claude Code: the conversation, the tool calls, the permission
-prompts and the diffs, in a window as light as Zed. It runs the `claude` you installed over
+A native SwiftUI Mac app for Claude Code, Codex, Grok Build and Antigravity, with all your
+Claude Code accounts: review one agent's work with another, and move a session to another
+account or agent. It runs the `claude` you installed over
 its stream-json protocol, the same way the VS Code extension does. The product and technical
 plan is [PLAN.md](PLAN.md); the protocol is [docs/claude-stream-json.md](docs/claude-stream-json.md).
 A session can run Codex instead, Drakar's second agent, through its `app-server`, mapped in

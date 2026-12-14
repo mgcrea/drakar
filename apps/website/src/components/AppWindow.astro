@@ -6,6 +6,16 @@
  * reviewer's own "Review · …" row in the sidebar); and the editor beside it with
  * the file open and the selection that went with the prompt still marked.
  *
+ * Several Claude Code accounts, as AccountToolbarItem draws them: the toolbar's
+ * account button, each Claude row's account in the sidebar, the account under the
+ * composer (SessionFooter's account menu), and, last to arrive, the account
+ * popover: the Claude Code accounts with their limits, then Codex, Grok and
+ * Antigravity with theirs, then "Use the Account for All Projects". Only Claude
+ * sessions carry an account: the others have one sign-in each, and only Claude
+ * sessions move between accounts (AgentFeatures.moves). Below `lg`, where the
+ * editor the popover covers is not drawn, the account menu opens from the
+ * composer's account chip instead, so a phone still sees two accounts.
+ *
  * A drawing, not a capture: Drakar has no screenshot pipeline yet. Every element
  * is something the window does (the plan panel's words are PlanPanel.swift's, the
  * card's ReviewViews.swift's, as of 1.6.0), but the names, paths and code are
@@ -14,7 +24,7 @@
  *
  * The turn arrives one step after another on load (`.arrive` in global.css), and
  * the review card's spinner turns, as it does in the app while the reviewer works.
- * Reduced motion shows the finished turn. Below `md` only the transcript is drawn:
+ * Reduced motion shows the finished turn, the account popover open. Below `md` only the transcript is drawn:
  * the sidebar and the editor would be too small to read.
  */
 
@@ -66,7 +76,7 @@ const PROJECTS: {
   {
     name: "drakar",
     sessions: [
-      { title: "Fix the list flicker", state: "waiting", meta: "Plan · now", selected: true },
+      { title: "Fix the list flicker", state: "waiting", meta: "work · Plan · now", selected: true },
       { title: "Review · Fix the list flicker", state: "working", meta: "codex · 1m" },
       { title: "Licence pane copy", state: "idle", meta: "grok · 18m" },
     ],
@@ -75,14 +85,32 @@ const PROJECTS: {
     name: "armada",
     sessions: [
       { title: "Pace forecast weights", state: "working", meta: "agy · 4m" },
-      { title: "Release 1.11.1", state: "idle", meta: "1h" },
+      { title: "Release 1.11.1", state: "idle", meta: "personal · 1h" },
     ],
   },
   {
     name: "swift-support-kit",
-    sessions: [{ title: "Settings scaffold docs", state: "idle", meta: "3h" }],
+    sessions: [{ title: "Settings scaffold docs", state: "idle", meta: "personal · 3h" }],
   },
 ];
+
+/**
+ * The Claude Code accounts, as ~/.claude-work and ~/.claude read; names and plans are
+ * examples. `width` is the meter's fill as a literal class: the CSP refuses `style=`.
+ */
+const ACCOUNTS = [
+  { name: "Work", plan: "Max 20x", dir: "~/.claude-work", used: 91, width: "w-[91%]", reset: "1h 12m", current: true },
+  { name: "Personal", plan: "Pro", dir: "~/.claude", used: 14, width: "w-[14%]", reset: "3h 40m", current: false },
+] as const;
+
+/** The other agents' rows in the popover: one sign-in each, with their own meters. */
+const OTHERS = [
+  { name: "Codex", plan: "Plus", used: 38, width: "w-[38%]" },
+  { name: "Grok", plan: "SuperGrok", used: 22, width: "w-[22%]" },
+  { name: "Antigravity", plan: "Pro", used: 9, width: "w-[9%]" },
+] as const;
+
+const meterTone = (used: number) => (used >= 80 ? "bg-warn" : "bg-accent-hi/80");
 
 const card = "rounded-[9px] border border-white/8 bg-white/[.035]";
 const toolHead = "flex items-center gap-2 px-3 py-2 font-mono text-[10.5px]";
@@ -91,7 +119,7 @@ const toolHead = "flex items-center gap-2 px-3 py-2 font-mono text-[10.5px]";
 <div
   class="relative overflow-hidden rounded-[14px] border border-white/12 bg-chrome text-left shadow-[0_50px_120px_-40px_rgba(70,60,200,.55),0_30px_60px_-30px_rgba(0,0,0,.9)]"
   role="img"
-  aria-label="A drawing of Drakar's session window: a sidebar of sessions run by Claude Code, Codex, Grok Build and Antigravity, the selected one waiting on its plan; a Claude Code turn that read the code and now asks to accept a three-step plan, with a Review Plan button; a card above the composer saying Reviewing with Codex; and the file open in an editor beside the conversation, with the selection that was sent marked.">
+  aria-label="A drawing of Drakar's session window: a sidebar of sessions run by Claude Code, Codex, Grok Build and Antigravity, the selected one waiting on its plan; a Claude Code turn that read the code and now asks to accept a three-step plan, with a Review Plan button; a card above the composer saying Reviewing with Codex; the file open in an editor beside the conversation, with the selection that was sent marked; and the account picker open from the toolbar, listing two Claude Code accounts, Work on Max 20x at 91 percent of its five-hour limit and Personal on Pro at 14 percent, then Codex, Grok and Antigravity with their own usage.">
   <div class="rim-plate absolute inset-x-0 top-0 h-px" aria-hidden="true"></div>
 
   {/* Title bar */}
@@ -103,7 +131,14 @@ const toolHead = "flex items-center gap-2 px-3 py-2 font-mono text-[10.5px]";
     </div>
     <div class="flex min-w-0 flex-1 items-center justify-center gap-2 text-[11.5px] text-fg-dim">
       <span class="truncate font-medium text-fg/90">Fix the list flicker</span>
-      <span class="hidden truncate text-fg-muted sm:inline">— ~/Projects/apps/drakar</span>
+      <span class="hidden truncate text-fg-muted xl:inline">— ~/Projects/apps/drakar</span>
+    </div>
+    <div class="hidden flex-none items-center gap-1.5 rounded-[6px] border border-white/10 bg-white/[.04] px-2 py-[3px] text-[10.5px] text-fg/90 lg:flex">
+      <span class="relative block size-[11px] rounded-full border-[1.5px] border-white/15">
+        <span class="absolute inset-[-1.5px] rounded-full border-[1.5px] border-transparent border-t-warn border-r-warn border-b-warn"></span>
+      </span>
+      Work · Max 20x
+      <span class="text-fg-muted">▾</span>
     </div>
   </div>
 
@@ -147,9 +182,22 @@ const toolHead = "flex items-center gap-2 px-3 py-2 font-mono text-[10.5px]";
           ))
         }
       </div>
-      <div class="mt-auto flex items-center justify-between border-t border-white/6 px-3 py-2 font-mono text-[9.5px] text-fg-muted">
-        <span>~/.claude-work</span>
-        <span>claude 2.1.296</span>
+      <div class="mt-auto flex flex-col gap-2 border-t border-white/6 px-3 py-2.5">
+        {
+          ACCOUNTS.map((a) => (
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center justify-between text-[10px]">
+                <span class:list={[a.current ? "text-fg/90" : "text-fg-muted"]}>
+                  {a.name} · {a.plan}
+                </span>
+                <span class="font-mono text-[9.5px] text-fg-muted">5h {a.used}%</span>
+              </div>
+              <span class="block h-[3px] overflow-hidden rounded-full bg-white/8">
+                <span class:list={["block h-full rounded-full", a.width, meterTone(a.used)]} />
+              </span>
+            </div>
+          ))
+        }
       </div>
     </div>
 
@@ -235,17 +283,71 @@ const toolHead = "flex items-center gap-2 px-3 py-2 font-mono text-[10.5px]";
             <span class="text-[12px] text-fg-muted">Reply…</span>
             <span class="caret -ml-1 block h-[14px] w-px bg-accent-hi"></span>
           </div>
-          <div class="flex items-center gap-1.5 font-mono text-[9.5px] text-fg-muted">
+          <div class="relative flex items-center gap-1.5 font-mono text-[9.5px] text-fg-muted">
             <span class="rounded-full bg-white/10 px-2 py-[1px] text-fg/85" title="Claude Code">claude</span>
             <span class="rounded-full border border-white/12 px-1.5 py-[1px] text-fg/80" title="Review">✓</span>
-            <span class="ml-auto hidden sm:inline">Opus · Plan · ~/.claude-work</span>
+            <span class="ml-auto hidden sm:inline">Opus · Plan ·</span>
+            <span class="ml-auto font-sans text-[10px] text-fg/85 sm:ml-0">Work (Max 20x) ▾</span>
+
+            {/* Below lg: the footer's account menu, open */}
+            <div class="arrive step-6 absolute right-0 bottom-[calc(100%+10px)] w-[210px] rounded-[10px] border border-white/12 bg-chrome p-1.5 font-sans text-[11px] shadow-[0_24px_50px_-20px_rgba(0,0,0,.95)] lg:hidden">
+              {
+                ACCOUNTS.map((a) => (
+                  <div class:list={["flex items-center gap-2 rounded-[6px] px-2 py-1.5", !a.current && "bg-accent text-accent-ink"]}>
+                    <span class="w-3 flex-none">{a.current ? "✓" : ""}</span>
+                    <span class="flex-1 truncate">{a.name} ({a.plan})</span>
+                    <span class:list={["font-mono text-[9.5px]", a.current ? "text-warn-ink" : "opacity-70"]}>5h {a.used}%</span>
+                  </div>
+                ))
+              }
+            </div>
           </div>
         </div>
       </div>
     </div>
 
     {/* Editor */}
-    <div class="hidden min-w-0 flex-col border-l border-black/40 bg-[#1f2025] lg:flex">
+    <div class="relative hidden min-w-0 flex-col border-l border-black/40 bg-[#1f2025] lg:flex">
+      {/* The toolbar's account popover, open over the editor */}
+      <div class="arrive step-6 absolute top-1.5 right-3 z-10 flex w-[292px] flex-col rounded-[12px] border border-white/12 bg-chrome text-[11px] shadow-[0_40px_80px_-24px_rgba(0,0,0,.95)]">
+        {
+          ACCOUNTS.map((a) => (
+            <div class:list={["flex flex-col gap-1.5 border-b border-white/8 px-3 py-2.5", a.current && "bg-white/[.03]"]}>
+              <div class="flex items-center gap-2">
+                <span class="w-3 flex-none text-fg/90">{a.current ? "✓" : ""}</span>
+                <span class="font-medium text-fg">{a.name} · {a.plan}</span>
+                <span class="ml-auto font-mono text-[9.5px] text-fg-muted">{a.dir}</span>
+              </div>
+              <div class="flex items-center gap-2 pl-5 font-mono text-[9.5px] text-fg-muted">
+                <span class="w-[18px]">5h</span>
+                <span class="block h-[4px] flex-1 overflow-hidden rounded-full bg-white/8">
+                  <span class:list={["block h-full rounded-full", a.width, meterTone(a.used)]} />
+                </span>
+                <span class:list={["w-[30px] text-right", a.used >= 80 && "text-warn-ink"]}>{a.used}%</span>
+                <span class="w-[48px] text-right">{a.reset}</span>
+              </div>
+            </div>
+          ))
+        }
+        {
+          OTHERS.map((o) => (
+            <div class="flex items-center gap-2 border-b border-white/8 px-3 py-2">
+              <span class="w-3 flex-none" />
+              <span class="text-fg/85">{o.name}</span>
+              <span class="font-mono text-[9.5px] text-fg-muted">{o.plan}</span>
+              <span class="ml-auto block h-[4px] w-[64px] overflow-hidden rounded-full bg-white/8">
+                <span class:list={["block h-full rounded-full", o.width, meterTone(o.used)]} />
+              </span>
+              <span class="w-[30px] text-right font-mono text-[9.5px] text-fg-muted">{o.used}%</span>
+            </div>
+          ))
+        }
+        <div class="flex items-center gap-2 px-3 py-2.5 text-fg/90">
+          <span class="flex size-[12px] flex-none items-center justify-center rounded-[3px] bg-accent text-[8.5px] text-accent-ink">✓</span>
+          Use the Account for All Projects
+        </div>
+      </div>
+
       <div class="flex h-[32px] items-end gap-px border-b border-black/40 bg-[#18191d] pl-2">
         <span class="flex h-[28px] items-center gap-1.5 rounded-t-[6px] bg-[#1f2025] px-3 text-[11px] text-fg">
           SessionStore.swift

@@ -19,7 +19,7 @@ export const APP_VERSION = "1.20.0";
 
 /** README's first sentence, word for word. */
 export const TAGLINE =
-  "A native macOS app to drive Claude Code: the conversation, the tool calls, the permission prompts and the diffs, in a window as light as Zed.";
+  "A native SwiftUI Mac app for Claude Code, Codex, Grok Build and Antigravity, with all your Claude Code accounts: review one agent's work with another, and move a session to another account or agent.";
 
 /**
  * The agents a session can run, in AgentKind's order (apps/apple/Drakar/Services/
@@ -45,6 +45,8 @@ export const DOCS = {
   /** The repo's own licence: MIT, for the source. The signed build is under the EULA (/terms). */
   sourceLicense: `${REPO_URL}/blob/main/LICENSE`,
   ideBridge: `${REPO_URL}/blob/main/docs/claude-ide-bridge.md`,
+  /** The memory measurement the hero's fine print cites, and the limits of what it covers. */
+  memory: `${REPO_URL}/blob/main/docs/marketing/weight-2026-11-01.md`,
 } as const;
 
 /**

@@ -1,8 +1,16 @@
 ---
 /**
- * What four agents in one window are for: one reviews another's work, and a
- * conversation moves from one to another. Straight under the hero, because these
- * are what Drakar does that a window per agent cannot.
+ * The three features the site leads with, straight under the hero, because they
+ * are what Drakar does that a window per agent cannot: one agent reviews
+ * another's work, a Claude Code session moves to another of your accounts, and a
+ * conversation moves to another agent.
+ *
+ * The account card's labels are the app's own: APIErrorCard.swift ("Continue on
+ * <account>", "Continue When It Resets", "Resets in …"), SessionView's footer
+ * account menu ("Work (Max 20x)"), AccountToolbarItem.swift ("Use the Account for
+ * All Projects"). Only Claude Code sessions move between accounts
+ * (AgentFeatures.moves), and not a runner's (SessionMoves.candidate), so the card
+ * says so. The account names and plans are examples.
  *
  * Each card's words are its CHANGELOG 1.6.0 entry, shortened ("Ask another agent
  * for a review", "Move a conversation to another agent"), and its button and
@@ -26,22 +34,23 @@ const step = "flex size-[18px] flex-none items-center justify-center rounded-ful
 <section id="agents" class="relative scroll-mt-20 py-[104px]">
   <div class="wrap flex flex-col gap-12">
     <SectionHeader
-      eyebrow="Four agents, one window"
-      heading="A second opinion,<br />one click away."
+      eyebrow="Four agents, every Claude account, one window"
+      heading="A second opinion, a second account,<br />one click away."
       class="mb-0!"
     >
       Each session runs the agent you pick, on the same folders, with that agent's own settings and
       sign-in. Because they share a window, one agent can check another's plan before a file
-      changes, and a conversation can carry on at another agent without starting over.
+      changes, a session that hits its limit carries on under another Claude Code account, and a
+      conversation can move to another agent without starting over.
     </SectionHeader>
 
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
       {/* Review */}
-      <article class="reveal relative flex flex-col gap-6 overflow-hidden rounded-[18px] border border-accent/40 bg-linear-to-b from-accent/[.08] to-bg-2 p-6 lg:p-8">
+      <article class="reveal relative flex flex-col gap-6 overflow-hidden rounded-[18px] border border-accent/40 bg-linear-to-b from-accent/[.08] to-bg-2 p-6 lg:p-8 xl:p-6">
         <div class="rim-plate absolute inset-x-0 top-0 h-px" aria-hidden="true"></div>
         <div class="flex flex-col gap-3">
           <span class="self-start rounded-full bg-accent/14 px-2.5 py-[3px] font-mono text-[10.5px] text-accent-hi">
-            New in 1.6.0
+            Review
           </span>
           <h3 class="m-0 font-display text-[24px] leading-[1.15] font-semibold tracking-[-0.03em]">
             Ask another agent to review.
@@ -60,7 +69,7 @@ const step = "flex size-[18px] flex-none items-center justify-center rounded-ful
           <li class="flex items-start gap-3">
             <span class={step}>1</span>
             <div class="flex min-w-0 flex-1 items-center gap-2 rounded-[10px] border border-white/10 bg-white/[.03] px-3 py-2">
-              <span class="text-[12px] font-semibold text-fg">Claude's plan</span>
+              <span class="flex-none text-[12px] font-semibold whitespace-nowrap text-fg">Claude's plan</span>
               <span class="hidden truncate text-[11.5px] text-fg-muted sm:inline">Coalesce the list's writes</span>
               <span class="ml-auto flex-none rounded-[6px] border border-accent/40 bg-accent/12 px-2 py-[3px] text-[10.5px] text-accent-hi">
                 ✓ Review Plan
@@ -105,11 +114,79 @@ const step = "flex size-[18px] flex-none items-center justify-center rounded-ful
         </ol>
       </article>
 
+      {/* Accounts */}
+      <article class="reveal relative flex flex-col gap-6 overflow-hidden rounded-[18px] border border-accent/40 bg-linear-to-b from-accent/[.08] to-bg-2 p-6 lg:p-8 xl:p-6">
+        <div class="rim-plate absolute inset-x-0 top-0 h-px" aria-hidden="true"></div>
+        <div class="flex flex-col gap-3">
+          <span class="self-start rounded-full bg-accent/14 px-2.5 py-[3px] font-mono text-[10.5px] text-accent-hi">
+            Accounts
+          </span>
+          <h3 class="m-0 font-display text-[24px] leading-[1.15] font-semibold tracking-[-0.03em]">
+            Move between Claude Code accounts.
+          </h3>
+          <p class="m-0 text-[14px] leading-[1.6] text-pretty text-fg-dim">
+            Drakar reads ~/.claude and every ~/.claude-* folder as an account, with its limits and
+            when they reset. When a session hits its usage limit, press Continue on Personal: the
+            session moves there and goes on with what the composer holds, or “continue”. Switch any
+            session from the account name under its composer, or pick an account for every project
+            from the toolbar and move the open sessions with it. For Claude Code sessions on this
+            Mac; Codex, Grok Build and Antigravity keep their own sign-in.
+          </p>
+        </div>
+
+        <ol class="m-0 flex list-none flex-col gap-2.5 p-0" aria-hidden="true">
+          <li class="flex items-start gap-3">
+            <span class={step}>1</span>
+            <div class="flex min-w-0 flex-1 flex-col gap-2 rounded-[10px] border border-warn/40 bg-warn/[.06] px-3 py-2.5">
+              <div class="flex items-center gap-2 text-[12px]">
+                <span class="text-warn-ink">⧗</span>
+                <span class="font-semibold text-fg">You've hit your limit</span>
+              </div>
+              <span class="font-mono text-[10px] text-fg-muted">Resets in 1h 12m · 4:40 PM</span>
+              <div class="flex flex-wrap gap-1.5 text-[10.5px]">
+                <span class="rounded-[6px] bg-accent px-2 py-[3px] font-medium text-accent-ink">Continue on Personal</span>
+                <span class="rounded-[6px] border border-white/12 px-2 py-[3px] text-fg/85">Continue When It Resets</span>
+              </div>
+            </div>
+          </li>
+          <li class="flex items-start gap-3">
+            <span class={step}>2</span>
+            <div class="flex min-w-0 flex-1 flex-col gap-2 rounded-[10px] border border-white/10 bg-white/[.03] px-3 py-2.5">
+              <div class="self-end rounded-[12px] rounded-br-[4px] bg-accent/16 px-3 py-1.5 text-[12px] text-fg">
+                continue
+              </div>
+              <p class="m-0 text-[11.5px] leading-[1.5] text-fg/85">
+                Picking up at step 3: the batch goes out as a single publish.
+              </p>
+            </div>
+          </li>
+          <li class="flex items-start gap-3">
+            <span class={step}>3</span>
+            <div class="flex min-w-0 flex-1 flex-col gap-1.5 rounded-[10px] border border-white/10 bg-white/[.03] px-3 py-2.5">
+              <div class="flex items-center gap-2 font-mono text-[10px] text-fg-muted">
+                <code class:list={[chip, "bg-white/10 text-fg/85"]}>claude</code>
+                <span class="ml-auto font-sans text-[11px] text-fg/90">Personal (Pro) ▾</span>
+              </div>
+              <div class="flex items-center gap-2 font-mono text-[9.5px] text-fg-muted">
+                <span class="w-[52px]">Work</span>
+                <span class="block h-[4px] flex-1 overflow-hidden rounded-full bg-white/8"><span class="block h-full w-full rounded-full bg-warn"></span></span>
+                <span class="w-[30px] text-right text-warn-ink">100%</span>
+              </div>
+              <div class="flex items-center gap-2 font-mono text-[9.5px] text-fg-muted">
+                <span class="w-[52px]">Personal</span>
+                <span class="block h-[4px] flex-1 overflow-hidden rounded-full bg-white/8"><span class="block h-full w-[16%] rounded-full bg-accent-hi/80"></span></span>
+                <span class="w-[30px] text-right">16%</span>
+              </div>
+            </div>
+          </li>
+        </ol>
+      </article>
+
       {/* Move */}
-      <article class="reveal flex flex-col gap-6 rounded-[18px] border border-rule bg-bg-2 p-6 lg:p-8">
+      <article class="reveal flex flex-col gap-6 rounded-[18px] border border-rule bg-bg-2 p-6 lg:col-span-2 lg:p-8 xl:col-span-1 xl:p-6">
         <div class="flex flex-col gap-3">
           <span class="self-start rounded-full bg-white/8 px-2.5 py-[3px] font-mono text-[10.5px] text-fg-dim">
-            New in 1.6.0
+            Agents
           </span>
           <h3 class="m-0 font-display text-[24px] leading-[1.15] font-semibold tracking-[-0.03em]">
             Pick up where you left off, at another agent.
@@ -123,7 +200,7 @@ const step = "flex size-[18px] flex-none items-center justify-center rounded-ful
         </div>
 
         <div class="flex flex-col gap-3" aria-hidden="true">
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-start">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-start xl:flex-col xl:items-stretch">
             <div class="w-[196px] flex-none rounded-[10px] border border-white/10 bg-chrome p-1.5 text-[11.5px] shadow-[0_24px_50px_-24px_rgba(0,0,0,.9)]">
               <div class="rounded-[6px] px-2.5 py-1.5 text-fg/90">✓ Claude Code</div>
               <div class="rounded-[6px] bg-accent px-2.5 py-1.5 font-medium text-accent-ink">Move to Codex</div>

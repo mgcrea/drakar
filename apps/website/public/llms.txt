@@ -1,11 +1,11 @@
 # Drakar
 
-> A native macOS app to drive Claude Code: the conversation, the tool calls, the permission
-> prompts and the diffs, in a window as light as Zed. It runs the `claude` you installed over its
-> stream-json protocol, the way the VS Code extension does, and a session can run Codex (through
-> its `app-server`), Grok Build (`grok agent stdio`) or Antigravity (`agy acp`) instead. One agent
-> can review another's work, and a conversation can move to another agent. Nothing is bundled,
-> imported or synced.
+> A native SwiftUI Mac app, not a web view, for Claude Code, Codex, Grok Build and Antigravity,
+> with all your Claude Code accounts. It runs the `claude` you installed over its stream-json
+> protocol, the way the VS Code extension does, and a session can run Codex (through its
+> `app-server`), Grok Build (`grok agent stdio`) or Antigravity (`agy acp`) instead. One agent can
+> review another's work, a Claude Code session can move to another of your accounts when one hits
+> its limit, and a conversation can move to another agent. Nothing is bundled, imported or synced.
 
 Released: a Developer ID signed, notarized zip published on GitHub releases, downloadable at
 https://drakar.mgcrea.io/download, with a licence at https://drakar.mgcrea.io/buy. macOS 26 or
@@ -23,6 +23,12 @@ Not affiliated with Anthropic or OpenAI.
 - Move: the composer's agent pill (Move to Codex…) or the tab's Move to Provider starts the
   conversation again at another agent, with what was said so far handed over as `handover.md`
   and the earlier conversation shown above the new one.
+- Accounts: Drakar reads ~/.claude and every ~/.claude-* folder as a Claude Code account. The
+  toolbar's account picker shows each account's limits and when they reset, and can switch every
+  project at once, offering to move the open sessions. A session's footer names its account and
+  moves it to another. When a session hits its usage limit, the card offers Continue on <account>
+  beside Continue When It Resets: the session moves there and goes on. Account moves are for
+  Claude Code sessions on this Mac.
 
 ## The conversation
 
