@@ -422,7 +422,10 @@ final class ProjectSession: Identifiable {
     guard let reset = limit.resetsAt, reset != watchedReset else { return }
     watchedReset = reset
     Task { @MainActor [weak self] in
+      // Only while its session is there and this is still the reset it waits for: a closed
+      // tab would otherwise keep waking the main actor every minute until the reset, days on.
       while Date.now < reset {
+        guard let self, self.watchedReset == reset else { return }
         try? await Task.sleep(for: .seconds(min(max(reset.timeIntervalSinceNow, 1), 60)))
       }
       guard let self, self.watchedReset == reset else { return }
