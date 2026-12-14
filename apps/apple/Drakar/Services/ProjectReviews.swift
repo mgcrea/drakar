@@ -393,7 +393,10 @@ extension Project {
   static func state(of reviewer: AgentSession) -> ReviewState {
     if reviewer.status.isWaitingOnPerson { return .needsYou }
     if case .failed(let message) = reviewer.phase { return .failed(message) }
-    switch reviewer.transcript.turnEnd {
+    // From the status, which changes with the turn: the transcript changes with every line
+    // the reviewer writes, and what reads this (the origin's pane, its Review button) would
+    // redraw as often.
+    switch reviewer.status.turnEnd {
     case nil:
       // Its process went with no turn ended: nothing more will come.
       if case .exited = reviewer.phase {

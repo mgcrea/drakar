@@ -20,6 +20,8 @@ extension Transcript {
     /// up a turn.
     public var pendingPeerMessages: [PeerMessageHold] = []
     public var alwaysDeliver: AlwaysDeliver?
+    /// How the newest turn ended; nil while it runs, and before any has.
+    public var turnEnd: TurnEnd?
     /// What the newest turn ended on; nil while it runs and while anything waits.
     public var closingText: ClosingText?
     /// What earlier turns since the newest prompt ended on, newest first, while the newest
@@ -117,6 +119,7 @@ extension Transcript {
       status.firstPromptMessageID = entries[index].messageID
     }
     status.isRunning = isRunning
+    status.turnEnd = turnEnd
     status.pendingPermissions = pendingPermissions
     status.pendingElicitations = pendingElicitations
     status.pendingPeerMessages = pendingPeerMessages
