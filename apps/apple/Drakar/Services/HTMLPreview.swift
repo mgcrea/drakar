@@ -99,7 +99,9 @@ nonisolated enum HTMLPreview {
 
   /// Sent with every answer. The page and its files load from the scheme, `data:` and
   /// `blob:`; `fetch`, XHR, WebSocket and beacons go nowhere else; forms post nowhere.
-  /// Inline and evaluated scripts run: generated reports need them.
+  /// Inline and evaluated scripts run: generated reports need them. WebKit enforces a policy
+  /// sent in a scheme handler's `HTTPURLResponse` headers (seen 2026-12-13, macOS 27: the
+  /// bar's count comes from its `securitypolicyviolation` events).
   static let contentSecurityPolicy = [
     "default-src \(scheme): data: blob: 'unsafe-inline' 'unsafe-eval'",
     "connect-src \(scheme): data: blob:",

@@ -42,6 +42,7 @@ struct DrakarApp: App {
     .defaultLaunchBehavior(TestHost.launchBehavior)
     .commands {
       SupportCommands(app: Support.app, preferIssueTracker: Support.preferIssueTracker)
+      CommandGroup(after: .help) { CheckForUpdatesCommand() }
       CommandGroup(replacing: .newItem) { NewWindowCommand() }
       CommandMenu("Session") { SessionCommands() }
       // Replacing the save group takes File > Close with it, so both closes come back here.

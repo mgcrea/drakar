@@ -308,6 +308,14 @@ The appcast carries those notes **inline**, as the item's `<description>`, never
 `sparkle:releaseNotesLink`. A link would be a second fetch at update time, and SECURITY.md
 promises that a check reads one file. Keep it that way.
 
+To audit a bundle before tagging (a change's new symbols, for one), run
+`make bundle && make audit-release`: `make bundle` builds unsigned and `make sign` signs it
+as the release is, so every row counts (37 checked, 0 failed on 2026-12-13, with the
+Developer ID identity in this Mac's keychain). Don't audit what
+`make -C apps/apple build-release` leaves on its own: Xcode signs it for development, and
+its entitlement rows fail for that alone (`get-task-allow` on Drakar,
+`com.apple.application-identifier` on Sparkle's Autoupdate, both on DrakarHost).
+
 Use `/usr/bin/make` for any dry run. It is GNU make 3.81, the version CI runs, and it refuses
 things Homebrew's make 4.x forgives.
 

@@ -524,6 +524,12 @@ nonisolated enum Changelog {
             body: [
               "When Claude Code's login runs out (\"this login reached its time limit\"), its card offers Sign In…, which runs `claude auth login` for that session's account in the window's terminal. Once you are signed in, Retry resumes the session in a new process and sends the refused prompt again, or what the composer holds. The account popover warns a week before a login ends, and every Claude account there has Sign In Again… on its right-click menu.",
             ]),
+          Entry(
+            ordinal: 2,
+            headline: "Help › Check for Updates….",
+            body: [
+              "The menu checks for a new Drakar at once, as Settings › Updates › Check Now does.",
+            ]),
         ]),
     ])
 
