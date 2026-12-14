@@ -217,4 +217,15 @@ struct ClosingAskTests {
     #expect(missedQuestions.count * 10 < questions, "missed: \(missedQuestions)")
     #expect(missedOffers.count * 3 <= offers, "offers missed: \(missedOffers)")
   }
+
+  @Test func theAskingParagraphsKeepACodeBlockWhole() {
+    // A blank line inside a fence is the code's own: it does not push the question out.
+    let reply =
+      "Done with the rest.\n\nWhich of these do you want?\n\n```swift\nlet a = 1\n\nlet b = 2\n```"
+    #expect(
+      ClosingAsk.askingParagraphs(of: reply)
+        == "Which of these do you want?\n\n```swift\nlet a = 1\n\nlet b = 2\n```")
+    // Without code, the last two paragraphs, as before.
+    #expect(ClosingAsk.askingParagraphs(of: "One.\r\n\r\nTwo.\n \t\nThree?\n") == "Two.\n\nThree?")
+  }
 }

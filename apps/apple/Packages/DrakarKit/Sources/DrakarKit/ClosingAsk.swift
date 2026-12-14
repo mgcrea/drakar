@@ -86,8 +86,24 @@ public struct ClosingAsk: Codable, Sendable, Hashable {
   /// The closing paragraphs an ask is read from, as written: what to quote the question as,
   /// its code and its reasons kept, where `text` is shortened for a row.
   public static func askingParagraphs(of text: String) -> String {
-    text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: #/\n[ \t]*\n/#)
-      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+    // A blank line inside a fence is the code's own, not the end of a paragraph: the code a
+    // question is followed by would otherwise count as two, and push the question out.
+    var paragraphs: [[Substring]] = [[]]
+    var isInFence = false
+    let lines = text.replacingOccurrences(of: "\r\n", with: "\n")
+      .split(separator: "\n", omittingEmptySubsequences: false)
+    for line in lines {
+      let trimmed = line.trimmingCharacters(in: .whitespaces)
+      if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { isInFence.toggle() }
+      if trimmed.isEmpty, !isInFence {
+        paragraphs.append([])
+      } else {
+        paragraphs[paragraphs.count - 1].append(line)
+      }
+    }
+    return
+      paragraphs
+      .map { $0.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines) }
       .filter { !$0.isEmpty }.suffix(2).joined(separator: "\n\n")
   }
 
