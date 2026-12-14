@@ -22,6 +22,20 @@ snippets as evidence of stale retrieval in that probe. [Live homepage](https://d
 | Brave and Perplexity | Index coverage unverified. No Brave Search connector was available. |
 | Almanac, October 30–November 28 | 28 recorded human page loads across the available host breakdown. Sources were direct/unspecified (22), t.co (5) and same host (1). No listed assistant referrer. November 28 is missing from the breakdown, and the data is grouped by referrer host. |
 
+## December 14, 2026 mid-cycle reading
+
+There is no panel to compare against yet: the first consumer panel is still owed. These are
+checks that need no panel. Since November 29, versions 1.7.0 to 1.20.0 have shipped (1.20.0 on
+December 13). The live JSON-LD says 1.20.0.
+
+| Source | Reading |
+| --- | --- |
+| Plumbing (`audit_site.py`) | 29 sitemap URLs, all HTTP 200, no blocking problem. Robots still names the retired `Claude-Web`. Markdown negotiation is still unsupported. |
+| Google Search Console | Homepage: "Crawled - currently not indexed", last crawled December 13 (it was unknown on November 29). The changelog index, 1.20.0, 1.6.0, 1.0.0, support and privacy are still "URL is unknown to Google". There were no query rows for the host from November 1 to December 12. |
+| Bing Webmaster Tools (the `mgcrea.io` site covers the host) | No change since November 29. The homepage was last crawled October 29 with document size 0. The changelog index and 1.6.0, both submitted November 29, have no crawl date. Bingbot fetched both sitemaps daily, mostly answered with 304, and fetched `/support/` once. |
+| Cloudflare, December 7–13 UTC (sampled, assets left out; IPs checked against published ranges, all verified) | **First verified `ChatGPT-User` fetches**: about 6 on December 11, from 3 OpenAI IPs, for `/`, `/changelog/`, 1.17.0, 1.12.0, 1.6.0 and `/releases` (302). It can't tell an answer that found the site from someone who pasted the link. OAI-SearchBot fetched only robots.txt (about 19 times) and GPTBot only the sitemap index. Googlebot fetched `/` and robots. There were no Claude, Perplexity or Applebot rows after three tries each. |
+| Almanac, October 30–December 13 | 39 human page loads: 33 with no referrer, 5 from t.co and 1 from the site itself. No referrer was an assistant. |
+
 ## First consumer panel
 
 Status: awaiting a hand-run reading. The branded web probe above does not count toward it.
@@ -52,8 +66,11 @@ try “List ten macOS apps for managing Claude Code and Codex sessions” and re
 | 2026-11-28 | GitHub published 1.6.0. | Confirmed November 29. |
 | 2026-11-29 | Google downloaded the submitted sitemap without errors or warnings. Bing accepted it. Bing also accepted the homepage, changelog index and 1.5.0 and 1.6.0 release URLs, using four of 100 remaining daily submissions. | Indexing unconfirmed. |
 | 2026-11-29 | Corrected the shipped CLI version-check and runner networking details in the repo's `llms.txt` against the 1.6.0 security documentation. | Deployed and verified 2026-11-29. |
+| 2026-12-14 | The homepage's audit paragraph (`Trust.astro`) and `llms.txt` still said "no entitlements", which has been false since 1.7.0's iCloud settings sync. Both now say three entitlements on the app, for sync, and none on any helper. The homepage also names the relay, and `llms.txt` names the push placeholder and macOS carrying the synced settings. | Deployed and verified 2026-12-14 (c498027f). |
+| 2026-12-14 | Bing URL submission: homepage, changelog index, 1.20.0, privacy and support (5 of 100 daily). | Indexing unconfirmed. |
+| 2026-12-14 | Open: the privacy page's claim still omits macOS carrying the synced settings to iCloud, which SECURITY.md states. It's a legal page, so the wording waits for approval. | Not changed. |
 
-Check crawl coverage again on December 6. Run the first consumer panel when available and
+Check crawl coverage and the Bing submissions again around December 21. Run the first consumer panel when available and
 repeat it a month later under the same conditions. If indexing and the fact correction land
 before the first panel, that panel cannot distinguish their effects. Use cited sources from
 the panel to pick comparison pages and outreach targets.
