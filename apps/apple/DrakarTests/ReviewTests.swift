@@ -503,6 +503,26 @@ struct ReviewTests {
     #expect(item.reviews.isEmpty)
   }
 
+  @Test func aReviewerWhoseTabClosedLeavesItsRoundWhateverGoesBack() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      ClaudeChoice.defaults.set(false, forKey: PreferenceKey.reviewSendsBack)
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      project.executableOverride = try standIn("claude", "cat > /dev/null")
+      let item = project.attach(
+        try transcript("p1", prompt: "Audit the auth layer", answer: "Two issues.", title: "Auth"))
+      project.select(item)
+      await item.session.loadHistory()
+
+      let both = await project.review(item, with: [.agy, .grok], changedFiles: { _ in [] })
+      #expect(item.reviews.map(\.agent) == [.agy, .grok])
+      project.closeTab(both[0])
+      #expect(item.reviews.map(\.agent) == [.grok])
+      #expect(project.reviewRefusal(for: item, agent: .agy) == nil)
+    }
+  }
+
   @Test func aReviewerWhoseProcessWentSettlesItsRound() async throws {
     defer { cleanUp() }
     let session = AgentSession(folder: folder)

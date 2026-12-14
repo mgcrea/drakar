@@ -439,6 +439,9 @@ extension Project {
         origin.id == id && origin.reviews.contains { $0.reviewerID == reviewer.id }
       })
     else { return }
+    // A reviewer whose tab closed is no part of the round any more, whether or not reviews
+    // go back by themselves: its agent can be asked again.
+    origin.reviews.removeAll { self.reviewer(of: $0) == nil }
     sendBackIfSettled(origin)
   }
 
