@@ -168,10 +168,25 @@ struct HTMLPreviewTests {
     let allowed = rules.dropFirst().compactMap { $0["trigger"]?["url-filter"] }
     #expect(allowed == ["^drakar-preview:", "^data:", "^blob:", "^about:"])
     #expect(rules.dropFirst().allSatisfy { $0["action"]?["type"] == "ignore-previous-rules" })
-    #expect(!HTMLPreview.contentSecurityPolicy.contains("http"))
-    #expect(!HTMLPreview.contentSecurityPolicy.contains("*"))
-    #expect(HTMLPreview.contentSecurityPolicy.contains("connect-src drakar-preview: data: blob:"))
     #expect(HTMLPreview.headers["X-DNS-Prefetch-Control"] == "off")
+  }
+
+  /// Every directive, every source: a host, a scheme or a wildcard anywhere in the policy
+  /// would let the page reach past `drakar-preview:`, whatever directive it hides in.
+  @Test func thePolicyNamesNoOriginButItsOwn() {
+    let sources: Set<String> = [
+      "drakar-preview:", "data:", "blob:", "'unsafe-inline'", "'unsafe-eval'", "'none'",
+    ]
+    let directives = HTMLPreview.contentSecurityPolicy.split(separator: ";").map {
+      $0.split(separator: " ").map(String.init)
+    }
+    let names = directives.map { $0.first }
+    #expect(names == ["default-src", "connect-src", "form-action", "base-uri"])
+    for directive in directives {
+      let refused = directive.dropFirst().filter { !sources.contains($0) }
+      #expect(refused.isEmpty, "\(directive[0]) allows \(refused)")
+      #expect(directive.count > 1, "\(directive[0]) names no source")
+    }
   }
 
   @Test func aChangeReloadsOnlyAPageThatLoadedIt() {

@@ -297,6 +297,7 @@ for rule in '"url-filter":"\.\*"\},"action":\{"type":"block"' \
   '"connect-src \\\(scheme\): data: blob:",$' \
   '"default-src \\\(scheme\): data: blob: '"'unsafe-inline' 'unsafe-eval'"'",$' \
   '"form-action '"'none'"'",$' \
+  '"base-uri \\\(scheme\):",$' \
   '"X-DNS-Prefetch-Control": "off"' \
   '"RTCPeerConnection"' \
   'static let peerConnectionPreference = "peerConnectionEnabled"$'; do
@@ -305,9 +306,9 @@ done
 # And no other directive in the policy than the four pinned.
 [ "$(grep -A6 'static let contentSecurityPolicy = \[' "$HTML_RULES" | grep -c '^    "')" -eq 4 ] \
   && rules_ok=$((rules_ok + 1))
-[ "$web_views" = "$HTML_VIEW" ] && [ "$locks" -eq 17 ] && [ "$rules_ok" -eq 9 ] \
+[ "$web_views" = "$HTML_VIEW" ] && [ "$locks" -eq 17 ] && [ "$rules_ok" -eq 10 ] \
   && pass "one web view, the HTML preview, with its four locks: own scheme, content blocker, dead proxy, no WebRTC" \
-  || fail "WebKit used in: $(echo ${web_views:-nothing}) (expected $HTML_VIEW only); locks in its configuration $locks/17; rules and policy $rules_ok/9"
+  || fail "WebKit used in: $(echo ${web_views:-nothing}) (expected $HTML_VIEW only); locks in its configuration $locks/17; rules and policy $rules_ok/10"
 
 # Exactly three entitlements, from one file `make sign` applies to the app alone: its
 # identity, its team and the iCloud key-value store settings sync needs (docs/icloud-sync.md;
