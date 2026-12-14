@@ -314,6 +314,13 @@ struct WriteToolsTests {
     #expect(source.openRequest?.selection == .text(start: "## Plan", end: "## Next"))
     _ = await call("drakar_open_file", ["path": "/a/b.md", "line": .int(7)])
     #expect(source.openRequest?.selection == .lines(first: 7, last: 7))
+    // As given: the spaces and line breaks around a passage tell one match from another.
+    _ = await call(
+      "drakar_open_file", ["path": "/a/b.swift", "start_text": "    return x", "end_text": "\n}"])
+    #expect(source.openRequest?.selection == .text(start: "    return x", end: "\n}"))
+    let empty = await call("drakar_open_file", ["path": "/a/b.swift", "start_text": ""])
+    #expect(!empty.isError)
+    #expect(source.openRequest?.selection == nil)
   }
 
   @Test(

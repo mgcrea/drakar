@@ -307,8 +307,8 @@ extension Tools {
       }
       let line = try Arguments.int(arguments["line"], name: "line")
       let endLine = try Arguments.int(arguments["end_line"], name: "end_line")
-      let startText = try Arguments.string(arguments["start_text"], name: "start_text")
-      let endText = try Arguments.string(arguments["end_text"], name: "end_text")
+      let startText = try Arguments.verbatim(arguments["start_text"], name: "start_text")
+      let endText = try Arguments.verbatim(arguments["end_text"], name: "end_text")
       let bringForward =
         try Arguments.bool(arguments["bring_forward"], name: "bring_forward") ?? true
       let selection: OpenFileRequest.Selection?

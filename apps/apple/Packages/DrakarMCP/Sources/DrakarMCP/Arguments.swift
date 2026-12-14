@@ -13,6 +13,14 @@ enum Arguments {
     return trimmed.isEmpty ? nil : trimmed
   }
 
+  /// The same, as given: text to find in a file, where the spaces and line breaks around it
+  /// are part of what is looked for. Nil when absent, null or empty.
+  static func verbatim(_ value: MCPKit.JSONValue?, name: String) throws -> String? {
+    guard let value, !value.isNull else { return nil }
+    guard let text = value.stringValue else { throw SessionError("\(name) must be a string.") }
+    return text.isEmpty ? nil : text
+  }
+
   static func requiredString(_ value: MCPKit.JSONValue?, name: String) throws -> String {
     guard let text = try string(value, name: name) else { throw SessionError("Give \(name).") }
     return text
