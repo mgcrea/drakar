@@ -40,8 +40,12 @@ struct TimelineRail: View, Equatable {
     return max(min(middle - height / 2, railHeight - height), 0)
   }
 
+  /// The turns are all the rail draws of its timeline. Comparing the whole of it went on to
+  /// its index of every row, a dictionary as long as the transcript, at each pass where the
+  /// turns had not changed: most of them while a reply streams.
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.timeline == rhs.timeline && lhs.onScreen == rhs.onScreen && lhs.found == rhs.found
+    lhs.timeline.turns == rhs.timeline.turns && lhs.onScreen == rhs.onScreen
+      && lhs.found == rhs.found
   }
 
   var body: some View {
