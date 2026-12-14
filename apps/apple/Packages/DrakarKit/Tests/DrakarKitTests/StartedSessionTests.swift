@@ -144,4 +144,44 @@ struct StartedSessionTests {
     transcript.apply(.itemStarted(.init(id: "c2", parent: nil, kind: .tool(other))))
     #expect(!StartedSession.isCalling(in: transcript, prompt: "Review the listing"))
   }
+
+  /// Codex reaches Drakar through Bastion, whose `bastion_call_write_tool` wraps the start:
+  /// its item as a Codex parent's thread showed it (2026-12-14), the result its text alone.
+  @Test func aCodexStartThroughBastionsWrapperLinks() throws {
+    let started =
+      #"{"method":"item/started","params":{"item":{"type":"mcpToolCall","id":"m1","server":"local-drakar","tool":"bastion_call_write_tool","status":"inProgress","arguments":{"name":"drakar_start_session","arguments":{"folder":"/Users/me/cupertino","agent":"claude","prompt":"Optimize the tree walk\nin AccessibilityDriver.swift"}}}}}"#
+    let completed =
+      #"{"method":"item/completed","params":{"item":{"type":"mcpToolCall","id":"m1","server":"local-drakar","tool":"bastion_call_write_tool","status":"completed","arguments":{"name":"drakar_start_session","arguments":{"folder":"/Users/me/cupertino","agent":"claude","prompt":"Optimize the tree walk\nin AccessibilityDriver.swift"}},"result":{"content":[{"type":"text","text":"Started 9b137f87-4d8a-4601-9926-e44d693daa19 in /Users/me/cupertino."}]}}}}"#
+    var translator = CodexTranslator()
+    var transcript = Transcript()
+    transcript.addPrompt("Split the work")
+    for event in translator.translate(try JSONValue.parse(Data(started.utf8)), at: nil) {
+      transcript.apply(event)
+    }
+    #expect(
+      StartedSession.isCalling(
+        in: transcript, prompt: "Optimize the tree walk\nin AccessibilityDriver.swift"))
+    #expect(transcript.startedSessions.isEmpty)
+
+    for event in translator.translate(try JSONValue.parse(Data(completed.utf8)), at: nil) {
+      transcript.apply(event)
+    }
+    let child = try #require(transcript.startedSessions.first)
+    #expect(child.sessionID == "9b137f87-4d8a-4601-9926-e44d693daa19")
+    #expect(child.agent == "claude")
+    #expect(child.title == "Optimize the tree walk")
+    #expect(child.callID == "m1")
+  }
+
+  /// The wrapper running another tool is not a start.
+  @Test func theWrapperRunningAnotherToolLinksNothing() {
+    let input: JSONValue = .object([
+      "name": .string("drakar_send_message"),
+      "arguments": .object(["prompt": .string("Go on")]),
+    ])
+    let wrapped = call(
+      tool: "bastion_call_write_tool", input: input,
+      result: result(StartedSession.lede(sessionID: "x1", folder: "/a")))
+    #expect(StartedSession.parse(wrapped) == nil)
+  }
 }

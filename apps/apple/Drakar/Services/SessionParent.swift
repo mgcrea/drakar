@@ -31,6 +31,15 @@ struct SessionParent: Equatable {
     case (.started, nil): String(localized: "Started by another session")
     }
   }
+
+  /// The parent as a sidebar row's detail line names it, behind an arrow.
+  var name: String {
+    switch (kind, title) {
+    case (_, let title?): title
+    case (.review, nil): String(localized: "Review")
+    case (.started, nil): String(localized: "Another session")
+    }
+  }
 }
 
 extension Project {

@@ -302,7 +302,8 @@ struct SessionListView: View {
                 : nil,
               subfolder: ProjectPath.child(
                 of: item.session.folder.path(percentEncoded: false),
-                below: project.folder.path(percentEncoded: false))
+                below: project.folder.path(percentEncoded: false)),
+              parent: project.parent(of: item)
             )
             .pressableRow(
               isSelected: item.id == project.selectedID,
@@ -541,12 +542,23 @@ struct OpenSessionRow: View {
   let windowAccount: ClaudeAccount?
   /// The project's subfolder it runs in, when not the project's own.
   var subfolder: String? = nil
+  /// The session that set it going, a reviewer's origin or the one whose
+  /// `drakar_start_session` call started it, marked as its tab marks it.
+  var parent: SessionParent? = nil
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 7) {
       StateDot(state: state)
       VStack(alignment: .leading, spacing: 2) {
         HStack(spacing: 4) {
+          if let parent {
+            Image(systemName: "arrow.turn.down.right")
+              .font(.system(size: 9, weight: .semibold))
+              .foregroundStyle(.tertiary)
+              .help(parent.line)
+              .accessibilityLabel(parent.line)
+              .accessibilityIdentifier("sessions.parent")
+          }
           SidebarProviderIcon(agent: item.session.agent)
           Text(item.displayTitle)
             .lineLimit(1)
@@ -593,6 +605,8 @@ struct OpenSessionRow: View {
   private var detail: String? {
     var parts: [String] = []
     if let lead = item.wants ?? item.limitLine ?? item.stopReason { parts.append(lead) }
+    // After what it wants, which matters more when the line is cut.
+    if let name = parent?.name { parts.append("↳ \(name)") }
     if let when = item.lastActivity {
       parts.append(when.formatted(.relative(presentation: .named)))
     }

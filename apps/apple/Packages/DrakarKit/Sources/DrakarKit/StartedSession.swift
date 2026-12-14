@@ -44,18 +44,28 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
   /// The session `call` started, once its result names one; nil for any other call, one
   /// still running, and a refusal.
   public static func parse(_ call: Transcript.ToolCall, at time: Date? = nil) -> StartedSession? {
-    guard case .mcp(_, let tool) = call.kind, tool == toolName, let result = call.result,
-      !result.isError
-    else { return nil }
+    guard let input = arguments(of: call), let result = call.result, !result.isError else {
+      return nil
+    }
     let row = Self.row(in: result.content)
     guard let id = row?["id"]?.stringValue ?? Self.ledeID(in: result.content), !id.isEmpty
     else { return nil }
-    let prompt = call.input["prompt"]?.stringValue.flatMap(Self.firstLine)
+    let prompt = input["prompt"]?.stringValue.flatMap(Self.firstLine)
     return StartedSession(
       callID: call.id, sessionID: id,
-      agent: row?["agent"]?.stringValue ?? call.input["agent"]?.stringValue,
-      readOnly: row?["readOnly"]?.boolValue ?? call.input["read_only"]?.boolValue ?? false,
+      agent: row?["agent"]?.stringValue ?? input["agent"]?.stringValue,
+      readOnly: row?["readOnly"]?.boolValue ?? input["read_only"]?.boolValue ?? false,
       title: row?["title"]?.stringValue ?? prompt, startedAt: time)
+  }
+
+  /// The arguments `call` passed `drakar_start_session`, read through a gateway's call
+  /// wrapper (Codex reaches Drakar through Bastion's `bastion_call_write_tool`); nil for a
+  /// call to any other tool.
+  private static func arguments(of call: Transcript.ToolCall) -> JSONValue? {
+    guard case .mcp(_, let tool) = call.kind else { return nil }
+    let inner = MCPCall.unwrap(tool: tool, arguments: call.input)
+    guard inner.tool == toolName else { return nil }
+    return inner.arguments ?? .object([:])
   }
 
   /// Whether `transcript` holds a `drakar_start_session` call still waiting on its answer
@@ -64,9 +74,9 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
   public static func isCalling(in transcript: Transcript, prompt: String) -> Bool {
     for entry in transcript.entries.reversed().prefix(Self.callScan) {
       guard case .tool(let call) = entry.kind, call.result == nil,
-        case .mcp(_, let tool) = call.kind, tool == toolName
+        let input = arguments(of: call)
       else { continue }
-      if call.input["prompt"]?.stringValue == prompt { return true }
+      if input["prompt"]?.stringValue == prompt { return true }
     }
     return false
   }
