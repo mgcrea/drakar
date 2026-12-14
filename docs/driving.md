@@ -105,7 +105,9 @@ The transcript has no accessibility rows, so read it from a capture of the drive
 never by bundle id (both copies' windows are the same size in the same place). Find the window by
 pid with `CGWindowListCopyWindowInfo` (`kCGWindowOwnerPID`, layer 0) and capture it with
 `screencapture -x -o -l <window number>`. It captures the driven window's own content even though
-the person's covers it.
+the person's covers it. The copy has a second layer-0 window, a blank 500×500 one off screen:
+take the large one (`kCGWindowIsOnscreen`, or the biggest bounds), or the capture is white
+(2026-12-13).
 
 ## Traps
 
