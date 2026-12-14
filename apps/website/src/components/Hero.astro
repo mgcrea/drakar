@@ -7,9 +7,9 @@
  * The headline says what Drakar is (a native SwiftUI app, not a web view); the
  * subhead names the four agents (as their vendors name them; the app's menus say
  * "Grok"), then the three things the site leads with: review with another agent,
- * several Claude Code accounts, and moving a session between them. Account moves
- * are Claude Code's only (AgentFeatures.moves) and local only (SessionMoves
- * refuses a runner's), so the copy names Claude Code.
+ * several accounts, and moving a session between them. Account moves are Claude
+ * Code's only (AgentFeatures.moves) and local only (SessionMoves refuses a
+ * runner's), so the subhead stays generic and its asterisk scopes it.
  *
  * The memory figure sits in the fine print, scoped to what was measured:
  * docs/marketing/weight-2026-11-01.md (the app with one short conversation, no
@@ -51,9 +51,9 @@ import Button from "./Button.astro";
 
     <p class="m-0 max-w-[60ch] text-[17px] leading-[1.6] text-pretty text-fg-dim">
       A native SwiftUI app, not a web view. Run Claude Code, Codex, Grok Build and Antigravity side
-      by side, and ask one to review another's work. Bring every Claude Code account you have: when
-      one hits its limit, move the session to another and keep going. On the CLIs already on your
-      Mac, and your own subscriptions.
+      by side, and ask one to review another's work. Move sessions between your accounts: when one
+      hits its limit, carry on in another<a href="#accounts-note" class="text-fg-muted no-underline hover:text-fg">*</a>.
+      On the CLIs already on your Mac, and your own subscriptions.
     </p>
 
     <ul class="m-0 flex list-none flex-wrap items-center justify-center gap-2 p-0" aria-label="The agents Drakar runs">
@@ -81,6 +81,9 @@ import Button from "./Button.astro";
     <p class="m-0 text-[12.5px] text-fg-muted">
       {DOWNLOAD.requires} · free {TRIAL.minutes}-minute trial · {PRICING.refundDays}-day refund · MIT
       source
+    </p>
+    <p id="accounts-note" class="-mt-4 m-0 text-[12px] text-fg-muted">
+      * Between accounts of the same agent: today, Claude Code sessions on this Mac.
     </p>
     <p class="-mt-4 m-0 text-[12px] text-fg-muted">
       The window itself takes about a sixth of the memory of VS Code with the Claude Code extension,
