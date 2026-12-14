@@ -327,6 +327,7 @@ struct TranscriptView: View {
         .environment(\.taskControls, nil)
         .environment(\.askedQuestion, nil)
         .environment(\.limitResume, nil)
+        .environment(\.signInOffer, nil)
         .id("\(key):\(entry.id)")
       }
     } else if part.isMissing {

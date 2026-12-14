@@ -18,6 +18,29 @@ struct LimitResume {
   var continueOn: (ClaudeAccount) -> Void = { _ in }
 }
 
+extension EnvironmentValues {
+  /// The shown session's newest request refused for its login; nil when there is none or
+  /// the session cannot send.
+  @Entry var signInOffer: SignInOffer? = nil
+}
+
+/// What the card of the request refused for its login offers: signing the account in
+/// again, then sending again.
+struct SignInOffer {
+  enum Sends: Equatable {
+    /// The refused prompt.
+    case prompt(String)
+    /// What the composer holds.
+    case draft
+  }
+
+  var entryID: String
+  var account: ClaudeAccount
+  /// Nil when there is nothing to send again.
+  var sends: Sends?
+  var retry: () -> Void
+}
+
 /// A turn the API refused, drawn as what it is rather than as a reply: what refused it, when
 /// a usage limit lifts with a countdown, and for the limit holding now, an offer to go on by
 /// itself once it does.
@@ -25,6 +48,8 @@ struct APIErrorCard: View {
   let entryID: String
   let error: APIErrorNote
   @Environment(\.limitResume) private var resume
+  @Environment(\.signInOffer) private var signInOffer
+  @Environment(\.signInToClaude) private var signIn
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
@@ -37,6 +62,9 @@ struct APIErrorCard: View {
         .font(.caption)
         .foregroundStyle(.secondary)
         .textSelection(.enabled)
+      if error.needsSignIn, let offer = signInOffer, offer.entryID == entryID {
+        SignInControls(offer: offer, signIn: signIn).padding(.top, 2)
+      }
       if let reset = error.resetsAt {
         // The offer goes with the reset it waits for, as the countdown does.
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -153,5 +181,75 @@ struct APIErrorCard: View {
 
   private func isLimited(_ account: ClaudeAccount) -> Bool {
     SessionMoves.prefersMoving([AccountStore.shared.usage(for: account)], now: .now)
+  }
+}
+
+/// "Sign In…" on the card of the newest request refused for its login, then, once
+/// `claude auth status` says the account is signed in, the button that sends again.
+private struct SignInControls: View {
+  let offer: SignInOffer
+  let signIn: SignInAction?
+  private var store: SignInStore { .shared }
+
+  var body: some View {
+    let status = store.status(of: offer.account)
+    let signedIn = status?.isSignedIn(at: .now) == true
+    let busy = store.isSigningIn(offer.account)
+    VStack(alignment: .leading, spacing: 6) {
+      if busy {
+        Label("Signing in, in the terminal below", systemImage: "terminal")
+          .foregroundStyle(.secondary)
+      } else if signedIn, let status {
+        Label(signedInLine(status), systemImage: "checkmark.circle")
+          .foregroundStyle(.secondary)
+      } else if let failure = store.failure(of: offer.account) {
+        Label(failure, systemImage: "exclamationmark.circle")
+          .foregroundStyle(.secondary)
+      }
+      HStack(spacing: 8) {
+        if signedIn, let sends = offer.sends {
+          Button(action: offer.retry) {
+            Label(retryTitle(sends), systemImage: "arrow.clockwise")
+              .lineLimit(1)
+              .truncationMode(.tail)
+          }
+          .help(
+            "Resumes the session in a new process, which reads the new sign-in, and sends this"
+          )
+          .accessibilityIdentifier("apiError.retryAfterSignIn")
+        }
+        if let signIn {
+          Button {
+            signIn(offer.account)
+          } label: {
+            Label(signedIn ? "Sign In Again…" : "Sign In…", systemImage: "person.crop.circle")
+          }
+          .disabled(busy)
+          .help("Runs `claude auth login` for this account in the window's terminal")
+          .accessibilityIdentifier("apiError.signIn")
+        }
+      }
+      .controlSize(.small)
+    }
+    .font(.caption)
+    .task(id: offer.entryID) { await store.refresh(offer.account) }
+  }
+
+  private func retryTitle(_ sends: SignInOffer.Sends) -> String {
+    switch sends {
+    case .prompt(let text):
+      let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
+      let short = line.count > 40 ? "\(line.prefix(40))…" : line
+      return String(localized: "Retry “\(short)”")
+    case .draft:
+      return String(localized: "Send Draft")
+    }
+  }
+
+  private func signedInLine(_ status: ClaudeAuthStatus) -> String {
+    let who = status.email ?? AccountStore.shared.profile(for: offer.account).name
+    guard let end = status.expiresAt else { return String(localized: "Signed in as \(who)") }
+    return String(
+      localized: "Signed in as \(who) until \(end.formatted(date: .abbreviated, time: .omitted))")
   }
 }

@@ -400,6 +400,26 @@ final class ProjectSession: Identifiable {
     }
   }
 
+  // MARK: - Sign in again
+
+  /// Sends again what a request refused for its login asked, once the account is signed in:
+  /// the composer's text when it holds some, else the refused prompt. Checked again here,
+  /// after the click: the failure must still be the session's newest, its account signed
+  /// in, and the session able to take it. The composer's text goes back on a refusal.
+  func retryAfterSignIn(store: SignInStore = .shared) async {
+    guard let failure = session.status.signInFailure, let account = session.effectiveAccount
+    else { return }
+    let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let text = typed.isEmpty ? failure.prompt : typed else { return }
+    guard await store.refresh(account, force: true)?.isSignedIn(at: .now) == true,
+      session.status.signInFailure == failure
+    else { return }
+    if !typed.isEmpty { draft = "" }
+    if await !session.retryAfterSignIn(text), !typed.isEmpty {
+      draft = draft.isEmpty ? typed : "\(typed)\n\n\(draft)"
+    }
+  }
+
   // MARK: - Usage limit
 
   /// The usage limit the newest request was refused by, while it holds, its process runs

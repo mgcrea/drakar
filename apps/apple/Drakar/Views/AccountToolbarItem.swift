@@ -229,8 +229,10 @@ private struct AccountPicker: View {
   @State private var grokPath: String?
   @State private var agyPath: String?
   @AppStorage(PreferenceKey.accountPickEverywhere) private var everywhere = true
+  @Environment(\.signInToClaude) private var signIn
 
   private var store: AccountStore { .shared }
+  private var signIns: SignInStore { .shared }
 
   var body: some View {
     let accounts = store.accounts.isEmpty ? [store.shellAccount] : store.accounts
@@ -275,6 +277,15 @@ private struct AccountPicker: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("account.row.\(account.directory.lastPathComponent)")
+        .contextMenu {
+          if let signIn {
+            Button("Sign In Again…") {
+              dismiss()
+              signIn(account)
+            }
+          }
+        }
+        signInLine(account, now: now)
         Divider()
       }
       agentButton(.codex, plan: store.codexUsage?.plan, path: codexPath) {
@@ -334,6 +345,42 @@ private struct AccountPicker: View {
     }
     .padding(10)
     .contentShape(Rectangle())
+  }
+
+  /// Under an account signed out, or whose login ends within a week: what `claude auth
+  /// status` said, and a button to sign in again in this window's terminal.
+  @ViewBuilder private func signInLine(_ account: ClaudeAccount, now: Date) -> some View {
+    if let status = signIns.status(of: account),
+      !status.isSignedIn(at: now) || status.endsSoon(at: now)
+    {
+      HStack(spacing: 8) {
+        if status.isSignedIn(at: now), let end = status.expiresAt {
+          Label(
+            "Sign-in ends in \(UsageCountdown.text(from: now, to: end))",
+            systemImage: "clock.badge.exclamationmark"
+          )
+          .foregroundStyle(.orange)
+          .help(end.formatted(date: .complete, time: .shortened))
+        } else {
+          Label("Signed out", systemImage: "person.crop.circle.badge.exclamationmark")
+            .foregroundStyle(.red)
+        }
+        Spacer()
+        if let signIn {
+          Button(signIns.isSigningIn(account) ? "Signing In…" : "Sign In Again…") {
+            dismiss()
+            signIn(account)
+          }
+          .controlSize(.small)
+          .disabled(signIns.isSigningIn(account))
+          .accessibilityIdentifier("account.signIn.\(account.directory.lastPathComponent)")
+        }
+      }
+      .font(.caption)
+      .padding(.horizontal, 10)
+      .padding(.bottom, 8)
+      .padding(.leading, 22)
+    }
   }
 
   private func agentButton<Meters: View>(

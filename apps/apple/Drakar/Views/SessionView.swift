@@ -41,6 +41,19 @@ struct SessionView: View {
       continueOn: { project.continueOnAccount(item, $0) })
   }
 
+  /// The newest request refused for its login, in a Claude session on this Mac that can
+  /// take a prompt: its card offers to sign in, then to send again.
+  private var signInOffer: SignInOffer? {
+    guard !session.isReadOnly, !session.isOnRunner, session.agent == .claude,
+      let failure = session.status.signInFailure, let account = session.effectiveAccount
+    else { return nil }
+    let typed = item.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    return SignInOffer(
+      entryID: failure.entryID, account: account,
+      sends: typed.isEmpty ? failure.prompt.map(SignInOffer.Sends.prompt) : .draft,
+      retry: { Task { await item.retryAfterSignIn() } })
+  }
+
   var body: some View {
     LiveTranscript(
       session: session, earlier: item.earlier, anchor: $item.scrollAnchor,
@@ -58,6 +71,7 @@ struct SessionView: View {
     .environment(\.askedQuestion, askedQuestion)
     .environment(\.taskControls, session.tasks)
     .environment(\.limitResume, limitResume)
+    .environment(\.signInOffer, signInOffer)
     .environment(\.rewindOffer, rewindOffer)
     .environment(\.rewindAction, rewindAction)
     // The card takes the keys when its question arrives or the session is shown, asked from

@@ -10,10 +10,15 @@ import SwiftUI
 final class TerminalTab: Identifiable {
   let id = UUID()
   let view: LocalProcessTerminalView
+  /// A command's tab is named for it ("Sign In · work"); a shell's is numbered.
+  let title: String?
   /// Set once the shell has ended or failed to start.
   fileprivate(set) var status: String?
 
-  fileprivate init(view: LocalProcessTerminalView) { self.view = view }
+  fileprivate init(view: LocalProcessTerminalView, title: String? = nil) {
+    self.view = view
+    self.title = title
+  }
 }
 
 /// The project window's shells, kept while the pane is hidden: one per tab, ⌘T adding one
@@ -46,15 +51,47 @@ final class ProjectTerminal {
     tabs.append(tab)
     selectedID = tab.id
 
-    var environment = ProcessInfo.processInfo.environment
+    let environment = Self.terminalEnvironment(ProcessInfo.processInfo.environment)
     let shell = environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
-    environment["TERM"] = "xterm-256color"
-    environment["COLORTERM"] = "truecolor"
-    environment["LANG"] = environment["LANG"] ?? "en_US.UTF-8"
     view.startProcess(
       executable: shell, args: ["-l", "-i"],
       environment: environment.map { "\($0.key)=\($0.value)" },
       currentDirectory: folder.path(percentEncoded: false))
+  }
+
+  /// Runs `executable` itself in a new tab and shows it, with no shell around it, so that
+  /// `finished` is told its own exit status (nil when it could not start or was stopped).
+  /// The tab keeps its last screen once it ends, with `exitMessage`'s line above it.
+  func startCommand(
+    title: String, executable: URL, arguments: [String], environment: [String: String],
+    in folder: URL, exitMessage: @escaping (Int32?) -> String,
+    finished: @escaping (Int32?) -> Void
+  ) {
+    let view = ShellTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 200))
+    let tab = TerminalTab(view: view, title: title)
+    view.onExit = { [weak tab] status in tab?.status = status }
+    view.exitMessage = exitMessage
+    view.onFinish = finished
+    view.onNewTab = { [weak self] in self?.start(in: folder) }
+    view.onCloseTab = { [weak self, weak tab] in
+      if let self, let tab { self.close(tab) }
+    }
+    try? view.setUseMetal(true)
+    tabs.append(tab)
+    selectedID = tab.id
+    view.startProcess(
+      executable: executable.path(percentEncoded: false), args: arguments,
+      environment: Self.terminalEnvironment(environment).map { "\($0.key)=\($0.value)" },
+      currentDirectory: folder.path(percentEncoded: false))
+  }
+
+  /// What a terminal program needs on top of `base`.
+  private static func terminalEnvironment(_ base: [String: String]) -> [String: String] {
+    var environment = base
+    environment["TERM"] = "xterm-256color"
+    environment["COLORTERM"] = "truecolor"
+    environment["LANG"] = environment["LANG"] ?? "en_US.UTF-8"
+    return environment
   }
 
   /// Starts a new shell in place of the selected tab's ended one.
@@ -65,7 +102,7 @@ final class ProjectTerminal {
     start(in: folder)
     let fresh = tabs.removeLast()
     tabs[index] = fresh
-    tab.view.terminate()
+    Self.end(tab)
   }
 
   /// Ends a tab's shell and shows its neighbour.
@@ -75,14 +112,21 @@ final class ProjectTerminal {
     if selectedID == tab.id {
       selectedID = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id
     }
-    tab.view.terminate()
+    Self.end(tab)
   }
 
   func stop() {
     let previous = tabs
     tabs = []
     selectedID = nil
-    for tab in previous { tab.view.terminate() }
+    for tab in previous { Self.end(tab) }
+  }
+
+  /// A command still running is told it stopped before its process goes, whose end the
+  /// closed tab may never report.
+  private static func end(_ tab: TerminalTab) {
+    (tab.view as? ShellTerminalView)?.abandon()
+    tab.view.terminate()
   }
 
   /// ⌘T and nothing else held.
@@ -100,8 +144,9 @@ final class ProjectTerminal {
       && (event.keyCode == UInt16(code) || event.charactersIgnoringModifiers == key)
   }
 
-  /// "zsh", or "zsh 2" and so on once there are several.
+  /// A command's own title; else "zsh", or "zsh 2" and so on once there are several.
   func title(of tab: TerminalTab) -> String {
+    if let title = tab.title { return title }
     let shell = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHELL"] ?? "zsh")
       .lastPathComponent
     guard tabs.count > 1, let index = tabs.firstIndex(where: { $0 === tab }) else {
@@ -125,7 +170,7 @@ struct ProjectTerminalPane: View {
         if terminal.tabs.count > 1 {
           tabStrip
         } else {
-          Text("Terminal")
+          Text(terminal.selected?.title ?? String(localized: "Terminal"))
             .font(.caption.weight(.semibold))
         }
         if let status = terminal.status {
@@ -397,6 +442,16 @@ private nonisolated final class LayerBackgroundObserver: NSObject, @unchecked Se
 
 private final class ShellTerminalView: LocalProcessTerminalView {
   var onExit: ((String) -> Void)?
+  /// A command tab's: its exit status, nil when it could not start or was stopped.
+  var onFinish: ((Int32?) -> Void)?
+  /// A command tab's line for its end, in place of the shell's.
+  var exitMessage: ((Int32?) -> String)?
+
+  /// Its tab is closing: a command not yet ended counts as stopped.
+  func abandon() {
+    onFinish?(nil)
+    onFinish = nil
+  }
   /// ⌘T while this shell has the focus: a new terminal tab rather than File › New Session.
   var onNewTab: (() -> Void)?
   /// ⌘W while this shell has the focus: closes its tab rather than the session's.
@@ -448,7 +503,11 @@ private final class ShellTerminalView: LocalProcessTerminalView {
 
   override func processTerminated(_ source: LocalProcess, exitCode: Int32?) {
     super.processTerminated(source, exitCode: exitCode)
-    if let exitCode, exitCode != 0 {
+    if let exitMessage {
+      onExit?(exitMessage(exitCode))
+      onFinish?(exitCode)
+      onFinish = nil
+    } else if let exitCode, exitCode != 0 {
       onExit?(String(localized: "Shell exited with status \(exitCode)"))
     } else {
       onExit?(String(localized: "Shell ended"))
@@ -457,6 +516,12 @@ private final class ShellTerminalView: LocalProcessTerminalView {
 
   override func processFailedToStart(_ source: LocalProcess, error: LocalProcessError) {
     super.processFailedToStart(source, error: error)
+    if let exitMessage {
+      onExit?(exitMessage(nil))
+      onFinish?(nil)
+      onFinish = nil
+      return
+    }
     onExit?(String(localized: "Couldn’t start the shell"))
   }
 }

@@ -2421,6 +2421,27 @@ final class AgentSession {
     return phase == .starting || phase == .ready
   }
 
+  /// Sends `text` again once the account is signed in after a request was refused for its
+  /// login. A process still running may hold the login that failed, so it ends and the
+  /// session resumes in a new one with `text`, as Reload Connectors restarts it; an ended one
+  /// resumes with it as any prompt does. Refused, with false, mid-turn, with prompts queued,
+  /// while it waits on the person, on the runner, under Remote Control, or read only.
+  func retryAfterSignIn(_ text: String) async -> Bool {
+    guard agent == .claude, !isOnRunner, !readsOnly, !isAtWork, transcript.queuedPrompts.isEmpty
+    else { return false }
+    if process != nil {
+      guard remoteControl == .off, phase == .ready, !isReconnecting else { return false }
+      guard await stopAndWait() else {
+        transcript.addNotice(String(localized: "The process didn't end. Nothing was sent."))
+        return false
+      }
+      transcript.addNotice(String(localized: "Signed in again: resuming in a new process."))
+    }
+    guard canSend else { return false }
+    send(text)
+    return true
+  }
+
   /// A reload an agent asked for through Drakar's MCP server (`drakar_reload_connectors`)
   /// while a turn ran, often its own: made once the turn ends, `message` then sent through
   /// `send`, so the session carries on with the servers it now has.

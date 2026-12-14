@@ -15,6 +15,7 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 ### Added
 
 - **HTML files open as a web page.** An `.html` file in the editor shows as its page, with its scripts, styles and pictures from the project, and the edits you have not saved yet. The switch at the right of the editor's tabs, or ⇧⌘V, shows the source. In a project, it loads again when an agent changes the file or a file it uses. A link to another page or text file of the project opens it in a tab, and a web link opens in your browser. Right-click › Inspect Element opens Safari's Web Inspector. The preview loads nothing from the network: what the page tries to fetch is refused and counted in a bar over it.
+- **Sign in again from Drakar.** When Claude Code's login runs out ("this login reached its time limit"), its card offers Sign In…, which runs `claude auth login` for that session's account in the window's terminal. Once you are signed in, Retry resumes the session in a new process and sends the refused prompt again, or what the composer holds. The account popover warns a week before a login ends, and every Claude account there has Sign In Again… on its right-click menu.
 
 ## [1.20.0] - 2026-12-13
 

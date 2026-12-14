@@ -89,6 +89,26 @@ public struct APIErrorNote: Sendable, Equatable {
     }
   }
 
+  /// Whether the login it ran under is what failed: Claude Code's own "sign in again".
+  public var needsSignIn: Bool { kind == .authentication }
+
+  /// A failure whose text is one of Claude Code's sign-in messages, typed as the
+  /// `authentication_failed` the CLI's synthetic line would have carried: a turn's `result`
+  /// says it with no `error` beside it. Nil for any other text.
+  ///
+  /// "Failed to authenticate: this login reached its time limit and cannot be renewed. Run
+  /// `claude auth login` to sign in again…" (2.1.346, 2026-12-14); "Not logged in · Please
+  /// run /login".
+  public static func signIn(from text: String) -> APIErrorNote? {
+    let lower = text.lowercased()
+    let says = [
+      "failed to authenticate", "not logged in", "please run /login", "claude auth login",
+      "oauth token has expired",
+    ]
+    guard says.contains(where: lower.contains) else { return nil }
+    return APIErrorNote(kind: .authentication, text: text)
+  }
+
   // MARK: - Reading
 
   /// From a `<synthetic>` assistant line, stream or transcript; nil for any other line.

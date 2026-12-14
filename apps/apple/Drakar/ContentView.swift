@@ -28,6 +28,17 @@ struct ContentView: View {
   /// Whether the sidebar column is shown, kept per window: View › Hide Sidebar (⌘B, ⌃⌘S).
   @SceneStorage("drakar.sidebarShown") private var sidebarShown = true
 
+  /// `claude auth login` for an account, in a new tab of this window's terminal, shown.
+  private var signInAction: SignInAction? {
+    guard let project, project.runner == nil else { return nil }
+    let folder = project.folder
+    let terminal = terminal
+    return SignInAction { account in
+      terminalShown = true
+      Task { await SignInStore.shared.signIn(account, in: terminal, folder: folder) }
+    }
+  }
+
   var body: some View {
     Group {
       if let project {
@@ -38,6 +49,8 @@ struct ContentView: View {
     }
     .frame(minWidth: 680, minHeight: 440)
     .toolbar { toolbar }
+    // Outside the toolbar, which reads it too: the account popover signs in from here.
+    .environment(\.signInToClaude, signInAction)
     .background(WindowLevel(floats: keepsOnTop))
     .background(WindowReader { WindowTabs.adopt($0) })
     .background(ProjectTabAccessory(project: project))

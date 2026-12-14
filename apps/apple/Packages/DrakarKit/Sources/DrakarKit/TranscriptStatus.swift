@@ -65,6 +65,8 @@ extension Transcript {
     public var usageLimit: APIErrorNote?
     /// The note it came with, whose card offers to wait for it.
     public var usageLimitEntryID: String?
+    /// The newest request refused for its login, while nothing has followed it.
+    public var signInFailure: SignInFailure?
     /// `Transcript.editCount`: what a count of the files edited is kept by, so that reading
     /// it does not observe every token.
     public var editCount = 0
@@ -152,6 +154,7 @@ extension Transcript {
     status.backgroundWork = backgroundWork
     status.usageLimit = usageLimit
     status.usageLimitEntryID = usageLimitEntryID
+    status.signInFailure = signInFailure
     status.editCount = editCount
     return status
   }

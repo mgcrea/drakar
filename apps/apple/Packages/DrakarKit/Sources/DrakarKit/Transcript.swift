@@ -174,6 +174,9 @@ public struct Transcript: Sendable, Equatable {
   public private(set) var usageLimit: APIErrorNote?
   /// The note `usageLimit` came with.
   public private(set) var usageLimitEntryID: String?
+  /// The main thread's newest request refused for its login, until anything follows it: a
+  /// reply, a prompt, a turn.
+  public private(set) var signInFailure: SignInFailure?
   /// The newest main-thread request's tokens: the session's context. Subagents' are theirs.
   public private(set) var contextUsage: TokenUsage?
   /// `message.model` of that request.
@@ -501,6 +504,7 @@ public struct Transcript: Sendable, Equatable {
       session = info
       historyDate = nil
     case .prompt(let prompt, let running):
+      signInFailure = nil
       addPrompt(
         prompt.text, context: prompt.context, attachments: prompt.attachments, uuid: prompt.uuid,
         running: running, at: time)
@@ -509,6 +513,7 @@ public struct Transcript: Sendable, Equatable {
     case .turnStarted:
       isRunning = true
       turnEnd = nil
+      signInFailure = nil
       suggestedPrompt = nil
     case .turnEnded(let summary):
       pauses += 1
@@ -518,7 +523,11 @@ public struct Transcript: Sendable, Equatable {
       retry = nil
       isRunning = false
       isCompacting = false
-      if let failure = summary.failureText, !endsSaying(failure) { addNote(.failure(failure)) }
+      if let failure = summary.failureText, !endsSaying(failure) {
+        let signIn = APIErrorNote.signIn(from: failure)
+        addNote(.failure(failure), apiError: signIn, at: signIn == nil ? nil : time)
+        if signIn != nil { noteSignInFailure() }
+      }
       // A turn that ended cannot still be asking, nor thinking. Grok's question whether to
       // trust the folder belongs to the session, not the turn, and still waits.
       pendingPermissions.removeAll { !$0.request.isFolderTrust }
@@ -564,6 +573,7 @@ public struct Transcript: Sendable, Equatable {
         usageLimit = error
         usageLimitEntryID = "notice#\(noticeCount)"
       }
+      if note.parent == nil, note.apiError?.needsSignIn == true { noteSignInFailure() }
     case .permissionRequested(let pending):
       pauses += 1
       pendingPermissions.append(pending)
@@ -578,9 +588,10 @@ public struct Transcript: Sendable, Equatable {
     case .subagentModel(let callID, let model):
       if subagentModels[callID] != model { subagentModels[callID] = model }
     case .usage(let sample):
-      // A reply came: whatever limit refused the request before has lifted.
+      // A reply came: whatever limit or login refused the request before has lifted.
       usageLimit = nil
       usageLimitEntryID = nil
+      signInFailure = nil
       contextUsage = sample.usage
       contextModelID = sample.model ?? contextModelID
       if let window = sample.window { contextWindow = window }
@@ -743,6 +754,19 @@ public struct Transcript: Sendable, Equatable {
 
   /// The main thread's newest text already says `failure`: an API error the CLI wrote as
   /// its own assistant turn before the result repeating it.
+  /// The note just added as `signInFailure`, with the prompt it refused: the main thread's
+  /// last one before it.
+  private mutating func noteSignInFailure() {
+    var prompt: String?
+    for entry in entries.reversed() where entry.parentToolUseID == nil {
+      if case .prompt(let text) = entry.kind {
+        prompt = text
+        break
+      }
+    }
+    signInFailure = SignInFailure(entryID: "notice#\(noticeCount)", prompt: prompt)
+  }
+
   private func endsSaying(_ failure: String) -> Bool {
     for entry in entries.reversed() where entry.parentToolUseID == nil {
       switch entry.kind {
