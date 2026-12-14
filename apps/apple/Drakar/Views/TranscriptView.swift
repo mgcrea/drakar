@@ -1199,7 +1199,9 @@ enum CopyPlacement {
 /// Blank text is not worth a button. The words copied are the original, not the trimmed ones.
 enum CopyText {
   static func of(_ text: String) -> String? {
-    text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+    // Asked at every pass of the row a reply streams into: no trimmed copy of the reply.
+    text.unicodeScalars.contains { !CharacterSet.whitespacesAndNewlines.contains($0) }
+      ? text : nil
   }
 }
 
