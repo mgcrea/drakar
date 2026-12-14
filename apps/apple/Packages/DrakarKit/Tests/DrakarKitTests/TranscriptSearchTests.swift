@@ -19,6 +19,36 @@ struct TranscriptSearchTests {
     #expect(matches[0].position < matches[1].position)
   }
 
+  @Test func stopsAtTheLimitInsideOneRow() {
+    // One row, five fields, each with a match: a rendered file is searched this way.
+    let source = TranscriptSearch.document(
+      "a\n\n```\na\n```\n\na\n\n```\na\n```\n\na", rowID: "rendered")
+    var cache = TranscriptSearch.FieldCache()
+    guard
+      case .success(let matches) = TranscriptSearch.search(
+        TextFind("a"), in: [source], cache: &cache, limit: 2)
+    else {
+      Issue.record("no search")
+      return
+    }
+    #expect(matches.map(\.target.key) == ["md.0", "md.1"])
+
+    // Cancelled part way through the row, the rest of its fields are not read.
+    var asked = 0
+    guard
+      case .success(let cut) = TranscriptSearch.search(
+        TextFind("a"), in: [source], cache: &cache,
+        isCancelled: {
+          asked += 1
+          return asked > 2
+        })
+    else {
+      Issue.record("no search")
+      return
+    }
+    #expect(cut.count < 5)
+  }
+
   private func entry(
     _ id: String, _ kind: Transcript.Kind, parent: String? = nil
   ) -> Transcript.Entry {

@@ -65,6 +65,7 @@ public struct TextFind: Sendable, Equatable {
   static func matches(of expression: NSRegularExpression, in string: String, limit: Int)
     -> [NSRange]
   {
+    guard limit > 0 else { return [] }
     var found: [NSRange] = []
     let whole = NSRange(location: 0, length: (string as NSString).length)
     expression.enumerateMatches(in: string, options: [], range: whole) { result, _, stop in

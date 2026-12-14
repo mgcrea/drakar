@@ -155,7 +155,9 @@ public enum TranscriptSearch {
         let total = fields.reduce(0) { $0 + ($1.text as NSString).length }
         let place = Self.place(of: entry, among: byID, prefix: source.rowPrefix)
         var offset = 0
-        for field in fields {
+        for (index, field) in fields.enumerated() {
+          // A rendered file is one row of many fields: the limit and a cancel hold inside it.
+          if index > 0, matches.count >= limit || isCancelled() { return .success(matches) }
           let ranges = TextFind.matches(
             of: expression, in: field.text, limit: limit - matches.count)
           for (ordinal, range) in ranges.enumerated() {
