@@ -72,12 +72,15 @@ Not affiliated with Anthropic or OpenAI.
   Codex and Antigravity publish their versions, at most once every 15 minutes unless you refresh.
   The Grok row runs the installed CLI's own update check. Once you pair an iPhone, Drakar also
   keeps one connection to Drakar's relay, end to end encrypted between your Mac and your phone,
-  so the relay cannot read it. Agent requests run through the installed CLIs, and a configured
-  runner uses SSH.
+  so the relay cannot read it; a notification goes from the relay to Apple's push service with a
+  placeholder, and the phone decrypts the real text. Agent requests run through the installed
+  CLIs, and a configured runner uses SSH. With Sync settings with iCloud on, macOS carries
+  Drakar's settings to iCloud's key-value store; Drakar opens no connection for it.
 - The licence key is checked on your Mac, never by a server. No analytics, no telemetry, no crash
   reporter.
-- No entitlements and no sandbox, by design: it spawns agents that work on your files. Hardened
-  runtime on every binary. `make audit`, `make audit-running` and `make audit-release` check the
+- No sandbox, by design: it spawns agents that work on your files. The app carries exactly three
+  entitlements, all for iCloud settings sync (its identifier, its team and its iCloud key-value
+  store); the session host and every other helper carry none. Hardened runtime on every binary. `make audit`, `make audit-running` and `make audit-release` check the
   claim against the sources, the running app and the built bundle.
 
 ## Price
