@@ -164,6 +164,38 @@ struct SignInAgainSessionTests {
     #expect(lines(script, ".prompts").last?.contains("land it") == false)
   }
 
+  /// A second click while the first Retry waits on the status read or the old process
+  /// sends nothing more.
+  @Test func aSecondRetryWhileOneRunsSendsNothing() async throws {
+    let project = Project(folder: folder)
+    defer { project.stopAll() }
+    let (item, script) = try await refusedSession(in: project)
+    let store = store(signedIn: true)
+
+    async let first: Void = item.retryAfterSignIn(store: store)
+    async let second: Void = item.retryAfterSignIn(store: store)
+    _ = await (first, second)
+    try await eventually {
+      item.session.transcript.entries.last?.kind == .text("Carrying on.")
+        && !item.session.status.isRunning
+    }
+
+    #expect(lines(script, ".launches").count == 2)
+    #expect(lines(script, ".prompts").count == 2)
+    #expect(!item.isRetryingAfterSignIn)
+  }
+
+  @Test func whatRetrySendsFallsBackToContinue() async throws {
+    let project = Project(folder: folder)
+    defer { project.stopAll() }
+    let item = project.newSession(agent: .claude)
+    let answered = SignInFailure(entryID: "notice#1", prompt: nil)
+    #expect(item.retryText(for: answered) == ProjectSession.resumeText)
+    #expect(item.retryText(for: SignInFailure(entryID: "notice#1", prompt: "land it")) == "land it")
+    item.draft = " typed \n"
+    #expect(item.retryText(for: answered) == "typed")
+  }
+
   @Test func aStatusReadRecentlyIsNotReadAgainUnlessForced() async throws {
     var reads = 0
     let store = SignInStore { _ in

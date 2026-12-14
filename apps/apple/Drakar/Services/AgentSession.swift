@@ -2421,16 +2421,38 @@ final class AgentSession {
     return phase == .starting || phase == .ready
   }
 
+  /// Why Retry can't send again after a sign-in now; nil when it can. Never mid-turn, with
+  /// prompts queued or background work running, which the restart would cut off; never on
+  /// the runner, under Remote Control while the process runs, or read only.
+  var retryAfterSignInRefusal: String? {
+    if agent != .claude || isOnRunner || readsOnly || isReadOnly {
+      return String(localized: "Only a Claude Code session on this Mac can send again.")
+    }
+    if isAtWork || !transcript.queuedPrompts.isEmpty || !status.backgroundWork.isEmpty {
+      return String(localized: "Wait for the session's work to end.")
+    }
+    if process != nil {
+      if remoteControl != .off { return String(localized: "Turn Remote Control off first.") }
+      guard phase == .ready, !isReconnecting else {
+        return String(localized: "Wait for the session's process to be ready.")
+      }
+    } else if !canSend {
+      return String(localized: "The session can't take a prompt now.")
+    }
+    return nil
+  }
+
   /// Sends `text` again once the account is signed in after a request was refused for its
   /// login. A process still running may hold the login that failed, so it ends and the
   /// session resumes in a new one with `text`, as Reload Connectors restarts it; an ended one
-  /// resumes with it as any prompt does. Refused, with false, mid-turn, with prompts queued,
-  /// while it waits on the person, on the runner, under Remote Control, or read only.
+  /// resumes with it as any prompt does. False, with a note saying why, when refused
+  /// (`retryAfterSignInRefusal`).
   func retryAfterSignIn(_ text: String) async -> Bool {
-    guard agent == .claude, !isOnRunner, !readsOnly, !isAtWork, transcript.queuedPrompts.isEmpty
-    else { return false }
+    if let refusal = retryAfterSignInRefusal {
+      transcript.addNotice(String(localized: "Nothing was sent: \(refusal)"))
+      return false
+    }
     if process != nil {
-      guard remoteControl == .off, phase == .ready, !isReconnecting else { return false }
       guard await stopAndWait() else {
         transcript.addNotice(String(localized: "The process didn't end. Nothing was sent."))
         return false

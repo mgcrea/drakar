@@ -752,21 +752,26 @@ public struct Transcript: Sendable, Equatable {
     startedSessions.append(started)
   }
 
-  /// The main thread's newest text already says `failure`: an API error the CLI wrote as
-  /// its own assistant turn before the result repeating it.
   /// The note just added as `signInFailure`, with the prompt it refused: the main thread's
-  /// last one before it.
+  /// last one before it, when nothing answered it since. A reply or a tool call after it
+  /// means the refused request carried on from there (a turn cut off partway, or one a
+  /// background task's report started), so sending the prompt again would redo it: nil.
   private mutating func noteSignInFailure() {
     var prompt: String?
-    for entry in entries.reversed() where entry.parentToolUseID == nil {
-      if case .prompt(let text) = entry.kind {
+    scan: for entry in entries.dropLast().reversed() where entry.parentToolUseID == nil {
+      switch entry.kind {
+      case .prompt(let text):
         prompt = text
-        break
+        break scan
+      case .text, .tool: break scan
+      case .thinking, .notice, .failure: continue
       }
     }
     signInFailure = SignInFailure(entryID: "notice#\(noticeCount)", prompt: prompt)
   }
 
+  /// The main thread's newest text already says `failure`: an API error the CLI wrote as
+  /// its own assistant turn before the result repeating it.
   private func endsSaying(_ failure: String) -> Bool {
     for entry in entries.reversed() where entry.parentToolUseID == nil {
       switch entry.kind {

@@ -25,19 +25,16 @@ extension EnvironmentValues {
 }
 
 /// What the card of the request refused for its login offers: signing the account in
-/// again, then sending again.
+/// again, then sending again. The closures read the session as the card draws.
 struct SignInOffer {
-  enum Sends: Equatable {
-    /// The refused prompt.
-    case prompt(String)
-    /// What the composer holds.
-    case draft
-  }
-
   var entryID: String
   var account: ClaudeAccount
-  /// Nil when there is nothing to send again.
-  var sends: Sends?
+  /// The refused prompt; nil when the request was refused after a reply.
+  var prompt: String?
+  var draft: () -> String
+  /// Why Retry can't send now (`AgentSession.retryAfterSignInRefusal`).
+  var refusal: () -> String?
+  var isRetrying: () -> Bool
   var retry: () -> Void
 }
 
@@ -207,14 +204,20 @@ private struct SignInControls: View {
           .foregroundStyle(.secondary)
       }
       HStack(spacing: 8) {
-        if signedIn, let sends = offer.sends {
+        if signedIn {
+          let refusal = offer.refusal()
           Button(action: offer.retry) {
-            Label(retryTitle(sends), systemImage: "arrow.clockwise")
+            Label(retryTitle, systemImage: "arrow.clockwise")
               .lineLimit(1)
               .truncationMode(.tail)
           }
+          .disabled(refusal != nil || offer.isRetrying())
           .help(
-            "Resumes the session in a new process, which reads the new sign-in, and sends this"
+            refusal
+              ?? String(
+                localized:
+                  "Resumes the session in a new process, which reads the new sign-in, and sends this"
+              )
           )
           .accessibilityIdentifier("apiError.retryAfterSignIn")
         }
@@ -235,15 +238,16 @@ private struct SignInControls: View {
     .task(id: offer.entryID) { await store.refresh(offer.account) }
   }
 
-  private func retryTitle(_ sends: SignInOffer.Sends) -> String {
-    switch sends {
-    case .prompt(let text):
-      let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
-      let short = line.count > 40 ? "\(line.prefix(40))…" : line
-      return String(localized: "Retry “\(short)”")
-    case .draft:
+  /// The composer's text goes when it holds some, else the refused prompt, else
+  /// "continue" (`ProjectSession.retryText`).
+  private var retryTitle: String {
+    if !offer.draft().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       return String(localized: "Send Draft")
     }
+    guard let text = offer.prompt else { return String(localized: "Continue") }
+    let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
+    let short = line.count > 40 ? "\(line.prefix(40))…" : line
+    return String(localized: "Retry “\(short)”")
   }
 
   private func signedInLine(_ status: ClaudeAuthStatus) -> String {

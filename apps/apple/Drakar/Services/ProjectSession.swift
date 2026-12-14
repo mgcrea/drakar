@@ -402,18 +402,31 @@ final class ProjectSession: Identifiable {
 
   // MARK: - Sign in again
 
-  /// Sends again what a request refused for its login asked, once the account is signed in:
-  /// the composer's text when it holds some, else the refused prompt. Checked again here,
-  /// after the click: the failure must still be the session's newest, its account signed
-  /// in, and the session able to take it. The composer's text goes back on a refusal.
-  func retryAfterSignIn(store: SignInStore = .shared) async {
-    guard let failure = session.status.signInFailure, let account = session.effectiveAccount
-    else { return }
+  /// A Retry after a sign-in is under way: its button is off until it has sent or given up.
+  private(set) var isRetryingAfterSignIn = false
+
+  /// What Retry sends: the composer's text when it holds some, else the refused prompt,
+  /// else `resumeText` for a request refused after a reply, which carries on from there.
+  func retryText(for failure: SignInFailure) -> String {
     let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let text = typed.isEmpty ? failure.prompt : typed else { return }
+    return typed.isEmpty ? (failure.prompt ?? Self.resumeText) : typed
+  }
+
+  /// Sends again once the account is signed in (`retryText`). Checked again here, after the
+  /// click: the failure must still be the session's newest, its account signed in, and the
+  /// session able to take it. The composer is read once the check is done, so text typed
+  /// meanwhile is what goes; it goes back on a refusal.
+  func retryAfterSignIn(store: SignInStore = .shared) async {
+    guard !isRetryingAfterSignIn, let failure = session.status.signInFailure,
+      let account = session.effectiveAccount
+    else { return }
+    isRetryingAfterSignIn = true
+    defer { isRetryingAfterSignIn = false }
     guard await store.refresh(account, force: true)?.isSignedIn(at: .now) == true,
       session.status.signInFailure == failure
     else { return }
+    let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    let text = retryText(for: failure)
     if !typed.isEmpty { draft = "" }
     if await !session.retryAfterSignIn(text), !typed.isEmpty {
       draft = draft.isEmpty ? typed : "\(typed)\n\n\(draft)"

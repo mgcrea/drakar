@@ -52,6 +52,17 @@ struct SignInFailureTests {
     #expect(entry.kind == .failure(Self.expiredText))
   }
 
+  /// Refused after a reply: a turn cut off partway, or one a background task's report
+  /// started. Sending the prompt again would redo what was answered.
+  @Test func aRefusalAfterAReplyNamesNoPrompt() throws {
+    let reply = #"""
+      {"type":"assistant","uuid":"u3","timestamp":"2026-12-14T14:03:39.500Z","message":{"id":"m1","model":"claude-opus-5-5","role":"assistant","usage":{"input_tokens":1,"output_tokens":1},"content":[{"type":"text","text":"Started the tests in the background."}]}}
+      """#
+    let transcript = try replayed(Self.promptLine, reply, Self.expiredLine)
+    let failure = try #require(transcript.signInFailure)
+    #expect(failure.prompt == nil)
+  }
+
   @Test func otherFailuresStayPlain() {
     var transcript = Transcript()
     transcript.apply(

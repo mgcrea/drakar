@@ -55,8 +55,10 @@ final class SignInStore {
     }
   }
 
+  /// Every account the popover lists: the shell's alone when none was found.
   private func refreshAll() async {
-    for account in AccountStore.shared.accounts {
+    let store = AccountStore.shared
+    for account in store.accounts.isEmpty ? [store.shellAccount] : store.accounts {
       await refresh(account, force: true)
     }
   }
@@ -70,10 +72,13 @@ final class SignInStore {
     if !force, let reading = readings[key], Date.now.timeIntervalSince(reading.at) < Self.throttle {
       return reading.status
     }
-    if let running = inFlight[key] { return await running.value }
+    // A forced read starts after the ask, so one begun before a login finished never
+    // answers for it; the newest read started is the one kept.
+    if !force, let running = inFlight[key] { return await running.value }
     let task = Task { await read(account) }
     inFlight[key] = task
     let status = await task.value
+    guard inFlight[key] == task else { return status }
     inFlight[key] = nil
     if let status { readings[key] = Reading(status: status, at: .now) }
     return status

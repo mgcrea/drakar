@@ -41,16 +41,18 @@ struct SessionView: View {
       continueOn: { project.continueOnAccount(item, $0) })
   }
 
-  /// The newest request refused for its login, in a Claude session on this Mac that can
-  /// take a prompt: its card offers to sign in, then to send again.
+  /// The newest request refused for its login, in a Claude session on this Mac: its card
+  /// offers to sign in, then to send again. The composer is read by the card alone, so
+  /// typing redraws the card rather than this view.
   private var signInOffer: SignInOffer? {
     guard !session.isReadOnly, !session.isOnRunner, session.agent == .claude,
       let failure = session.status.signInFailure, let account = session.effectiveAccount
     else { return nil }
-    let typed = item.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    let item = item
     return SignInOffer(
-      entryID: failure.entryID, account: account,
-      sends: typed.isEmpty ? failure.prompt.map(SignInOffer.Sends.prompt) : .draft,
+      entryID: failure.entryID, account: account, prompt: failure.prompt,
+      draft: { item.draft }, refusal: { item.session.retryAfterSignInRefusal },
+      isRetrying: { item.isRetryingAfterSignIn },
       retry: { Task { await item.retryAfterSignIn() } })
   }
 
