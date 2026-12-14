@@ -1,6 +1,7 @@
-import DrakarKit
 import Foundation
 import Testing
+
+@testable import DrakarKit
 
 @Suite("Naming a session")
 struct SessionTitleTests {
@@ -117,5 +118,61 @@ struct SessionTitleTests {
       line
         == #"{"request":{"description":"Fix the sidebar","persist":true,"subtype":"generate_session_title"},"request_id":"title-1","type":"control_request"}"#
         + "\n")
+  }
+
+  /// A transcript that grew is read from where the last read ended: what was found before
+  /// still counts, and what was appended wins over it.
+  @Test func aGrownTranscriptKeepsWhatItsEarlierLinesSaid() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(
+      path: "drakar-title-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appending(path: "abc.jsonl")
+    let account = ClaudeAccount(directory: folder, isDefault: false)
+    func summary() -> SessionSummary? { SessionIndex.summary(of: file, account: account) }
+    func append(_ text: String) throws {
+      let handle = try FileHandle(forWritingTo: file)
+      defer { try? handle.close() }
+      try handle.seekToEnd()
+      try handle.write(contentsOf: Data(text.utf8))
+    }
+    let reply = #"{"type":"assistant","message":{"role":"assistant","content":[]}}"# + "\n"
+
+    try Data(
+      (#"{"type":"ai-title","aiTitle":"Greeting"}"# + "\n"
+        + #"{"type":"last-prompt","lastPrompt":"hi"}"# + "\n").utf8
+    ).write(to: file)
+    #expect(summary()?.title == "Greeting")
+    #expect(summary()?.lastPrompt == "hi")
+
+    try append(reply)
+    #expect(summary()?.title == "Greeting")
+    #expect(summary()?.lastPrompt == "hi")
+
+    // A line still being written is read again once it is whole.
+    try append(#"{"type":"custom-title","customTi"#)
+    #expect(summary()?.title == "Greeting")
+    try append(#"tle":"Named"}"# + "\n")
+    #expect(summary()?.title == "Named")
+
+    // A newer generated title does not take a given name's place; a newer prompt does.
+    try append(
+      #"{"type":"ai-title","aiTitle":"Later"}"# + "\n"
+        + #"{"type":"last-prompt","lastPrompt":"again"}"# + "\n")
+    #expect(summary()?.title == "Named")
+    #expect(summary()?.lastPrompt == "again")
+
+    // Written anew, longer, with other lines: nothing of the old file is kept.
+    try Data(String(repeating: reply, count: 12).utf8).write(to: file)
+    #expect(summary()?.title == nil)
+  }
+
+  @Test func theBackwardSearchStopsWhereItIsTold() {
+    let first = #"{"type":"ai-title","aiTitle":"One"}"# + "\n"
+    let data = Data((first + #"{"type":"user"}"# + "\n").utf8)
+    #expect(SessionIndex.lastValue(of: "aiTitle", inLineOfType: "ai-title", in: data) == "One")
+    #expect(
+      SessionIndex.lastValue(
+        of: "aiTitle", inLineOfType: "ai-title", in: data, from: first.utf8.count) == nil)
   }
 }

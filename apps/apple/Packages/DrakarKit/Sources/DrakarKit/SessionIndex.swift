@@ -234,13 +234,25 @@ public enum SessionIndex {
       sessionID: file.deletingPathExtension().lastPathComponent, account: account, file: file,
       modified: modified, size: size)
     guard let data = try? Data(contentsOf: file, options: .alwaysMapped) else { return summary }
+    // What is looked for from the end is looked for in what the file gained since it was
+    // last read here; the rest was searched then. Most transcripts have no title at all, and
+    // each write to one would otherwise search the whole of it again, once per key.
+    let path = file.path(percentEncoded: false)
+    let known = endings.known(for: path, in: data)
+    let from = known?.boundary ?? data.startIndex
+    var ending = Ending(data: data)
+    ending.customTitle =
+      lastValue(of: "customTitle", inLineOfType: "custom-title", in: data, from: from)
+      ?? known?.customTitle
+    ending.aiTitle =
+      lastValue(of: "aiTitle", inLineOfType: "ai-title", in: data, from: from) ?? known?.aiTitle
+    ending.lastPrompt =
+      lastValue(of: "lastPrompt", inLineOfType: "last-prompt", in: data, from: from)
+      ?? known?.lastPrompt
+    endings.keep(ending, for: path)
     // A name given (`custom-title`) wins over any `ai-title`, even a newer one.
-    summary.title =
-      lastValue(of: "customTitle", inLineOfType: "custom-title", in: data)
-      ?? lastValue(of: "aiTitle", inLineOfType: "ai-title", in: data)
-    summary.lastPrompt =
-      lastValue(of: "lastPrompt", inLineOfType: "last-prompt", in: data)
-      ?? firstPrompt(in: data)
+    summary.title = ending.customTitle ?? ending.aiTitle
+    summary.lastPrompt = ending.lastPrompt ?? firstPrompt(in: data)
     // Where it started, which the transcript's folder is named after, not where the agent
     // last worked: a worktree it moved into can be gone by the time it is resumed.
     summary.cwd = firstValue(of: "cwd", in: data)
@@ -260,13 +272,64 @@ public enum SessionIndex {
     return summary
   }
 
+  /// What a read of a transcript found of the values looked for from its end, and how far it
+  /// read: up to `boundary`, the start of its last line, which may not have been whole.
+  struct Ending {
+    static let guardLength = 256
+    var boundary: Int
+    /// The bytes just before `boundary`: the same at the next read, the file has only grown.
+    var guardBytes: Data
+    var customTitle: String?
+    var aiTitle: String?
+    var lastPrompt: String?
+
+    init(data: Data) {
+      boundary = data.lastIndex(of: 0x0A).map { $0 + 1 } ?? data.startIndex
+      guardBytes = Data(data[max(data.startIndex, boundary - Self.guardLength)..<boundary])
+    }
+
+    func holds(in data: Data) -> Bool {
+      boundary > data.startIndex && boundary <= data.endIndex
+        && data[max(data.startIndex, boundary - Self.guardLength)..<boundary] == guardBytes
+    }
+  }
+
+  /// The endings of the transcripts read since launch, by path. In memory only: a launch
+  /// reads from `SessionSummaryCache`, and a file changed since is read whole once.
+  final class Endings: @unchecked Sendable {
+    private let lock = NSLock()
+    private var byPath: [String: Ending] = [:]
+
+    /// The last read of `path`, when `data` is that read's file with more after it. A file
+    /// cut short or written anew is read whole.
+    func known(for path: String, in data: Data) -> Ending? {
+      let ending = lock.withLock { byPath[path] }
+      guard let ending, ending.holds(in: data) else { return nil }
+      return ending
+    }
+
+    func keep(_ ending: Ending, for path: String) {
+      lock.withLock {
+        // Paths come and go (worktrees, moved sessions): start over rather than grow forever.
+        if byPath.count >= 8192 { byPath.removeAll() }
+        byPath[path] = ending
+      }
+    }
+  }
+
+  static let endings = Endings()
+
   /// The string at `key` in the last line that has it (and, if `type` is given, has that
   /// `type`), searching the mapped file backwards from its end: the newest title is
-  /// usually near the end, so usually only the last pages are read.
-  static func lastValue(of key: String, inLineOfType type: String?, in data: Data) -> String? {
+  /// usually near the end, so usually only the last pages are read. `from`, the start of a
+  /// line, is where the search stops: what is before it was searched already.
+  static func lastValue(
+    of key: String, inLineOfType type: String?, in data: Data, from: Data.Index? = nil
+  ) -> String? {
     let needle = Data("\"\(key)\":\"".utf8)
+    let start = from ?? data.startIndex
     var end = data.endIndex
-    while let match = data.range(of: needle, options: .backwards, in: data.startIndex..<end) {
+    while start < end, let match = data.range(of: needle, options: .backwards, in: start..<end) {
       let lineStart =
         data[..<match.lowerBound].lastIndex(of: 0x0A).map { $0 + 1 } ?? data.startIndex
       let lineEnd = data[match.upperBound...].firstIndex(of: 0x0A) ?? data.endIndex
