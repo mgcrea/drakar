@@ -841,6 +841,27 @@ the saved copy (or the bytes, written to a temporary file) in Quick Look, and gi
 `drakar_read_transcript` each image's size and file. ACP tool content may carry
 `{"type":"image","mimeType","data"}`, read the same way for Antigravity.
 
+## Signing in (checked 2026-12-14, 2.1.346)
+
+A login can run out for good: the API then refuses each request with an `assistant` line
+of model `<synthetic>`, `error: authentication_failed`, `isApiErrorMessage: true` and the
+text "Failed to authenticate: this login reached its time limit and cannot be renewed. Run
+`claude auth login` to sign in again, or use `claude setup-token` and set
+CLAUDE_CODE_OAUTH_TOKEN for unattended jobs". The turn's `result` repeats the text.
+
+- `claude auth status` prints JSON, signed in or not: `loggedIn`, `authMethod`,
+  `loginExpiresAt` (ISO 8601 with milliseconds, `null` when signed out), `email`,
+  `orgName`, `subscriptionType`, `configDirectory`. It exits 1 when signed out
+  (`CLAUDE_CONFIG_DIR=$(mktemp -d) claude auth status`), with the JSON all the same.
+- `claude auth login` (`--claudeai` default, `--console`, `--sso`, `--email`) signs in
+  through the browser, or asks for a pasted code. Drakar runs it in a terminal-pane tab
+  with the account's `CLAUDE_CONFIG_DIR`, the executable straight in the PTY, so its own
+  exit status is read (`SignInStore`).
+- **Unverified:** whether a process already running picks up a login made since. The
+  refused session's account read as signed in minutes after its refusal while its process
+  still ran; nobody sent through that process to see. Drakar's Retry restarts the process
+  to be safe (`AgentSession.retryAfterSignIn`).
+
 ## Observed details worth knowing
 
 - **Read-only commands never ask.** `echo amiral` ran with no `can_use_tool`; `touch`

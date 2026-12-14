@@ -203,7 +203,7 @@ docs/claude-stream-json.md explains. Drakar does it itself, with a command to ru
 | `request_usage_update` | partial | Refresh the usage figures (Drakar: updated passively from rate-limit events) | `apps/apple/Drakar/Services/AgentSession.swift:1428` | differ: refreshed without asking |
 | `request_admin_limit_increase` | no | Ask an org admin to raise the usage limit | | skip: accounts are `CLAUDE_CONFIG_DIR` and `/login` |
 | `sign_out` | no | Sign out of Claude | | skip: accounts are `CLAUDE_CONFIG_DIR` and `/login` |
-| `submit_oauth_code` | no | Paste the Claude login code | | skip: accounts are `CLAUDE_CONFIG_DIR` and `/login` |
+| `submit_oauth_code` | no | Paste the Claude login code | | differ: Sign In… runs `claude auth login` in the window's terminal, which takes the code itself (`SignInStore`) |
 | `submit_feedback` | no | Send feedback or a bug report | | skip: Anthropic's feedback channel for its own UI |
 | `reveal_feedback_report` | no | Reveal a saved feedback report file | | skip: Anthropic's feedback channel for its own UI |
 | `open_help` | no | Open the extension's docs page | | skip: the extension's own chrome |
