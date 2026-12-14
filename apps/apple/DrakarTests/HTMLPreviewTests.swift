@@ -109,6 +109,17 @@ struct HTMLPreviewTests {
     #expect(!HTMLPreview.servable(home + "notes.txt", scope: nil))
   }
 
+  @Test func aProjectThatIsTheHomeFolderOrAboveGivesNoMoreToRead() {
+    let home = folder.path(percentEncoded: false)
+    // A project's root comes without the closing slash.
+    let root = String(home.dropLast())
+    #expect(HTMLPreview.scope(forPath: home + "page.html", projectRoot: root, home: home) == nil)
+    #expect(HTMLPreview.scope(forPath: home + "page.html", projectRoot: "/", home: home) == nil)
+    #expect(
+      HTMLPreview.scope(forPath: home + "reports/page.html", projectRoot: root, home: home)
+        == home + "reports")
+  }
+
   @Test func aLinkOutOfTheScopeIsNotServed() throws {
     let inside = try file("site/index.html")
     let secret = FileManager.default.temporaryDirectory.appending(

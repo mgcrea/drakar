@@ -55,14 +55,18 @@ nonisolated enum HTMLPreview {
   static func scope(forPath path: String, projectRoot: String?, home: String = NSHomeDirectory())
     -> String?
   {
+    let home = realPath(home)
+    func isHomeOrAbove(_ resolved: String) -> Bool {
+      resolved == "/" || resolved == home || home.hasPrefix(resolved + "/")
+    }
+    // A project that is the home folder, or one above it, gives a page no more than a file
+    // outside any project has.
     if let projectRoot {
       let root = realPath(projectRoot)
-      if realPath(path).hasPrefix(root + "/") { return projectRoot }
+      if !isHomeOrAbove(root), realPath(path).hasPrefix(root + "/") { return projectRoot }
     }
     let folder = (path as NSString).deletingLastPathComponent
-    let resolved = realPath(folder)
-    let home = realPath(home)
-    if resolved == "/" || resolved == home || home.hasPrefix(resolved + "/") { return nil }
+    if isHomeOrAbove(realPath(folder)) { return nil }
     return folder
   }
 
