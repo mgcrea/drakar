@@ -391,6 +391,15 @@ struct SessionView: View {
       Task { item.attach(await AttachmentIntake.sources(from: providers)) }
       return true
     }
+    // The drop's exit never comes when the session's view leaves the window under a drag
+    // (the deck hides it as another tab is shown), and the overlay stayed until a second
+    // drag crossed it. The pointer moving over the pane with no button down means no drag
+    // is under way: whatever the flag says, nothing is being dropped.
+    .onContinuousHover { phase in
+      guard isDropTargeted, case .active = phase, NSEvent.pressedMouseButtons == 0 else { return }
+      isDropTargeted = false
+    }
+    .onDisappear { isDropTargeted = false }
     .overlay {
       if isDropTargeted && !session.isReadOnly {
         Label("Drop to attach", systemImage: "paperclip")
