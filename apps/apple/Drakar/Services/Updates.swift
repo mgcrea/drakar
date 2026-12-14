@@ -203,6 +203,19 @@ extension UpdateController: SPUStandardUserDriverDelegate {
   }
 }
 
+/// Help › Check for Updates…, the same explicit check as the pane's Check Now, and so consent
+/// in itself. Disabled while a check runs, and in a development build, which has no updater
+/// to ask (the pane says why).
+struct CheckForUpdatesCommand: View {
+  private var updates: UpdateController { .shared }
+
+  var body: some View {
+    Divider()
+    Button("Check for Updates…") { updates.checkNow() }
+      .disabled(updates.isDevelopmentBuild || updates.isChecking)
+  }
+}
+
 /// Asked once, and as a card at the top of Home rather than a dialog.
 ///
 /// The honest default already holds without an answer (nothing constructs an updater, and

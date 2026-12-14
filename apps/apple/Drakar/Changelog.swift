@@ -518,6 +518,12 @@ nonisolated enum Changelog {
             body: [
               "An `.html` file in the editor shows as its page, with its scripts, styles and pictures from the project, and the edits you have not saved yet. The switch at the right of the editor's tabs, or ⇧⌘V, shows the source. In a project, it loads again when an agent changes the file or a file it uses. A link to another page or text file of the project opens it in a tab, and a web link opens in your browser. Right-click › Inspect Element opens Safari's Web Inspector. The preview loads nothing from the network: what the page tries to fetch is refused and counted in a bar over it.",
             ]),
+          Entry(
+            ordinal: 1,
+            headline: "Help › Check for Updates….",
+            body: [
+              "The menu checks for a new Drakar at once, as Settings › Updates › Check Now does.",
+            ]),
         ]),
     ])
 
