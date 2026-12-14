@@ -22,6 +22,16 @@ public struct CodexTranslator: Sendable {
   /// A usage limit was reported in this turn: the failed `turn/completed` after the `error`
   /// says it again, and a token count after it is the refused request's, not a reply.
   private var isLimited = false
+  /// Subagents by their thread: the call whose card stands for each (`subAgentActivity`'s
+  /// `started`, or a `spawnAgent` collab call). Their own threads' notifications come on
+  /// the same connection (`subagent(_:at:)`).
+  private var subagents: [String: String] = [:]
+  /// Each subagent's newest message and tool count, by its call: its report once it ends.
+  private var subagentReports: [String: String] = [:]
+  private var subagentToolUses: [String: Int] = [:]
+  /// The status each subagent ended with, by its call, until it runs again: a `shutdown`
+  /// after its `completed` does not make a finished agent a stopped one.
+  private var endedSubagents: [String: String] = [:]
 
   public init() {}
 
@@ -178,6 +188,9 @@ public struct CodexTranslator: Sendable {
         events += translator.item(item, completed: true)
       }
     }
+    // A finished conversation: an agent whose end was never stored (Codex or Drakar quit
+    // under it) is not working, and no later process can tell it otherwise.
+    events += translator.endUnfinishedSubagents()
     events.append(.turnOutcome(.completed))
     return events
   }
@@ -210,12 +223,16 @@ public struct CodexTranslator: Sendable {
       context: labels.isEmpty ? nil : labels.joined(separator: ", "), attachments: attachments)
   }
 
-  private mutating func item(_ item: JSONValue?, completed: Bool) -> [AgentEvent] {
+  /// `parent`: the call of the subagent whose thread the item is from, nil for the session's
+  /// own: its card nests it, as Claude Code's subagents' steps.
+  private mutating func item(_ item: JSONValue?, completed: Bool, parent: String? = nil)
+    -> [AgentEvent]
+  {
     guard let item, let id = item["id"]?.stringValue, let type = item["type"]?.stringValue else {
       return []
     }
     func placed(_ kind: AgentEvent.ItemKind) -> AgentEvent {
-      let item = AgentEvent.Item(id: id, parent: nil, kind: kind)
+      let item = AgentEvent.Item(id: id, parent: parent, kind: kind)
       return completed ? .itemCompleted(item) : .itemStarted(item)
     }
     switch type {
@@ -291,6 +308,10 @@ public struct CodexTranslator: Sendable {
         events.append(.toolResult(callID: id, result))
       }
       return events
+    case "subAgentActivity":
+      return subAgentActivity(item, id: id, completed: completed, parent: parent)
+    case "collabAgentToolCall":
+      return collabAgentToolCall(item, id: id, completed: completed, parent: parent)
     case "plan":
       // The plan Codex proposes in plan mode, drawn as its reply is.
       let text = item["text"]?.stringValue ?? ""
@@ -312,6 +333,229 @@ public struct CodexTranslator: Sendable {
       if let result = card.result { events.append(.toolResult(callID: id, result)) }
       return events
     }
+  }
+
+  /// A subagent's life as its parent's thread reports it (verified with codex-cli 0.177.4 on
+  /// 2026-12-14): `started` when `spawn_agent` made it, its id the spawn's call id, with its
+  /// thread, path (`/root/helper`) and model; `completed`, `interrupted` and `interacted`
+  /// later, under ids of their own. Each comes as `item/started` then `item/completed`.
+  /// The start is drawn as an agent card, the task the agent map lists; the others move it.
+  private mutating func subAgentActivity(
+    _ item: JSONValue, id: String, completed: Bool, parent: String?
+  ) -> [AgentEvent] {
+    guard let thread = item["agentThreadId"]?.stringValue else { return [] }
+    let kind = item["kind"]?.stringValue
+    if kind == "started" {
+      let name = item["agentPath"]?.stringValue.flatMap(Self.agentName)
+      let card = AgentEvent.Item(
+        id: id, parent: parent,
+        kind: .tool(
+          .init(
+            id: id, name: "Agent", input: .object(name.map { ["description": .string($0)] } ?? [:]),
+            kind: .subagent(description: name))))
+      var events: [AgentEvent] = [completed ? .itemCompleted(card) : .itemStarted(card)]
+      guard subagents[thread] == nil else { return events }
+      subagents[thread] = id
+      var update = AgentTaskUpdate()
+      update.isStart = true
+      update.isSubagent = true
+      // Spawning returns at once: the card follows the task, not its call's result.
+      update.isBackgrounded = true
+      update.taskID = thread
+      update.description = name
+      update.status = "running"
+      events.append(.agentTask(callID: id, update))
+      if let model = item["model"]?.stringValue {
+        events.append(.subagentModel(callID: id, model: model))
+      }
+      return events
+    }
+    guard completed, let call = subagents[thread] else { return [] }
+    switch kind {
+    case "completed": return subagentEnded(call, status: "completed")
+    case "interrupted": return subagentEnded(call, status: "stopped")
+    case "interacted": return subagentRunning(call)
+    default: return []
+    }
+  }
+
+  /// A call one agent makes to others (spawn, send input, wait, close), as a card; with
+  /// `multi_agent` V1 the spawn is the agent's own card. Each names the threads it reaches,
+  /// and on completion their states, which move their tasks.
+  private mutating func collabAgentToolCall(
+    _ item: JSONValue, id: String, completed: Bool, parent: String?
+  ) -> [AgentEvent] {
+    guard var card = Self.toolCard(type: "collabAgentToolCall", item: item, completed: completed)
+    else { return [] }
+    let threads = (item["receiverThreadIds"]?.arrayValue ?? []).compactMap(\.stringValue)
+    var tasks: [AgentEvent] = []
+    // The agent's card once a thread is named: a spawn that failed made none, and keeps
+    // its own result.
+    if item["tool"]?.stringValue == "spawnAgent", let thread = threads.first {
+      let description = item["prompt"]?.stringValue.flatMap(Self.firstLine)
+      card.kind = .subagent(description: description)
+      if subagents[thread] == nil {
+        subagents[thread] = id
+        var update = AgentTaskUpdate()
+        update.isStart = true
+        update.isSubagent = true
+        update.isBackgrounded = true
+        update.taskID = thread
+        update.description = description
+        update.status = "running"
+        tasks.append(.agentTask(callID: id, update))
+        if let model = item["model"]?.stringValue {
+          tasks.append(.subagentModel(callID: id, model: model))
+        }
+      }
+    }
+    if completed, case .object(let states)? = item["agentsStates"] {
+      for thread in states.keys.sorted() {
+        guard let call = subagents[thread],
+          let status = Self.collabStatus(states[thread]?["status"]?.stringValue)
+        else { continue }
+        if status == "running" {
+          tasks += subagentRunning(call)
+        } else {
+          if let said = states[thread]?["message"]?.stringValue, !said.isEmpty {
+            subagentReports[call] = said
+          }
+          tasks += subagentEnded(call, status: status)
+        }
+      }
+    }
+    let item = AgentEvent.Item(
+      id: id, parent: parent,
+      kind: .tool(.init(id: id, name: card.name, input: card.input, kind: card.kind)))
+    var events: [AgentEvent] = [completed ? .itemCompleted(item) : .itemStarted(item)]
+    // The spawn's own result would end its card: its task does.
+    if let result = card.result, !card.kind.isSubagent {
+      events.append(.toolResult(callID: id, result))
+    }
+    return events + tasks
+  }
+
+  /// A notification from a subagent's own thread, which Codex sends on the parent's
+  /// connection: its items nest in its card, its turns move its task, and nothing of it
+  /// reaches the session's own turn. One from a thread no subagent here owns says nothing.
+  public mutating func subagent(_ message: JSONValue, at time: Date?) -> [AgentEvent] {
+    guard let method = message["method"]?.stringValue, let params = message["params"],
+      let thread = params["threadId"]?.stringValue, let call = subagents[thread]
+    else { return [] }
+    switch method {
+    case "turn/started":
+      return subagentRunning(call)
+    case "turn/completed":
+      let status: String =
+        switch params["turn"]?["status"]?.stringValue {
+        case "failed": "failed"
+        case "interrupted": "stopped"
+        default: "completed"
+        }
+      return subagentEnded(call, status: status)
+    case "item/started", "item/completed":
+      let completed = method == "item/completed"
+      guard let item = params["item"] else { return [] }
+      switch item["type"]?.stringValue {
+      // Its prompt, its thinking and its compactions stay out of the card.
+      case "userMessage", "reasoning", "contextCompaction", nil: return []
+      case "agentMessage":
+        if completed, let text = item["text"]?.stringValue, !text.isEmpty {
+          subagentReports[call] = text
+        }
+        // Its answer is its report, drawn under its steps once it ends: not a step too.
+        if item["phase"]?.stringValue == "final_answer" { return [] }
+      default:
+        break
+      }
+      let events = self.item(item, completed: completed, parent: call)
+      guard !completed,
+        let name = events.lazy.compactMap({ event -> String? in
+          if case .itemStarted(let started) = event, case .tool(let tool) = started.kind {
+            return tool.name
+          }
+          return nil
+        }).first
+      else { return events }
+      subagentToolUses[call, default: 0] += 1
+      var update = AgentTaskUpdate()
+      update.lastToolName = name
+      update.toolUses = subagentToolUses[call]
+      return events + [.agentTask(callID: call, update)]
+    case "item/agentMessage/delta":
+      guard let id = params["itemId"]?.stringValue, let delta = params["delta"]?.stringValue
+      else { return [] }
+      return [.itemDelta(id: id, .text(delta))]
+    case "error":
+      // Its reason, shown as its report once its failed turn ends it.
+      if params["willRetry"]?.boolValue != true,
+        let text = params["error"]?["message"]?.stringValue, !text.isEmpty
+      {
+        subagentReports[call] = text
+      }
+      return []
+    case "thread/tokenUsage/updated":
+      guard let total = params["tokenUsage"]?["total"]?["totalTokens"]?.intValue else { return [] }
+      var update = AgentTaskUpdate()
+      update.totalTokens = total
+      return [.agentTask(callID: call, update)]
+    default:
+      return []
+    }
+  }
+
+  private mutating func subagentRunning(_ call: String) -> [AgentEvent] {
+    endedSubagents[call] = nil
+    return [.agentTask(callID: call, Self.status("running"))]
+  }
+
+  /// A subagent's end: its task's status and report, and its card's result. Stopped says
+  /// nothing of one that already ended.
+  private mutating func subagentEnded(_ call: String, status: String) -> [AgentEvent] {
+    if status == "stopped", endedSubagents[call] != nil { return [] }
+    endedSubagents[call] = status
+    var update = Self.status(status)
+    let report = subagentReports[call]
+    update.summary = report
+    return [
+      .agentTask(callID: call, update),
+      .toolResult(callID: call, .init(content: report ?? "", isError: status == "failed")),
+    ]
+  }
+
+  /// Every subagent still running, stopped.
+  mutating func endUnfinishedSubagents() -> [AgentEvent] {
+    Set(subagents.values).subtracting(endedSubagents.keys).sorted()
+      .flatMap { subagentEnded($0, status: "stopped") }
+  }
+
+  private static func status(_ status: String) -> AgentTaskUpdate {
+    var update = AgentTaskUpdate()
+    update.status = status
+    return update
+  }
+
+  /// A collab agent's state (`CollabAgentStatus`) as a task status; nil for one it lost.
+  private static func collabStatus(_ status: String?) -> String? {
+    switch status {
+    case "pendingInit", "running": "running"
+    case "completed": "completed"
+    case "errored": "failed"
+    case "interrupted", "shutdown": "stopped"
+    default: nil
+    }
+  }
+
+  /// `/root/helper` as `helper`: the name `spawn_agent` gave it.
+  static func agentName(_ path: String) -> String? {
+    path.split(separator: "/").last.map(String.init)
+  }
+
+  private static func firstLine(_ text: String) -> String? {
+    text.split(whereSeparator: \.isNewline).lazy
+      .map { $0.trimmingCharacters(in: .whitespaces) }
+      .first { !$0.isEmpty }
+      .map { String($0.prefix(80)) }
   }
 
   /// A finished `mcpToolCall`'s result: its text blocks, or its error's message. Nil while

@@ -419,7 +419,10 @@ struct CodexTranslatorTests {
     #expect(call("i1")?.result?.images.count == 1)
     #expect(call("c1")?.name == "Spawn Agent")
     #expect(call("c1")?.summary == "Review the diff")
-    #expect(call("c1")?.result == .init(content: "t1: running", isError: false))
+    // The spawn is the agent's card: its task, still running, ends it, not the call's states.
+    #expect(call("c1")?.kind == .subagent(description: "Review the diff"))
+    #expect(call("c1")?.result == nil)
+    #expect(transcript.agentTasks["c1"]?.status == .running)
     #expect(transcript.entry(withID: "p1")?.kind == .text("Plan:\n1. Do it"))
   }
 }

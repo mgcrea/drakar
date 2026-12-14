@@ -389,8 +389,8 @@ whole command, the whole patch), `item/completed` the final state. Every delta i
 | `contextCompaction` | none | | verified |
 | `mcpToolCall` | `server`, `tool`, `arguments`, `status`, `result`, `error`, `durationMs`, `readOnlyHint` | `item/mcpToolCall/progress {message}` | types |
 | `dynamicToolCall` | `namespace`, `tool`, `arguments`, `contentItems`, `success` | answered through the `item/tool/call` server request | types |
-| `collabAgentToolCall` | `tool: spawnAgent \| sendInput \| wait \| closeAgent \| …`, `senderThreadId`, `receiverThreadIds`, `prompt`, `model`, `reasoningEffort`, `agentsStates` | | types |
-| `subAgentActivity` | `kind: started \| interacted \| interrupted \| completed`, `agentThreadId`, `agentPath` | | types |
+| `collabAgentToolCall` | `tool: spawnAgent \| sendInput \| wait \| closeAgent \| …`, `senderThreadId`, `receiverThreadIds`, `prompt`, `model`, `reasoningEffort`, `agentsStates` | | verified (`wait`, 0.177.4); spawn from types |
+| `subAgentActivity` | `kind: started \| interacted \| interrupted \| completed`, `agentThreadId`, `agentPath`, `model`, `reasoningEffort` | started and completed together | verified, 0.177.4 |
 | `webSearch`, `imageView {path}`, `imageGeneration`, `sleep` | | | types |
 | `enteredReviewMode`, `exitedReviewMode` | `review` | from `review/start` | types |
 | `hookPrompt` | `fragments` | | types |
@@ -678,8 +678,16 @@ against 0.152–0.153) has the detail; what Drakar needs from it, rechecked wher
   none exercised.
 - Whether `serverRequest/resolved` also withdraws a request nobody answered (Claude's
   `control_cancel_request`), for instance on interrupt.
-- Subagents: do a child thread's notifications arrive on the same connection, and does
-  `collabAgentToolCall` stream?
+- Subagents, answered 2026-12-14 (0.177.4, `multi_agent` V2): `spawn_agent` shows as a
+  `subAgentActivity` `started` item, its id the spawn's call id, with the child's
+  `agentThreadId`, `agentPath` (`/root/helper`) and model. The child thread's own
+  notifications come on the parent's connection, keyed by its `threadId`: `turn/started`,
+  its items and deltas, `thread/tokenUsage/updated`, `thread/status/changed` and its own
+  `turn/completed`, with no `thread/started`. Its end is a `completed` activity
+  (`subagent-completed-<child turn id>`); the parent's `wait` is a `collabAgentToolCall`
+  with no receivers. `CodexSession` sends every other thread's notification to
+  `CodexTranslator.subagent`, which nests its items under the spawn's card (its
+  `final_answer` is the card's report) and drops its turns from the session's own.
 - `error {error, willRetry}` (the retry notice), a `failed` turn, and the `model/rerouted`
   case: not seen.
 - Whether experimental methods are refused without `experimentalApi`.

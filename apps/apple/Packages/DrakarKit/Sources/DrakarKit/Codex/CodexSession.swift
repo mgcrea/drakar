@@ -265,6 +265,15 @@ public struct CodexSession: Sendable {
               ))))
       }
     case .notification(let method, let params):
+      // A subagent's own thread, whose notifications Codex sends on this connection too
+      // (0.177.4): its turns are not this one's, and its name, usage and messages not the
+      // session's. Its approvals' withdrawals are the session's, which shows them.
+      if method != "serverRequest/resolved", let thread = params["threadId"]?.stringValue,
+        let own = threadID, thread != own
+      {
+        step.events += translator.subagent(message, at: time)
+        return step
+      }
       // A completion for a turn the running one replaced: its end would end the new turn
       // in the transcript, clearing the approvals that one waits on.
       if method == "turn/completed", case .running(let current) = turn,
