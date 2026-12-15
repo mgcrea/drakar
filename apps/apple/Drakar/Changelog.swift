@@ -213,7 +213,123 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_20_0, v1_19_0, v1_18_0, v1_17_0, v1_16_0]
+  static let releases: [Release] = [v1_21_0, v1_20_0, v1_19_0, v1_18_0, v1_17_0]
+
+  // swift-format-ignore
+  private static let v1_21_0: Release = Release(
+    version: "1.21.0",
+    date: "2026-12-15",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Teams.",
+            body: [
+              "In Settings › Teams, choose an agent and a model for research, implementation and review, and how many may work at once. Pick the team in the composer, where it says Solo, and that session leads: it decides what to hand over, and each worker opens in a tab beside it. Research and review only read; implementation edits the same folder. The lead needs Drakar's MCP server, with Allow writes on.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "Claude Code sessions agents start can choose their account.",
+            body: [
+              "In Settings › Teams › Account Routing, turn on the accounts to share and a reserve to keep on each. Drakar can then pick one by what is left of its five-hour and weekly limits, for sessions started through its MCP server, for reviews, or both. An agent can also list those accounts and name one. The sessions you start yourself keep their usual account.",
+            ]),
+          Entry(
+            ordinal: 2,
+            headline: "Codex's own subagents show as agents.",
+            body: [
+              "An agent Codex starts has its card, with its task, its steps and its report, and is listed in the agents pill and the agent map. Its text and its turns used to be mixed into the session's own.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: "HTML files open as a web page.",
+            body: [
+              "An `.html` file in the editor shows as its page, with its scripts, styles and pictures from the project, and the edits you have not saved yet. The switch at the right of the editor's tabs, or ⇧⌘V, shows the source. In a project, it loads again when an agent changes the file or a file it uses. A link to another page or text file of the project opens it in a tab, and a web link opens in your browser. Right-click › Inspect Element opens Safari's Web Inspector. The preview loads nothing from the network: what the page tries to fetch is refused and counted in a bar over it.",
+            ]),
+          Entry(
+            ordinal: 4,
+            headline: "Sign in again from Drakar.",
+            body: [
+              "When Claude Code's login runs out (\"this login reached its time limit\"), its card offers Sign In…, which runs `claude auth login` for that session's account in the window's terminal. Once you are signed in, Retry resumes the session in a new process and sends the refused prompt again, or what the composer holds. The account popover warns a week before a login ends, and every Claude account there has Sign In Again… on its right-click menu.",
+            ]),
+          Entry(
+            ordinal: 5,
+            headline: "Help › Check for Updates….",
+            body: [
+              "The menu checks for a new Drakar at once, as Settings › Updates › Check Now does.",
+            ]),
+        ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 6,
+            headline: "Answer Last Question works while a turn runs.",
+            body: [
+              "Review › Answer Last Question can now be picked mid-turn, even after you have replied: the other agents answer the question the session asked before that turn. Their answers go back once the turn ends.",
+            ]),
+          Entry(
+            ordinal: 7,
+            headline: "The sidebar marks sessions another session started.",
+            body: [
+              "An open session started or used as a reviewer by another has the same arrow there as on its tab, with the other session's name.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 8,
+            headline: "A session Codex starts through Bastion is linked to it",
+            body: [
+              ": its tab names the session that started it, and that session's agents pill lists it.",
+            ]),
+          Entry(
+            ordinal: 9,
+            headline: "\"Drop to attach\" no longer stays over a session",
+            body: [
+              "once the drag is over.",
+            ]),
+          Entry(
+            ordinal: 10,
+            headline: "Asking the same agent for a review again works after its tab was closed.",
+            body: [
+              "With Send Review Back Automatically off, it was refused as already reviewing.",
+            ]),
+          Entry(
+            ordinal: 11,
+            headline: "A question followed by a code block reaches the reviewers whole.",
+            body: [
+              "A blank line inside the code used to leave the question out of what they were asked.",
+            ]),
+          Entry(
+            ordinal: 12,
+            headline: "Switching accounts twice in a row no longer moves a session's files twice.",
+            body: []),
+          Entry(
+            ordinal: 13,
+            headline: "A file that comes back on disk as you saved it loses its deleted or conflict mark",
+            body: [
+              "in the editor.",
+            ]),
+          Entry(
+            ordinal: 14,
+            headline: "`drakar_open_file` finds the passage an agent names exactly",
+            body: [
+              ", its indentation and line breaks included.",
+            ]),
+          Entry(
+            ordinal: 15,
+            headline: "Long sessions and reviews cost less.",
+            body: [
+              "A transcript that grows is no longer read whole for its title at each write, and a reviewer at work no longer redraws the session it reviews.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_20_0: Release = Release(
@@ -421,130 +537,11 @@ nonisolated enum Changelog {
         ]),
     ])
 
-  // swift-format-ignore
-  private static let v1_16_0: Release = Release(
-    version: "1.16.0",
-    date: "2026-12-07",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Drakar for iPhone notifies you.",
-            body: [
-              "When a session asks for a permission, asks a question, wants a plan approved or ends a turn you sent from the phone, your iPhone is notified, by default once you have been away from your Mac for 2 minutes or locked its screen. Allow, Deny and Reply work from the notification, after Face ID, without opening the app; tapping it opens the session, or the Inbox once that session is gone. Nothing shows while the app is in front, and a notification leaves once its item does. What notifies is set in Settings › iPhone › Notifications: when you're away, always or never, the delay, and whether a session's offers count. Each phone's row says how its last notification went. Notifications go from Drakar's relay to Apple with a placeholder, and your phone decrypts the real text.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Review the work while its turn runs.",
-            body: [
-              "Review Work can start before the turn ends, and so can the guess when the conversation already has uncommitted files. The reviewer is told the turn has not ended, so unfinished work is read as unfinished. Review Last Answer stays refused until the turn ends. With nothing of the conversation uncommitted yet, the guess says so instead of reviewing an older answer.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "⌥-click Review starts it.",
-            body: [
-              "⌥-click on the composer's Review icon reviews with the ticked reviewer, skipping the menu.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "Drop files to start a session.",
-            body: [
-              "Files dropped on the Sessions header, or on the empty room past the last tab, open a new session with them attached. The drop says \"Drop for a new session\" where there is room, and ⌥ held at the drop starts the other agent. A tab dragged past the last one still moves there.",
-            ]),
-          Entry(
-            ordinal: 4,
-            headline: "Keys for the sidebar and its panes.",
-            body: [
-              "⌘B hides or shows the sidebar, as in VS Code, beside the Mac's ⌃⌘S. ⌃⇧G folds Changes away or brings it back, as ⇧⌘E already did Files, and ⌃⌘1 to ⌃⌘5 do the same for Sessions, Branches, Changes, History and Files, from the top (View › Sidebar Panes). A pane brought back in a hidden sidebar shows the sidebar too. ⌥⌘B shows or hides the inspector, beside ⌥⌘0.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 5,
-            headline: "A subagent's tab opened from its card takes ⌘W.",
-            body: [
-              "Opening a subagent from its card gives that tab the keys, so ⌘W closes it. It used to leave the keys in the session, where ⌘W closed the session's own tab.",
-            ]),
-          Entry(
-            ordinal: 6,
-            headline: "A moved session still tells the agent where it came from.",
-            body: [
-              "After Move to Project or Fork into Project, the note naming the folder it came from is kept until a prompt actually goes out with it. A start that failed, a session stopped before its first prompt, or a pending fork restored after a relaunch used to lose it.",
-            ]),
-          Entry(
-            ordinal: 7,
-            headline: "A shortcut can't take a menu's keys.",
-            body: [
-              "Settings › Shortcuts refuses keys a menu item already has, ⌘B say, with \"Already used by\". It used to save them, and the shortcut never ran.",
-            ]),
-          Entry(
-            ordinal: 8,
-            headline: "No leftover mode, model or effort once a session's process is gone.",
-            body: [
-              "When the session host was lost, a reattach failed or another window took a session over, its pills, the inspector and `drakar_get_session` kept showing what the gone process had applied.",
-            ]),
-          Entry(
-            ordinal: 9,
-            headline: "An agent can reach an older ended session by its id.",
-            body: [
-              "Drakar's MCP tools find a session by its full id even past the 100 most recently ended, so `drakar_send_message` can resume it. A prefix still only names sessions a listing shows.",
-            ]),
-        ]),
-    ])
-
   /// Work that is written down but not shipped.
   ///
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  // swift-format-ignore
-  private static let unreleasedRelease: Release = Release(
-    version: "Unreleased",
-    date: "",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "HTML files open as a web page.",
-            body: [
-              "An `.html` file in the editor shows as its page, with its scripts, styles and pictures from the project, and the edits you have not saved yet. The switch at the right of the editor's tabs, or ⇧⌘V, shows the source. In a project, it loads again when an agent changes the file or a file it uses. A link to another page or text file of the project opens it in a tab, and a web link opens in your browser. Right-click › Inspect Element opens Safari's Web Inspector. The preview loads nothing from the network: what the page tries to fetch is refused and counted in a bar over it.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Sign in again from Drakar.",
-            body: [
-              "When Claude Code's login runs out (\"this login reached its time limit\"), its card offers Sign In…, which runs `claude auth login` for that session's account in the window's terminal. Once you are signed in, Retry resumes the session in a new process and sends the refused prompt again, or what the composer holds. The account popover warns a week before a login ends, and every Claude account there has Sign In Again… on its right-click menu.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "Help › Check for Updates….",
-            body: [
-              "The menu checks for a new Drakar at once, as Settings › Updates › Check Now does.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 3,
-            headline: "Answer Last Question works while a turn runs.",
-            body: [
-              "Review › Answer Last Question can now be picked mid-turn, even after you have replied: the other agents answer the question the session asked before that turn. Their answers go back once the turn ends.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  static let unreleased: Release? = unreleasedRelease
+  static let unreleased: Release? = nil
   // </generated:changelog>
 }

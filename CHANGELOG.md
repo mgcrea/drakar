@@ -4,16 +4,21 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.20.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.21.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
-## [Unreleased]
+## [1.21.0] - 2026-12-15
+
+**A session can lead a team.** Choose which agents research, implement and review, and the session you prompt hands them work. HTML files open as pages, offline, and a login that ran out is signed in again from its card.
 
 ### Added
 
+- **Teams.** In Settings › Teams, choose an agent and a model for research, implementation and review, and how many may work at once. Pick the team in the composer, where it says Solo, and that session leads: it decides what to hand over, and each worker opens in a tab beside it. Research and review only read; implementation edits the same folder. The lead needs Drakar's MCP server, with Allow writes on.
+- **Claude Code sessions agents start can choose their account.** In Settings › Teams › Account Routing, turn on the accounts to share and a reserve to keep on each. Drakar can then pick one by what is left of its five-hour and weekly limits, for sessions started through its MCP server, for reviews, or both. An agent can also list those accounts and name one. The sessions you start yourself keep their usual account.
+- **Codex's own subagents show as agents.** An agent Codex starts has its card, with its task, its steps and its report, and is listed in the agents pill and the agent map. Its text and its turns used to be mixed into the session's own.
 - **HTML files open as a web page.** An `.html` file in the editor shows as its page, with its scripts, styles and pictures from the project, and the edits you have not saved yet. The switch at the right of the editor's tabs, or ⇧⌘V, shows the source. In a project, it loads again when an agent changes the file or a file it uses. A link to another page or text file of the project opens it in a tab, and a web link opens in your browser. Right-click › Inspect Element opens Safari's Web Inspector. The preview loads nothing from the network: what the page tries to fetch is refused and counted in a bar over it.
 - **Sign in again from Drakar.** When Claude Code's login runs out ("this login reached its time limit"), its card offers Sign In…, which runs `claude auth login` for that session's account in the window's terminal. Once you are signed in, Retry resumes the session in a new process and sends the refused prompt again, or what the composer holds. The account popover warns a week before a login ends, and every Claude account there has Sign In Again… on its right-click menu.
 - **Help › Check for Updates….** The menu checks for a new Drakar at once, as Settings › Updates › Check Now does.
@@ -21,6 +26,18 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 ### Changed
 
 - **Answer Last Question works while a turn runs.** Review › Answer Last Question can now be picked mid-turn, even after you have replied: the other agents answer the question the session asked before that turn. Their answers go back once the turn ends.
+- **The sidebar marks sessions another session started.** An open session started or used as a reviewer by another has the same arrow there as on its tab, with the other session's name.
+
+### Fixed
+
+- **A session Codex starts through Bastion is linked to it**: its tab names the session that started it, and that session's agents pill lists it.
+- **"Drop to attach" no longer stays over a session** once the drag is over.
+- **Asking the same agent for a review again works after its tab was closed.** With Send Review Back Automatically off, it was refused as already reviewing.
+- **A question followed by a code block reaches the reviewers whole.** A blank line inside the code used to leave the question out of what they were asked.
+- **Switching accounts twice in a row no longer moves a session's files twice.**
+- **A file that comes back on disk as you saved it loses its deleted or conflict mark** in the editor.
+- **`drakar_open_file` finds the passage an agent names exactly**, its indentation and line breaks included.
+- **Long sessions and reviews cost less.** A transcript that grows is no longer read whole for its title at each write, and a reviewer at work no longer redraws the session it reviews.
 
 ## [1.20.0] - 2026-12-13
 
