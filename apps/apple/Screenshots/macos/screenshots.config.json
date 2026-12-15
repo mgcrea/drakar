@@ -169,6 +169,44 @@
         { "at": 15.6, "pop": { "rect": [785, 610, 1860, 270], "until": 19.3 } },
         { "at": 19.8, "endCard": true }
       ]
+    },
+    {
+      "//": "x-native: the native, every-vendor pitch for X. Opens on three agents' sessions in one window, the account picker holding every vendor, then Review (pointer on the composer's Review button; ⌥-click reviews at once, so one click is true), Codex's verdict, the findings back in Claude Code, and Move (Grok carrying on after the divider).",
+      "id": "x-native",
+      "stage": "agents",
+      "duration": 24,
+      "poster": 12,
+      "outputs": {
+        "preview": false,
+        "promo": [[1200, 1200], [1920, 1080]],
+        "website": false
+      },
+      "motion": "kinetic",
+      "hook": "Every coding agent, *one native Mac app*.",
+      "card": {
+        "title": "Drakar",
+        "subtitle": "The native Mac app for Claude Code, Codex, Grok and Antigravity",
+        "icon": "card-icon.png",
+        "cta": "drakar.mgcrea.io"
+      },
+      "beats": [
+        { "at": 0, "screen": "agents" },
+        { "at": 1.8, "focus": { "rect": [0, 100, 1900, 380] } },
+        { "at": 2.4, "spotlight": { "rect": [10, 218, 540, 248], "until": 3.4 } },
+        { "at": 3.6, "screen": "accounts", "caption": "Every agent, *every account*." },
+        { "at": 4.2, "focus": { "rect": [1240, 0, 1640, 1180] } },
+        { "at": 8, "screen": "session", "caption": "*One click*: another agent reviews it.", "focus": "home" },
+        { "at": 8.8, "focus": { "rect": [790, 1560, 1100, 230] } },
+        { "at": 9.2, "pointer": { "point": [1268, 1694] } },
+        { "at": 10.1, "pointer": { "point": [1268, 1694], "click": true } },
+        { "at": 11.2, "screen": "review", "caption": "*Codex* checks Claude's fix, read-only.", "focus": { "rect": [780, 1020, 1880, 400] } },
+        { "at": 11.9, "pop": { "rect": [785, 1280, 1880, 120], "until": 13.8 } },
+        { "at": 14, "screen": "reviewed", "caption": "Its findings go *straight back to Claude*.", "focus": { "rect": [780, 1090, 1880, 480] } },
+        { "at": 14.8, "pop": { "rect": [785, 1100, 1700, 240], "until": 17.2 } },
+        { "at": 17.4, "screen": "moved", "caption": "*Move a session* to Grok, mid-task.", "focus": { "rect": [780, 700, 1880, 640] } },
+        { "at": 18.2, "pop": { "rect": [785, 720, 1860, 270], "until": 20.8 } },
+        { "at": 21, "endCard": true }
+      ]
     }
   ]
 }
