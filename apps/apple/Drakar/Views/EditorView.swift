@@ -111,7 +111,7 @@ private struct TabStrip: View {
           switch tab {
           case .file(let document):
             Tab(
-              document: document, isActive: isActive,
+              document: document, folder: workspace.folder, isActive: isActive,
               select: { workspace.choose(tab) }, close: { close(tab) })
           case .subagent(let subagent):
             ReadOnlyTabLabel(
@@ -176,6 +176,8 @@ private struct PreviewModePicker: View {
 
 private struct Tab: View {
   let document: EditorDocument
+  /// The workspace's folder, which Copy Relative Path counts from.
+  let folder: URL
   let isActive: Bool
   let select: () -> Void
   let close: () -> Void
@@ -207,11 +209,24 @@ private struct Tab: View {
     .onTapGesture(perform: select)
     .hoverTracked { isHovering = $0 }
     .help(ContentView.abbreviated(document.url))
+    .contextMenu {
+      Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([document.url]) }
+      Divider()
+      Button("Copy Path") { copy(document.url.path(percentEncoded: false)) }
+      Button("Copy Relative Path") {
+        copy(ContentView.abbreviated(document.url.path(percentEncoded: false), relativeTo: folder))
+      }
+    }
     // A tap gesture is no press to accessibility: the tab says it is one, and does it.
     .accessibilityElement(children: .contain)
     .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
     .accessibilityAction { select() }
     .accessibilityIdentifier("editor.tab.\(document.name)")
+  }
+
+  private func copy(_ text: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
   }
 }
 
