@@ -156,6 +156,7 @@ struct SessionMCPWritesTests {
     #expect(child.routingNote?.contains("Codex") == true)
     #expect(child.routingNote?.contains("opus") == true)
     #expect(child.workerRole == "review")
+    #expect(child.knownTitle == "Reviewer #1")
     #expect(child.workerCleanup == .afterReview)
     #expect(child.cleanupLeadID == lead.id)
     await #expect(throws: SessionError.self) { try await source.endReviewedWorker(id) }

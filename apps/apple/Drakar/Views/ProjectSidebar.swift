@@ -981,7 +981,7 @@ private struct SidebarAgents: View {
         ForEach(map.rows(map.agents, depth: 1), id: \.agent.id) { row in
           let agent = row.agent
           let title = agent.task.description ?? String(localized: "Agent")
-          entry(title, status: agent.agentStatus, depth: row.depth) {
+          entry(title, provider: item.session.agent, status: agent.agentStatus, depth: row.depth) {
             if let file = item.session.tasks.resolvedTranscriptFile() {
               project.workspace.openSubagent(
                 .init(
@@ -995,7 +995,10 @@ private struct SidebarAgents: View {
         }
         let actions = project.childActions(of: item)
         ForEach(children) { child in
-          entry(child.title, status: child.agentStatus, details: child.detailLines) {
+          entry(
+            child.title, provider: child.agent, status: child.agentStatus,
+            details: child.detailLines
+          ) {
             actions.open(child)
           }
           .disabled(!actions.canOpen(child))
@@ -1005,12 +1008,13 @@ private struct SidebarAgents: View {
   }
 
   private func entry(
-    _ title: String, status: (tint: Color, label: String), depth: Int = 1,
+    _ title: String, provider: AgentKind?, status: (tint: Color, label: String), depth: Int = 1,
     details: [String] = [], open: @escaping () -> Void
   ) -> some View {
     Button(action: open) {
       HStack(spacing: 6) {
         Circle().fill(status.tint).frame(width: 6, height: 6)
+        if let provider { SidebarProviderIcon(agent: provider) }
         Text(title).lineLimit(1)
       }
       .font(.caption)
