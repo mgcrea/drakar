@@ -103,7 +103,7 @@ struct AgentFeatures: Equatable {
     remoteControl: true, holdsPeerMessages: true, midPromptSkills: true, generatesTitles: true)
 
   static let codex = AgentFeatures(
-    agent: .codex, cancelsQueued: false, slashCommands: true, forks: false, moves: false,
+    agent: .codex, cancelsQueued: false, slashCommands: true, forks: true, moves: false,
     showsAccount: false, showsPromptCache: false, acceptsPDF: false,
     usesSettingsDefaults: false, picksApplyAtOnce: false, controlsTasks: false,
     midPromptSkills: true)
@@ -114,7 +114,7 @@ struct AgentFeatures: Equatable {
     usesSettingsDefaults: false, picksApplyAtOnce: true, controlsTasks: false)
 
   static let agy = AgentFeatures(
-    agent: .agy, cancelsQueued: true, slashCommands: true, forks: false, moves: false,
+    agent: .agy, cancelsQueued: true, slashCommands: true, forks: true, moves: false,
     showsAccount: false, showsPromptCache: false, acceptsPDF: false,
     usesSettingsDefaults: false, picksApplyAtOnce: true, controlsTasks: false)
 }

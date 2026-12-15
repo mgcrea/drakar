@@ -56,6 +56,13 @@ public struct ModelOption: Sendable, Hashable, Identifiable {
   public var supportsAutoMode: Bool
   /// The effort levels it takes, lowest first; none for a model without effort (Haiku).
   public var effortLevels: [String]
+  public struct ServiceTier: Sendable, Hashable, Identifiable {
+    public let id: String
+    public let name: String
+    public let description: String
+  }
+  public var serviceTiers: [ServiceTier] = []
+  public var defaultServiceTier: String?
 
   public var id: String { value }
 

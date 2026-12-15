@@ -245,6 +245,8 @@ final class AgentSession {
   private(set) var modelPick: String?
   /// The effort this session's pill picked; nil leaves Claude Code's. Lasts across starts.
   private(set) var effortPick: String?
+  private(set) var serviceTierPick: String?
+  private(set) var threadServiceTier: String?
   /// The effort the process says it applies (`get_settings`): `settings.json`'s, else the
   /// model's own. Nil without a process, or for a model without effort.
   private(set) var appliedEffort: String?
@@ -564,6 +566,7 @@ final class AgentSession {
     modePick = meta.modePick
     modelPick = meta.modelPick
     effortPick = meta.effortPick
+    serviceTierPick = meta.serviceTierPick
     name = meta.name
     fanOut = meta.fanOut
     executableOverride = meta.start.executableOverride
@@ -650,6 +653,7 @@ final class AgentSession {
     modePick = meta.modePick
     modelPick = meta.modelPick
     effortPick = meta.effortPick
+    serviceTierPick = meta.serviceTierPick
     executableOverride = meta.start.executableOverride
     windowFolder = URL(filePath: meta.windowFolder, directoryHint: .isDirectory)
     heldElsewhere = held.id
@@ -983,6 +987,7 @@ final class AgentSession {
     SessionMeta(
       start: start, windowFolder: (windowFolder ?? folder).path(percentEncoded: false),
       name: name, modePick: modePick, modelPick: modelPick, effortPick: effortPick,
+      serviceTierPick: serviceTierPick,
       // A runner session never starts under an account picked here (Ruling 11): every path
       // its meta names is the runner's.
       accountPick: isOnRunner ? nil : accountPick, sessionID: sessionID, savedTarget: savedTarget,
@@ -1228,6 +1233,13 @@ final class AgentSession {
     guard let id = try? sendNoted(.setModel(value), to: process) else { return }
     unansweredChanges.append(
       .init(id: id, pill: .model) { [weak self] in self?.modelPick = previous })
+  }
+
+  func setServiceTier(_ tier: String) {
+    guard agent == .codex else { return }
+    serviceTierPick = tier
+    pillNote = status.isRunning ? Self.fromNextTurn : nil
+    if let process { _ = try? sendNoted(.setServiceTier(tier), to: process) }
   }
 
   /// `level` as the model's `effortLevels` give it. At once on a running process, as a flag
@@ -1758,6 +1770,7 @@ final class AgentSession {
       start = AgentStart(
         folder: folder, resuming: nil, environment: launch.environment,
         executableOverride: launch.executable, model: modelPick, mode: modePick, effort: effort,
+        serviceTier: serviceTierPick,
         allowsBypass: allowsBypass, name: unsentName, account: launch.account, runner: runner,
         readsOnly: readsOnly ? true : nil, reviewerBypass: reviewerBypass)
     } else {
@@ -1769,6 +1782,7 @@ final class AgentSession {
       start = AgentStart(
         folder: folder, resuming: resuming, environment: environment,
         executableOverride: executableOverride, model: modelPick, mode: modePick, effort: effort,
+        serviceTier: serviceTierPick,
         allowsBypass: allowsBypass, name: unsentName,
         account: resuming == nil ? accountPick : nil, readsOnly: readsOnly ? true : nil,
         reviewerBypass: reviewerBypass)
@@ -3034,6 +3048,8 @@ final class AgentSession {
       } else {
         accountStore.recordCodex(codexUsage)
       }
+    case .threadServiceTier(let tier):
+      threadServiceTier = tier
     case .models(let models):
       if isOnRunner {
         self.models = models

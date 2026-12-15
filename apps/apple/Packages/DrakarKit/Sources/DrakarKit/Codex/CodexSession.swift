@@ -26,11 +26,13 @@ public struct CodexSession: Sendable {
     case setMode(PermissionMode)
     case setModel(String)
     case setEffort(String)
+    case setServiceTier(String)
     case rename(String)
   }
 
   public enum Signal: Sendable, Equatable {
     case models([ModelOption])
+    case threadServiceTier(String?)
     /// The thread runs: `path` its rollout file, `codexHome` where Codex keeps its files.
     case thread(id: String, path: String?, codexHome: String?)
     case modeAdopted(String)
@@ -103,6 +105,7 @@ public struct CodexSession: Sendable {
   private let cwd: String
   private let version: String
   private var threadID: String?
+  private let forking: Bool
   private var isInitialized = false
   private var isThreadReady = false
   private var isOpeningThread = false
@@ -140,17 +143,23 @@ public struct CodexSession: Sendable {
   private let readsOnly: Bool
   private var model: String?
   private var effort: String?
+  private var serviceTier: String?
+  private var threadModel: String?
+  private var models: [ModelOption]?
   /// A name given before the thread ran, sent once it does.
   private var pendingName: String?
 
   /// `resuming` is the thread to resume; nil starts one. `model` and `effort` nil leave
   /// Codex's own (`config.toml`). `name` names the thread once it runs.
   public init(
-    cwd: String, resuming: String?, mode: PermissionMode, model: String?, effort: String?,
-    version: String, name: String? = nil, readsOnly: Bool = false
+    cwd: String, resuming: String?, forking: Bool = false, mode: PermissionMode, model: String?,
+    effort: String?,
+    version: String, name: String? = nil, readsOnly: Bool = false, serviceTier: String? = nil
   ) {
+    self.serviceTier = serviceTier
     self.cwd = cwd
     threadID = resuming
+    self.forking = forking
     self.mode = mode
     self.readsOnly = readsOnly
     self.model = model
@@ -213,6 +222,8 @@ public struct CodexSession: Sendable {
       }
     case .setModel(let model):
       self.model = model
+    case .setServiceTier(let tier):
+      serviceTier = tier
     case .setEffort(let effort):
       self.effort = effort
     case .rename(let name):
@@ -226,7 +237,7 @@ public struct CodexSession: Sendable {
   private mutating func take(_ prompt: Waiting, into step: inout Step) {
     guard isThreadReady else {
       beforeThread.append(prompt)
-      if isInitialized, !isOpeningThread { step.writes.append(openThread()) }
+      openIfReady(into: &step)
       return
     }
     if let write = place(prompt) { step.writes.append(write) }
@@ -339,7 +350,7 @@ public struct CodexSession: Sendable {
         calls.make("model/list", .object([:]), for: .models),
         calls.make("account/rateLimits/read", .object([:]), for: .rateLimits),
       ]
-      if !beforeThread.isEmpty, !isOpeningThread { step.writes.append(openThread()) }
+      openIfReady(into: &step)
     case .account:
       // Signed in or not, `requiresOpenaiAuth` is true: not signed in is no account
       // (verified 2026-10-07).
@@ -347,7 +358,10 @@ public struct CodexSession: Sendable {
         step.signals.append(.unusable(Self.notSignedIn))
       }
     case .models:
-      step.signals.append(.models(CodexModels.list(result)))
+      let list = CodexModels.list(result)
+      models = list
+      step.signals.append(.models(list))
+      openIfReady(into: &step)
     case .rateLimits:
       if let limits = result["rateLimits"],
         let usage = CodexUsage(appServer: limits, at: .now)
@@ -357,17 +371,21 @@ public struct CodexSession: Sendable {
       }
     case .thread:
       let thread = result["thread"] ?? .null
-      guard let id = thread["id"]?.stringValue else {
+      guard let id = thread["id"]?.stringValue, !forking || id != threadID else {
         return threadFailed(Self.noThread, into: &step)
       }
       isOpeningThread = false
       threadID = id
       isThreadReady = true
+      threadModel = result["model"]?.stringValue ?? thread["model"]?.stringValue
+      if let tier = result["serviceTier"] {
+        step.signals.append(.threadServiceTier(tier.stringValue))
+      }
       step.events.append(
         .sessionStarted(
           SessionInfo(
             sessionID: id, cwd: thread["cwd"]?.stringValue ?? cwd,
-            model: result["model"]?.stringValue ?? thread["model"]?.stringValue,
+            model: threadModel,
             agentVersion: thread["cliVersion"]?.stringValue)))
       step.signals += [
         .thread(id: id, path: thread["path"]?.stringValue, codexHome: codexHome),
@@ -417,7 +435,10 @@ public struct CodexSession: Sendable {
       } else {
         step.events.append(.queue(id: uuid, .dropped(agent: "Codex")))
       }
-    case .account, .models, .rateLimits, .other:
+    case .models:
+      models = []
+      openIfReady(into: &step)
+    case .account, .rateLimits, .other:
       break
     }
   }
@@ -563,6 +584,14 @@ public struct CodexSession: Sendable {
         .object(["threadId": .string(threadID), "name": .string(name)]), for: .other))
   }
 
+  // Validate a restored speed against this server before the first turn.
+  private mutating func openIfReady(into step: inout Step) {
+    guard isInitialized, !isOpeningThread, !beforeThread.isEmpty,
+      serviceTier == nil || models != nil
+    else { return }
+    step.writes.append(openThread())
+  }
+
   private mutating func openThread() -> JSONValue {
     isOpeningThread = true
     var params = CodexPolicy.threadSettings(mode, readsOnly: readsOnly)
@@ -571,7 +600,7 @@ public struct CodexSession: Sendable {
     guard let threadID else { return calls.make("thread/start", .object(params), for: .thread) }
     params["threadId"] = .string(threadID)
     params["excludeTurns"] = .bool(true)
-    return calls.make("thread/resume", .object(params), for: .thread)
+    return calls.make(forking ? "thread/fork" : "thread/resume", .object(params), for: .thread)
   }
 
   private mutating func startTurn(_ prompt: Waiting) -> JSONValue {
@@ -581,6 +610,14 @@ public struct CodexSession: Sendable {
     params["input"] = prompt.input
     params["clientUserMessageId"] = .string(prompt.uuid)
     if let model { params["model"] = .string(model) }
+    // A per-turn override cannot leak to a different model or a steered turn.
+    if let serviceTier,
+      let option = models?.first(where: { $0.value == (model ?? threadModel) }),
+      !option.serviceTiers.isEmpty,
+      serviceTier == "default" || option.serviceTiers.contains(where: { $0.id == serviceTier })
+    {
+      params["serviceTierForTurn"] = .string(serviceTier)
+    }
     if let effort { params["effort"] = .string(effort) }
     return calls.make("turn/start", .object(params), for: .turnStart)
   }

@@ -51,6 +51,13 @@ agy acp
 - Client request ids are integers starting at 1; server request ids (`session/request_permission`)
   are strings (`"1"`, `"2"`, …). Keep the two namespaces separate.
 
+### Forking
+
+Antigravity 1.5.31 advertises `sessionCapabilities.fork`. Send `session/fork` with
+`sessionId`, `cwd`, and `mcpServers` and require a distinct session ID before sending
+the first prompt. Grok 1.0.112's `grok agent stdio` returns JSON-RPC -32601 for
+`session/fork`. Its interactive CLI's `--fork-session` flag does not apply to ACP.
+
 ## Sessions (verified)
 
 - **Start**: `session/new {"cwd": "/path", "mcpServers": []}` returns `{sessionId, models, modes, configOptions}`.

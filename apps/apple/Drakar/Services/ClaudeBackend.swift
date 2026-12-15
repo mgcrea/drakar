@@ -92,12 +92,12 @@ final class ClaudeBackend: AgentBackend {
   @discardableResult func send(_ command: AgentCommand, to process: any ProcessTransport) throws
     -> String?
   {
-    let (message, id) = encode(command)
+    guard let (message, id) = encode(command) else { return nil }
     try process.send(message)
     return id
   }
 
-  private func encode(_ command: AgentCommand) -> (ClientMessage, String?) {
+  private func encode(_ command: AgentCommand) -> (ClientMessage, String?)? {
     switch command {
     case .prompt(let text, let context, let uuid, let attachments, let reminder):
       let notes = reminder.map { ["<system-reminder>\n\($0)\n</system-reminder>"] } ?? []
@@ -122,6 +122,7 @@ final class ClaudeBackend: AgentBackend {
     case .setModel(let model):
       let id = nextRequestID("model")
       return (.setModel(requestID: id, model: model), id)
+    case .setServiceTier: return nil
     case .setEffort(let level):
       let id = nextRequestID("effort")
       return (.setEffort(requestID: id, level: level), id)

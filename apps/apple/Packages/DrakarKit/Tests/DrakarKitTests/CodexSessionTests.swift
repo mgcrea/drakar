@@ -32,11 +32,14 @@ struct CodexSessionTests {
   private func input(_ text: String) -> JSONValue { .array([CodexInput.text(text)]) }
 
   /// A session past `initialize`.
-  private func initialized(resuming: String? = nil, mode: PermissionMode = .ask)
+  private func initialized(
+    resuming: String? = nil, forking: Bool = false, mode: PermissionMode = .ask
+  )
     -> (CodexSession, CodexSession.Step)
   {
     var session = CodexSession(
-      cwd: "/p", resuming: resuming, mode: mode, model: nil, effort: nil, version: "1.0")
+      cwd: "/p", resuming: resuming, forking: forking, mode: mode, model: nil, effort: nil,
+      version: "1.0")
     let start = session.start()
     let step = answer(&session, start.writes[0], #"{"codexHome":"/home/.codex"}"#)
     return (session, step)
@@ -100,6 +103,24 @@ struct CodexSessionTests {
     #expect(
       methods(step)
         == ["initialized", "account/read", "model/list", "account/rateLimits/read", "thread/start"])
+  }
+
+  @Test func aForkSendsThePromptOnlyToTheCopy() throws {
+    var (session, _) = initialized(resuming: "source", forking: true)
+    let opening = session.send(.prompt(input: input("x"), uuid: "p"))
+    #expect(methods(opening) == ["thread/fork"])
+    let fork = try write("thread/fork", in: opening)
+    #expect(fork["params"]?["threadId"] == .string("source"))
+    #expect(fork["params"]?["excludeTurns"] == .bool(true))
+    let turn = try write("turn/start", in: answer(&session, fork, thread))
+    #expect(turn["params"]?["threadId"] == .string("t-1"))
+  }
+
+  @Test func aForkRejectsTheOriginalThreadID() throws {
+    var (session, _) = initialized(resuming: "t-1", forking: true)
+    let fork = try write("thread/fork", in: session.send(.prompt(input: input("x"), uuid: "p")))
+    let rejected = answer(&session, fork, thread)
+    #expect(!methods(rejected).contains("turn/start"))
   }
 
   @Test func aResumePassesItsSettingsAgain() throws {
@@ -527,6 +548,45 @@ struct CodexSessionTests {
       #"{"data":[{"id":"m","model":"m","displayName":"M","supportedReasoningEfforts":[]}]}"#)
     #expect(
       models.signals == [.models([ModelOption(value: "m", resolvedModel: "m", displayName: "M")])])
+  }
+
+  @Test func restoredSpeedDoesNotBlockResumeWhenModelListFails() throws {
+    var session = CodexSession(
+      cwd: "/p", resuming: "t-1", mode: .ask, model: nil, effort: nil, version: "1.0",
+      serviceTier: "priority")
+    let initialize = session.start()
+    _ = session.send(.prompt(input: input("one"), uuid: "p-1"))
+    let initial = answer(&session, initialize.writes[0], "{}")
+    #expect(!methods(initial).contains("thread/resume"))
+    let opening = fail(&session, try write("model/list", in: initial), "Unavailable")
+    let started = answer(&session, try write("thread/resume", in: opening), thread)
+    let turn = try write("turn/start", in: started)
+    #expect(turn["params"]?["serviceTierForTurn"] == nil)
+  }
+
+  @Test func speedUsesAdvertisedTiersOnNewTurnsOnly() throws {
+    for pick in ["priority", "default", "unsupported"] {
+      var (session, initial) = initialized()
+      _ = session.send(.setServiceTier(pick))
+      #expect(session.send(.prompt(input: input("one"), uuid: "p-1")).writes.isEmpty)
+      let opening = answer(
+        &session, try write("model/list", in: initial),
+        #"{"data":[{"model":"gpt-6-astra","serviceTiers":[{"id":"priority","name":"Fast","description":"Increased usage"}]}]}"#
+      )
+      guard case .models(let models) = opening.signals.first else {
+        Issue.record("Missing model list")
+        return
+      }
+      #expect(models.first?.serviceTiers.first?.description == "Increased usage")
+      let started = answer(&session, try write("thread/start", in: opening), thread)
+      let turn = try write("turn/start", in: started)
+      let expected: JSONValue? = pick == "unsupported" ? nil : .string(pick)
+      #expect(turn["params"]?["serviceTierForTurn"] == expected)
+      _ = answer(&session, turn, #"{"turn":{"id":"turn-1"}}"#)
+      let steer = try write(
+        "turn/steer", in: session.send(.prompt(input: input("two"), uuid: "p-2")))
+      #expect(steer["params"]?["serviceTierForTurn"] == nil)
+    }
   }
 
   @Test func picksRideOnTheNextTurn() throws {

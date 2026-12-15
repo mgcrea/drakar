@@ -11,6 +11,7 @@ struct SessionMeta: Codable, Equatable {
   var modePick: PermissionMode?
   var modelPick: String?
   var effortPick: String?
+  var serviceTierPick: String?
   var accountPick: ClaudeAccount?
   /// Once `system/init` said it.
   var sessionID: String?

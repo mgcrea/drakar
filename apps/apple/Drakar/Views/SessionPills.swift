@@ -64,6 +64,11 @@ struct SessionPills {
       modelMenu(models)
       let levels = Self.effortLevels(session, models: models)
       if !levels.isEmpty { effortMenu(levels) }
+      if session.agent == .codex, let option = Self.option(for: session, in: models),
+        !option.serviceTiers.isEmpty
+      {
+        speedMenu(option)
+      }
       if let note = session.pillNote {
         Text(note).font(.caption)
           .foregroundStyle(
@@ -218,6 +223,40 @@ struct SessionPills {
     .pillMenu()
     .help("Effort: how hard the model thinks before it answers.")
     .accessibilityIdentifier("composer.effort")
+  }
+
+  private func speedMenu(_ option: ModelOption) -> some View {
+    let shown = session.serviceTierPick ?? session.threadServiceTier ?? option.defaultServiceTier
+    let active = option.serviceTiers.first { $0.id == shown }
+    let normal = String(localized: "Normal")
+    return Menu {
+      Button {
+        session.setServiceTier("default")
+      } label: {
+        Label(normal, systemImage: active == nil ? "checkmark" : "bolt")
+      }
+      ForEach(option.serviceTiers) { tier in
+        Button {
+          session.setServiceTier(tier.id)
+        } label: {
+          let title = tier.description.isEmpty ? tier.name : "\(tier.name) — \(tier.description)"
+          Label(title, systemImage: active == tier ? "checkmark" : "bolt.fill")
+        }
+      }
+    } label: {
+      if let active {
+        Label(active.name, systemImage: "bolt.fill")
+          .foregroundStyle(.orange)
+          .pill(filled: false)
+      } else {
+        Image(systemName: "bolt").pill(filled: false, horizontalPadding: 4)
+      }
+    }
+    .pillMenu()
+    .accessibilityLabel("Speed")
+    .accessibilityValue(Text(active?.name ?? normal))
+    .accessibilityIdentifier("composer.speed")
+    .help("Speed for the next turn: \(active?.name ?? normal)")
   }
 
   private var loadingText: String {

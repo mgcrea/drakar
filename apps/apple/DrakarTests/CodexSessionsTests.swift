@@ -112,14 +112,21 @@ struct CodexSessionsTests {
     }
   }
 
-  @Test func aCodexSessionCannotFork() {
+  @Test func aCodexSessionForksUnderANewIdentity() {
     let project = Project(folder: folder)
     let item = project.newSession(agent: .codex)
     item.session.relocate(
       to: ResumeTarget(
         sessionID: "t-1", cwd: folder.path(percentEncoded: false), file: "",
         accountDirectory: "/h", accountIsDefault: true, agent: .codex))
-    #expect(!project.canFork(item))
+    #expect(project.canFork(item))
+    let copy = project.fork(item)
+    #expect(copy !== item)
+    #expect(copy.session.agent == .codex)
+    #expect(copy.session.resuming?.sessionID == "t-1")
+    #expect(copy.session.resuming?.forks == true)
+    #expect(copy.session.savedTarget == nil)
+    #expect(item.session.savedTarget?.forks != true)
   }
 
   /// A Codex target's account is a placeholder, never a Claude account to look up.

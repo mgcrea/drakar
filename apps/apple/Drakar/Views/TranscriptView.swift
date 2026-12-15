@@ -538,7 +538,64 @@ private struct LastPromptBar: View {
       : at.formatted(date: .abbreviated, time: .shortened)
   }
 
+  @Environment(\.rewindAction) private var action
+  @Environment(\.rewindOffer) private var offer
+
   var body: some View {
+    HStack(spacing: 4) {
+      revealButton
+      if case .prompt(let text) = prompt.entry.kind {
+        if let copy = CopyText.of(text) {
+          CopyIconButton(
+            text: copy, label: String(localized: "Copy message"), isHovering: true,
+            showsChrome: false, identifier: "transcript.lastPrompt.copy"
+          )
+          .id(prompt.rowID)
+        }
+        if prompt.rowID == prompt.entry.id, prompt.entry.parentToolUseID == nil, let action {
+          if let id = prompt.entry.messageID, let available = offer?.at(id), available.fork {
+            forkButton("Fork conversation from here") {
+              action.fork(from: id, text: text)
+            }
+            .disabled(!available.forkEnabled)
+          } else if prompt.isNewest, action.item.session.agent != .claude,
+            action.project.offersFork(action.item)
+          {
+            // These agents can copy the whole thread only. Never offer that on an older prompt.
+            forkButton("Fork entire session") {
+              if action.project.canFork(action.item) { action.project.fork(action.item) }
+            }
+            .disabled(!action.project.canFork(action.item))
+            .help(
+              action.project.forkRefusal(for: action.item)
+                ?? String(localized: "Fork entire session"))
+          }
+        }
+      }
+    }
+    .padding(.horizontal, 10)
+    .padding(.vertical, 4)
+    .glassEffect(.regular, in: .rect(cornerRadius: 10))
+    .frame(maxWidth: ConversationColumn.card)
+    .padding(.horizontal, 16)
+    .padding(.top, 8)
+  }
+
+  private func forkButton(_ title: LocalizedStringKey, perform: @escaping () -> Void) -> some View {
+    Button(action: perform) {
+      GitForkIcon().stroke(lineWidth: 1.4)
+        .frame(width: 14, height: 14)
+        .foregroundStyle(.secondary)
+        .frame(width: 22, height: 22)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .help(Text(title))
+    .accessibilityLabel(Text(title))
+    .accessibilityIdentifier("transcript.lastPrompt.fork")
+  }
+
+  private var revealButton: some View {
     Button(action: reveal) {
       HStack(spacing: 6) {
         Image(systemName: "arrow.turn.down.right")
@@ -565,15 +622,7 @@ private struct LastPromptBar: View {
       }
       .font(.callout)
       .foregroundStyle(.secondary)
-      .padding(.horizontal, 12)
-      .padding(.vertical, 6)
-      // As the Latest button floats: a glass card over the transcript, interactive as the
-      // fleet's chrome controls are, since a press scrolls back to the message.
-      .contentShape(RoundedRectangle(cornerRadius: 10))
-      .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 10))
-      .frame(maxWidth: ConversationColumn.card)
-      .padding(.horizontal, 16)
-      .padding(.top, 8)
+      .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .help(promptText)

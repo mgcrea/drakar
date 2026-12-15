@@ -109,6 +109,27 @@ struct AgySessionTests {
     #expect(afterInit.writes[0]["params"]?["sessionId"] == .string("existing-id"))
   }
 
+  @Test func forkRequiresANewSessionBeforeSending() throws {
+    var session = AgySession(
+      cwd: "/p", resuming: "source", forking: true, mode: nil, model: nil, effort: nil,
+      version: "1.5.31")
+    let start = session.start()
+    _ = session.send(.prompt(input: input("Continue"), uuid: "u-1"))
+    let opening = try answer(&session, start.writes[0], initResult)
+    let fork = try #require(opening.writes.first)
+    #expect(fork["method"] == .string("session/fork"))
+    #expect(fork["params"]?["sessionId"] == .string("source"))
+    for result in ["{}", #"{"sessionId":"source"}"#] {
+      var invalid = session
+      let rejected = try answer(&invalid, fork, result)
+      #expect(rejected.writes.isEmpty)
+    }
+    let opened = try answer(&session, fork, sessionNewResult)
+    let prompt = try #require(opened.writes.last)
+    #expect(prompt["method"] == .string("session/prompt"))
+    #expect(prompt["params"]?["sessionId"] == .string("agy-sess-1"))
+  }
+
   @Test func queuesMidTurnPromptsAndSupportsCancelQueuedAndStop() throws {
     var session = AgySession(
       cwd: "/p", resuming: nil, mode: nil, model: nil, effort: nil, version: "1.4.0")

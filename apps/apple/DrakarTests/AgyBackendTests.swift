@@ -27,6 +27,24 @@ struct AgyBackendTests {
       effort: nil, allowsBypass: true, name: nil)
   }
 
+  @Test func onlyAntigravityOffersACPForks() throws {
+    for agent in [AgentKind.agy, .grok] {
+      let project = Project(folder: URL(filePath: "/p"))
+      let target = try #require(
+        agent.makeBackend().locateTarget(sessionID: "source", cwd: "/p", in: []))
+      let original = project.attach(target)
+      #expect(project.canFork(original) == (agent == .agy))
+      let copy = project.fork(original)
+      if agent == .agy {
+        #expect(copy !== original)
+        #expect(copy.session.resuming?.forks == true)
+        #expect(copy.session.agent == .agy)
+      } else {
+        #expect(copy === original)
+      }
+    }
+  }
+
   @Test func launchesACPServerUnderNoClaudeAccount() {
     let launch = AgyBackend().launch(start())
     #expect(launch.configuration?.arguments == ["acp"])

@@ -39,6 +39,7 @@ struct AgentStart: Codable, Equatable {
   var model: String?
   var mode: PermissionMode?
   var effort: String?
+  var serviceTier: String?
   var allowsBypass: Bool
   /// A name not yet recorded.
   var name: String?
@@ -82,6 +83,7 @@ enum AgentCommand: Codable, Equatable {
   case setMode(String)
   case setModel(String)
   case setEffort(String)
+  case setServiceTier(String)
   case rename(title: String, sessionID: String)
   /// Task controls (`TaskControls`), sent without a note: a replay never sees them.
   case stopTask(taskID: String)
@@ -148,6 +150,7 @@ enum SessionSignal: Equatable {
   case initialized(JSONValue?)
   case commandsChanged(JSONValue)
   case models([ModelOption])
+  case threadServiceTier(String?)
   case modeAdopted(String)
   case settingsApplied(effort: String?, model: String?, autoModeDisabled: Bool)
   case contextReported(ContextUsageReply)

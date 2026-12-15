@@ -27,9 +27,10 @@ final class CodexBackend: AgentBackend {
     // A new process starts afresh: a stopped session resumes its thread on its first prompt.
     session = CodexSession(
       cwd: start.folder.path(percentEncoded: false), resuming: start.resuming?.sessionID,
+      forking: start.resuming?.forks == true,
       mode: start.mode ?? .ask, model: start.model == "default" ? nil : start.model,
       effort: start.effort, version: CodexLaunch.appVersion, name: start.name,
-      readsOnly: start.readsOnly == true)
+      readsOnly: start.readsOnly == true, serviceTier: start.serviceTier)
     let configuration = executable.map {
       CodexLaunch.configuration(
         executable: $0, environment: start.environment, folder: start.folder)
@@ -85,6 +86,7 @@ final class CodexBackend: AgentBackend {
     var output = BackendOutput(events: step.events)
     for signal in step.signals {
       switch signal {
+      case .threadServiceTier(let tier): output.signals.append(.threadServiceTier(tier))
       case .models(let models): output.signals.append(.models(models))
       case .modeAdopted(let mode): output.signals.append(.modeAdopted(mode))
       case .unusable(let message): output.signals.append(.unusable(message))
@@ -173,6 +175,7 @@ final class CodexBackend: AgentBackend {
     case .cancelQueued: nil
     case .setMode(let raw): PermissionMode(rawValue: raw).map { .setMode($0) }
     case .setModel(let model): .setModel(model)
+    case .setServiceTier(let tier): .setServiceTier(tier)
     case .setEffort(let level): .setEffort(level)
     case .rename(let title, _): .rename(title)
     // `features.controlsTasks` is false: nothing offers them.

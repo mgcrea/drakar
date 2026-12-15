@@ -109,6 +109,7 @@ public struct AgySession: Sendable {
   private let cwd: String
   private let version: String
   private var sessionID: String?
+  private let forking: Bool
   private var agentVersion: String?
   private var isInitialized = false
   private var isSessionReady = false
@@ -160,7 +161,8 @@ public struct AgySession: Sendable {
   private var effort: String?
 
   public init(
-    cwd: String, resuming: String?, mode: PermissionMode?, model: String?, effort: String?,
+    cwd: String, resuming: String?, forking: Bool = false, mode: PermissionMode?, model: String?,
+    effort: String?,
     version: String, isGrok: Bool = false, readsOnly: Bool = false, readsUnasked: Bool = false
   ) {
     self.readsOnly = readsOnly
@@ -168,6 +170,7 @@ public struct AgySession: Sendable {
     self.isGrok = isGrok
     self.cwd = cwd
     self.sessionID = resuming
+    self.forking = forking
     self.mode = mode ?? .ask
     self.explicitMode = mode != nil
     self.model = model
@@ -515,7 +518,9 @@ public struct AgySession: Sendable {
   /// The session is open: adopt what it reports and send what waited for it.
   private mutating func opened(_ result: JSONValue, into step: inout Step) {
     isOpeningSession = false
-    guard let sid = result["sessionId"]?.stringValue ?? sessionID, !sid.isEmpty else {
+    guard let sid = result["sessionId"]?.stringValue ?? sessionID, !sid.isEmpty,
+      !forking || sid != sessionID
+    else {
       failOpen(isGrok ? "Grok opened no session. Send again." : Self.noSession, into: &step)
       return
     }
@@ -747,10 +752,10 @@ public struct AgySession: Sendable {
 
   private mutating func openSession() -> JSONValue {
     isOpeningSession = true
-    opensNew = sessionID == nil
+    opensNew = sessionID == nil || forking
     if let sid = sessionID {
       let (_, msg) = calls.make(
-        "session/resume",
+        forking ? "session/fork" : "session/resume",
         .object([
           "sessionId": .string(sid),
           "cwd": .string(cwd),

@@ -454,7 +454,7 @@ struct ComposerView: View {
   /// Attach and the model on the left; the mode and Send on the right, as the extension lays
   /// them out. The extension's + opens a menu whose other entries (an @-mention, the browser)
   /// Drakar has not got, so this one picks files straight away. Shortcuts sit to the right of
-  /// the effort level, which is the last control in the model cluster.
+  /// the last available model control (effort or speed).
   private var toolbar: some View {
     HStack(spacing: 6) {
       Button("Attach", systemImage: "plus") { attach(AttachmentIntake.choose()) }

@@ -39,6 +39,7 @@ final class AgyBackend: AgentBackend {
     session = AgySession(
       cwd: start.folder.path(percentEncoded: false),
       resuming: start.resuming?.sessionID,
+      forking: start.resuming?.forks == true,
       mode: startMode,
       model: start.model == "default" ? nil : start.model,
       effort: start.effort,
@@ -144,7 +145,7 @@ final class AgyBackend: AgentBackend {
       .setModel(model)
     case .setEffort(let level):
       .setEffort(level)
-    case .rename:
+    case .rename, .setServiceTier:
       nil
     case .stopTask, .backgroundCall, .taskOutput, .rewindFiles, .listPermissionRules, .getPlan,
       .readServers, .reconnectServer, .pauseSuggestions, .generateTitle, .remoteControl,
