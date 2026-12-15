@@ -60,7 +60,7 @@ struct SettingsPaneTests {
 
   /// A preset saved before the setting existed, or with a value this Drakar does not know,
   /// cleans up after review; a picked mode is kept.
-  @Test func workerCleanupDecodesLegacyPresetsAndRoundTrips() throws {
+  @Test @MainActor func workerCleanupDecodesLegacyPresetsAndRoundTrips() throws {
     let legacy = Data(
       """
       [{"id":"\(UUID().uuidString)","name":"Old","limit":2,"proactive":true,
@@ -81,7 +81,7 @@ struct SettingsPaneTests {
     }
   }
 
-  @Test func workerCleanupInstructionsFollowTheMode() {
+  @Test @MainActor func workerCleanupInstructionsFollowTheMode() {
     let lead = UUID()
     var team = AgentTeam()
     team.review.fallbacks = [TeamWorker(agent: .claude)]
