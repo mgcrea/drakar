@@ -12,6 +12,22 @@ struct CodexSubagentTests {
     (try? JSONValue.parse(Data(text.utf8))) ?? .null
   }
 
+  @Test func nativeMessageIsAnOutgoingAgentCall() throws {
+    var translator = CodexTranslator()
+    let message = json(
+      #"{"method":"item/completed","params":{"item":{"type":"collabAgentToolCall","id":"send","tool":"sendMessage","receiverThreadIds":["child"],"prompt":"Check"}}}"#
+    )
+    var transcript = Transcript()
+    for event in translator.translate(message, at: nil) { transcript.apply(event) }
+    let entry = try #require(transcript.entries.first)
+    guard case .tool(let call) = entry.kind else {
+      Issue.record("Expected an agent tool call")
+      return
+    }
+    #expect(call.isAgentMessage)
+    #expect(call.input["prompt"]?.stringValue == "Check")
+  }
+
   /// A session whose thread `t-1` runs turn `turn-1`.
   private func running() throws -> CodexSession {
     var session = CodexSession(

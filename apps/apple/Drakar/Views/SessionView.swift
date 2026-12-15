@@ -1025,6 +1025,8 @@ private struct LiveTranscript: View {
     TranscriptView(
       transcript: session.displayedTranscript, agent: session.agent, anchor: $anchor,
       reveal: reveal, cancelQueued: cancelQueued, sendQueuedNow: sendQueuedNow,
-      earlier: earlier, find: find)
+      earlier: earlier, find: find
+    )
+    .environment(\.promptOrigins, session.promptOrigins)
   }
 }

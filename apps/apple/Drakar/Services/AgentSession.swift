@@ -112,8 +112,17 @@ final class AgentSession {
   /// then skips taking the status and comparing it.
   @ObservationIgnored private var statusKept = false
 
+  private(set) var promptOrigins = PromptOrigins()
+
   private func transcriptChanged() {
     let changed = !statusKept && updateStatus()
+    if promptOrigins.sessionID != sessionID
+      || promptOrigins.pending.keys.contains(where: { uuid in
+        !transcript.queuedPrompts.contains { $0.uuid == uuid }
+      })
+    {
+      promptOrigins.refresh(sessionID, transcript: transcript)
+    }
     if transcript.suggestedPrompt != suggestedPrompt {
       suggestedPrompt = transcript.suggestedPrompt
     }
@@ -1476,19 +1485,19 @@ final class AgentSession {
   /// none. A prompt of attachments alone needs no text.
   func send(
     _ prompt: String, context: [EditorSelection] = [], attachments: [Attachment] = [],
-    teamInstructions: String? = nil
+    teamInstructions: String? = nil, origin: PromptOrigin? = nil
   ) {
     // The person's message comes before what a compaction Drakar started would send next.
     compaction = nil
     submit(
       prompt, context: context, attachments: attachments, byPerson: true,
-      teamInstructions: teamInstructions)
+      teamInstructions: teamInstructions, origin: origin)
   }
 
   /// `send`'s, and a compaction's own prompts (not `byPerson`), which are not a reply.
   private func submit(
     _ prompt: String, context: [EditorSelection] = [], attachments: [Attachment] = [],
-    byPerson: Bool, teamInstructions: String? = nil
+    byPerson: Bool, teamInstructions: String? = nil, origin: PromptOrigin? = nil
   ) {
     let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
     guard canSend || canQueue, !text.isEmpty || !attachments.isEmpty else { return }
@@ -1505,6 +1514,7 @@ final class AgentSession {
     }
     // Named, so that the CLI's lifecycle lines say when it is taken, and it can be cancelled.
     let uuid = UUID().uuidString.lowercased()
+    if let origin { promptOrigins.pending[uuid] = origin }
     // A `/compact` typed by hand says nothing of what the session is about.
     let titleDescription =
       byPerson && !text.isEmpty && !CompactionRun.isCompact(text) && asksTitle ? text : nil

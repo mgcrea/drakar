@@ -362,6 +362,37 @@ struct SessionMCPWritesTests {
 
   // MARK: - Send
 
+  @Test func agentOriginSurvivesQueueAndCodexHistory() throws {
+    let id = UUID().uuidString
+    defer { ClaudeChoice.defaults.removeObject(forKey: "drakar.promptOrigins." + id) }
+    let sender = PromptOrigin(sessionID: "lead", title: "Teams", provider: "Codex")
+    var origins = PromptOrigins()
+    var transcript = Transcript()
+    transcript.queue(.init(uuid: "one", text: "Done"))
+    origins.pending["one"] = sender
+    origins.refresh(id, transcript: transcript)
+    let time = Date()
+    transcript.apply(.queue(id: "one", .started), at: time)
+    origins.refresh(id, transcript: transcript)
+    #expect(origins.pending.isEmpty)
+    let live = try #require(transcript.lastPrompt)
+    #expect(origins.origin(for: live) == sender)
+
+    var history = Transcript()
+    history.apply(.historyMeta(.written(time)))
+    history.apply(.prompt(.init(text: "Done"), running: false))
+    var reopened = PromptOrigins()
+    reopened.refresh(id, transcript: history)
+    let first = try #require(history.lastPrompt)
+    #expect(reopened.origin(for: first) == sender)
+    history.addPrompt("Done")
+    let second = try #require(history.lastPrompt)
+    #expect(reopened.origin(for: second) == nil)
+    var changed = first
+    changed.kind = .prompt("Different")
+    #expect(reopened.origin(for: changed) == nil)
+  }
+
   @Test func sendQueuesMidTurn() async throws {
     let (project, open, window) = try window()
     defer {
@@ -374,6 +405,8 @@ struct SessionMCPWritesTests {
     let outcome = try await source(open).send(to: "s-busy", text: "Next")
     #expect(outcome == .queued)
     #expect(item.session.transcript.queuedPrompts.map(\.text) == ["Next"])
+    let queued = try #require(item.session.transcript.queuedPrompts.first)
+    #expect(item.session.promptOrigins.pending[queued.uuid] != nil)
   }
 
   @Test func sendSendsWhenIdle() async throws {
@@ -386,7 +419,15 @@ struct SessionMCPWritesTests {
       $0.transcript.turnEnd != nil
     }
 
+    let use =
+      #"{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_9","#
+      + #""name":"mcp__local-drakar__drakar_send_message","input":{"session":"s-idle","text":"And the docs"}}]}}"#
+    _ = try await session("s-writer", [use], in: project) {
+      StartedSession.isSending(in: $0.transcript, to: "s-idle", text: "And the docs")
+    }
     let outcome = try await source(open).send(to: "s-idle", text: "And the docs")
+    let entry = try #require(item.session.transcript.lastPrompt)
+    #expect(item.session.promptOrigins.origin(for: entry)?.sessionID == "s-writer")
     #expect(outcome == .sent)
     #expect(item.session.status.isRunning)
     for _ in 0..<50
