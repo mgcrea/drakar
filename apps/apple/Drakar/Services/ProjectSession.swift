@@ -138,6 +138,7 @@ final class ProjectSession: Identifiable {
   var reviewOf: ProjectSession.ID?
   /// The session whose `drakar_start_session` call started this one (`SessionParent`).
   var startedBy: StartedBy?
+  var isStarred = false
   /// Keep this child on the strip for the lifetime of its tab.
   var isChildPinned = false
   /// Selected for this open tab only. Workers and restored sessions start solo.

@@ -15,6 +15,32 @@ struct SessionStepTests {
     return Project(folder: folder)
   }
 
+  @Test func starsLeadTheSidebarWithoutMovingTabs() throws {
+    let project = try project()
+    let a = project.newSession()
+    let b = project.newSession()
+    let c = project.newSession()
+    c.isStarred = true
+    b.isStarred = true
+    #expect(project.shownHeld.map(\.id) == [b.id, c.id, a.id])
+    #expect(project.held.map(\.id) == [a.id, b.id, c.id])
+    b.isStarred = false
+    #expect(project.shownHeld.map(\.id) == [c.id, a.id, b.id])
+  }
+
+  @Test func starsRestoreWithOpenSessions() throws {
+    let folder = try project().folder
+    let target = ResumeTarget(
+      sessionID: "thr-1", cwd: folder.path(percentEncoded: false), file: "",
+      accountDirectory: "/h", accountIsDefault: true, agent: .codex)
+    let original = Project(folder: folder, restoring: StoredProject(sessions: [target]))
+    let item = try #require(original.held.first)
+    #expect(!item.isStarred)
+    item.isStarred = true
+    let restored = Project(folder: folder, restoring: original.stored)
+    #expect(restored.held.first?.isStarred == true)
+  }
+
   @Test func nextAndPreviousWalkTheListAndWrap() throws {
     let project = try project()
     let a = project.newSession()

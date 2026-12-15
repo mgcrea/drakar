@@ -1,5 +1,6 @@
 import AppKit
 import DrakarKit
+import SupportKitSettings
 import SwiftUI
 
 /// The project's sessions over Branches, Changes, History and Files, with split sizes and
@@ -104,11 +105,8 @@ struct ProjectSidebar: View {
 }
 
 /// The project's sessions: those open in this window, those live elsewhere, and those ended.
-/// Open rows mirror the tab strip so every agent's sessions appear in one vertical list; rows
-/// under Elsewhere and Ended open in the window's preview tab. This Window and Elsewhere keep
-/// their order unless the window sorts them (`SessionOrder`), when a row moves as soon as its
-/// state does: what wants the person rises. A skill running in each subfolder shows its
-/// progress on top.
+/// Starred sessions lead Open, with the chosen sort applied within each group. Elsewhere
+/// and Ended open in the preview tab. A skill running in each subfolder shows progress on top.
 struct SessionListView: View {
   let project: Project
   @Binding var isCollapsed: Bool
@@ -587,7 +585,7 @@ struct OpenSessionRow: View {
               .accessibilityLabel(parent.line)
               .accessibilityIdentifier("sessions.parent")
           }
-          SidebarProviderIcon(agent: item.session.agent)
+          SidebarProviderIcon(agent: item.session.agent, isStarred: item.isStarred)
           Text(item.displayTitle)
             .lineLimit(1)
             .fontWeight(item.isUnread ? .semibold : .regular)
@@ -790,13 +788,26 @@ struct SummaryRow: View {
 
 private struct SidebarProviderIcon: View {
   let agent: AgentKind
+  var isStarred = false
+  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
+    let label = isStarred ? String(localized: "\(agent.name), starred") : agent.name
     AgentIcon(agent: agent)
       .font(.caption)
-      .foregroundStyle(.secondary)
-      .help(agent.name)
-      .accessibilityLabel(agent.name)
+      .overlay(alignment: .bottomTrailing) {
+        if isStarred {
+          Image(systemName: "star.fill")
+            .font(.system(size: 8, weight: .bold))
+            .background(Circle().fill(.background).padding(-1))
+            .offset(x: 2, y: 1)
+        }
+      }
+      .foregroundStyle(
+        isStarred ? Theme.agentColor(agent, dark: colorScheme == .dark).color : Color.secondary
+      )
+      .help(label)
+      .accessibilityLabel(label)
       .accessibilityIdentifier("sessions.agent.\(agent.rawValue)")
   }
 }

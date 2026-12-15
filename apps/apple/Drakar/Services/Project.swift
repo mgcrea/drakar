@@ -149,6 +149,7 @@ final class Project {
       guard !sessions.contains(where: { $0.sessionID == target.sessionID }) else { continue }
       let folder = URL(filePath: target.cwd, directoryHint: .isDirectory)
       let item = make(AgentSession(folder: folder, resuming: target))
+      item.isStarred = stored?.starredSessions?.contains(target.sessionID) == true
       item.dismissedAsk = stored?.dismissedQuestions?[target.sessionID]
       item.restoredTitle = stored?.titles?[target.sessionID]
       item.startedBy = stored?.startedBy?[target.sessionID]
@@ -162,6 +163,7 @@ final class Project {
       let session = AgentSession(folder: folder, resuming: target)
       if let name = fork.name { session.rename(to: name) }
       let item = make(session)
+      item.isStarred = fork.isStarred == true
       item.draft = fork.draft
       if fork.name == nil { item.restoredTitle = stored?.titles?[fork.target.sessionID] }
       sessions.append(item)
@@ -278,14 +280,13 @@ final class Project {
 
   @ObservationIgnored private var keptGroups: (key: GroupsKey, groups: ProjectGroups)?
 
-  /// The window's own rows as the sidebar lists them: in tab order by default, or sorted by
-  /// `sessionOrder` when chosen in the sidebar menu.
+  /// Stars come first. The stable sort preserves the chosen order within each group.
   var listedHeld: [ProjectSession] {
     sessionOrder.sorted(held) { item in
       SessionOrder.Key(
         state: RowState(item), activity: item.lastActivity,
         folder: item.session.folder.path(percentEncoded: false))
-    }
+    }.sorted { $0.isStarred && !$1.isStarred }
   }
 
   /// `groups`, Elsewhere as the sidebar lists it.
@@ -2479,6 +2480,7 @@ final class Project {
     }
     if let replaced {
       let row = sessions[replaced]
+      item.isStarred = row.isStarred
       item.draft = row.draft
       item.attachments = row.attachments
       item.dismissedAsk = row.dismissedAsk
@@ -2757,8 +2759,10 @@ final class Project {
         let target = session.resuming, target.forks == true
       else { return nil }
       return StoredFork(
-        target: target, name: session.name, draft: item.draft, movedFrom: session.movedFrom)
+        target: target, name: session.name, draft: item.draft, movedFrom: session.movedFrom,
+        isStarred: item.isStarred ? true : nil)
     }
+    let starred = Set(held.compactMap { $0.isStarred ? $0.session.savedTarget?.sessionID : nil })
     let reviews = storedReviews
     let startedBy = storedStartedBy
     let titles = held.compactMap { item -> (String, String)? in
@@ -2777,6 +2781,7 @@ final class Project {
       focusedPane: workspace.focusedPane,
       sidebarHasKeys: workspace.sidebarHasKeys ? true : nil,
       sessionOrder: sessionOrder == .opened ? nil : sessionOrder,
+      starredSessions: starred.isEmpty ? nil : starred,
       movesOnAfterReply: afterReply == .stays ? nil : true,
       movesOnAfterReplyAcrossProjects: afterReply == .nextInAnyProject ? true : nil,
       fanOuts: batches.isEmpty ? nil : batches,

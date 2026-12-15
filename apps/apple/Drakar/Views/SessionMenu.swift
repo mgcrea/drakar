@@ -21,6 +21,13 @@ struct SessionMenu: View {
       Button("Dismiss") { project.dismissAsk(item) }
       Divider()
     }
+    if !item.isWatching {
+      if item.isStarred {
+        Button("Unstar Session", systemImage: "star.slash") { item.isStarred = false }
+      } else {
+        Button("Star Session", systemImage: "star") { item.isStarred = true }
+      }
+    }
     if item.isChildPinned || project.canPinChild(item) {
       Button(item.isChildPinned ? "Unpin Child Tab" : "Pin Child Tab") {
         item.isChildPinned.toggle()

@@ -35,6 +35,7 @@ struct StoredProject: Codable, Equatable {
   var sidebarHasKeys: Bool?
   /// How the sidebar sorts; nil for `.opened`, and for a window stored before sorting.
   var sessionOrder: SessionOrder?
+  var starredSessions: Set<String>?
   /// After Replying moves on; nil for off (`AfterReply.stays`).
   var movesOnAfterReply: Bool?
   /// With `movesOnAfterReply`, it moves on in any project window (`AfterReply.nextInAnyProject`);
@@ -75,6 +76,7 @@ struct StoredFork: Codable, Equatable {
   /// The folder a fork into another folder came from (`AgentSession.movedFrom`), which its
   /// first prompt tells the agent: kept here, as `ResumeTarget` never stores it.
   var movedFrom: String?
+  var isStarred: Bool?
 }
 
 /// Each project's `StoredProject`, app-wide in `UserDefaults` by folder and runner: the only
