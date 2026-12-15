@@ -797,23 +797,31 @@ private struct WindowLevel: NSViewRepresentable {
   /// Window › Sort Project Tabs by Name: `window`'s tab group reordered once, by project
   /// folder name, Home tabs last. The tab shown stays shown.
   static func sortTabsByName(of window: NSWindow?) {
-    guard let group = tabGroup(of: window) else { return }
+    guard let group = tabGroup(of: window), let shown = group.selectedWindow else { return }
     let names = Dictionary(
       OpenSessions.shared.projects.values.compactMap { project in
         project.workspace.window.map { (ObjectIdentifier($0), project.folder.lastPathComponent) }
       }, uniquingKeysWith: { first, _ in first })
-    let sorted = sortedByName(group.windows) { names[ObjectIdentifier($0)] }
-    guard sorted != group.windows else { return }
-    let shown = group.selectedWindow
-    // `insertWindow` on a window already in the group moves its tab (removing it first
-    // throws), and may select another tab on the way.
-    for (index, member) in sorted.enumerated() where group.windows.firstIndex(of: member) != index {
-      group.insertWindow(member, at: index)
+    reorder(group, as: sortedByName(group.windows) { names[ObjectIdentifier($0)] })
+    shown.makeKeyAndOrderFront(nil)
+  }
+
+  /// `group`'s tabs put in the order of `sorted`, its own windows; the tab shown stays shown.
+  ///
+  /// Every other tab is taken out and added back around it. `insertWindow` and
+  /// `addTabbedWindow` on a window already in the group move it in `group.windows` only: the
+  /// tab bar keeps its old order, so each tab opens another project's window, and the next
+  /// tab added can throw in `NSTabBar` (seen 2026-12-15, macOS 27.2).
+  static func reorder(_ group: NSWindowTabGroup, as sorted: [NSWindow]) {
+    guard sorted != group.windows, let shown = group.selectedWindow,
+      let place = sorted.firstIndex(of: shown)
+    else { return }
+    for window in sorted where window !== shown { group.removeWindow(window) }
+    for window in sorted[..<place] { shown.addTabbedWindow(window, ordered: .below) }
+    for window in sorted[(place + 1)...].reversed() {
+      shown.addTabbedWindow(window, ordered: .above)
     }
-    if let shown {
-      group.selectedWindow = shown
-      shown.makeKeyAndOrderFront(nil)
-    }
+    shown.tabGroup?.selectedWindow = shown
   }
 
   private static func join(_ window: NSWindow, to host: NSWindow) {

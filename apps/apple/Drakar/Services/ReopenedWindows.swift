@@ -152,7 +152,11 @@ final class ReopenedWindows {
     if next.joinsPrevious, let previous, previous !== window {
       // A tab group shows each tab at its own frame, as `WindowTabs.adopt` keeps it.
       window.setFrame(previous.frame, display: false)
-      previous.addTabbedWindow(window, ordered: .above)
+      // Not one macOS already made a tab of it: adding it again moves the window and not its
+      // tab (`WindowTabs.reorder`).
+      if previous.tabbedWindows?.contains(window) != true {
+        previous.addTabbedWindow(window, ordered: .above)
+      }
     }
     previous = window
     return nextToOpen()

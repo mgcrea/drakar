@@ -10,6 +10,12 @@ from this file, which is the curated summary. `### Internal` sections are left o
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
+## [Unreleased]
+
+### Fixed
+
+- **Sort Project Tabs by Name moves the tabs too.** It reordered the windows and left the tab bar as it was, so clicking a project's tab showed another project's sessions, and adding a tab afterwards could crash Drakar.
+
 ## [1.21.0] - 2026-12-15
 
 **A session can lead a team.** Choose which agents research, implement and review, and the session you prompt hands them work. HTML files open as pages, offline, and a login that ran out is signed in again from its card.
