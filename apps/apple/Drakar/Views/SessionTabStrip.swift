@@ -58,7 +58,7 @@ struct SessionTabStrip: View {
   }
 
   private var strip: some View {
-    let tabs = project.tabs
+    let tabs = project.visibleTabs
     let count = tabs.count
     return TabStripLayout(count: count) {
       ScrollViewReader { proxy in
@@ -126,7 +126,7 @@ struct SessionTabStrip: View {
     }
     .onKeyPress(characters: ["a"]) { press in
       guard press.modifiers == .command else { return .ignored }
-      project.markAll()
+      project.markAll(inStrip: true)
       return .handled
     }
     .accessibilityElement(children: .contain)
@@ -310,7 +310,8 @@ private struct SessionTabCell: View {
       title: item.displayTitle, status: TabStatus.of(item), agent: item.session.agent,
       isSelected: isSelected, isMarked: isMarked, isPreview: item.isWatching,
       parent: parent?.line, tooltip: tooltip(parent: parent), select: clicked,
-      close: { TabClosing.request(item, in: project) }
+      close: { TabClosing.request(item, in: project) },
+      group: ChildTabGroup(project: project, parent: item)
     )
     .equatable()
     .overlay {
@@ -338,7 +339,7 @@ private struct SessionTabCell: View {
       project.promote(item)
       return
     }
-    project.click(item, click)
+    project.click(item, click, inStrip: true)
   }
 
   /// What the row showed that the tab has no room for: the name in full, the session that
@@ -381,6 +382,8 @@ struct SessionTab: View, Equatable {
   let tooltip: String
   let select: () -> Void
   let close: () -> Void
+  var group: ChildTabGroup? = nil
+  @State private var showsChildren = false
   @State private var isHovered = false
 
   static let radius: CGFloat = 6
@@ -388,7 +391,7 @@ struct SessionTab: View, Equatable {
   nonisolated static func == (a: SessionTab, b: SessionTab) -> Bool {
     a.title == b.title && a.status == b.status && a.agent == b.agent
       && a.isSelected == b.isSelected && a.isMarked == b.isMarked && a.isPreview == b.isPreview
-      && a.parent == b.parent && a.tooltip == b.tooltip
+      && a.parent == b.parent && a.tooltip == b.tooltip && a.group == b.group
   }
 
   var body: some View {
@@ -410,6 +413,18 @@ struct SessionTab: View, Equatable {
         .italic(isPreview)
         .foregroundStyle(isSelected ? .primary : .secondary)
       Spacer(minLength: 0)
+      if let group {
+        Button {
+          showsChildren.toggle()
+        } label: {
+          group.badge
+        }
+        .buttonStyle(.borderless)
+        .help(group.help)
+        .popover(isPresented: $showsChildren, arrowEdge: .bottom) {
+          ChildTabPopover(project: group.project, parent: group.parent)
+        }
+      }
       closeButton
     }
     .font(.callout)
@@ -426,6 +441,11 @@ struct SessionTab: View, Equatable {
     .accessibilityAddTraits(isSelected || isMarked ? [.isButton, .isSelected] : .isButton)
     .accessibilityAction(.default, select)
     .accessibilityAction(named: "Close Tab", close)
+    .accessibilityActions {
+      if group != nil {
+        Button("Show Child Sessions") { showsChildren = true }
+      }
+    }
   }
 
   /// One mark at a time, in the sidebar rows' colours.
@@ -484,6 +504,6 @@ struct SessionTab: View, Equatable {
       case .unread: String(localized: "Unread")
       case .none: nil
       }
-    return [title, parent, state].compactMap(\.self).joined(separator: ", ")
+    return [title, parent, state, group?.help].compactMap(\.self).joined(separator: ", ")
   }
 }

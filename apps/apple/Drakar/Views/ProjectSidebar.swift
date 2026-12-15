@@ -959,8 +959,10 @@ private struct SidebarAgents: View {
         }
         let actions = project.childActions(of: item)
         ForEach(children) { child in
-          entry(child.title, status: child.agentStatus) { actions.open(child) }
-            .disabled(!actions.canOpen(child))
+          entry(child.title, status: child.agentStatus, details: child.detailLines) {
+            actions.open(child)
+          }
+          .disabled(!actions.canOpen(child))
         }
       }
     }
@@ -968,7 +970,7 @@ private struct SidebarAgents: View {
 
   private func entry(
     _ title: String, status: (tint: Color, label: String), depth: Int = 1,
-    open: @escaping () -> Void
+    details: [String] = [], open: @escaping () -> Void
   ) -> some View {
     Button(action: open) {
       HStack(spacing: 6) {
@@ -981,6 +983,6 @@ private struct SidebarAgents: View {
     .buttonStyle(.plain)
     .padding(.leading, 29 + CGFloat(min(depth - 1, 4)) * 10)
     .accessibilityValue(status.label)
-    .help("\(title) · \(status.label)")
+    .help((["\(title) · \(status.label)"] + details).joined(separator: "\n"))
   }
 }

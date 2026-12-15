@@ -845,7 +845,7 @@ final class Project {
   /// last clicked to it, in the tabs' order, passing over the preview. Neither ⌘ nor ⇧
   /// changes the tab shown, and on the preview, which is not the window's own to mark,
   /// neither does anything.
-  func click(_ item: ProjectSession, _ kind: RowClick) {
+  func click(_ item: ProjectSession, _ kind: RowClick, inStrip: Bool = false) {
     lastBroadcast = nil
     markedSummaries = []
     switch kind {
@@ -865,7 +865,7 @@ final class Project {
     case .extend:
       // The window's own tabs: the preview is not one to mark.
       guard !item.isWatching else { return }
-      let rows = matching(held).map(\.id)
+      let rows = (inStrip ? visibleTabs.filter { !$0.isWatching } : matching(held)).map(\.id)
       guard let end = rows.firstIndex(of: item.id) else { return }
       // The last clicked row, else the one shown when that one was removed since.
       let start =
@@ -875,10 +875,10 @@ final class Project {
     }
   }
 
-  func markAll() {
+  func markAll(inStrip: Bool = false) {
     lastBroadcast = nil
     markedSummaries = []
-    marked = Set(matching(held).map(\.id))
+    marked = Set((inStrip ? visibleTabs.filter { !$0.isWatching } : matching(held)).map(\.id))
   }
 
   /// Takes the marks off every row, tabs and summaries alike.
@@ -1089,13 +1089,12 @@ final class Project {
   func closeMarked() {
     let closing = markedSessions.filter { closeAsk(for: $0) == nil }
     let gone = Set(closing.map(\.id))
-    if let selectedID, gone.contains(selectedID),
-      let index = sessions.firstIndex(where: { $0.id == selectedID })
-    {
-      let right = sessions[(index + 1)...].first { !gone.contains($0.id) }
-      let left = sessions[..<index].last { !gone.contains($0.id) }
-      // Loaded as the first of them closes (`drop`).
-      if let next = right ?? left { show(next) } else { self.selectedID = nil }
+    if let selectedID, gone.contains(selectedID) {
+      if let next = neighbour(of: selectedID, excluding: gone) {
+        show(next)
+      } else {
+        self.selectedID = nil
+      }
     }
     for item in closing { closeTab(item) }
   }
@@ -1450,9 +1449,32 @@ final class Project {
     Task { await session.spawn() }
   }
 
-  /// The window's tabs in order: its own rows and the preview. The strip lists these, and
+  /// The window's tabs in order: its own rows and the preview. The strip filters these, and
   /// the window keeps its own rows in this order between launches.
   var tabs: [ProjectSession] { sessions }
+
+  /// Group only children reachable from a parent in this window. A child with its own
+  /// children keeps its badge, so even nested or circular links leave a way in.
+  var visibleTabs: [ProjectSession] {
+    var grouped = Set<String>()
+    var reviews = Set<UUID>()
+    var parents = Set<UUID>()
+    for parent in sessions {
+      let starts = parent.session.status.startedSessions
+      let current = reviewers(of: parent).filter { $0.reviewOf == parent.id }
+      guard !starts.isEmpty || !current.isEmpty else { continue }
+      parents.insert(parent.id)
+      for start in starts where start.readOnly { grouped.insert(start.sessionID) }
+      reviews.formUnion(current.map(\.id))
+    }
+    guard !grouped.isEmpty || !reviews.isEmpty else { return sessions }
+    return sessions.filter { tab in
+      if tab.id == selectedID || tab.isChildPinned || tab.isWatching || parents.contains(tab.id) {
+        return true
+      }
+      return !reviews.contains(tab.id) && tab.sessionID.map(grouped.contains) != true
+    }
+  }
 
   /// `id`'s tab dragged to `index` in the tabs, clamped to them. The tab shown stays shown.
   /// `index` is where the tab ends up, counted once it is out of its old place: moving the
@@ -1495,9 +1517,17 @@ final class Project {
 
   /// The tab shown once `item`'s closes: the one right of it, else the one left, else none.
   func neighbour(of item: ProjectSession) -> ProjectSession? {
-    guard let index = sessions.firstIndex(where: { $0.id == item.id }) else { return nil }
-    if index + 1 < sessions.count { return sessions[index + 1] }
-    return index > 0 ? sessions[index - 1] : nil
+    neighbour(of: item.id, excluding: [item.id])
+  }
+
+  private func neighbour(of id: UUID, excluding gone: Set<UUID>) -> ProjectSession? {
+    guard let index = sessions.firstIndex(where: { $0.id == id }) else { return nil }
+    let right = sessions[(index + 1)...]
+    let left = sessions[..<index]
+    let visible = Set(visibleTabs.map(\.id)).subtracting(gone)
+    // Closing the last visible parent may leave only its newly ungrouped children.
+    return right.first { visible.contains($0.id) } ?? left.last { visible.contains($0.id) }
+      ?? right.first { !gone.contains($0.id) } ?? left.last { !gone.contains($0.id) }
   }
 
   /// A copy of a session open elsewhere, continued under a new id beside it. Its own
@@ -1926,7 +1956,7 @@ final class Project {
   @discardableResult func step(
     _ offset: Int, wrapping: Bool, focusingComposer: Bool = true
   ) -> Bool {
-    let tabs = tabs
+    let tabs = visibleTabs
     guard !tabs.isEmpty else { return false }
     let current = tabs.firstIndex { $0.id == selectedID }
     let index =
@@ -1942,7 +1972,7 @@ final class Project {
   /// ⌘1–⌘8: the tab at `index` in the tabs' order, shown as a click shows it; 8 (⌘9) is the
   /// last, however many there are. Past the tabs, nothing changes.
   func selectTab(at index: Int) {
-    let tabs = tabs
+    let tabs = visibleTabs
     guard let item = index == 8 ? tabs.last : tabs.indices.contains(index) ? tabs[index] : nil
     else { return }
     showTab(item)
@@ -2543,11 +2573,12 @@ final class Project {
   /// would ask first (`closeAsk(for:)`), which stay open: one menu item is no place for a
   /// dialog per tab, and nothing is lost unasked.
   func closeOthers(than item: ProjectSession) {
-    closeQuietly(sessions.filter { $0.id != item.id }, keeping: item)
+    closeQuietly(visibleTabs.filter { $0.id != item.id }, keeping: item)
   }
 
   /// Close Tabs to the Right: the tabs right of `item`, as `closeOthers(than:)` closes them.
   func closeToTheRight(of item: ProjectSession) {
+    let sessions = visibleTabs
     guard let index = sessions.firstIndex(where: { $0.id == item.id }) else { return }
     closeQuietly(Array(sessions[(index + 1)...]), keeping: item)
   }
