@@ -389,8 +389,8 @@ whole command, the whole patch), `item/completed` the final state. Every delta i
 | `contextCompaction` | none | | verified |
 | `mcpToolCall` | `server`, `tool`, `arguments`, `status`, `result`, `error`, `durationMs`, `readOnlyHint` | `item/mcpToolCall/progress {message}` | types |
 | `dynamicToolCall` | `namespace`, `tool`, `arguments`, `contentItems`, `success` | answered through the `item/tool/call` server request | types |
-| `collabAgentToolCall` | `tool: spawnAgent \| sendInput \| wait \| closeAgent \| …`, `senderThreadId`, `receiverThreadIds`, `prompt`, `model`, `reasoningEffort`, `agentsStates` | | verified (`wait`, 0.177.4); spawn from types |
-| `subAgentActivity` | `kind: started \| interacted \| interrupted \| completed`, `agentThreadId`, `agentPath`, `model`, `reasoningEffort` | started and completed together | verified, 0.177.4 |
+| `collabAgentToolCall` | `tool: spawnAgent \| sendInput \| wait \| closeAgent \| …`, `senderThreadId`, `receiverThreadIds`, `prompt`, `model`, `reasoningEffort`, `agentsStates` | | `wait` verified, 0.177.4; the rest types |
+| `subAgentActivity` | `kind: started \| interacted \| interrupted \| completed`, `agentThreadId`, `agentPath`, `model`, `reasoningEffort` | | `started`, `completed` verified, 0.177.4; the rest types |
 | `webSearch`, `imageView {path}`, `imageGeneration`, `sleep` | | | types |
 | `enteredReviewMode`, `exitedReviewMode` | `review` | from `review/start` | types |
 | `hookPrompt` | `fragments` | | types |
@@ -417,6 +417,35 @@ whole command, the whole patch), `item/completed` the final state. Every delta i
   and no hunks (verified 2026-10-07, one `apply_patch` doing all three). Separately, **`turn/diff/updated {diff}`** carries the turn's whole change as a
   real `git diff` (headers, index lines), re-sent after each model request.
 - `item/fileChange/outputDelta` is declared but "no longer emitted" (types).
+- **`mcpToolCall` through a gateway names the gateway's tool.** Behind Bastion, Codex calls
+  `bastion_call_write_tool` with `{name: "drakar_start_session", arguments: {…}}` (rollout,
+  0.177.4, 2026-12-14). Code that looks for one MCP tool has to read it through
+  `MCPCall.unwrap`, not compare the item's `tool`.
+
+### Subagents (verified 2026-12-14, 0.177.4)
+
+One parent asked to spawn one agent and wait for it, with the default multi-agent version
+(V2; `[features].multi_agent` is deprecated and selects the V1 fallback).
+
+- **A child thread's notifications come on the parent's connection**, told apart only by
+  `threadId`: `turn/started`, its items and deltas, `thread/tokenUsage/updated`,
+  `thread/status/changed`, its MCP servers' startup, and its own `turn/completed`. There is
+  no `thread/started` for it, and no `userMessage` item with what it was asked. A client that
+  does not filter by thread takes the child's turn, usage and text for the parent's.
+- The spawn is a `subAgentActivity` item of kind `started` on the parent's thread. Its id is
+  the spawn's call id, and it gives the child's `agentThreadId`, `agentPath`
+  (`/root/helper`), model and effort. It comes before the child's first `turn/started`.
+- The end is another `subAgentActivity`, kind `completed`, with an id of its own
+  (`subagent-completed-<child turn id>`): match it by `agentThreadId`. The child's own
+  `turn/completed` comes between its `item/started` and its `item/completed`.
+- The parent's wait is a `collabAgentToolCall` (`tool: "wait"`) with empty
+  `receiverThreadIds` and `agentsStates`, so it says nothing of which agent it waited for.
+- V1 (types): the spawn is a `collabAgentToolCall` `spawnAgent`, its child in
+  `receiverThreadIds`, and later calls report each agent in `agentsStates`.
+
+`CodexSession` sends any other thread's notification to `CodexTranslator.subagent`. History
+holds the parent's items alone, so a child whose end was never stored is listed as stopped,
+and its steps are not read back.
 
 ## Approvals and user input
 
@@ -658,7 +687,7 @@ against 0.152–0.153) has the detail; what Drakar needs from it, rechecked wher
 - **Accounts**: `CODEX_HOME` per account (verified above); profiles as
   `$CODEX_HOME/<profile>.config.toml`.
 - **Subagents** have their own rollouts, with `parent_thread_id`, and a `session_id` that is
-  the parent's: key on the filename id (Armada; not rechecked).
+  the parent's: key on the filename id (rechecked 2026-12-14, 0.177.4).
 - Armada's "no compaction record" predates this: the protocol has the `contextCompaction`
   item; whether rollouts now record it was not checked.
 
@@ -678,16 +707,9 @@ against 0.152–0.153) has the detail; what Drakar needs from it, rechecked wher
   none exercised.
 - Whether `serverRequest/resolved` also withdraws a request nobody answered (Claude's
   `control_cancel_request`), for instance on interrupt.
-- Subagents, answered 2026-12-14 (0.177.4, `multi_agent` V2): `spawn_agent` shows as a
-  `subAgentActivity` `started` item, its id the spawn's call id, with the child's
-  `agentThreadId`, `agentPath` (`/root/helper`) and model. The child thread's own
-  notifications come on the parent's connection, keyed by its `threadId`: `turn/started`,
-  its items and deltas, `thread/tokenUsage/updated`, `thread/status/changed` and its own
-  `turn/completed`, with no `thread/started`. Its end is a `completed` activity
-  (`subagent-completed-<child turn id>`); the parent's `wait` is a `collabAgentToolCall`
-  with no receivers. `CodexSession` sends every other thread's notification to
-  `CodexTranslator.subagent`, which nests its items under the spawn's card (its
-  `final_answer` is the card's report) and drops its turns from the session's own.
+- Subagents: whether a child can outlive its parent's turn. If it can, an approval it waits
+  on is lost: `CodexSession` and `Transcript` clear the pending ones when the parent's turn
+  ends. Interrupting a child, sending it input, and every V1 call but `wait` were not seen.
 - `error {error, willRetry}` (the retry notice), a `failed` turn, and the `model/rerouted`
   case: not seen.
 - Whether experimental methods are refused without `experimentalApi`.
@@ -728,8 +750,8 @@ What each stream-json concept Drakar uses becomes. **V**: verified 2026-10-06 wi
 | `set_permission_mode` `plan` | `collaborationMode: {mode: "plan"}` on `turn/start` | V, E | |
 | `set_permission_mode` other modes | `approvalPolicy` + `sandboxPolicy` on the next `turn/start`; `thread/settings/update` | V / E | Persist for later turns. Mapping table under "Mode, model, effort". |
 | TodoWrite | `turn/plan/updated {explanation, plan: [{step, status}]}` | T | Whole list each time. Never emitted in three tries. |
-| Agent / Task subagents, `parent_tool_use_id` | `collabAgentToolCall` and `subAgentActivity` items; child threads with `parentThreadId` | T | Keyed by thread id, not by a parent tool-use id. |
-| `task_started` / `task_progress` / `task_notification` | `collabAgentToolCall.agentsStates`, `subAgentActivity.kind` | T | |
+| Agent / Task subagents, `parent_tool_use_id` | `collabAgentToolCall` and `subAgentActivity` items; child threads on the same connection | V (0.177.4) | Keyed by thread id, not by a parent tool-use id. See "Subagents". |
+| `task_started` / `task_progress` / `task_notification` | `subAgentActivity.kind`, the child's `turn/*`; in V1 `collabAgentToolCall.agentsStates` | V (V2) / T (V1) | |
 | `result` | `turn/completed {turn: {status, error, durationMs}}` | V | No cost. Usage arrives separately. |
 | `result` error subtypes, `is_error` | `turn.status: "failed"`, `turn.error.codexErrorInfo`; `error` notification | T | |
 | `interrupt` | `turn/interrupt {threadId, turnId}` → `{}`; `turn/completed` `interrupted` | V | The running command keeps running and completes later under the old turn id. |
@@ -827,7 +849,8 @@ reasoning; the plan tool (missing); experimental plan mode; images; an update di
 `thread/compact/start`; an empty `CODEX_HOME`. Three more on 2026-10-07: an update, a delete and a
 rename in one patch; steers (mid-turn, after the answer, before an interrupt); a persistent
 thread's `thread/items/list` from a fresh process, then `thread/delete`; `account/read` with
-an empty `CODEX_HOME`. The logs were not kept: they hold the account's
+an empty `CODEX_HOME`. One on 2026-12-14 with 0.177.4: one subagent spawned and waited for,
+its trimmed lines in `CodexSubagentTests.swift`. The logs were not kept: they hold the account's
 ids and email. Scrubbed, hand-trimmed excerpts are in
 `apps/apple/Packages/DrakarKit/Tests/DrakarKitTests/Fixtures/`: `codex-turn.jsonl`
 (reasoning, a file change after an approval, a declined command, usage, the end),

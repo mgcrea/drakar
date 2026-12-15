@@ -106,15 +106,16 @@ beyond the ask; strike it to keep the slice to MCP starts.
 
 ## Not in this
 
-- **A Codex parent.** Codex's `mcpToolCall` items aren't translated at all (`CodexTranslator`
-  has no case for them), so its MCP calls have no card. That has to come first, as its own
-  slice.
+- **A Codex parent.** Done since: its `mcpToolCall` items have cards, and a start made
+  through Bastion's call wrapper links too (2026-12-14, f21017c5).
 - **A Grok parent: unverified.** Antigravity's `call_mcp_tool` maps to `.mcp` already. Grok's
   ACP tool calls for an MCP tool were never recorded, so the plan's first step records one and
   maps it if needed.
 - **`drakar_send_message` to a session this one didn't start.** That links nothing.
-- **Nesting children under their parent in the sidebar, and a `startedBy` field in
-  `drakar_list_sessions`.** Both are possible later from the same link.
+- **Nesting children under their parent in the sidebar.** Decided against (2026-12-14): Open
+  rows carry a mark and the parent's name and stay flat, since nesting would fight the sort
+  menu and a parent can be in another window.
+- **A `startedBy` field in `drakar_list_sessions`.** Possible later from the same link.
 - **An Open Session button on the `drakar_start_session` card.** It would be cheap, but it is a
   separate change.
 
