@@ -36,6 +36,33 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
   the change in its STIME + UTIME over 10 s is its share of a core (99% on 2026-11-30, 16:35).
   `sample` alone cannot tell idle from busy here: every sample of a saturated main thread is
   in work, and an idle one waits in `mach_msg2_trap`.
+  Nor is "not in `mach_msg2_trap`" a busy share: on 2026-12-14 (1.20.0, load average 17) a
+  `sample` had the main thread outside it in 99% of samples while `ps -M` gave it about half
+  a core, then and again later at load 7 (4.7 s of CPU in 10.1 s). Take the share from
+  `ps -M` over a wall time you measured, and use the sample only for where that time goes.
+- **`sample` says nothing about pixels.** It sees Drakar's threads; compositing, glass and a
+  large or fast display are paid in WindowServer. Its CPU (`ps -o time= -p <pid>`) covers
+  every app on screen: 36–57% of a core on that loaded Mac whatever the bench drew, so it
+  attributes nothing to Drakar unless the same workload is compared on a quiet Mac. In that
+  sample, drawing inside the process (CoreText, CGContext, backing stores) was 1–2% of the
+  main thread and glass 0.4%. Whether a 6K display at 95 Hz costs more is still unmeasured.
+- **`make -C apps/apple bench-window`** runs `DrakarTests/ProjectWindowBench`: 1, 4 and 8
+  project windows as tabs of one group, small (1100×700) and large (2600×1500), each with its
+  sidebar (4 sessions live elsewhere, 40 ended), tab strip, session pane and Next Session
+  Needing You. It prints the main thread's and WindowServer's share of a core quiet, with the
+  live sessions each writing 5 transcript lines a second, and with one session streaming too.
+  About 14 minutes with the build. Not `ContentView`: no inspector, no terminal, git panes
+  folded. First run, 2026-12-14, load 8–15: others writing 3–7% from one window to eight;
+  streaming 18–26% with no trend by size or count (large against small: 25.8/17.9 with one
+  window, 19.6/19.1 with four, 21.5/23.4 with eight). So at that scale neither the number of
+  windows nor their size shows, within the noise. It does not reproduce the live app, where
+  the same day's sample had `AnyProjectAttention.follow()` at 23% of the main thread's
+  samples (inclusive, mostly `Project.groups` regrouping and `listed`'s sort): each window
+  has its own follower walking every window, and regrouping grows with the transcripts under
+  a folder, far more in real folders than the bench's 44. Unproven either way; raise the
+  seed before concluding. If the walk is shared one day, share each project's rows, not the
+  answer: `attentionRing` starts after each window's own shown tab and keeps a session's
+  first occurrence, and Elsewhere's order depends on urgency and activity.
 - **The live app under real agents is not a benchmark.** Its load is whatever the agents are
   doing: the same build measured 47% busy with several streaming and 1.5% with one.
 - **Replaying a long log**: `ReattachTests/aLongLogReplaysQuickly` takes a 50,000-line host
