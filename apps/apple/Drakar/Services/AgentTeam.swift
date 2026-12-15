@@ -5,6 +5,22 @@ import SupportKit
 struct TeamWorker: Codable, Equatable {
   var agent: AgentKind
   var model = ""
+  var fallbacks: [TeamWorker] = []
+
+  init(agent: AgentKind, model: String = "", fallbacks: [TeamWorker] = []) {
+    self.agent = agent
+    self.model = model
+    self.fallbacks = fallbacks
+  }
+
+  private enum CodingKeys: CodingKey { case agent, model, fallbacks }
+
+  init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    agent = try values.decode(AgentKind.self, forKey: .agent)
+    model = try values.decode(String.self, forKey: .model)
+    fallbacks = try values.decodeIfPresent([TeamWorker].self, forKey: .fallbacks) ?? []
+  }
 }
 
 /// A preset selects workers. The session in which it is picked remains the lead.
@@ -26,7 +42,15 @@ struct AgentTeam: Identifiable, Codable, Equatable {
     }
   }
 
-  func instructions(lead: UUID) -> String {
+  func instructions(lead: UUID, automaticAccounts: Bool = false) -> String {
+    let retryRoles = ["research", "review"].filter { role in
+      guard let worker = worker(for: role) else { return false }
+      return !worker.fallbacks.isEmpty || (automaticAccounts && worker.agent == .claude)
+    }
+    let retry =
+      retryRoles.isEmpty
+      ? "No role has a read-only retry route."
+      : "Only for \(retryRoles.joined(separator: " and ")), if drakar_wait reports usageLimited, keep the worker tab open and delegate the same task once more."
     let approach =
       proactive
       ? "Actively look for independent work to delegate in parallel."
@@ -38,6 +62,7 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       Roles: research and review are read-only. Implementation may edit the same checkout.
       Assign disjoint files and avoid concurrent edits to the same files. No more than \(limit) workers at once.
       Use drakar_wait with until "turn_end" on returned session IDs and review each reply and diff.
+      \(retry) Never replay an implementation automatically. Inspect any partial edits first.
       If delegation is unavailable, explain why and continue locally. Do not bypass the team with other launch tools.
       """
   }
@@ -97,6 +122,7 @@ extension ProjectSession {
       !text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/"),
       let team = store.teams.first(where: { $0.id == teamID })
     else { return nil }
-    return team.instructions(lead: id)
+    return team.instructions(
+      lead: id, automaticAccounts: SupportDefaults.store.bool(forKey: "drakar.routing.delegates"))
   }
 }

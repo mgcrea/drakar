@@ -342,6 +342,10 @@ private struct ChildSessionRow: View {
         AgentIcon(agent: agent).foregroundStyle(.secondary).help(agent.name)
       }
       Text(child.title).lineLimit(1).truncationMode(.tail)
+      if let note = child.routingNote {
+        Image(systemName: "arrow.triangle.branch")
+          .foregroundStyle(.secondary).help(note).accessibilityLabel(note)
+      }
       if let name = child.accountName {
         Text(verbatim: name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
           .help(name)
