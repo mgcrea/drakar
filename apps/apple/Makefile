@@ -108,13 +108,14 @@ test: ## Run the DrakarKit, DrakarMCP and DrakarRemote tests (offline, no Xcode)
 # off every screen, and a document is shown through `HostedWindow.show`: a plain `NSWindow(`,
 # an `openUntitledDocumentAndDisplay(true)` or a bare `showWindows()` draws over their work.
 # Checked before every run, so the next helper written the old way fails here instead.
-# Two exceptions, both by name. The streaming benchmark runs only under `make bench`, never
-# in `test-app`, and measures a session drawing on screen, so its window is a real one. The
+# Two exceptions, both by name. The benchmarks run only under `make bench` and
+# `make bench-window`, never in `test-app`, and measure windows drawing on screen, so theirs
+# are real ones. The
 # MCP windows suite's stand-ins override `makeKeyAndOrderFront` to record it and never reach
 # the window server; only that call is let through there.
 hosted-windows-check: ## Fail on a hosted test that would draw on screen
 	@bad=$$(grep -nE 'NSWindow\(|NSPanel\(|openUntitledDocumentAndDisplay\(true\)|showWindows\(\)|makeKeyAndOrderFront|orderFrontRegardless' \
-		DrakarTests/*.swift | grep -v '^DrakarTests/SessionStreamingBench\.swift:' \
+		DrakarTests/*.swift | grep -vE '^DrakarTests/(SessionStreaming|ProjectWindow)Bench\.swift:' \
 		| grep -vE '^DrakarTests/MCPWindowsTests\.swift:[0-9]+:[^(]*makeKeyAndOrderFront\((_ sender: Any\?|nil)\)'); \
 	if [ -n "$$bad" ]; then echo "$$bad"; echo "Use HostedWindow (SupportKitTestHost)." >&2; exit 1; fi
 
@@ -191,6 +192,15 @@ bench: sparkle ## Main-thread cost of a session streaming on screen (prints BENC
 	TEST_RUNNER_DRAKAR_BENCH=1 xcodebuild test $(XCODE_PLUGIN_FLAGS) -project $(PROJECT) -scheme $(SCHEME) \
 		-configuration Release ENABLE_TESTABILITY=YES -destination '$(DESTINATION)' \
 		-derivedDataPath $(DERIVED_DATA)/bench -only-testing:DrakarTests/SessionStreamingBench \
+		$(VERSION_ARGS) $(XCARGS) \
+		| grep -E 'BENCH|error:|failed|TEST (SUCCEEDED|FAILED)'
+
+# Whole project windows rather than one session pane: 1, 4 and 8 of them, small and large,
+# with sidebars listing sessions that write meanwhile. About four minutes, a window on screen.
+bench-window: sparkle ## Main-thread cost of whole project windows, by their number and size
+	TEST_RUNNER_DRAKAR_BENCH=1 xcodebuild test $(XCODE_PLUGIN_FLAGS) -project $(PROJECT) -scheme $(SCHEME) \
+		-configuration Release ENABLE_TESTABILITY=YES -destination '$(DESTINATION)' \
+		-derivedDataPath $(DERIVED_DATA)/bench -only-testing:DrakarTests/ProjectWindowBench \
 		$(VERSION_ARGS) $(XCARGS) \
 		| grep -E 'BENCH|error:|failed|TEST (SUCCEEDED|FAILED)'
 
@@ -466,5 +476,5 @@ screenshots-clean: ## Remove generated captures and composites (keeps goldens)
 clean: ## Remove build products
 	rm -rf $(DERIVED_DATA) $(KIT)/.build $(MCP)/.build
 
-.PHONY: help sparkle build build-release build-mobile archive-ios export-ios validate-ios upload-ios testflight-ios test test-app hosted-windows-check test-all profile bench quit run \
+.PHONY: help sparkle build build-release build-mobile archive-ios export-ios validate-ios upload-ios testflight-ios test test-app hosted-windows-check test-all profile bench bench-window quit run \
 	swift-format-version format-swift format-swift-check blame-setup icon clean

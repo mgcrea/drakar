@@ -129,7 +129,7 @@ struct SessionListView: View {
   @FocusState private var searchFocused: Bool
   /// Files are over the header: dropped, they open a new session.
   @State private var isDropTargeted = false
-  private var monitor: SessionMonitor { .shared }
+  private var monitor: SessionMonitor { project.monitor }
 
   var body: some View {
     let _ = (picks, settingsAccount)

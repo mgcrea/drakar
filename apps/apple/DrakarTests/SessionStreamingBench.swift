@@ -28,65 +28,7 @@ struct SessionStreamingBench {
       path: "drakar-bench-\(UUID().uuidString)", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     fake = folder.appending(path: "claude")
-    let reply =
-      "Here is **what changed**, in order:\\n\\n- the `status` split\\n- the sidebar rows\\n\\n```swift\\nlet x = 1\\n```\\n\\nAnd a paragraph of plain prose to read through, long enough to wrap twice in the pane."
-    let script = """
-      #!/bin/sh
-      read -r line
-      printf '%s\\n' '{"type":"system","subtype":"init","cwd":"/tmp","session_id":"s-bench","model":"m","permissionMode":"default"}'
-      while read -r line; do case "$line" in *'"type":"user"'*) break;; esac; done
-      i=0
-      while [ $i -lt \(Self.history) ]; do
-        printf '%s\\n' '{"type":"assistant","message":{"id":"h'$i'","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"\(reply)"}],"stop_reason":null},"parent_tool_use_id":null,"session_id":"s-bench"}'
-        i=$((i + 1))
-      done
-      touch "$0.ready"
-      while [ ! -f "$0.go" ]; do sleep 0.02; done
-      printf '%s\\n' '{"type":"stream_event","event":{"type":"message_start","message":{"id":"live"}}}'
-      printf '%s\\n' '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}'
-      i=0
-      while [ $i -lt \(Self.tokens) ]; do
-        case $((i % 40)) in
-          0) word='\\n\\n**Point** ';;
-          20) word='\\n- `item` ';;
-          *) word='word ';;
-        esac
-        printf '%s\\n' '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"'"$word"'"}}}'
-        sleep \(Self.pace)
-        i=$((i + 1))
-      done
-      touch "$0.done"
-      exec cat > /dev/null
-
-      """
-    try Data(script.utf8).write(to: fake)
-    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
-  }
-
-  /// CPU time the main thread has used, user and system.
-  private static func mainThreadCPU() -> Duration {
-    var info = thread_basic_info()
-    var count = mach_msg_type_number_t(
-      MemoryLayout<thread_basic_info>.size / MemoryLayout<integer_t>.size)
-    let port = pthread_mach_thread_np(pthread_self())
-    let result = withUnsafeMutablePointer(to: &info) {
-      $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-        thread_info(port, thread_flavor_t(THREAD_BASIC_INFO), $0, &count)
-      }
-    }
-    guard result == KERN_SUCCESS else { return .zero }
-    func duration(_ time: time_value_t) -> Duration {
-      .seconds(Int64(time.seconds)) + .microseconds(Int64(time.microseconds))
-    }
-    return duration(info.user_time) + duration(info.system_time)
-  }
-
-  private func wait(for file: URL, timeout: Duration = .seconds(60)) async throws {
-    let deadline = ContinuousClock.now + timeout
-    while !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
-      guard ContinuousClock.now < deadline else { throw CancellationError() }
-      try await Task.sleep(for: .milliseconds(20))
-    }
+    try Bench.writeStandIn(at: fake, history: Self.history, tokens: Self.tokens, pace: Self.pace)
   }
 
   @Test func aSessionStreamingOnScreen() async throws {
@@ -150,29 +92,27 @@ struct SessionStreamingBench {
   /// Sends the prompt, lets the history land, then times the stream against an idle span.
   private func measure(_ item: ProjectSession, as label: String) async throws {
     item.session.send("go")
-    try await wait(for: fake.appendingPathExtension("ready"))
+    try await Bench.wait(for: fake.appendingPathExtension("ready"))
     // Let the history land and draw before anything is measured.
     try await Task.sleep(for: .seconds(2))
 
     let span = Duration.seconds(Double(Self.tokens) * (Double(Self.pace) ?? 0.01) * 1.2)
-    let idleStart = Self.mainThreadCPU()
+    let idleStart = Bench.mainThreadCPU()
     try await Task.sleep(for: span)
-    let idle = Self.mainThreadCPU() - idleStart
+    let idle = Bench.mainThreadCPU() - idleStart
 
     let clock = ContinuousClock()
     let start = clock.now
-    let cpuStart = Self.mainThreadCPU()
+    let cpuStart = Bench.mainThreadCPU()
     try Data().write(to: fake.appendingPathExtension("go"))
-    try await wait(for: fake.appendingPathExtension("done"))
+    try await Bench.wait(for: fake.appendingPathExtension("done"))
     // The last lines are read and drawn shortly after the stand-in says it is done.
     try await Task.sleep(for: .milliseconds(500))
-    let streaming = Self.mainThreadCPU() - cpuStart
+    let streaming = Bench.mainThreadCPU() - cpuStart
     let wall = clock.now - start
 
     let entries = item.session.transcript.entries.count
-    func ms(_ d: Duration) -> Double {
-      Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15
-    }
+    let ms = Bench.ms
     print(
       String(
         format:
