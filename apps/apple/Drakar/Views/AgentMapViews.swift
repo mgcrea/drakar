@@ -162,7 +162,7 @@ struct AgentMapPanel: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 2) {
           sessionRow
-          ForEach(rows(map.agents, depth: 1), id: \.agent.id) { row in
+          ForEach(map.rows(map.agents, depth: 1), id: \.agent.id) { row in
             AgentRow(
               agent: row.agent, depth: row.depth, controls: session.tasks,
               open: reveal.map { reveal in { reveal(row.agent.callID) } })
@@ -228,12 +228,15 @@ struct AgentMapPanel: View {
     .padding(.horizontal, 8).padding(.vertical, 5)
   }
 
-  private struct Row {
+}
+
+extension AgentMap {
+  struct Row {
     let agent: AgentMap.Agent
     let depth: Int
   }
 
-  private func rows(_ agents: [AgentMap.Agent], depth: Int) -> [Row] {
+  func rows(_ agents: [AgentMap.Agent], depth: Int) -> [Row] {
     agents.flatMap { [Row(agent: $0, depth: depth)] + rows($0.children, depth: depth + 1) }
   }
 }
@@ -275,17 +278,7 @@ private struct AgentRow: View {
   let controls: TaskControls?
   let open: (() -> Void)?
 
-  private var state: (tint: Color, label: String) {
-    if agent.isWorking && agent.isWaiting {
-      return (.blue, String(localized: "Waiting for your permission"))
-    }
-    switch agent.task.status {
-    case .running: return (.green, String(localized: "Working"))
-    case .completed: return (.secondary, String(localized: "Finished"))
-    case .failed: return (.red, String(localized: "Failed"))
-    case .stopped, .ended: return (.secondary, String(localized: "Stopped"))
-    }
-  }
+  private var state: (tint: Color, label: String) { agent.agentStatus }
 
   var body: some View {
     let task = agent.task
@@ -321,16 +314,7 @@ private struct ChildSessionRow: View {
   /// Reveals the `drakar_start_session` card in this session's transcript.
   let showCall: (() -> Void)?
 
-  private var state: (tint: Color, label: String) {
-    switch child.state {
-    case .waiting: (.blue, String(localized: "Waiting for you"))
-    case .working: (.green, String(localized: "Working"))
-    case .failed: (.red, String(localized: "Failed"))
-    case .idle: (.secondary, String(localized: "Idle"))
-    case .background: (.secondary, String(localized: "In the background"))
-    case .ended: (.secondary, String(localized: "Ended"))
-    }
-  }
+  private var state: (tint: Color, label: String) { child.agentStatus }
 
   var body: some View {
     let canOpen = actions?.canOpen(child) ?? false
@@ -441,5 +425,32 @@ private struct RowAction: ViewModifier {
       .hoverTracked { isHovered = $0 }
       .onTapGesture { open?() }
       .help(help ?? "")
+  }
+}
+
+extension AgentMap.Agent {
+  var agentStatus: (tint: Color, label: String) {
+    if isWorking && isWaiting {
+      return (.blue, String(localized: "Waiting for your permission"))
+    }
+    switch task.status {
+    case .running: return (.green, String(localized: "Working"))
+    case .completed: return (.secondary, String(localized: "Finished"))
+    case .failed: return (.red, String(localized: "Failed"))
+    case .stopped, .ended: return (.secondary, String(localized: "Stopped"))
+    }
+  }
+}
+
+extension ChildSession {
+  var agentStatus: (tint: Color, label: String) {
+    switch state {
+    case .waiting: (.blue, String(localized: "Waiting for you"))
+    case .working: (.green, String(localized: "Working"))
+    case .failed: (.red, String(localized: "Failed"))
+    case .idle: (.secondary, String(localized: "Idle"))
+    case .background: (.secondary, String(localized: "In the background"))
+    case .ended: (.secondary, String(localized: "Ended"))
+    }
   }
 }
