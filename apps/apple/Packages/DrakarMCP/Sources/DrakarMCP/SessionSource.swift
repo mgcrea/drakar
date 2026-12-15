@@ -219,11 +219,18 @@ public struct StartRequest: Sendable, Equatable {
   /// set by the tool only while agents may answer permission prompts, which could allow them
   /// anyway. Ignored unless `readOnly`.
   public var readsUnasked: Bool
+  /// The Claude account to run on: `automaticAccount`, or an id `SessionSource.accounts()`
+  /// gave; nil to follow the configured routing policy. Only with `agent` `.claude` and no
+  /// `runner`.
+  public var account: String?
+
+  /// `account`'s value that leaves the pick to Drakar.
+  public static let automaticAccount = "auto"
 
   public init(
     folder: String, runner: String? = nil, prompt: String, agent: Agent? = nil,
     model: String? = nil, readOnly: Bool = false, readsUnasked: Bool = false,
-    mode: PermissionMode? = nil
+    mode: PermissionMode? = nil, account: String? = nil
   ) {
     self.folder = folder
     self.runner = runner
@@ -233,6 +240,7 @@ public struct StartRequest: Sendable, Equatable {
     self.readOnly = readOnly
     self.readsUnasked = readsUnasked
     self.mode = mode
+    self.account = account
   }
 }
 
@@ -335,11 +343,16 @@ public protocol SessionSource: Sendable {
   func transcript(of id: String) async throws -> Transcript
   func projects() async -> [ProjectRow]
   func runner() async -> RunnerStatus?
+  /// This Mac's Claude accounts a start may name, one object each, as `drakar_list_accounts`
+  /// answers them: `id` is what `StartRequest.account` takes. Those the person has not made
+  /// eligible are left out.
+  func accounts() async -> [[String: JSONValue]]
   /// Nil when work may be sent; otherwise the composer's sentence.
   func workRefusal() async -> String?
   /// Settings › MCP Server › Let agents answer permission prompts, read at each call.
   func permissionsAllowed() async -> Bool
-  /// Returns the new session's id.
+  /// Returns the new session's id. Refuses an `account` that is not eligible, or
+  /// `automaticAccount` when none can take the session.
   func start(_ request: StartRequest) async throws -> String
   func send(to id: String, text: String) async throws -> SendOutcome
   /// Ends the running turn as Escape does: what was queued behind it runs next.
@@ -378,6 +391,9 @@ public protocol SessionSource: Sendable {
 }
 
 extension SessionSource {
+  /// No account to choose: a source that starts sessions on the configured one only.
+  public func accounts() async -> [[String: JSONValue]] { [] }
+
   /// No editor to show it in: a source that lists sessions and nothing more.
   public func openFile(_ request: OpenFileRequest) async throws -> OpenedFile {
     throw SessionError("Drakar can't show files here.")

@@ -12,6 +12,8 @@ import SupportKit
 /// id, in the first place it is found: a window, then a host, then the monitor (spec §2).
 /// One with no id yet is listed nowhere.
 nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
+  @MainActor let accountStore: AccountStore
+  let routesDelegates: Bool
   let defaults: UserDefaults
   let openSessions: OpenSessions
   let monitor: SessionMonitor
@@ -43,8 +45,11 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
   @MainActor
   init(
     defaults: UserDefaults = SupportDefaults.store, openSessions: OpenSessions = .shared,
-    monitor: SessionMonitor = .shared
+    monitor: SessionMonitor = .shared, routesDelegates: Bool = false,
+    accountStore: AccountStore = .shared
   ) {
+    self.accountStore = accountStore
+    self.routesDelegates = routesDelegates
     self.defaults = defaults
     self.openSessions = openSessions
     self.monitor = monitor
@@ -89,6 +94,13 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
   }
 
   // MARK: - Writes
+
+  @MainActor func accounts() async -> [[String: JSONValue]] {
+    await accountStore.start()
+    let now = Date()
+    return ClaudeRouting(defaults: defaults, store: accountStore, windows: openSessions).entries.map
+    { $0.row(at: now) }
+  }
 
   func start(_ request: StartRequest) async throws -> String {
     try await startOnMain(request)
@@ -151,6 +163,12 @@ extension SessionMCPSource {
   /// window was opened for it, else a new tab it does not switch to.
   @MainActor private func startOnMain(_ request: StartRequest) async throws -> String {
     if !allowsWork() { throw SessionError(LockedComposerCard.refusal) }
+    let automatic = routesDelegates && defaults.bool(forKey: "drakar.routing.delegates")
+    if request.account != nil
+      || (automatic && request.runner == nil && (request.agent == nil || request.agent == .claude))
+    {
+      await accountStore.start()
+    }
     let route =
       try request.runner.map { try runnerRoute(request.folder, runner: $0) }
       ?? localRoute(request.folder)
@@ -177,10 +195,25 @@ extension SessionMCPSource {
       }
     }
     let blank = wasOpen ? nil : project.blankRow()
+    let target =
+      agent ?? blank?.session.agent ?? ClaudeChoice.agent(forNewSessionIn: project.folder)
+    var account: ClaudeAccount?
+    if request.account != nil || (automatic && target == .claude && project.runner == nil) {
+      guard project.runner == nil, target == .claude else {
+        throw SessionError("Account selection requires local Claude Code.")
+      }
+      account = try ClaudeRouting(defaults: defaults, store: accountStore, windows: openSessions)
+        .resolve(
+          request.account ?? StartRequest.automaticAccount,
+          preferred: accountStore.windowAccount(for: route.folder ?? project.folder))
+    }
     let item =
-      blank.flatMap { agent == nil || $0.session.agent == agent ? $0 : nil }
+      (account == nil ? blank : nil).flatMap {
+        agent == nil || $0.session.agent == agent ? $0 : nil
+      }
       ?? project.newSession(
-        agent: agent, folder: caller.flatMap { _ in route.folder }, select: false,
+        agent: target, folder: caller.flatMap { _ in route.folder }, account: account,
+        select: false,
         at: caller.map { $0.index + 1 })
     guard item.session.canSend else { throw SessionError(sendRefusal(item, in: project)) }
     // Its tab names the session that started it from the start; a caller not told apart is

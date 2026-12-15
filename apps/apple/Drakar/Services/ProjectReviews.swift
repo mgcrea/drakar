@@ -1,5 +1,6 @@
 import DrakarKit
 import Foundation
+import SupportKit
 
 /// One of a session's reviews in progress or done: the reviewer tab it opened, at which
 /// agent, and what it was asked to look at (docs/superpowers/specs/2026-11-28-review-design.md).
@@ -310,6 +311,17 @@ extension Project {
     else {
       return refuse(String(localized: "There is no conversation to review yet."))
     }
+    var reviewAccount: ClaudeAccount?
+    if runner == nil, agents.contains(.claude),
+      SupportDefaults.store.bool(forKey: "drakar.routing.reviews")
+    {
+      do {
+        reviewAccount = try ClaudeRouting().resolve(
+          "auto", preferred: AccountStore.shared.windowAccount(for: session.folder))
+      } catch {
+        return refuse(error.localizedDescription)
+      }
+    }
     if round == nil {
       // A round of its own: the last one's reviews go, their tabs too unless closing one
       // would lose something. Unlinked first, so that no closing tab sends them back.
@@ -328,7 +340,8 @@ extension Project {
       }
     }
     for agent in agents where !item.reviews.contains(where: { $0.agent == agent }) {
-      let reviewerSession = AgentSession(folder: session.folder, agent: agent)
+      let reviewerSession = AgentSession(
+        folder: session.folder, agent: agent, account: agent == .claude ? reviewAccount : nil)
       // It asks no more than the session it reviews.
       reviewerSession.startsReadOnly(
         readsUnasked: PermissionMode(rawValue: session.shownMode) == .bypass)

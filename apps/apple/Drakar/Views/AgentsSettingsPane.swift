@@ -61,6 +61,7 @@ struct AgentsSettingsPane: View {
         )
       }
       ClaudeSection()
+      ClaudeRoutingSection()
       ProviderSection(
         agent: .codex,
         path: codexPath,

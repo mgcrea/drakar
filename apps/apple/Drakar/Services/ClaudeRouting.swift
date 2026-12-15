@@ -1,0 +1,89 @@
+import CryptoKit
+import DrakarKit
+import DrakarMCP
+import Foundation
+import SupportKit
+
+/// Snapshot taken immediately before creating a local tab. Choosing never changes
+/// the folder preference or moves an existing session to a different login.
+struct ClaudeRouting {
+  struct Entry {
+    let account: ClaudeAccount
+    let usage: AccountUsage?
+    let reserve: Int
+    let active: Int
+
+    var id: String {
+      let digest = SHA256.hash(data: Data(account.key.utf8))
+      return digest.prefix(12).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func row(at now: Date) -> [String: JSONValue] {
+      func window(_ value: UsageWindow?) -> JSONValue {
+        guard let value else { return .null }
+        let current = value.current(at: now)
+        return .object([
+          "remaining": .number(Double(current.isRejected ? 0 : 100 - current.percent)),
+          "resetsAt": current.resetsAt.map { .string($0.ISO8601Format()) } ?? .null,
+        ])
+      }
+      return [
+        "id": .string(id), "name": .string(account.name),
+        "reserve": .number(Double(reserve)), "active": .number(Double(active)),
+        "stale": .bool(usage?.isStale(at: now) ?? true),
+        "fiveHour": window(usage?.fiveHour), "sevenDay": window(usage?.sevenDay),
+      ]
+    }
+  }
+
+  let entries: [Entry]
+  let strategy: AccountRouting.Strategy
+
+  init(
+    defaults: UserDefaults = SupportDefaults.store, store: AccountStore = .shared,
+    windows: OpenSessions = .shared
+  ) {
+    strategy =
+      AccountRouting.Strategy(rawValue: defaults.string(forKey: "drakar.routing.strategy") ?? "")
+      ?? .expiringFirst
+    var counts: [String: Int] = [:]
+    for project in windows.projects.values where project.runner == nil {
+      for tab in project.sessions {
+        let session = tab.session
+        if session.isAtWork || session.phase == .starting, let account = session.effectiveAccount {
+          counts[account.key, default: 0] += 1
+        }
+      }
+    }
+    entries = store.accounts.compactMap { account in
+      guard defaults.bool(forKey: "drakar.routing.enabled." + account.key) else { return nil }
+      let reserve = defaults.object(forKey: "drakar.routing.reserve." + account.key) as? Int ?? 10
+      return Entry(
+        account: account, usage: store.usage(for: account), reserve: reserve,
+        active: counts[account.key, default: 0])
+    }
+  }
+
+  func resolve(_ selection: String, preferred: ClaudeAccount, now: Date = .now) throws
+    -> ClaudeAccount
+  {
+    let pool = entries.filter { selection == "auto" || $0.id == selection }
+    guard !pool.isEmpty else {
+      throw SessionError(
+        "No matching Claude account. Enable accounts in Settings → Agents and check drakar_list_accounts."
+      )
+    }
+    let ordered =
+      pool.filter { $0.account.key == preferred.key }
+      + pool.filter { $0.account.key != preferred.key }
+    let candidates = ordered.map {
+      AccountRouting.Candidate(id: $0.id, usage: $0.usage, reserve: $0.reserve, active: $0.active)
+    }
+    guard let id = AccountRouting.choose(candidates, strategy: strategy, now: now),
+      let match = pool.first(where: { $0.id == id })
+    else {
+      throw SessionError("No eligible Claude account has capacity above its reserve.")
+    }
+    return match.account
+  }
+}

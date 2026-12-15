@@ -67,6 +67,23 @@ and TLS, with two exact allowances, Sparkle's URL loading, and Drakar's Network.
 link for the listener with the version check's URL loading; exactly the three entitlements
 settings sync needs, on the app alone; the hardened runtime).
 
+## Choosing a Claude account for delegated work
+
+In Settings › Agents, enable the Claude accounts you want to share with MCP clients.
+Turn on **Automatically choose for MCP sessions** to route local Claude starts, including
+Opus sessions requested by Codex. Reviews have a separate switch. Sessions you start
+yourself still use the usual account.
+
+**Soonest reset** weighs unused capacity against time to reset in both the five-hour
+and weekly windows, accounting for work already running in open tabs. The reserve
+(10% by default) stops new assignments when a reported window reaches it. Usage can
+be stale or unknown, and a running session can spend past the reserve.
+
+Even with automatic selection off, MCP clients can call `drakar_list_accounts` to see
+enabled accounts and their usage. Pass an account ID or `"auto"` as `account` to
+`drakar_start_session` to override the default for one launch. If no eligible account
+can take the work, routing returns an error. Existing sessions stay on their account.
+
 ## Sessions on another Mac
 
 A second Mac kept on, the runner, can take the work that takes over a screen: a screenshot

@@ -165,7 +165,7 @@ final class MCPServerController {
 
   private func start(port: Int) {
     let listener = LoopbackListener(
-      server: Self.server(source: SessionMCPSource()),
+      server: Self.server(source: SessionMCPSource(routesDelegates: true)),
       gate: RequestGate(port: port) { [tokens] presented in tokens.verdict(for: presented) },
       allowWrites: { [writesAllowed] in writesAllowed.value },
       // One line per request: method, tool, outcome, duration. Never the arguments, which

@@ -110,6 +110,42 @@ struct SessionMCPWritesTests {
 
   // MARK: - Start
 
+  @Test func routesOnlyThroughEnabledAccounts() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let personal = ClaudeAccount(directory: try folder(), isDefault: false)
+    let worker = ClaudeAccount(directory: try folder(), isDefault: false)
+    let store = AccountStore(discover: { ([personal, worker], personal) })
+    defer { store.stopPolling() }
+    let source = SessionMCPSource(
+      defaults: defaults, openSessions: open, monitor: SessionMonitor(),
+      routesDelegates: true, accountStore: store)
+    defaults.set(true, forKey: "drakar.routing.delegates")
+    let shown = project.newSession(agent: .claude)
+    project.executableOverride = try fake([Self.initLine("s-routed")])
+    var request = StartRequest(
+      folder: project.folder.path(percentEncoded: false),
+      prompt: "Inspect this", agent: .claude)
+    #expect(await source.accounts().isEmpty)
+    await #expect(throws: SessionError.self) { try await source.start(request) }
+    defaults.set(true, forKey: "drakar.routing.enabled." + worker.key)
+    let rows = await source.accounts()
+    #expect(rows.count == 1)
+    #expect(rows.first?["name"] == .string(worker.name))
+    request.account = personal.key
+    await #expect(throws: SessionError.self) { try await source.start(request) }
+    #expect(project.sessions.count == 1)
+    request.account = nil
+    let id = try await source.start(request)
+    let started = try #require(project.sessions.first { $0.sessionID == id })
+    #expect(started.session.effectiveAccount?.key == worker.key)
+    #expect(project.selectedID == shown.id)
+    #expect(shown.session.accountPick == nil)
+  }
+
   /// The project's window is open: the session is a new tab, the tab shown stays shown, and
   /// the call returns the session's id once it has one.
   @Test func startInOpenProjectDoesNotSwitchTab() async throws {

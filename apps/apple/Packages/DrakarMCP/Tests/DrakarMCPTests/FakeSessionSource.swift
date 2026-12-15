@@ -18,6 +18,7 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
   private var _transcripts: [String: Transcript] = [:]
   private var _projects: [ProjectRow] = []
   private var _runner: RunnerStatus?
+  private var _accounts: [[String: JSONValue]] = []
   private var _refusal: String?
   private var _allowsPermissions = false
   private var _liveThen: [[SessionRow]] = []
@@ -53,6 +54,10 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
   var projectRows: [ProjectRow] {
     get { lock.withLock { _projects } }
     set { lock.withLock { _projects = newValue } }
+  }
+  var accountRows: [[String: JSONValue]] {
+    get { lock.withLock { _accounts } }
+    set { lock.withLock { _accounts = newValue } }
   }
   var runnerStatus: RunnerStatus? {
     get { lock.withLock { _runner } }
@@ -186,6 +191,7 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
 
   func projects() async -> [ProjectRow] { lock.withLock { _projects } }
   func runner() async -> RunnerStatus? { lock.withLock { _runner } }
+  func accounts() async -> [[String: JSONValue]] { lock.withLock { _accounts } }
   func workRefusal() async -> String? { lock.withLock { _refusal } }
   func permissionsAllowed() async -> Bool { lock.withLock { _allowsPermissions } }
 

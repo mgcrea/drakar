@@ -52,6 +52,12 @@ extension Tools {
     + "project's. acceptEdits, auto and bypassPermissions let the session do what a prompt "
     + "would ask about, so they need Let agents answer permission prompts on. Not with read_only."
 
+  /// `drakar_start_session`'s `account`.
+  private static let accountHelp =
+    "The Claude account to run on: auto, for Drakar to pick among the eligible ones, or an id "
+    + "from drakar_list_accounts; omit to follow Drakar’s settings. It makes the "
+    + "session Claude Code's when agent is left out. Not with another agent, nor on the runner."
+
   private static func addStartSession(to table: inout ToolTable, source: some SessionSource) {
     table.add(
       MCPTool(
@@ -94,6 +100,7 @@ extension Tools {
             "enum": .array(PermissionMode.allCases.map { .string($0.rawValue) }),
             "description": .string(modeHelp),
           ],
+          "account": ["type": "string", "description": .string(accountHelp)],
         ],
         required: ["folder", "prompt"],
         gate: .requiresWrites,
@@ -107,10 +114,24 @@ extension Tools {
       let runner = try Arguments.string(arguments["runner"], name: "runner")
         .flatMap { matches(nil, runner: $0) ? nil : $0 }
       let prompt = try Arguments.requiredString(arguments["prompt"], name: "prompt")
-      let agent = try Arguments.choice(arguments["agent"], name: "agent", as: Agent.self)
+      var agent = try Arguments.choice(arguments["agent"], name: "agent", as: Agent.self)
       if runner != nil, agent != nil, agent != .claude {
         throw SessionError(
           "A runner's sessions are Claude Code's: leave agent out or pass \"claude\".")
+      }
+      let account = try Arguments.string(arguments["account"], name: "account").map {
+        $0.lowercased() == StartRequest.automaticAccount ? StartRequest.automaticAccount : $0
+      }
+      if account != nil {
+        if runner != nil {
+          throw SessionError("A runner's session uses the runner's own account: leave account out.")
+        }
+        // Drakar's default agent may be another: naming a Claude account asks for Claude Code.
+        guard (agent ?? .claude) == .claude else {
+          throw SessionError(
+            "account picks a Claude account: leave it out, or pass agent \"claude\".")
+        }
+        agent = .claude
       }
       let model = try Arguments.string(arguments["model"], name: "model")
       let readOnly = try Arguments.bool(arguments["read_only"], name: "read_only") ?? false
@@ -134,7 +155,7 @@ extension Tools {
       let id = try await source.start(
         StartRequest(
           folder: folder, runner: runner, prompt: prompt, agent: agent, model: model,
-          readOnly: readOnly, readsUnasked: readsUnasked, mode: mode))
+          readOnly: readOnly, readsUnasked: readsUnasked, mode: mode, account: account))
       // Started and gone again before it could be read: the id is still the answer.
       let session = await source.detail(of: id).map { Encoding.row($0.row) } ?? ["id": .string(id)]
       return .answer(StartedSession.lede(sessionID: id, folder: folder), ["session": session])

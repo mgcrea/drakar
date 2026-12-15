@@ -38,6 +38,7 @@ struct ReadToolsTests {
       table.listing(allowWrites: false).map(\.name) == [
         "drakar_list_sessions", "drakar_needs_attention", "drakar_get_session",
         "drakar_read_transcript", "drakar_wait", "drakar_list_projects",
+        "drakar_list_accounts",
       ])
   }
 
@@ -468,5 +469,36 @@ struct ReadToolsTests {
         "name": "eva", "isConnected": false, "drakarVersion": nil, "claudeVersion": "2.1.300",
         "lastError": "Host unreachable",
       ])
+  }
+
+  // MARK: - drakar_list_accounts
+
+  @Test("The source's accounts are answered as it gives them, whole numbers kept whole")
+  func accounts() async {
+    source.accountRows = [
+      [
+        "id": .string("a1b2"), "name": .string("Work"), "reserve": .number(10),
+        "active": .number(2), "stale": .bool(false),
+        "fiveHour": .object(["remaining": .number(62.5), "resetsAt": .null]), "sevenDay": .null,
+      ]
+    ]
+    let result = await call("drakar_list_accounts")
+    #expect(!result.isError)
+    #expect(result.text == "1 eligible Claude account.")
+    #expect(
+      result.structuredContent?["accounts"] == [
+        [
+          "id": "a1b2", "name": "Work", "reserve": .int(10), "active": .int(2), "stale": false,
+          "fiveHour": ["remaining": .double(62.5), "resetsAt": nil], "sevenDay": nil,
+        ]
+      ])
+  }
+
+  @Test("With no eligible account the list is empty and the answer directs you to Settings")
+  func noAccounts() async {
+    let result = await call("drakar_list_accounts")
+    #expect(!result.isError)
+    #expect(result.text.contains("Settings"))
+    #expect(result.structuredContent == ["accounts": []])
   }
 }

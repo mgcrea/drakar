@@ -21,7 +21,8 @@ public enum Tools {
     questions, plans to approve, MCP servers' forms, and turns that ended asking or offering \
     something. To supervise, call drakar_wait in a loop rather than polling the list. \
     drakar_list_projects lists the folders a session can be started in and whether the \
-    runner is reachable.
+    runner is reachable. drakar_list_accounts lists the Claude accounts a session on this \
+    Mac can be started on.
 
     The person decides what an agent may do, in Settings › MCP Server. With Allow writes \
     off, every tool here only reads. Allow writes lets an agent start a session, send one a \
@@ -53,6 +54,7 @@ public enum Tools {
     addReadTranscript(to: &table, source: source)
     addWait(to: &table, source: source, recheckInterval: recheckInterval)
     addListProjects(to: &table, source: source)
+    addListAccounts(to: &table, source: source)
     addWriteTools(to: &table, source: source)
     return table
   }
@@ -433,6 +435,29 @@ public enum Tools {
             }),
           "runner": status.map(runnerStatus) ?? .null,
         ])
+    }
+  }
+
+  private static func addListAccounts(to table: inout ToolTable, source: some SessionSource) {
+    table.add(
+      MCPTool(
+        name: "drakar_list_accounts",
+        description:
+          "List the Claude accounts on this Mac that drakar_start_session's account can name: "
+          + "those the person made eligible in Drakar's Settings, no others. Each one's id "
+          + "(what account takes), name, reserve (the percent of its limits kept back from "
+          + "automatic picks), active (its sessions at work now), fiveHour and sevenDay (the "
+          + "percent remaining and resetsAt; null when not known), and stale (those figures "
+          + "are old or were never read).",
+        annotations: .readOnly)
+    ) { _ in
+      let accounts = await source.accounts()
+      let lede =
+        accounts.isEmpty
+        ? "No eligible Claude accounts. Check Settings → Agents for account routing."
+        : "\(accounts.count) eligible Claude \(accounts.count == 1 ? "account" : "accounts")."
+      return .answer(
+        lede, ["accounts": .array(accounts.map { .object($0.mapValues(JSONBridge.mcp)) })])
     }
   }
 

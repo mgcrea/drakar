@@ -36,6 +36,7 @@ struct ChildSession: Identifiable, Equatable {
   var agent: AgentKind?
   var readOnly: Bool
   var state: State
+  var accountName: String? = nil
 
   /// What the pill counts: working, or waiting on the person mid-turn.
   var isWorking: Bool { state == .working || state == .waiting }
@@ -112,6 +113,7 @@ extension Project {
         child.state = ChildSession.State(tab.session)
         if let title = tab.knownTitle { child.title = title }
         child.agent = tab.session.agent
+        child.accountName = tab.session.effectiveAccount?.name
       case .elsewhere(_, let summary):
         child.state = .background
         if let title = summary.title { child.title = title }
@@ -130,7 +132,8 @@ extension Project {
         ChildSession(
           id: reviewer.sessionID ?? reviewer.id.uuidString, origin: .review,
           title: reviewer.knownTitle ?? String(localized: "Review"), agent: reviewer.session.agent,
-          readOnly: true, state: ChildSession.State(reviewer.session))
+          readOnly: true, state: ChildSession.State(reviewer.session),
+          accountName: reviewer.session.effectiveAccount?.name)
       }
     return started + reviewers
   }

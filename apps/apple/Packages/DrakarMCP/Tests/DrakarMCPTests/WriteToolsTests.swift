@@ -193,6 +193,60 @@ struct WriteToolsTests {
     #expect(source.calls.isEmpty)
   }
 
+  @Test(
+    "An account is passed on and makes the session Claude Code's, auto whatever its case",
+    arguments: [("auto", "auto"), ("AUTO", "auto"), (" a1B2 ", "a1B2")])
+  func startOnAccount(given: String, passed: String) async {
+    let result = await call(
+      "drakar_start_session", ["folder": "/srv/app", "prompt": "Go", "account": .string(given)])
+    #expect(!result.isError, "\(result.text)")
+    #expect(
+      source.started
+        == StartRequest(folder: "/srv/app", prompt: "Go", agent: .claude, account: passed))
+  }
+
+  @Test("With no account, or a blank one, the start names neither account nor agent")
+  func startOnConfiguredAccount() async {
+    for arguments: MCPKit.JSONValue in [
+      ["folder": "/srv/app", "prompt": "Go"],
+      ["folder": "/srv/app", "prompt": "Go", "account": " "],
+      ["folder": "/srv/app", "prompt": "Go", "account": nil],
+    ] {
+      let result = await call("drakar_start_session", arguments)
+      #expect(!result.isError, "\(result.text)")
+      #expect(source.started == StartRequest(folder: "/srv/app", prompt: "Go"))
+    }
+  }
+
+  @Test("An account with another agent, on the runner or not a string is refused")
+  func startOnAccountRefused() async {
+    for agent in ["codex", "agy", "grok"] {
+      let result = await call(
+        "drakar_start_session",
+        ["folder": "/srv/app", "prompt": "Go", "agent": .string(agent), "account": "auto"])
+      #expect(result.isError, "\(agent)")
+      #expect(result.text.contains("Claude account"), "\(agent)")
+    }
+    var result = await call(
+      "drakar_start_session",
+      ["folder": "/srv/app", "prompt": "Go", "runner": "eva", "account": "auto"])
+    #expect(result.isError)
+    #expect(result.text.contains("runner's own account"))
+    result = await call(
+      "drakar_start_session", ["folder": "/srv/app", "prompt": "Go", "account": .int(1)])
+    #expect(result.isError)
+    #expect(source.calls.isEmpty)
+  }
+
+  @Test("The source's refusal of an account reaches the caller")
+  func startOnUnknownAccount() async {
+    source.writeError = SessionError("No matching Claude account.")
+    let result = await call(
+      "drakar_start_session", ["folder": "/srv/app", "prompt": "Go", "account": "nope"])
+    #expect(result.isError)
+    #expect(result.text == "No matching Claude account.")
+  }
+
   // MARK: - drakar_send_message
 
   @Test("A message behind a running turn answers queued")
