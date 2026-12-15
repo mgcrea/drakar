@@ -74,7 +74,12 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
   `status.editCount`. The same profile led to `Project.midTurnForkPrompt`, which the session
   view asks for its Fork control and which looked for the first prompt in the transcript just
   while a turn runs; it reads `status.firstPromptMessageID` now. Grep what a body calls, and
-  the closures it hands down, for `transcript` before trusting them.
+  the closures it hands down, for `transcript` before trusting them. Another session's counts
+  too: `Project.state(of:)` switched on its reviewer's `transcript.turnEnd`, and the reviewed
+  session's pane (its review cards sit in the composer's inset) and its Review button, which
+  asks it some forty times a pass through `reviewRefusal`, redrew on every line each reviewer
+  wrote, its tab shown or not. It reads `status.turnEnd` now (1633760a, 2026-12-14, not
+  measured).
 - **The transcript view draws `session.displayedTranscript`**, which takes growing text at
   most every 50 ms (20 a second, the person's choice); a new entry, a queued prompt or a change
   of `status` is drawn at once. Actions (rewind, fork) read `transcript`, the source of truth.
@@ -175,6 +180,43 @@ Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
   milliseconds of drawing. The replay's wall time is mostly off the main actor (0.18 of
   0.8 s): parsing, or `hosted.replay()` fetching the records, not yet told apart.
 
+- **Read from the code on 2026-12-14 and left alone**, each for its reason:
+  `HomeView.resort()` on every search keystroke never reads the query, but re-sorts some 35
+  projects on purpose, at a moment the list changes anyway. A replay's 50 ms display
+  snapshots (`transcriptChanged`) are what draws a long replay as it loads: about 16 copies of
+  the entries per 50,000 lines. `Transcript.apply(.itemDelta)`'s `text + more` copies the
+  reply's text, but the displayed transcript shares that string after each 50 ms beat, so an
+  in-place append would still copy about every third chunk. `armIdleCompaction()` per line
+  reads two defaults, 1–2 µs.
+
+## Off the main thread, and around the edges
+
+None of this shows in `make bench`, which measures one session streaming on screen. It was
+read from the code on 2026-12-14 by a review, with counts taken on one Mac; no CPU figure
+was measured.
+
+- **Summarizing a transcript reads what it gained, not the file.** Each FSEvents batch has
+  `SessionMonitor` summarize the changed transcripts again, off the main thread.
+  `SessionIndex.lastValue` searches backwards for a title or the last prompt and runs to the
+  start of the file when the key is absent, once per key. On that Mac 167 transcripts over
+  1 MB were written in a week and 11 had an `ai-title` line, the largest 84 MB: the usual
+  case was two full reads per 0.3 s batch per streaming session. `SessionIndex.endings`
+  (54ece985) keeps per path how far the last read went and what it found, and searches past
+  that point only. It trusts a file whose 256 bytes before that point are unchanged; a file
+  cut short or written anew is read whole. A value read from a transcript's start
+  (`firstValue`, `firstPrompt`) stops early and needs none of this.
+- **Not done, largest first.** The git panes (`ChangesPane`, `HistoryPane`, `BranchesPane`,
+  `ChangesTabView`) poll in every project window, hidden tabs and covered windows included:
+  about 130 `git` processes a minute per window with every pane open, about 32 with all
+  folded. Window visibility belongs in each `RefreshID`, read as `ComposerOnScreen` reads it.
+  `AttentionDefaults` bumps `revision` on any `UserDefaults` write in any suite, and
+  `StoredProjectTracker` writes on every tab switch (decoding and encoding the whole of
+  `drakar.projectSessions` on main), so each switch redraws every window root and accent view
+  250 ms later; AppKit's frame autosave does the same on a resize. `FolderWatcher` handles each
+  FSEvents batch path by path on the main thread, and a build writes thousands of paths a
+  batch into a watched folder. The provider scan in `SessionMonitor` runs every 15 s whether
+  or not the app is active, where `Fleet` skips its tick while it is not.
+
 ## Where it stands
 
 `make bench` per token: 9.46 ms on e59b6cb; 7.5–8.7 ms after 9d9c95b (only `LiveTranscript`
@@ -191,7 +233,10 @@ What is left of each update, from the bench profile, largest first:
   now keeps the blocks it rendered and restyles only those that changed (39–46 µs), and tells
   the diff where the unchanged text ends (44 µs).
 - `TextSelection.Configuration.textLayoutManager` in layout, about 4%.
-- `WorkingIndicator`: a `TimelineView` every 0.12 s, and its verb retyped every 40 ms.
+- `WorkingIndicator`, stepped from a task since cf580029: as a `TimelineView(.periodic)` in
+  the transcript it cost about 13 ms of main thread a tick, 11–13% of a core on a visible
+  working session with no tokens, 3–4% after. Keep `TimelineView(.periodic)` out of the
+  transcript.
 - `LastPromptBar` reading `Entry.headline`, about 1%.
 - Sidebar rows for sessions elsewhere each calling `OpenSessions.locate`, which walks every
   window's sessions, twice.
