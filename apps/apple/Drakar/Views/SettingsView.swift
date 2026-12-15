@@ -5,34 +5,21 @@ import SwiftUI
 
 // MARK: - Settings
 
-/// The panes, in three sections, as Cupertino and Armada draw them.
-///
-/// The first is how sessions behave: General, Agents, Teams, Shortcuts and Attention, then how Drakar
-/// looks (Appearance) and its terminal, then Runner, which says where sessions may run, and MCP
-/// Server, which says what an agent on this Mac may do with them.
-///
-/// The second is the fleet's information section: What's New and Updates are the version pair
-/// (what this build changed, and is there a newer one), and About answers which build this is.
-/// About stays last of the three, because it answers a question you only ask with a bug report
-/// open. No Help pane, unlike Cupertino's: Drakar keeps its menu bar, so the Help menu is
-/// always there to carry those links.
-///
-/// Licence is last and alone: a key, the trial, and the Buy button while
-/// `LicenceLinks.isSelling`. Somebody opens it because of a refusal or a receipt, never to
-/// tune something.
+/// Sidebar order within each section follows declaration order. Keep the raw values
+/// stable for saved selections, accessibility and screenshot automation.
 enum SettingsPane: String, SupportKitSettings.SettingsPane {
   case general
-  /// Shipped as Models: the raw value is the stored pane and the accessibility identifier, so it
-  /// stays.
-  case agents = "models"
-  case teams
+  /// Shipped as Theme, before it took in Transcript's switches and the editor's side: the raw
+  /// value is the stored pane and the accessibility identifier, so it stays.
+  case appearance = "theme"
   /// Shipped as Composer Shortcuts: the raw value is the stored pane and the accessibility
   /// identifier, so it stays.
   case shortcuts = "composerShortcuts"
   case attention
-  /// Shipped as Theme, before it took in Transcript's switches and the editor's side: the raw
-  /// value is the stored pane and the accessibility identifier, so it stays.
-  case appearance = "theme"
+  /// Shipped as Models: the raw value is the stored pane and the accessibility identifier, so it
+  /// stays.
+  case agents = "models"
+  case teams
   case terminal
   case runner
   case mcp
@@ -82,11 +69,19 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
 
   var group: SettingsPaneGroup {
     switch self {
-    case .general, .agents, .teams, .shortcuts, .attention, .appearance, .terminal, .runner, .mcp,
-      .iphone:
-      .configuration
-    case .whatsNew, .updates, .about: .information
-    case .licence: .entitlement
+    case .general, .appearance, .shortcuts, .attention: .configuration
+    case .agents, .teams, .terminal: .sessions
+    case .runner, .mcp, .iphone: .connections
+    case .whatsNew, .updates, .about, .licence: .information
+    }
+  }
+
+  static func sectionTitle(for group: SettingsPaneGroup) -> LocalizedStringKey? {
+    switch group {
+    case .sessions: "Sessions"
+    case .connections: "Connections"
+    case .information: "Information"
+    default: nil
     }
   }
 
@@ -99,9 +94,10 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
   static var defaultPane: SettingsPane { .general }
 }
 
-/// Drakar's section between the package's pair. Sections draw in ascending `order`, and
-/// `.entitlement` sits at 1_000 to leave room for exactly this.
+/// The scaffold orders sections between configuration (0) and entitlement (1,000).
 extension SettingsPaneGroup {
+  nonisolated static let sessions = SettingsPaneGroup(order: 100)
+  nonisolated static let connections = SettingsPaneGroup(order: 200)
   nonisolated static let information = SettingsPaneGroup(order: 500)
 }
 
@@ -551,7 +547,7 @@ struct SettingsView: View {
     }
     // A floor, not a fixed size, and sized for the sidebar: it spends up to 240pt
     // before a pane sees any width at all.
-    .settingsWindowSize(minWidth: 660, idealWidth: 700, minHeight: 400, idealHeight: 460)
+    .settingsWindowSize(minWidth: 660, idealWidth: 700, minHeight: 580, idealHeight: 620)
   }
 }
 

@@ -129,28 +129,30 @@ struct SettingsPaneTests {
   @Test func keepsPaneIdentifiersStable() {
     #expect(
       SettingsPane.allCases.map(\.rawValue) == [
-        "general", "models", "teams", "composerShortcuts", "attention", "theme", "terminal",
-        "runner",
-        "mcp", "iphone",
-        "whatsNew",
-        "updates", "about", "licence",
+        "general", "theme", "composerShortcuts", "attention",
+        "models", "teams", "terminal",
+        "runner", "mcp", "iphone",
+        "whatsNew", "updates", "about", "licence",
       ])
   }
 
-  /// Three sections, as Cupertino draws them: configuration, then information, then Licence
-  /// alone. This fails the day a pane lands without a section of its own picked.
-  @Test func drawsThreeSections() {
-    let groups: [(Drakar.SettingsPane, SettingsPaneGroup)] = [
-      (.general, .configuration), (.agents, .configuration), (.teams, .configuration),
-      (.shortcuts, .configuration),
-      (.attention, .configuration), (.appearance, .configuration), (.terminal, .configuration),
-      (.runner, .configuration),
-      (.mcp, .configuration), (.iphone, .configuration), (.whatsNew, .information),
-      (.updates, .information),
-      (.about, .information), (.licence, .entitlement),
+  @Test func groupsRelatedSettingsInSidebarOrder() {
+    let sections: [(SettingsPaneGroup, [Drakar.SettingsPane])] = [
+      (.configuration, [.general, .appearance, .shortcuts, .attention]),
+      (.sessions, [.agents, .teams, .terminal]),
+      (.connections, [.runner, .mcp, .iphone]),
+      (.information, [.whatsNew, .updates, .about, .licence]),
     ]
-    #expect(SettingsPane.allCases.map(\.group) == groups.map(\.1))
-    #expect(SettingsPane.allCases.map(\.self) == groups.map(\.0))
+    #expect(SettingsPane.allCases == sections.flatMap { $0.1 })
+    for (group, panes) in sections {
+      #expect(SettingsPane.allCases.filter { $0.group == group } == panes)
+    }
+    let order = sections.map { $0.0 }
+    #expect(order == order.sorted())
+    #expect(SettingsPane.sectionTitle(for: .configuration) == nil)
+    #expect(SettingsPane.sectionTitle(for: .sessions) == "Sessions")
+    #expect(SettingsPane.sectionTitle(for: .connections) == "Connections")
+    #expect(SettingsPane.sectionTitle(for: .information) == "Information")
   }
 
   /// A symbol name SF Symbols does not have draws nothing and fails nowhere else: Runner's
