@@ -33,6 +33,26 @@ struct RootView: View {
 
   var body: some View {
     content
+      .id(model.pairing?.deviceID)
+      // Replacing a pairing happens over the paired tabs: PairingView, which shows both
+      // otherwise, is not on screen.
+      .overlay {
+        if model.hasMac && model.isPairing {
+          ProgressView("Pairing…")
+            .padding()
+            .background(.regularMaterial, in: .rect(cornerRadius: 12))
+        }
+      }
+      .alert(
+        "Couldn't Pair",
+        isPresented: Binding(
+          get: { model.hasMac && model.pairingError != nil },
+          set: { if !$0 { model.dismissPairingError() } })
+      ) {
+        Button("OK", role: .cancel) { model.dismissPairingError() }
+      } message: {
+        Text(model.pairingError ?? "")
+      }
       .alert(
         model.pairing == nil ? "Pair with this Mac?" : "Replace your paired Mac?",
         isPresented: Binding(

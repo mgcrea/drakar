@@ -107,13 +107,20 @@ import UIKit
   }
 
   private func pair(with code: PairingCode) async {
+    guard !isPairing else { return }
     isPairing = true
     pairingError = nil
     defer { isPairing = false }
     do {
       let pairing = try await RelayMacConnection.pair(with: code, name: UIDevice.current.name)
       try PairingStore.save(pairing)
-      stopDemo()
+      // Saved: the Mac before (or the sample) goes, with everything it showed, before the new
+      // one's first list. Until here a failure leaves the old pairing as it was.
+      let replaced = self.pairing != nil && !isDemo
+      detach()
+      // The old Mac's notifications and badge speak of sessions this phone no longer shows.
+      if replaced { Notifications.shared.inboxMoved([]) }
+      isDemo = false
       self.pairing = pairing
       use(RelayMacConnection(pairing: pairing))
       enableNotifications()
@@ -122,18 +129,22 @@ import UIKit
     }
   }
 
+  func dismissPairingError() { pairingError = nil }
+
   func unpair() async {
-    if !isDemo { _ = try? await connection?.request(.unpair) }
-    connection?.stop()
-    connection = nil
+    if !isDemo, let connection {
+      _ = try? await connection.request(.unpair)
+      guard isCurrent(connection) else { return }
+    }
+    detach()
     PairingStore.forget()
     if pairing != nil { Notifications.shared.forget() }
     pairing = nil
     isDemo = false
-    clear()
   }
 
   func startDemo() {
+    detach()
     isDemo = true
     use(DemoMacConnection())
   }
@@ -141,16 +152,31 @@ import UIKit
   func stopDemo() {
     guard isDemo else { return }
     isDemo = false
-    connection?.stop()
+    detach()
+  }
+
+  /// Lets the current connection go and forgets everything it showed: its callbacks and
+  /// answers still on their way are ignored from here (see `isCurrent`).
+  private func detach() {
+    let old = connection
     connection = nil
+    old?.onStatus = nil
+    old?.onEvent = nil
+    old?.stop()
     clear()
   }
 
+  /// Everything one Mac showed, and what the phone was doing with it.
   private func clear() {
     sessions = []
     attention = []
     transcripts = [:]
     followed = []
+    licenceRefusal = nil
+    updated = nil
+    inFlight = []
+    refusals = [:]
+    routed = nil
     status = .connecting
     inboxPath = []
     sessionsPath = []
@@ -158,31 +184,51 @@ import UIKit
 
   // MARK: - The connection
 
+  /// Starts using `connection`. Callers detach the one before first: an ordinary reconnect
+  /// stays inside one connection and keeps what it showed.
   private func use(_ connection: MacConnection) {
-    self.connection?.stop()
     self.connection = connection
-    connection.onStatus = { [weak self] status in self?.statusChanged(status) }
-    connection.onEvent = { [weak self] event in self?.received(event) }
+    connection.onStatus = { [weak self, weak connection] status in
+      guard let self, let connection, self.isCurrent(connection) else { return }
+      self.statusChanged(status)
+    }
+    connection.onEvent = { [weak self, weak connection] event in
+      guard let self, let connection, self.isCurrent(connection) else { return }
+      self.received(event)
+    }
     connection.start()
     if let token = Notifications.shared.token { register(token) }
     statusChanged(connection.status)
   }
 
+  /// Whether `connection` is still the one in use: an answer that comes back after a pairing
+  /// was replaced or left belongs to a Mac the phone no longer shows.
+  private func isCurrent(_ connection: MacConnection) -> Bool { self.connection === connection }
+
   private func statusChanged(_ status: ConnectionStatus) {
     self.status = status
-    guard status == .open else { return }
+    guard status == .open, let connection else { return }
     Task<Void, Never> {
+      guard isCurrent(connection) else { return }
       await refresh()
-      for id in followed { await follow(id) }
+      for id in followed {
+        guard isCurrent(connection) else { return }
+        await follow(id)
+      }
     }
   }
 
   func refresh() async {
     guard let connection else { return }
-    if case .sessions(let rows)? = try? await connection.request(.sessions(includeEnded: false)) {
+    if case .sessions(let rows)? = try? await connection.request(.sessions(includeEnded: false)),
+      isCurrent(connection)
+    {
       sessionsChanged(rows)
     }
-    if case .attention(let items)? = try? await connection.request(.attention) {
+    guard isCurrent(connection) else { return }
+    if case .attention(let items)? = try? await connection.request(.attention),
+      isCurrent(connection)
+    {
       attentionChanged(items)
     }
   }
@@ -237,7 +283,9 @@ import UIKit
     followed.insert(id)
     guard let connection else { return }
     do {
-      switch try await connection.request(.follow(sessionID: id, last: 60)) {
+      let result = try await connection.request(.follow(sessionID: id, last: 60))
+      guard isCurrent(connection) else { return }
+      switch result {
       case .page(let page):
         transcripts[id] = Transcript(list: ItemList(page: page), loaded: true)
       case .refused(let sentence):
@@ -246,6 +294,7 @@ import UIKit
         break
       }
     } catch {
+      guard isCurrent(connection) else { return }
       var transcript = transcripts[id] ?? Transcript()
       transcript.error = error.localizedDescription
       transcript.loaded = true
@@ -254,15 +303,16 @@ import UIKit
   }
 
   func unfollow(_ id: String) {
-    followed.remove(id)
-    Task<Void, Never> { _ = try? await connection?.request(.unfollow(sessionID: id)) }
+    guard followed.remove(id) != nil, let connection else { return }
+    Task<Void, Never> { _ = try? await connection.request(.unfollow(sessionID: id)) }
   }
 
   func loadEarlier(_ id: String) async {
     guard let connection, let first = transcripts[id]?.items.first else { return }
     guard
       case .page(let page)? = try? await connection.request(
-        .earlier(sessionID: id, before: first.id, count: 60))
+        .earlier(sessionID: id, before: first.id, count: 60)),
+      isCurrent(connection)
     else { return }
     transcripts[id]?.list.prepend(page)
   }
@@ -307,16 +357,18 @@ import UIKit
     guard let connection else { return nil }
     inFlight.insert(key)
     refusals[key] = nil
-    defer { inFlight.remove(key) }
+    // Left behind with its Mac: the next one's state is not this write's to touch.
+    defer { if isCurrent(connection) { inFlight.remove(key) } }
     do {
       let result = try await connection.request(body)
+      guard isCurrent(connection) else { return nil }
       if case .refused(let sentence) = result {
         refusals[key] = sentence
         return nil
       }
       return result
     } catch {
-      refusals[key] = error.localizedDescription
+      if isCurrent(connection) { refusals[key] = error.localizedDescription }
       return nil
     }
   }
@@ -331,6 +383,7 @@ import UIKit
     guard !isDemo, let connection else { return notSent }
     await connection.wake()
     while status != .open {
+      guard isCurrent(connection) else { return notSent }
       switch status {
       case .macOffline, .unpaired: return notSent
       default: break
@@ -338,6 +391,7 @@ import UIKit
       guard ContinuousClock.now < deadline else { return notSent }
       try? await Task.sleep(for: .milliseconds(100))
     }
+    guard isCurrent(connection) else { return notSent }
     if let refusal = writeRefusal { return refusal }
     let left = deadline - ContinuousClock.now
     guard left > .seconds(1) else { return notSent }
@@ -353,7 +407,9 @@ import UIKit
 
   /// The folders a session can start in, and the runner.
   func projects() async -> ([WireProject], WireRunner?) {
-    guard case .projects(let projects, let runner)? = try? await connection?.request(.projects)
+    guard let connection,
+      case .projects(let projects, let runner)? = try? await connection.request(.projects),
+      isCurrent(connection)
     else { return ([], nil) }
     return (projects, runner)
   }
