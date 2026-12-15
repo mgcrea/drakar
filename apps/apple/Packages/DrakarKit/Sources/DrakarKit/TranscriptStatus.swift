@@ -27,6 +27,10 @@ extension Transcript {
     /// What earlier turns since the newest prompt ended on, newest first, while the newest
     /// turn is over and nothing waits: a background task started the turns after them.
     public var earlierClosingTexts: [ClosingText] = []
+    /// While a turn runs, what the turns before it ended on, newest first.
+    public var closingTextsBeforeTurn: [ClosingText] = []
+    /// Whether the person wrote after `closingTextsBeforeTurn`.
+    public var repliedBeforeTurn = false
     public var pauses = 0
     /// The newest main-thread request's tokens and model, for the context gauge.
     public var contextUsage: TokenUsage?
@@ -129,6 +133,10 @@ extension Transcript {
     status.closingText = closingText
     if turnEnd == .completed, !isRunning, !isWaitingOnPerson {
       status.earlierClosingTexts = earlierClosingTexts.reversed()
+    }
+    if isRunning {
+      status.closingTextsBeforeTurn = closingTextsBeforeTurn
+      status.repliedBeforeTurn = repliedBeforeTurn
     }
     status.pauses = pauses
     status.contextUsage = contextUsage

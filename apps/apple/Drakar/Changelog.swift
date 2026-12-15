@@ -531,6 +531,17 @@ nonisolated enum Changelog {
               "The menu checks for a new Drakar at once, as Settings › Updates › Check Now does.",
             ]),
         ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 3,
+            headline: "Answer Last Question works while a turn runs.",
+            body: [
+              "Review › Answer Last Question can now be picked mid-turn, even after you have replied: the other agents answer the question the session asked before that turn. Their answers go back once the turn ends.",
+            ]),
+        ]),
     ])
 
   // swift-format-ignore

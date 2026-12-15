@@ -316,36 +316,45 @@ final class ProjectSession: Identifiable {
 
   /// The question the newest turn ended asking, for other agents to answer
   /// (`ReviewSubject.question`): whether or not the person dismissed it or has asks marked,
-  /// and after the process ended. Nil while a turn runs and for an offer. `asked` is the
-  /// paragraphs that ask it as the agent wrote them; the ask's own text where only the file's
-  /// summary is known.
-  var lastQuestion: (messageID: String, ask: ClosingAsk, asked: String)? {
-    guard !session.status.isRunning, let found = newestAsk, found.ask.kind == .question else {
-      return nil
-    }
+  /// and after the process ended. While a turn runs, the one the turn before it ended asking,
+  /// `replied` when the person wrote since. Nil for an offer. `asked` is the paragraphs that
+  /// ask it as the agent wrote them; the ask's own text where only the file's summary is
+  /// known.
+  var lastQuestion: (messageID: String, ask: ClosingAsk, asked: String, replied: Bool)? {
+    let status = session.status
+    let newest =
+      status.isRunning ? newestAsk(in: status.closingTextsBeforeTurn) : newestAsk
+    guard let found = newest, found.ask.kind == .question else { return nil }
     let asked = found.text.map(ClosingAsk.askingParagraphs(of:)) ?? ""
-    return (found.messageID, found.ask, asked.isEmpty ? found.ask.text : asked)
+    return (
+      found.messageID, found.ask, asked.isEmpty ? found.ask.text : asked,
+      status.isRunning && status.repliedBeforeTurn
+    )
   }
 
   /// The newest ask since the person last wrote, and the text it was read from when that is
   /// in memory.
   private var newestAsk: (messageID: String, ask: ClosingAsk, text: String?)? {
-    let found: (messageID: String, ask: ClosingAsk, text: String?)?
     // The file's summary stands in only while nothing is in memory: a session started here
     // has no history to read, and the summary of its file lags the live turn.
     if !session.status.hasEntries, let preview {
-      found = preview.closingMessageID.flatMap { id in preview.closingAsk.map { (id, $0, nil) } }
-    } else {
-      // The newest ask since the person last wrote: a turn a background task started does
-      // not answer what the turn before it asked.
-      let status = session.status
-      let closings = (status.closingText.map { [$0] } ?? []) + status.earlierClosingTexts
-      found =
-        closings.lazy.compactMap { closing in
-          self.detect(closing).map { (closing.messageID, $0, closing.text) }
-        }.first
+      return preview.closingMessageID.flatMap { id in preview.closingAsk.map { (id, $0, nil) } }
     }
-    return found
+    // The newest ask since the person last wrote: a turn a background task started does
+    // not answer what the turn before it asked.
+    let status = session.status
+    return newestAsk(
+      in: (status.closingText.map { [$0] } ?? []) + status.earlierClosingTexts)
+  }
+
+  /// The first of `closings`, newest first, that asks something.
+  private func newestAsk(in closings: [ClosingText])
+    -> (messageID: String, ask: ClosingAsk, text: String?)?
+  {
+    for closing in closings {
+      if let ask = detect(closing) { return (closing.messageID, ask, closing.text) }
+    }
+    return nil
   }
 
   private func detect(_ closing: ClosingText) -> ClosingAsk? {

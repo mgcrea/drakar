@@ -700,6 +700,71 @@ struct ReviewTests {
     }
   }
 
+  /// Mid-turn, even after the person replied, the question before the turn is the one asked.
+  @Test func theLastQuestionIsAnsweredWhileATurnRuns() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      project.executableOverride = try standIn("claude", "cat > /dev/null")
+      let plain = project.attach(try transcript("q2", prompt: "Add logout", answer: "Done."))
+      let item = project.attach(
+        try transcript("q3", prompt: "Plan the cache", answer: "Key it by path or by hash?"))
+      await plain.session.loadHistory()
+      await item.session.loadHistory()
+      plain.session.send("Now add a test")
+      item.session.send("By path")
+      #expect(item.session.status.isRunning)
+      #expect(project.reviewRefusal(for: plain, subject: .question) != nil)
+      #expect(project.reviewRefusal(for: item, subject: .question) == nil)
+      // Asked for nothing in particular, the work is still what a running turn offers.
+      #expect(await project.review(item, with: .codex, changedFiles: { _ in [] }) == nil)
+
+      let advisor = try #require(await project.review(item, with: .codex, subject: .question))
+      #expect(item.reviews.first?.idea == "Key it by path or by hash?")
+      #expect(item.reviews.first?.askID == nil)
+      guard case .prompt(let text)? = advisor.session.transcript.lastPrompt?.kind else {
+        Issue.record("No brief sent")
+        return
+      }
+      #expect(text.contains("> Key it by path or by hash?"))
+      #expect(text.contains(ReviewBrief.questionInProgressNote))
+      #expect(!text.contains(ReviewBrief.inProgressNote))
+    }
+  }
+
+  @Test func answersAskedForAfterTheReplyGoBackUnlessTheTurnAsksAnew() async throws {
+    defer { cleanUp() }
+    let project = Project(folder: folder)
+    defer { project.stopAll() }
+    project.executableOverride = try standIn("claude", "cat > /dev/null")
+    let done = project.attach(try transcript("o12", prompt: "By path", answer: "Done."))
+    let asking = project.attach(try transcript("o13", prompt: "By path", answer: "Push it?"))
+    let advisor = project.attach(
+      try transcript("r12", prompt: "Ideas", answer: "Recommendation: hash."), showing: false)
+    for item in [done, asking, advisor] { await item.session.loadHistory() }
+    let link = ReviewLink(
+      reviewerID: advisor.id, agent: .codex, subject: .question, idea: "Path or hash?")
+
+    advisor.reviewOf = asking.id
+    asking.reviews = [link]
+    #expect(!project.sendBackIfSettled(asking, sendsBack: true))
+    #expect(asking.reviews.count == 1)
+    asking.reviews = []
+
+    advisor.reviewOf = done.id
+    done.reviews = [link]
+    #expect(project.sendBackIfSettled(done, sendsBack: true))
+    guard case .prompt(let text)? = done.session.transcript.lastPrompt?.kind else {
+      Issue.record("No ideas sent back")
+      return
+    }
+    #expect(
+      text.hasPrefix(
+        "Codex was given a question you asked earlier for ideas:\n\n> Path or hash?\n\n"))
+    #expect(text.contains("do not act on it yet"))
+  }
+
   @Test func aBrainstormTakesTheDraftBeforeAnyConversation() async throws {
     defer { cleanUp() }
     try await ClaudeChoice.$testSuite.withValue(suite) {

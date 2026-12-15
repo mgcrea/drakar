@@ -18,6 +18,10 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 - **Sign in again from Drakar.** When Claude Code's login runs out ("this login reached its time limit"), its card offers Sign In…, which runs `claude auth login` for that session's account in the window's terminal. Once you are signed in, Retry resumes the session in a new process and sends the refused prompt again, or what the composer holds. The account popover warns a week before a login ends, and every Claude account there has Sign In Again… on its right-click menu.
 - **Help › Check for Updates….** The menu checks for a new Drakar at once, as Settings › Updates › Check Now does.
 
+### Changed
+
+- **Answer Last Question works while a turn runs.** Review › Answer Last Question can now be picked mid-turn, even after you have replied: the other agents answer the question the session asked before that turn. Their answers go back once the turn ends.
+
 ## [1.20.0] - 2026-12-13
 
 **Sessions get real titles, and every agent's usage limit shows.** Claude Code names a session from what you asked, a message held from another session asks you, and Codex and Antigravity limits show their card.

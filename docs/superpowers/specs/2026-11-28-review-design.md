@@ -112,8 +112,10 @@ Two subjects ask other agents for their own answer rather than for findings
 
 - **Answer Last Question** (`.question`): the question the last turn ended asking the person
   (`ProjectSession.lastQuestion`, from `ClosingAsk`, whether or not the person dismissed the
-  mark or has asks marked; an offer is no question). Refused while a turn runs, and when the
-  last turn asked nothing. The guess takes a question a bare "Yes" does not answer before the
+  mark or has asks marked; an offer is no question). Refused when the last turn asked nothing.
+  While a turn runs (since 2026-12-15) it is the question the turn before it ended on, whether
+  the person replied or a background task started the turn; the brief says the conversation
+  has gone on since. The guess mid-turn still takes the work. Between turns, the guess takes a question a bare "Yes" does not answer before the
   work, and a yes-or-no one after it, before the last answer.
 - **Brainstorm the Draft** (`.brainstorm`): what the composer holds, its attachments going
   to each agent too, both leaving the composer as a sent prompt would. Needs no conversation
@@ -130,7 +132,9 @@ Two subjects ask other agents for their own answer rather than for findings
 - Ideas go back only between turns: while the session's turn runs they wait, and go back
   when it ends (`Project.turnEnded`). A question round remembers the closing message it
   answers (`ReviewLink.askID`); once the session moved past it (the person answered), the
-  answers stay on their cards for Use.
+  answers stay on their cards for Use. Asked for mid-turn after the person had replied, they
+  go back when the turn ends, the question quoted, to say whether they change anything; a
+  turn that ends on a question of its own keeps them on their cards.
 - A PDF in a brainstorm's draft goes only to agents that read one; the others are told it
   was left out.
 - The tab is named "Ideas · <title>".

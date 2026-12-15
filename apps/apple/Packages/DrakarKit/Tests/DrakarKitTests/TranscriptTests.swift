@@ -173,6 +173,49 @@ struct TranscriptTests {
     #expect(transcript.earlierClosingTexts.isEmpty)
   }
 
+  /// The question the person was asked stays known while the next turn runs, whoever started
+  /// it, and only until a turn that asks nothing has run.
+  @Test func aRunningTurnKeepsWhatTheOneBeforeItAsked() throws {
+    let asked = ClosingText(messageID: "m1", text: "Built. Want me to commit it?")
+    var transcript = ClaudeFeed()
+    transcript.addPrompt("Build it")
+    #expect(transcript.status.closingTextsBeforeTurn.isEmpty)
+    transcript.apply(try message(asking))
+    transcript.apply(try message(succeeded))
+    #expect(transcript.status.closingTextsBeforeTurn.isEmpty)  // between turns: closingText
+    transcript.addPrompt("Yes, then push")
+    #expect(transcript.status.closingTextsBeforeTurn == [asked])
+    #expect(transcript.status.repliedBeforeTurn)
+    // A prompt joining the turn changes nothing.
+    transcript.addPrompt("On a branch")
+    #expect(transcript.status.closingTextsBeforeTurn == [asked])
+    transcript.apply(
+      try message(
+        #"{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"Pushed."}]}}"#
+      ))
+    transcript.apply(
+      try message(#"{"type":"result","subtype":"success","is_error":false,"result":"Pushed."}"#))
+    transcript.addPrompt("Thanks")
+    #expect(transcript.status.closingTextsBeforeTurn.map(\.messageID) == ["m2"])
+  }
+
+  /// Events alone, as a background task's turn and Codex's come: the person has not replied.
+  @Test func aTurnTheAgentStartedLeavesTheAskUnanswered() {
+    var transcript = Transcript()
+    transcript.addPrompt("Build it")
+    transcript.apply(.turnStarted)
+    transcript.apply(
+      .itemStarted(.init(id: "m1#0", parent: nil, kind: .text("Path or hash?"))))
+    transcript.apply(.turnEnded(.init(outcome: .completed)))
+    transcript.apply(.note(.init(text: "CI passed", isBackgroundTask: true)))
+    transcript.apply(.turnStarted)
+    #expect(transcript.status.closingTextsBeforeTurn.map(\.messageID) == ["m1"])
+    #expect(!transcript.status.repliedBeforeTurn)
+    transcript.addPrompt("By path")
+    #expect(transcript.status.closingTextsBeforeTurn.map(\.messageID) == ["m1"])
+    #expect(transcript.status.repliedBeforeTurn)
+  }
+
   @Test func theCapturedTurnEndsOnItsText() throws {
     let closing = try #require(try transcript(.turnWithTool).closingText)
     #expect(closing.text == "Amiral.")

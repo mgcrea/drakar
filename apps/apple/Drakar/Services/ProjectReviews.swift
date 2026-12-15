@@ -13,7 +13,9 @@ struct ReviewLink: Equatable {
   /// asked too and which goes back with the answers.
   var idea: String? = nil
   /// The closing message a question round answers: once the session has moved past it, the
-  /// answers stay on their cards rather than go back.
+  /// answers stay on their cards rather than go back. Nil for a question the person had
+  /// written since when they asked for answers, mid-turn: those go back once the turn ends,
+  /// unless it asks something new.
   var askID: String? = nil
 }
 
@@ -97,8 +99,8 @@ extension Project {
   /// Why `item` cannot be reviewed right now, or nil when it can; with `agent`, why that agent
   /// cannot join (it reviews it already). A plan waiting for approval is no obstacle to
   /// reviewing that plan (`subject` `.plan`, or nil, the guess), nor a running turn to
-  /// reviewing the work. While a round runs, another review joins it on its subject: a nil
-  /// `subject` takes it, and another is refused.
+  /// reviewing the work or answering the question asked before it. While a round runs,
+  /// another review joins it on its subject: a nil `subject` takes it, and another is refused.
   func reviewRefusal(
     for item: ProjectSession, subject: ReviewSubject.Kind? = nil, agent: AgentKind? = nil
   ) -> String? {
@@ -149,13 +151,9 @@ extension Project {
     if session.status.isRunning, !reviewsPlan, subject == .answer {
       return String(localized: "The answer is still being written. Review the work instead.")
     }
-    if subject == .question {
-      if session.status.isRunning {
-        return String(localized: "Wait for the turn to end to ask about its question.")
-      }
-      if round != .question, item.lastQuestion == nil {
-        return String(localized: "The last turn didn't end on a question.")
-      }
+    // Mid-turn, the question is the one the turn before asked.
+    if subject == .question, round != .question, item.lastQuestion == nil {
+      return String(localized: "The last turn didn't end on a question.")
     }
     if !session.isStarted { return String(localized: "Nothing to review yet.") }
     if !EntitlementMonitor.allowsWorkNow {
@@ -221,6 +219,8 @@ extension Project {
     // As clicked: the draft may change while the history is read.
     let draft = item.draft
     let draftAttachments = item.attachments
+    // And the turn may end, on a question of its own or on none.
+    let questionMidTurn = item.session.status.isRunning ? item.lastQuestion : nil
     let joining = agents.filter { reviewRefusal(for: item, subject: kind, agent: $0) == nil }
     guard !joining.isEmpty else {
       return agents.first.flatMap { reviewRefusal(for: item, subject: kind, agent: $0) }
@@ -257,11 +257,11 @@ extension Project {
       subject = .plan(plan)
     case .answer: subject = .answer
     case .question:
-      let last = item.lastQuestion
+      let last = questionMidTurn ?? item.lastQuestion
       guard let question = roundIdea ?? last?.asked else {
         return refuse(String(localized: "The last turn didn't end on a question."))
       }
-      if roundIdea == nil { askID = last?.messageID }
+      if roundIdea == nil { askID = last.flatMap { $0.replied ? nil : $0.messageID } }
       subject = .question(question)
     case .brainstorm:
       let idea = roundIdea ?? draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -288,7 +288,8 @@ extension Project {
               "Nothing of this conversation's is uncommitted yet. Review the work once it has changed files."
           ))
       }
-      let last = item.lastQuestion
+      // The guess takes a question only between turns; mid-turn, the work.
+      let last = session.status.isRunning ? nil : item.lastQuestion
       subject =
         kind == .work
         ? .work(work ?? .wholeTree)
@@ -307,7 +308,9 @@ extension Project {
           part.transcript.map { (provider: part.agent.name, transcript: $0) }
         },
         title: title, from: session.agent.name,
-        inProgress: session.status.isRunning && subject.kind == .work)
+        inProgress: subject.kind == .question
+          ? session.status.isRunning || questionMidTurn != nil
+          : session.status.isRunning && subject.kind == .work)
     else {
       return refuse(String(localized: "There is no conversation to review yet."))
     }
@@ -481,11 +484,10 @@ extension Project {
     guard !ready.isEmpty else { return false }
     if subject.asksForIdeas {
       // Ideas are weighed between turns: a running one gets them once it ends (`turnEnded`),
-      // and a question the person answered meanwhile keeps them on their cards.
+      // and a question the person answered meanwhile keeps them on their cards, as does a
+      // newer one when they had answered already (`askID` nil).
       if item.session.status.isRunning { return false }
-      if subject == .question, let askID = item.reviews.first?.askID,
-        item.lastQuestion?.messageID != askID
-      {
+      if subject == .question, item.lastQuestion?.messageID != item.reviews.first?.askID {
         return false
       }
     }
@@ -507,7 +509,8 @@ extension Project {
       let documents = reviewDocuments(ready, among: item.reviews.count)
       let prompt = ReviewResult.prompt(
         by: documents.map { (reviewer: $0.reviewer, document: $0.name) }, of: subject,
-        idea: item.reviews.first?.idea, failed: failed)
+        idea: item.reviews.first?.idea,
+        movedOn: item.reviews.first.map { hasMovedOn(item, from: $0) } ?? false, failed: failed)
       let attachments = documents.compactMap { try? Attachment.text($0.text, name: $0.name) }
       if attachments.count == documents.count {
         session.send(prompt, attachments: attachments)
@@ -517,6 +520,13 @@ extension Project {
     }
     dismissReviews(item)
     return true
+  }
+
+  /// Whether the question `link` answers is no longer the one `item` waits on.
+  private func hasMovedOn(_ item: ProjectSession, from link: ReviewLink) -> Bool {
+    guard link.subject == .question else { return false }
+    guard let askID = link.askID, let last = item.lastQuestion else { return true }
+    return last.messageID != askID || last.replied
   }
 
   /// The documents `ready` goes back as: `review.md` alone in its round, else one named for
@@ -556,7 +566,7 @@ extension Project {
       let documents = reviewDocuments(ready, among: item.reviews.count)
       let prompt = ReviewResult.prompt(
         by: documents.map { (reviewer: $0.reviewer, document: $0.name) }, of: subject,
-        idea: idea)
+        idea: idea, movedOn: ready.first.map { hasMovedOn(item, from: $0.0) } ?? false)
       let draft = item.draft.trimmingCharacters(in: .whitespacesAndNewlines)
       item.draft = draft.isEmpty ? prompt : item.draft + "\n\n" + prompt
       for document in documents {

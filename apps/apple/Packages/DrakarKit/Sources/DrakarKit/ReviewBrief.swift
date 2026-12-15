@@ -190,7 +190,8 @@ public struct ReviewBrief: Sendable, Equatable {
     document += "\n\n## Conversation\n\n" + body + "\n"
     self.document = document
     prompt =
-      Self.task(subject) + (inProgress ? "\n\n" + Self.inProgressNote : "") + "\n\n"
+      Self.task(subject, inProgress: inProgress)
+      + (inProgress && !subject.asksForIdeas ? "\n\n" + Self.inProgressNote : "") + "\n\n"
       + (subject.asksForIdeas ? Self.answerShape : Self.shape)
   }
 
@@ -202,7 +203,14 @@ public struct ReviewBrief: Sendable, Equatable {
     again before citing a line in it.
     """
 
-  private static func task(_ subject: ReviewSubject) -> String {
+  /// Told to an agent asked a question the conversation has gone on from.
+  public static let questionInProgressNote = """
+    The conversation has gone on since: the person may have replied, and a turn may still be \
+    running. Answer the question all the same, taking what was said after it into account. \
+    Files may change while you read them: read a file again before citing a line in it.
+    """
+
+  private static func task(_ subject: ReviewSubject, inProgress: Bool) -> String {
     switch subject {
     case .work(let scope) where scope.isWholeTree:
       """
@@ -240,10 +248,16 @@ public struct ReviewBrief: Sendable, Equatable {
       file.
       """
     case .question(let question):
-      "The conversation in the attached \(documentName) ended asking the person this question:"
+      (inProgress
+        ? "The agent in the conversation in the attached \(documentName) asked the person this "
+          + "question:"
+        : "The conversation in the attached \(documentName) ended asking the person this question:")
         + "\n\n" + quoted(question) + "\n\n"
+        + (inProgress
+          ? questionInProgressNote
+          : "The message that asks it is near the end of the conversation.")
           + """
-          The message that asks it is near the end of the conversation. You are not that person and \
+           You are not that person and \
           must not answer for them: they decide, and your answer goes back to the agent that \
           asked, as one idea among others. Give the answer you would recommend, checked against \
           the code wherever it touches it, and say what the question misses or gets wrong. Do \
@@ -527,13 +541,15 @@ public struct ReviewResult: Sendable, Equatable {
 
   /// The prompt for a round of reviews sent back together, each attached as its `document`;
   /// `failed` names the reviewers that gave none. One review and no failure: `prompt(by:of:)`.
+  /// `movedOn`: the person wrote since the question the answers are to, which is then quoted.
   public static func prompt(
     by reviews: [(reviewer: String, document: String)], of subject: ReviewSubject.Kind,
-    idea: String? = nil, failed: [String] = []
+    idea: String? = nil, movedOn: Bool = false, failed: [String] = []
   ) -> String {
     if subject.asksForIdeas {
       return ideasPrompt(
-        by: reviews.map(\.reviewer), documents: reviews.map(\.document), of: subject, idea: idea)
+        by: reviews.map(\.reviewer), documents: reviews.map(\.document), of: subject, idea: idea,
+        movedOn: movedOn)
         + failedNote(failed, what: "answer")
     }
     if reviews.count == 1, failed.isEmpty, let only = reviews.first,
@@ -583,17 +599,22 @@ public struct ReviewResult: Sendable, Equatable {
   /// What answers to a question or a brainstorm go back with: they are ideas, not the
   /// person's answer, so the origin weighs them and waits.
   private static func ideasPrompt(
-    by reviewers: [String], documents: [String], of subject: ReviewSubject.Kind, idea: String?
+    by reviewers: [String], documents: [String], of subject: ReviewSubject.Kind, idea: String?,
+    movedOn: Bool = false
   ) -> String {
     let one = reviewers.count == 1
     let names = list(reviewers)
+    let idea = idea?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let quoted =
+      idea.split(separator: "\n", omittingEmptySubsequences: false)
+      .map { $0.isEmpty ? ">" : "> " + $0 }.joined(separator: "\n") + "\n\n"
+    let movedOn = movedOn && subject == .question && !idea.isEmpty
     var text =
-      if subject == .brainstorm, let idea = idea?.trimmingCharacters(in: .whitespacesAndNewlines),
-        !idea.isEmpty
-      {
-        "The person asked \(names) for ideas on this:\n\n"
-          + idea.split(separator: "\n", omittingEmptySubsequences: false)
-          .map { $0.isEmpty ? ">" : "> " + $0 }.joined(separator: "\n") + "\n\n"
+      if subject == .brainstorm, !idea.isEmpty {
+        "The person asked \(names) for ideas on this:\n\n" + quoted
+      } else if movedOn {
+        "\(names) \(one ? "was" : "were") given a question you asked earlier for ideas:\n\n"
+          + quoted
       } else {
         "\(names) \(one ? "was" : "were") given your last question for ideas. "
       }
@@ -603,6 +624,11 @@ public struct ReviewResult: Sendable, Equatable {
         + "answer for them. Say where you agree with it and where you don't, "
       : "Their answers are in the attached \(list(documents)), one each. They are not the "
         + "person and did not answer for them. Say where they agree and where they differ, "
+    if movedOn {
+      return text
+        + "say whether it changes anything the person has decided or you have done since, then "
+        + "wait for the person: do not act on it yet."
+    }
     text +=
       subject == .brainstorm
       ? "give your own recommendation, then wait for the person: do not act on it yet."

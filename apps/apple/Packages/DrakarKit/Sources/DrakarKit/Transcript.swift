@@ -234,6 +234,12 @@ public struct Transcript: Sendable, Equatable {
   public private(set) var earlierClosingTexts: [ClosingText] = []
   public static let maxEarlierClosingTexts = 4
 
+  /// What the turns before the running one ended on, newest first, kept as it starts: what
+  /// the person was last asked can still be put to other agents while it runs.
+  public private(set) var closingTextsBeforeTurn: [ClosingText] = []
+  /// Whether the person wrote after `closingTextsBeforeTurn`: they may have answered it.
+  public private(set) var repliedBeforeTurn = false
+
   /// A block's entry is keyed `<message id>#<block index>`.
   static func messageID(ofEntry id: String) -> String {
     String(id[..<(id.lastIndex(of: "#") ?? id.endIndex)])
@@ -319,6 +325,9 @@ public struct Transcript: Sendable, Equatable {
     uuid: String? = nil, running: Bool = true, at time: Date = .now
   ) {
     revision += 1
+    // Read before the prompt lands, which would end the scan for it.
+    keepClosingTextsBeforeTurn()
+    repliedBeforeTurn = true
     if running { requestAt = time }
     if let index = unansweredQuestionIndex, case .tool(var call) = entries[index].kind,
       let answers = UserQuestion.earlierAnswers(
@@ -339,6 +348,19 @@ public struct Transcript: Sendable, Equatable {
     turnEnd = nil
     suggestedPrompt = nil
     earlierClosingTexts.removeAll()
+  }
+
+  /// A turn starts, or a prompt joins the one that runs, whose turns before it stay the same
+  /// unless it was a background task's: those still waited for the person.
+  private mutating func keepClosingTextsBeforeTurn() {
+    if isRunning {
+      if !earlierClosingTexts.isEmpty { closingTextsBeforeTurn = earlierClosingTexts.reversed() }
+      return
+    }
+    closingTextsBeforeTurn =
+      turnEnd == .completed
+      ? (closingText.map { [$0] } ?? []) + earlierClosingTexts.reversed() : []
+    repliedBeforeTurn = false
   }
 
   /// A note of the client's in the conversation, as the CLI's bracketed ones read.
@@ -511,6 +533,7 @@ public struct Transcript: Sendable, Equatable {
     case .turnOutcome(let end):
       turnEnd = end
     case .turnStarted:
+      if !isRunning { keepClosingTextsBeforeTurn() }
       isRunning = true
       turnEnd = nil
       signInFailure = nil
