@@ -97,6 +97,7 @@ struct SessionRowView: View {
     VStack(alignment: .leading, spacing: 4) {
       HStack(spacing: 6) {
         Circle().fill(session.agent.color).frame(width: 8, height: 8)
+          .accessibilityLabel(session.agent.name)
         Text(session.shownTitle).font(.headline).lineLimit(1)
         Spacer()
         if let activity = session.lastActivity {
