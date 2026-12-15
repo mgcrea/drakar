@@ -234,7 +234,7 @@ private struct TeamNameSection: View {
 
   var body: some View {
     Section {
-      TextField("Name", text: Binding(get: { name }, set: edit))
+      TextField("Name", text: Binding(get: { name }, set: { edit($0) }))
         .onSubmit(TeamStore.shared.saveName)
         // Another team picked, Settings closed or Drakar quit before the pause is over.
         .onDisappear(perform: TeamStore.shared.saveName)
