@@ -11,7 +11,7 @@ struct TeamPill: View {
     if !teams.isEmpty {
       let selected = teams.first { $0.id == teamID }
       let name = selected.map(Self.name(of:)) ?? String(localized: "Solo")
-      Menu {
+      let menu = Menu {
         Picker("Team", selection: Binding(get: { selected?.id }, set: { teamID = $0 })) {
           Text("Solo").tag(UUID?.none)
           ForEach(teams) { team in
@@ -20,15 +20,16 @@ struct TeamPill: View {
         }
         .pickerStyle(.inline)
       } label: {
-        // The pill keeps its full width (`pillMenu`), so a long name is cut here; the
-        // tooltip has it whole.
-        Label(
-          name.count > 20 ? "\(name.prefix(19))…" : name,
-          systemImage: selected == nil ? "person" : "person.3"
-        )
-        .pill(filled: false)
+        Label(name, systemImage: selected == nil ? "person" : "person.3")
+          .pill(filled: false)
       }
       .pillMenu()
+
+      ViewThatFits(in: .horizontal) {
+        menu.labelStyle(.titleAndIcon)
+        menu.labelStyle(.iconOnly)
+      }
+      .layoutPriority(-1)
       .help(
         selected == nil
           ? String(localized: "Solo: this session works alone. Pick a team for it to lead.")

@@ -464,6 +464,7 @@ struct ContextUsageLabel: View {
         .monospacedDigit()
         .foregroundStyle(level == .normal ? AnyShapeStyle(.secondary) : AnyShapeStyle(tint))
     }
+    .fixedSize(horizontal: true, vertical: false)
     .help(help)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Context")
