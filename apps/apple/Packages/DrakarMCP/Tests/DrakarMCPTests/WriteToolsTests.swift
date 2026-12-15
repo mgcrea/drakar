@@ -12,9 +12,9 @@ struct WriteToolsTests {
 
   static let id = "aaaaaaaa-1111"
   static let names = [
-    "drakar_start_session", "drakar_send_message", "drakar_interrupt", "drakar_end_session",
-    "drakar_reload_connectors", "drakar_open_file", "drakar_answer_question",
-    "drakar_answer_permission",
+    "drakar_start_session", "drakar_delegate", "drakar_send_message", "drakar_interrupt",
+    "drakar_end_session", "drakar_reload_connectors", "drakar_open_file",
+    "drakar_answer_question", "drakar_answer_permission",
   ]
 
   private func call(_ name: String, _ arguments: MCPKit.JSONValue = [:]) async -> ToolResult {
@@ -92,7 +92,9 @@ struct WriteToolsTests {
 
   @Test("Starting and sending are not destructive; interrupting and ending are")
   func annotations() throws {
-    for name in ["drakar_start_session", "drakar_send_message", "drakar_answer_question"] {
+    for name in [
+      "drakar_start_session", "drakar_delegate", "drakar_send_message", "drakar_answer_question",
+    ] {
       let tool = try #require(table.tool(named: name))
       #expect(!tool.annotations.readOnlyHint, "\(name)")
       #expect(tool.annotations.destructiveHint == false, "\(name)")

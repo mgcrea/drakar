@@ -260,7 +260,9 @@ struct SessionView: View {
                 } else {
                   project.takeOver(item)
                   let canAccept = session.canSend || session.canQueue
-                  session.send(text, context: context, attachments: item.attachments)
+                  session.send(
+                    text, context: context, attachments: item.attachments,
+                    teamInstructions: item.teamInstructions(for: text))
                   if autoClose, canAccept, !session.isReadOnly { item.closesAfterTurn = true }
                 }
                 workspace.pinned = []
@@ -290,6 +292,7 @@ struct SessionView: View {
                 revealCall: { call in item.reveal(call: call) },
                 children: { project.children(of: item) },
                 childActions: project.childActions(of: item)),
+              team: offersTeam && !toMarked ? $item.teamID : nil,
               review: project.offersReview(for: item) && !toMarked ? reviewControl : nil,
               fork: project.offersFork(item) && !toMarked
                 ? ForkControl(
@@ -462,6 +465,12 @@ struct SessionView: View {
       },
       allAgents: { project.agentsForAllReview(of: item) },
       workFiles: { project.workFileCount(of: item) })
+  }
+
+  /// Whether the session can lead a team: one of the person's own on this Mac, not a worker
+  /// or a reviewer.
+  private var offersTeam: Bool {
+    !session.isOnRunner && !session.readsOnly && item.startedBy == nil && item.reviewOf == nil
   }
 
   private var rewindAction: RewindMenuAction { RewindMenuAction(item: item, project: project) }

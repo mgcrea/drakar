@@ -30,6 +30,28 @@ struct StartedSessionTests {
     Transcript.ToolResult(content: content, isError: isError)
   }
 
+  @Test func delegateThroughGatewayMatchesOnlyItsOwnCallAndLinksTheResult() {
+    var transcript = Transcript()
+    transcript.addPrompt("Review this")
+    let input: JSONValue = .object([
+      "name": .string("drakar_delegate"),
+      "arguments": .object([
+        "lead": .string("tab"), "role": .string("review"), "prompt": .string("Inspect"),
+      ]),
+    ])
+    let tool = call("c1", tool: "bastion_call_write_tool", input: input)
+    transcript.apply(.itemStarted(.init(id: "c1", parent: nil, kind: .tool(tool))))
+    func matches(_ role: String) -> Bool {
+      StartedSession.isDelegating(in: transcript, lead: "tab", role: role, prompt: "Inspect")
+    }
+    #expect(matches("review"))
+    #expect(!matches("implementation"))
+    #expect(!StartedSession.isCalling(in: transcript, prompt: "Inspect"))
+    transcript.apply(.toolResult(callID: "c1", result(Self.claudeResult)))
+    #expect(!matches("review"))
+    #expect(transcript.startedSessions.first?.sessionID == "01a2282f-a73a-7343-af9b-34b3cb90e4af")
+  }
+
   @Test func readsClaudeCodesStructuredResult() {
     let started = StartedSession.parse(call(result: result(Self.claudeResult)))
     #expect(started?.sessionID == "01a2282f-a73a-7343-af9b-34b3cb90e4af")

@@ -1475,20 +1475,25 @@ final class AgentSession {
   /// extension's chat sends it, and `attachments` after it. Starts the process when there is
   /// none. A prompt of attachments alone needs no text.
   func send(
-    _ prompt: String, context: [EditorSelection] = [], attachments: [Attachment] = []
+    _ prompt: String, context: [EditorSelection] = [], attachments: [Attachment] = [],
+    teamInstructions: String? = nil
   ) {
     // The person's message comes before what a compaction Drakar started would send next.
     compaction = nil
-    submit(prompt, context: context, attachments: attachments, byPerson: true)
+    submit(
+      prompt, context: context, attachments: attachments, byPerson: true,
+      teamInstructions: teamInstructions)
   }
 
   /// `send`'s, and a compaction's own prompts (not `byPerson`), which are not a reply.
   private func submit(
     _ prompt: String, context: [EditorSelection] = [], attachments: [Attachment] = [],
-    byPerson: Bool
+    byPerson: Bool, teamInstructions: String? = nil
   ) {
     let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
     guard canSend || canQueue, !text.isEmpty || !attachments.isEmpty else { return }
+    // Keep instructions off the visible prompt, title and queue preview.
+    let wireText = teamInstructions.map { text + "\n\n" + $0 } ?? text
     let label = context.isEmpty ? nil : context.map(\.label).joined(separator: ", ")
     let previews = attachments.map(\.preview)
     // The person's next prompt carries it; a compaction's `/compact` carries nothing.
@@ -1521,7 +1526,7 @@ final class AgentSession {
         }
       }
       let command = AgentCommand.prompt(
-        text: text, context: context, uuid: uuid, attachments: sent, reminder: reminder)
+        text: wireText, context: context, uuid: uuid, attachments: sent, reminder: reminder)
       let queued = QueuedPrompt(uuid: uuid, text: text, context: label, attachments: previews)
       transcript.queue(queued)
       onPromptSent?()
@@ -1530,7 +1535,7 @@ final class AgentSession {
       return
     }
     let command = AgentCommand.prompt(
-      text: text, context: context, uuid: uuid, attachments: attachments, reminder: reminder)
+      text: wireText, context: context, uuid: uuid, attachments: attachments, reminder: reminder)
     let answersTurn = !transcript.entries.isEmpty
     transcript.addPrompt(text, context: label, attachments: previews, uuid: uuid)
     turnOpeningPrompt = uuid

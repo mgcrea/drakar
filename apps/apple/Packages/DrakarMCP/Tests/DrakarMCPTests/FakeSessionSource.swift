@@ -124,7 +124,7 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
   private var _sendOutcome = SendOutcome.sent
   private var _writeError: SessionError?
 
-  /// The id `start` returns.
+  /// The id `start` and `delegate` return.
   var startedID: String {
     get { lock.withLock { _startedID } }
     set { lock.withLock { _startedID = newValue } }
@@ -143,16 +143,27 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
 
   private var _calls: [String] = []
   private var _started: StartRequest?
+  private var _delegated: Delegated?
   private var _decision: PermissionDecision?
   private var _elicitationAnswer: ElicitationAnswer?
   private var _answered: RequestID?
 
-  /// Each write, in order: `"start <folder> <prompt>"`, `"send <id> <text>"`,
+  /// Each write, in order: `"start <folder> <prompt>"`, `"delegate <role> <prompt>"`,
+  /// `"send <id> <text>"`,
   /// `"interrupt <id>"`, `"stop <id>"`, `"end <id>"`, `"permission <id> <raw requestID>"`,
   /// `"elicitation <id> <raw requestID>"`.
   var calls: [String] { lock.withLock { _calls } }
   /// The last request `start` received.
   var started: StartRequest? { lock.withLock { _started } }
+  /// What `delegate` was handed.
+  struct Delegated: Equatable {
+    var lead: String
+    var role: String
+    var prompt: String
+    var readsUnasked: Bool
+  }
+  /// The last delegation received.
+  var delegated: Delegated? { lock.withLock { _delegated } }
   /// The last permission decision received.
   var decision: PermissionDecision? { lock.withLock { _decision } }
   /// The last elicitation answer received.
@@ -198,6 +209,15 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
   func start(_ request: StartRequest) async throws -> String {
     try record("start \(request.folder) \(request.prompt)") {
       _started = request
+      return _startedID
+    }
+  }
+
+  func delegate(lead: String, role: String, prompt: String, readsUnasked: Bool) async throws
+    -> String
+  {
+    try record("delegate \(role) \(prompt)") {
+      _delegated = Delegated(lead: lead, role: role, prompt: prompt, readsUnasked: readsUnasked)
       return _startedID
     }
   }
