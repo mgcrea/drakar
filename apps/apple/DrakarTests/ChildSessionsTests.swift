@@ -36,13 +36,17 @@ struct ChildSessionsTests {
 
   /// A finished session that started `children` through `drakar_start_session`, Claude Code's
   /// way: the structured content alone as each result.
-  private func parent(_ id: String, starting children: [String], readOnly: Bool = true) throws
+  private func parent(
+    _ id: String, starting children: [String], readOnly: Bool = true, delegated: Bool = false
+  ) throws
     -> ResumeTarget
   {
     var lines = [#"{"type":"user","cwd":"/tmp","message":{"role":"user","content":"Hand it off"}}"#]
+    let tool = delegated ? "drakar_delegate" : "drakar_start_session"
+    let role = delegated ? #""role":"implementation","# : ""
     for (index, child) in children.enumerated() {
       lines += [
-        #"{"type":"assistant","message":{"id":"m-\#(index)","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"t-\#(index)","name":"mcp__local-drakar__drakar_start_session","input":{"folder":"/tmp","prompt":"Do part \#(index)","agent":"codex"}}],"stop_reason":"tool_use"}}"#,
+        #"{"type":"assistant","message":{"id":"m-\#(index)","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"t-\#(index)","name":"mcp__local-drakar__\#(tool)","input":{\#(role)"folder":"/tmp","prompt":"Do part \#(index)","agent":"codex"}}],"stop_reason":"tool_use"}}"#,
         #"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t-\#(index)","content":"{\"session\":{\"id\":\"\#(child)\",\"agent\":\"codex\",\"readOnly\":\#(readOnly),\"title\":\"Part \#(index)\"}}"}]}}"#,
       ]
     }
@@ -61,7 +65,34 @@ struct ChildSessionsTests {
       ])
   }
 
-  @Test func stripGroupsOnlyReadOnlyChildrenAndUsesVisibleOrder() async throws {
+  @Test func writableDelegateGroupsUntilSelectedOrPinned() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      let lead = project.attach(
+        try parent("lead", starting: ["worker"], readOnly: false, delegated: true))
+      let worker = project.attach(try finished("worker", prompt: "Edit"))
+      await lead.session.loadHistory()
+      project.select(lead)
+      #expect(project.visibleTabs.map(\.id) == [lead.id])
+      #expect(project.children(of: lead).first?.role == "implementation")
+      #expect(project.canPinChild(worker))
+      #expect(ChildTabGroup(project: project, parent: lead)?.summary.total == 1)
+      #expect(ChildTabGroup(nativeAgentsOf: lead, in: project) == nil)
+      project.select(worker)
+      #expect(project.visibleTabs.count == 2)
+      worker.isChildPinned = true
+      project.select(lead)
+      #expect(project.visibleTabs.count == 2)
+      worker.isChildPinned = false
+      #expect(project.visibleTabs.map(\.id) == [lead.id])
+      project.remove(lead)
+      #expect(project.visibleTabs.map(\.id) == [worker.id])
+    }
+  }
+
+  @Test func stripGroupsReadOnlyStartsAndUsesVisibleOrder() async throws {
     defer { cleanUp() }
     try await ClaudeChoice.$testSuite.withValue(suite) {
       let project = Project(folder: folder)

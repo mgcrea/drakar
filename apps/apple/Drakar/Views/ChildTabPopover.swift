@@ -8,6 +8,17 @@ struct ChildTabGroup: Equatable {
   let parent: ProjectSession
   let summary: AgentMap.Summary
 
+  let native: Bool
+
+  init?(nativeAgentsOf parent: ProjectSession, in project: Project) {
+    let agents = parent.session.status.agents
+    guard agents.hasAgents else { return nil }
+    self.parent = parent
+    self.project = project
+    summary = agents
+    native = true
+  }
+
   init?(project: Project, parent: ProjectSession) {
     guard !parent.session.status.startedSessions.isEmpty || !parent.reviews.isEmpty else {
       return nil
@@ -16,11 +27,13 @@ struct ChildTabGroup: Equatable {
     guard !children.isEmpty else { return nil }
     self.project = project
     self.parent = parent
+    native = false
     summary = AgentMap.Summary().adding(children)
   }
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.parent === rhs.parent && lhs.project === rhs.project && lhs.summary == rhs.summary
+    lhs.native == rhs.native && lhs.parent === rhs.parent && lhs.project === rhs.project
+      && lhs.summary == rhs.summary
   }
 
   var help: String {
@@ -29,6 +42,12 @@ struct ChildTabGroup: Equatable {
         ? String(localized: "1 child session")
         : String(localized: "\(summary.total) child sessions")
     ]
+    if native {
+      parts = [
+        summary.total == 1
+          ? String(localized: "1 subagent") : String(localized: "\(summary.total) subagents")
+      ]
+    }
     if summary.working > 0 { parts.append(String(localized: "\(summary.working) active")) }
     if summary.state == .waiting { parts.append(String(localized: "Waiting for you")) }
     if summary.hasFailure { parts.append(String(localized: "Failed")) }
@@ -37,12 +56,10 @@ struct ChildTabGroup: Equatable {
 
   var badge: some View {
     HStack(spacing: 3) {
+      Image(systemName: native ? "arrow.triangle.branch" : "person.2.fill")
+        .foregroundStyle(summary.state.tint)
       if summary.state == .waiting {
         Image(systemName: "hand.raised.fill").foregroundStyle(.blue)
-      } else if summary.working > 0 {
-        Circle().fill(summary.state.tint).frame(width: 6, height: 6)
-      } else if !summary.hasFailure {
-        Image(systemName: "person.2")
       }
       if summary.hasFailure {
         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
@@ -79,7 +96,8 @@ struct ChildTabPopover: View {
               }
               .buttonStyle(.plain)
               .disabled(!actions.canOpen(child))
-              if child.readOnly, let tab = project.childTab(child, of: parent) {
+              if child.readOnly || child.role != nil, let tab = project.childTab(child, of: parent)
+              {
                 Button {
                   tab.isChildPinned.toggle()
                 } label: {
@@ -104,7 +122,10 @@ struct ChildTabPopover: View {
 
   private func row(_ child: ChildSession) -> some View {
     VStack(alignment: .leading, spacing: 3) {
-      Text(child.title).fontWeight(.medium).lineLimit(2)
+      HStack {
+        if let agent = child.agent { AgentIcon(agent: agent).help(agent.name) }
+        Text(child.title).fontWeight(.medium).lineLimit(2)
+      }
       HStack(spacing: 5) {
         Circle().fill(child.agentStatus.tint).frame(width: 6, height: 6)
         Text(child.agentStatus.label)

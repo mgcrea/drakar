@@ -70,6 +70,7 @@ struct SessionView: View {
         } : nil
     )
     .onPreferenceChange(TimelineInset.self) { timelineInset = $0 }
+    .environment(\.workerContext, WorkerContext(project: project, parent: item))
     .environment(\.askedQuestion, askedQuestion)
     .environment(\.taskControls, session.tasks)
     .environment(\.limitResume, limitResume)

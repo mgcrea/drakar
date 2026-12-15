@@ -70,7 +70,11 @@ struct SessionTabStrip: View {
                 isMarked: project.marked.contains(item.id)
               )
               .containerRelativeFrame(.horizontal) { length, _ in
-                Self.cellWidth(in: length, count: count)
+                let badges =
+                  (item.session.status.agents.hasAgents ? 1 : 0)
+                  + (!item.session.status.startedSessions.isEmpty || !item.reviews.isEmpty ? 1 : 0)
+                return max(
+                  Self.cellWidth(in: length, count: count), Self.minWidth + CGFloat(badges) * 50)
               }
               .id(item.id)
             }
@@ -311,7 +315,8 @@ private struct SessionTabCell: View {
       isSelected: isSelected, isMarked: isMarked, isPreview: item.isWatching,
       parent: parent?.line, tooltip: tooltip(parent: parent), select: clicked,
       close: { TabClosing.request(item, in: project) },
-      group: ChildTabGroup(project: project, parent: item)
+      group: ChildTabGroup(project: project, parent: item),
+      native: ChildTabGroup(nativeAgentsOf: item, in: project)
     )
     .equatable()
     .overlay {
@@ -383,6 +388,8 @@ struct SessionTab: View, Equatable {
   let select: () -> Void
   let close: () -> Void
   var group: ChildTabGroup? = nil
+  var native: ChildTabGroup? = nil
+  @State private var showsNative = false
   @State private var showsChildren = false
   @State private var isHovered = false
 
@@ -392,6 +399,7 @@ struct SessionTab: View, Equatable {
     a.title == b.title && a.status == b.status && a.agent == b.agent
       && a.isSelected == b.isSelected && a.isMarked == b.isMarked && a.isPreview == b.isPreview
       && a.parent == b.parent && a.tooltip == b.tooltip && a.group == b.group
+      && a.native == b.native
   }
 
   var body: some View {
@@ -413,6 +421,24 @@ struct SessionTab: View, Equatable {
         .italic(isPreview)
         .foregroundStyle(isSelected ? .primary : .secondary)
       Spacer(minLength: 0)
+      if let native {
+        Button {
+          showsNative.toggle()
+        } label: {
+          native.badge
+        }
+        .buttonStyle(.borderless)
+        .help(native.help)
+        .popover(isPresented: $showsNative, arrowEdge: .bottom) {
+          AgentMapPanel(
+            session: native.parent.session,
+            reveal: { call in
+              showsNative = false
+              native.project.select(native.parent)
+              native.parent.reveal(call: call)
+            })
+        }
+      }
       if let group {
         Button {
           showsChildren.toggle()
@@ -442,6 +468,9 @@ struct SessionTab: View, Equatable {
     .accessibilityAction(.default, select)
     .accessibilityAction(named: "Close Tab", close)
     .accessibilityActions {
+      if native != nil {
+        Button("Show Subagents") { showsNative = true }
+      }
       if group != nil {
         Button("Show Child Sessions") { showsChildren = true }
       }
@@ -504,7 +533,7 @@ struct SessionTab: View, Equatable {
       case .unread: String(localized: "Unread")
       case .none: nil
       }
-    return [title, agent.name, parent, state, group?.help].compactMap(\.self).joined(
+    return [title, agent.name, parent, state, native?.help, group?.help].compactMap(\.self).joined(
       separator: ", ")
   }
 }

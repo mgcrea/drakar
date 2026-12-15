@@ -1477,7 +1477,9 @@ final class Project {
       let current = reviewers(of: parent).filter { $0.reviewOf == parent.id }
       guard !starts.isEmpty || !current.isEmpty else { continue }
       parents.insert(parent.id)
-      for start in starts where start.readOnly { grouped.insert(start.sessionID) }
+      for start in starts where start.readOnly || start.role != nil {
+        grouped.insert(start.sessionID)
+      }
       reviews.formUnion(current.map(\.id))
     }
     guard !grouped.isEmpty || !reviews.isEmpty else { return sessions }
