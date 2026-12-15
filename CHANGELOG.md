@@ -4,11 +4,36 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.22.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.23.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
+
+## [1.23.0] - 2026-12-15
+
+**A team can talk to itself.** The lead and its workers leave each other notes, questions and blockers, and you can read and answer them from an inbox beside the team picker. Workers are named by role and sit under the session that leads them.
+
+### Added
+
+- **Team inbox.** The lead and its workers can see who is on the team, ask each other questions, report a blocker and share what they found, and the lead can tell every worker at once. An inbox button beside the team picker shows the pending questions and blockers, who is on the team and the recent exchanges, workers' notes to each other included. Answer a question there, send a note to one worker or to all, or jump to a member's tab. A note wakes an agent waiting on its inbox, but never starts a turn.
+- **Workers are named by role**: Reviewer #1, Implementer #2, Tester #1, and so on, numbered per lead.
+- **A worker's card shows how it is doing.** In the lead's transcript, the card of the call that started a worker shows that worker's live status, and opens its tab.
+- **Subagents show their agent.** In the sidebar, the agents and child sessions under a session show which agent runs each, and so does the list behind a tab's badge.
+
+### Changed
+
+- **Workers sit under their lead.** A worker the lead delegated to, implementation workers included, is grouped behind the badge on the lead's tab, as reviewers already were; Pin Child Tab keeps one in the strip. A tab whose session runs its own subagents has a second badge, which opens its agent map.
+- **Waiting for workers no longer misses one that already finished.** An agent waiting on its workers is told at once about those that ended before it started waiting.
+
+### Fixed
+
+- **Closing a lead's tab closes its finished workers too.** Sessions the lead started, through a team or on their own, close with it once their work succeeded and nothing waits on them, unless Close workers is set to Manually or you wrote to one yourself. Reopen Closed Tab brings the lead back first.
+- **The composer's team picker shrinks to its icon** when the row is too narrow, instead of pushing the context usage onto a second line.
+
+### Internal
+
+- Usage windows and billing for Claude Code, Codex, Antigravity and Grok Build are read through AgentKit 0.1.0, vendored under `apps/apple/Packages/AgentKit`.
 
 ## [1.22.0] - 2026-12-15
 

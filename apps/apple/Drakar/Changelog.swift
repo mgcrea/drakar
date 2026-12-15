@@ -213,7 +213,77 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_22_0, v1_21_0, v1_20_0, v1_19_0, v1_18_0]
+  static let releases: [Release] = [v1_23_0, v1_22_0, v1_21_0, v1_20_0, v1_19_0]
+
+  // swift-format-ignore
+  private static let v1_23_0: Release = Release(
+    version: "1.23.0",
+    date: "2026-12-15",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Team inbox.",
+            body: [
+              "The lead and its workers can see who is on the team, ask each other questions, report a blocker and share what they found, and the lead can tell every worker at once. An inbox button beside the team picker shows the pending questions and blockers, who is on the team and the recent exchanges, workers' notes to each other included. Answer a question there, send a note to one worker or to all, or jump to a member's tab. A note wakes an agent waiting on its inbox, but never starts a turn.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "Workers are named by role",
+            body: [
+              ": Reviewer #1, Implementer #2, Tester #1, and so on, numbered per lead.",
+            ]),
+          Entry(
+            ordinal: 2,
+            headline: "A worker's card shows how it is doing.",
+            body: [
+              "In the lead's transcript, the card of the call that started a worker shows that worker's live status, and opens its tab.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: "Subagents show their agent.",
+            body: [
+              "In the sidebar, the agents and child sessions under a session show which agent runs each, and so does the list behind a tab's badge.",
+            ]),
+        ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 4,
+            headline: "Workers sit under their lead.",
+            body: [
+              "A worker the lead delegated to, implementation workers included, is grouped behind the badge on the lead's tab, as reviewers already were; Pin Child Tab keeps one in the strip. A tab whose session runs its own subagents has a second badge, which opens its agent map.",
+            ]),
+          Entry(
+            ordinal: 5,
+            headline: "Waiting for workers no longer misses one that already finished.",
+            body: [
+              "An agent waiting on its workers is told at once about those that ended before it started waiting.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 6,
+            headline: "Closing a lead's tab closes its finished workers too.",
+            body: [
+              "Sessions the lead started, through a team or on their own, close with it once their work succeeded and nothing waits on them, unless Close workers is set to Manually or you wrote to one yourself. Reopen Closed Tab brings the lead back first.",
+            ]),
+          Entry(
+            ordinal: 7,
+            headline: "The composer's team picker shrinks to its icon",
+            body: [
+              "when the row is too narrow, instead of pushing the context usage onto a second line.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_22_0: Release = Release(
@@ -598,30 +668,6 @@ nonisolated enum Changelog {
             headline: "An agent starting a Codex, Antigravity or Grok Build session gets the model it names.",
             body: [
               "`drakar_start_session` now matches the model against the agent's own list: part of one model's name picks that model, and a name that matches none, or several, is refused with the list before anything starts. Codex used to take an unknown name as is and fail the first turn with a misleading ChatGPT-account error. Claude Code models are passed on as given.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  private static let v1_18_0: Release = Release(
-    version: "1.18.0",
-    date: "2026-12-11",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Tabs in the terminal pane.",
-            body: [
-              "The + in the terminal pane's header, or ⌘T while a shell has the keys, opens another shell in the project's folder, in a tab of its own, named after the shell (\"zsh 2\"). ⌘W in a shell, or the tab's ×, closes it; closing the last one hides the pane. Outside the terminal, ⌘T and ⌘W still start a session and close a tab.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Copy Path and Show in Finder on a project's tab.",
-            body: [
-              "Right-click a project window's tab for its folder's path, or to show the folder in Finder, above the tab's own items. A runner project's path can be copied only.",
             ]),
         ]),
     ])
