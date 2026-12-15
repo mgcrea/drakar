@@ -87,7 +87,9 @@ struct SessionMenu: View {
         }
       }
     }
-    if item.sessionID != nil || item.session.savedTarget != nil { Divider() }
+    Divider()
+    Button("Copy Session as Markdown") { SessionExport.copy(item) }
+    Button("Export Session…") { SessionExport.save(item) }
     if let id = item.sessionID {
       Button("Copy Session ID") {
         NSPasteboard.general.clearContents()

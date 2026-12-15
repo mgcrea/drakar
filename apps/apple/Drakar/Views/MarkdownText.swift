@@ -25,6 +25,7 @@ struct MarkdownText: NSViewRepresentable {
 
   func updateNSView(_ view: MarkdownNSTextView, context: Context) {
     context.coordinator.openURL = context.environment.openURL
+    context.coordinator.canQuote = context.environment.canQuoteReply
     let stripLinks = runner != nil
     let key = RenderKey(
       blocks: blocks, stripFileLinks: stripLinks, folder: stripLinks ? folder : nil)
@@ -316,6 +317,15 @@ struct MarkdownText: NSViewRepresentable {
   }
 
   final class Coordinator: LinkText.Coordinator {
+    var canQuote = false
+
+    /// Quote in Reply on a selection, where a composer is there to take it.
+    func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int)
+      -> NSMenu?
+    {
+      canQuote ? ReplyQuoteRouter.shared.addItem(to: menu, for: view) : menu
+    }
+
     fileprivate var lastKey: RenderKey?
     /// The blocks as last rendered, so an update styles only those that changed.
     var rendered: [RenderedBlock] = []

@@ -114,6 +114,11 @@ final class AgentSession {
 
   private(set) var promptOrigins = PromptOrigins()
 
+  /// What each prompt still queued was written from, by uuid.
+  @ObservationIgnored private var queuedDrafts: [String: QueuedDraft] = [:]
+  /// Where each queued prompt being taken back for an edit goes, until it leaves the queue.
+  private var queuedEdits: [String: (QueuedDraft) -> Void] = [:]
+
   private func transcriptChanged() {
     let changed = !statusKept && updateStatus()
     if promptOrigins.sessionID != sessionID
@@ -1538,6 +1543,8 @@ final class AgentSession {
       let command = AgentCommand.prompt(
         text: wireText, context: context, uuid: uuid, attachments: sent, reminder: reminder)
       let queued = QueuedPrompt(uuid: uuid, text: text, context: label, attachments: previews)
+      queuedDrafts[uuid] = QueuedDraft(
+        text: text, attachments: attachments, movedFrom: carriedFrom)
       transcript.queue(queued)
       onPromptSent?()
       write(command, effect: .queued(queued))
@@ -2122,6 +2129,50 @@ final class AgentSession {
     if let process { _ = try? sendNoted(.cancelQueued(uuid: prompt.uuid), to: process) }
   }
 
+  func isEditingQueued(_ prompt: QueuedPrompt) -> Bool { queuedEdits[prompt.uuid] != nil }
+
+  /// Takes back a queued prompt to be changed and sent again, as the extension's Edit does
+  /// (2.1.347): its place in the queue goes. `update_queued_message` cannot change the text:
+  /// the CLI takes a new `priority` alone, and from its own hosts only. `takeBack` runs once
+  /// the prompt has left the queue untaken, never when the agent took it first.
+  func editQueued(_ prompt: QueuedPrompt, takeBack: @escaping (QueuedDraft) -> Void) {
+    guard features.editsQueued, queuedEdits[prompt.uuid] == nil,
+      transcript.queuedPrompts.contains(where: { $0.uuid == prompt.uuid })
+    else { return }
+    guard let process, !isReconnecting else { return noteQueuedEditFailed() }
+    queuedEdits[prompt.uuid] = takeBack
+    do {
+      try sendNoted(.cancelQueued(uuid: prompt.uuid), to: process)
+    } catch {
+      queuedEdits[prompt.uuid] = nil
+      noteQueuedEditFailed()
+    }
+  }
+
+  private func noteQueuedEditFailed() {
+    transcript.addNotice(
+      String(localized: "Couldn't move the message to the composer. Try again."))
+  }
+
+  /// Ends the edits of prompts that left the queue, and forgets what they were written from.
+  /// One with an entry in the conversation was taken; any other goes back to the composer,
+  /// also when Stop dropped it or the process ended.
+  private func settleQueued() {
+    guard !queuedDrafts.isEmpty else { return }
+    let waiting = Set(transcript.queuedPrompts.map(\.uuid))
+    for (uuid, draft) in queuedDrafts where !waiting.contains(uuid) {
+      queuedDrafts[uuid] = nil
+      guard let takeBack = queuedEdits.removeValue(forKey: uuid) else { continue }
+      if transcript.entries.contains(where: { $0.messageID == uuid }) {
+        transcript.addNotice(
+          String(localized: "The message was already taken, so it can't be edited."))
+      } else {
+        if movedFrom == nil { movedFrom = draft.movedFrom }
+        takeBack(draft)
+      }
+    }
+  }
+
   /// Ends the process: input closed so it can finish cleanly, then terminated, so that End
   /// Session or a removed row leaves no `claude` working on nobody's behalf. When its window
   /// goes (`handingOver`, a closed window or project) or the app quits, one at work in the
@@ -2177,6 +2228,7 @@ final class AgentSession {
     if isOnRunner, ending, wasRunning, endedNow { sawEndOnRunner = true }
     if wasRunning { followFromHere() }
     transcript.processExited()
+    settleQueued()
     if case .failed = phase { return }
     if phase == .ready || phase == .starting { phase = .exited(status: 0) }
   }
@@ -2579,6 +2631,7 @@ final class AgentSession {
     dropPendingPrompt()
     endRemoteControl()
     notingPermissions { transcript.processExited() }
+    settleQueued()
     onFailed?()
   }
 
@@ -2610,6 +2663,7 @@ final class AgentSession {
         hosted.forgetWhenEnded()
       }
       notingPermissions { transcript.processExited() }
+      settleQueued()
       process = nil
       sawEndOnRunner = isOnRunner
       followFromHere()
@@ -2735,6 +2789,7 @@ final class AgentSession {
     process = nil
     sawEndOnRunner = true
     notingPermissions { transcript.processExited() }
+    settleQueued()
     if phase == .ready || phase == .starting { phase = .exited(status: 0) }
     onTakenOver?()
   }
@@ -2785,6 +2840,7 @@ final class AgentSession {
       }
       wasRunning = status.isRunning
     }
+    settleQueued()
     // A new or forked session has no id until `system/init`: a registry read before it
     // listed this row's own process as another app's, and nothing else would read it again.
     if isHosted, !isReplaying, sessionID != known { SessionMonitor.shared.hostedChanged() }
@@ -2952,6 +3008,7 @@ final class AgentSession {
       transcript.addPrompt(
         text, context: context, attachments: attachments, uuid: uuid, at: time)
     case .queued(let prompt):
+      queuedDrafts[prompt.uuid] = QueuedDraft(prompt, sentAs: command)
       transcript.queue(prompt)
     case .answered(let id):
       notingPermissions { transcript.resolvePermission(requestID: id) }
@@ -3045,6 +3102,9 @@ final class AgentSession {
     case .peerDeliveryMayChange:
       // Only while a choice stands, for the CLI never says when one pauses or ends.
       if !isReplaying, status.alwaysDeliver != nil { sendPeerCommand(.peerDelivery(.read)) }
+    case .queuedCancelRefused(let uuid, let error):
+      // Taken already, the prompt leaves the queue on its own line, which ends the edit.
+      if error != nil, queuedEdits.removeValue(forKey: uuid) != nil { noteQueuedEditFailed() }
     case .unusable(let message):
       stop()
       phase = .failed(message)

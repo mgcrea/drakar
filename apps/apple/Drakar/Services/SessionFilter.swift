@@ -3,8 +3,9 @@ import Foundation
 /// The Sessions pane's search: what the person typed, matched as they type against a row's
 /// title, its prompts and the subfolder it runs in. Every word has to be found in one of
 /// them, case and accents aside, so "auth fix" finds "Fix the auth flow". A word can also be
-/// the start of the session id, as Copy Session ID gives it.
-struct SessionFilter: Equatable {
+/// the start of the session id, as Copy Session ID gives it. Past those, `PromptHistoryIndex`
+/// looks through every prompt the session was sent, off the main thread.
+nonisolated struct SessionFilter: Equatable, Sendable {
   let words: [String]
 
   init(_ query: String) {

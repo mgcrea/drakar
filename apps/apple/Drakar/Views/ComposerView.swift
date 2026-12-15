@@ -98,6 +98,9 @@ struct ComposerView: View {
   /// it is heard, when the caret is taken to be at the end.
   @State private var selection: NSRange?
   @State private var caretMonitor = CaretMonitor()
+  /// Where the caret was when the field last let the keys go, with the draft it was in: a
+  /// right-click on a reply takes the keys before Quote in Reply is picked.
+  @State private var lastCaret: (offset: Int, draft: String)?
   @State private var shortcutMonitor = ComposerShortcutMonitor()
   @FocusState private var isFocused: Bool
   @Environment(\.colorScheme) private var colorScheme
@@ -243,6 +246,8 @@ struct ComposerView: View {
     .background {
       ShortcutMonitorBinder(monitor: shortcutMonitor) { self.performShortcut($0) }
     }
+    // Quote in Reply on a selection in this session's transcript lands here.
+    .background(ReplyQuoteAnchor { quote($0) })
     .onAppear {
       pasteMonitor.install(attach)
       caretMonitor.install { range in if isFocused { selection = range } }
@@ -254,6 +259,8 @@ struct ComposerView: View {
     }
     .onChange(of: isFocused, initial: true) { _, focused in
       pasteMonitor.isActive = focused
+      // Where the caret was as the keys went, for a quote taken from a reply.
+      if !focused, let selection { lastCaret = (NSMaxRange(selection), text) }
       // A click that focuses the field moves the caret before the focus is told.
       selection = focused ? caretMonitor.current() : nil
     }
@@ -312,6 +319,18 @@ struct ComposerView: View {
     let index = highlightedCompletionIndex
     guard rows.indices.contains(index), rows[index].isEnabled else { return nil }
     return rows[index]
+  }
+
+  /// Puts `block` (a quote from a reply) in the draft after the caret's line, the draft
+  /// kept, and gives the field the keys with the caret under the quote.
+  private func quote(_ block: String) {
+    let caret =
+      selection.map(NSMaxRange) ?? lastCaret.flatMap { $0.draft == text ? $0.offset : nil }
+    let result = ReplyQuote.insert(block, into: text, caret: caret)
+    text = result.text
+    lastCaret = (result.caret, result.text)
+    isFocused = true
+    caretMonitor.place(at: result.caret, in: result.text)
   }
 
   /// Runs `row` and clears the draft; a row that runs nothing is written in.

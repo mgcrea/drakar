@@ -21,6 +21,8 @@ final class ClaudeBackend: AgentBackend {
   /// Reads and server reconnects sent and not yet answered, under `rules-`, `plan-`,
   /// `servers-` and `reconnect-` UUID ids, so that a reply to one never sent says nothing.
   private var readRequests: Set<String> = []
+  /// The prompts named by the `cancel_async_message` requests not yet answered.
+  private var cancelRequests: [String: String] = [:]
   /// The conversation's always-deliver choice as the CLI last answered it, which outlives
   /// the process: a process started again for the same conversation is given it back. Read
   /// off the log by a replay too.
@@ -75,6 +77,7 @@ final class ClaudeBackend: AgentBackend {
     taskRequests.removeAll()
     rewindRequests.removeAll()
     readRequests.removeAll()
+    cancelRequests.removeAll()
     try process.send(.initialize(requestID: nextRequestID("init"), promptSuggestions: true))
     askAppliedSettings(process)
     // Held messages from other sessions get a card here, so the CLI holds them until the
@@ -110,7 +113,9 @@ final class ClaudeBackend: AgentBackend {
     case .interrupt(let cancelQueued):
       return (.interrupt(requestID: nextRequestID("interrupt"), cancelQueued: cancelQueued), nil)
     case .cancelQueued(let uuid):
-      return (.cancelQueued(requestID: nextRequestID("cancel"), uuid: uuid), nil)
+      let id = nextRequestID("cancel")
+      cancelRequests[id] = uuid
+      return (.cancelQueued(requestID: id, uuid: uuid), nil)
     case .setMode(let mode):
       let id = nextRequestID("mode")
       return (.setPermissionMode(requestID: id, mode: mode), id)
@@ -275,6 +280,16 @@ final class ClaudeBackend: AgentBackend {
     case .controlResponse(let response) where response.requestID.hasPrefix("suggestions-"):
       // Nothing to learn: a CLI that has not enabled the pause yet acknowledges it and keeps
       // guessing (2.1.332 did), which only costs what an unpaused one does.
+      return output
+    case .controlResponse(let response) where response.requestID.hasPrefix("cancel-"):
+      guard let uuid = cancelRequests.removeValue(forKey: response.requestID) else {
+        return output
+      }
+      if !response.isSuccess {
+        output.signals.append(.queuedCancelRefused(uuid: uuid, error: response.error ?? ""))
+      } else if response.response?["cancelled"]?.boolValue == false {
+        output.signals.append(.queuedCancelRefused(uuid: uuid, error: nil))
+      }
       return output
     case .controlResponse(let response) where response.requestID.hasPrefix("context-"):
       if response.isSuccess, let reply = ContextUsageReply(response.response) {

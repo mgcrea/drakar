@@ -54,6 +54,8 @@ struct AgentFeatures: Equatable {
   var agent: AgentKind
   /// A prompt sent mid-turn can be taken back.
   var cancelsQueued: Bool
+  /// A prompt sent mid-turn can be moved back to the composer (`AgentSession.editQueued`).
+  var editsQueued = false
   /// The composer's `/` menu lists the agent's commands and skills (`Project.slashCommands`),
   /// and the inspector's skills run in its sessions.
   var slashCommands: Bool
@@ -94,7 +96,8 @@ struct AgentFeatures: Equatable {
   var name: String { agent.name }
 
   static let claude = AgentFeatures(
-    agent: .claude, cancelsQueued: true, slashCommands: true, forks: true, moves: true,
+    agent: .claude, cancelsQueued: true, editsQueued: true, slashCommands: true, forks: true,
+    moves: true,
     showsAccount: true, showsPromptCache: true, acceptsPDF: true, usesSettingsDefaults: true,
     picksApplyAtOnce: true, controlsTasks: true, suggestsPrompts: true,
     remoteControl: true, holdsPeerMessages: true, midPromptSkills: true, generatesTitles: true)

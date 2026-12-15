@@ -268,6 +268,14 @@ struct SessionListView: View {
           }
         }
         .accessibilityIdentifier("sessions.search")
+      // Older prompts are still being read: more rows may join the list.
+      if project.isSearchingPromptHistory {
+        ProgressView()
+          .controlSize(.mini)
+          .help("Searching every prompt…")
+          .accessibilityLabel("Searching every prompt")
+          .accessibilityIdentifier("sessions.search.progress")
+      }
       if !project.sessionSearch.isEmpty {
         Button("Clear Search", systemImage: "xmark.circle.fill") {
           project.sessionSearch = ""
@@ -374,9 +382,16 @@ struct SessionListView: View {
       if project.isSearchingSessions, held.isEmpty, groups.elsewhere.isEmpty,
         groups.ended.isEmpty, archived.isEmpty
       {
-        Text("No sessions match “\(project.sessionSearch)”")
-          .foregroundStyle(.secondary)
-          .accessibilityIdentifier("sessions.search.empty")
+        Group {
+          // Older prompts may still hold a match.
+          if project.isSearchingPromptHistory {
+            Text("Searching prompts for “\(project.sessionSearch)”…")
+          } else {
+            Text("No sessions match “\(project.sessionSearch)”")
+          }
+        }
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier("sessions.search.empty")
       }
     }
     .listStyle(.sidebar)

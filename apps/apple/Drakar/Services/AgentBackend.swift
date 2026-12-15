@@ -157,6 +157,9 @@ enum SessionSignal: Equatable {
   case changeAnswered(requestID: String, refusal: String?)
   /// A queued prompt moved: taken, cancelled, dropped, or only acknowledged.
   case queueChanged
+  /// A `cancelQueued` took nothing back: `error` nil when the agent had the prompt already.
+  /// One that took says so as the prompt leaves the queue.
+  case queuedCancelRefused(uuid: String, error: String?)
   /// Nothing can go through this process: not signed in, or its session held by another
   /// process. The session stops and says why.
   case unusable(String)

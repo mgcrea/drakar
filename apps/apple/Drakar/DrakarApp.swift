@@ -331,6 +331,12 @@ private struct SessionCommands: View {
     Button("Next Session") { project?.step(1, wrapping: true) }
       .keyboardShortcut(.downArrow, modifiers: [.command, .option])
       .disabled(project == nil)
+    Button("Previous Prompt") { project?.selected?.find.stepPrompt(forward: false) }
+      .keyboardShortcut(.upArrow, modifiers: [.command, .option, .shift])
+      .disabled(project?.selected == nil)
+    Button("Next Prompt") { project?.selected?.find.stepPrompt(forward: true) }
+      .keyboardShortcut(.downArrow, modifiers: [.command, .option, .shift])
+      .disabled(project?.selected == nil)
     NextNeedingYouCommand(project: project)
     // A reply to the shown session goes on to the next one wanting the person, or stays.
     Picker(

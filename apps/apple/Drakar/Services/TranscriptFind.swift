@@ -17,6 +17,17 @@ import SwiftUI
     var opens: Bool
   }
 
+  struct PromptStep: Equatable {
+    let forward: Bool
+    let id = UUID()
+  }
+
+  private(set) var promptStep: PromptStep?
+
+  func stepPrompt(forward: Bool) {
+    promptStep = PromptStep(forward: forward)
+  }
+
   let state: FindState
 
   init(options: FindOptions = .shared) {
@@ -273,5 +284,23 @@ struct FindableText: View {
     } else {
       Text(text)
     }
+  }
+}
+
+extension TranscriptTimeline {
+  /// Keep stepping from the last jump even when several short turns fit at the bottom.
+  func promptDestination(forward: Bool, cursor: String?, visible: Set<String>, following: Bool)
+    -> String?
+  {
+    let current = cursor.flatMap { id in turns.firstIndex { $0.id == id } }
+    if current == nil && following {
+      return forward ? nil : turns.last(where: \.hasPrompt)?.id
+    }
+    guard let index = current ?? turns(onScreen: visible)?.lowerBound else { return nil }
+    if forward { return turns.dropFirst(index + 1).first(where: \.hasPrompt)?.id }
+    if current == nil, turns[index].hasPrompt, !visible.contains(turns[index].id) {
+      return turns[index].id
+    }
+    return turns.prefix(index).last(where: \.hasPrompt)?.id
   }
 }

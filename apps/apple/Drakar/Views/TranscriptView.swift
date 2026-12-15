@@ -74,6 +74,7 @@ struct TranscriptView: View {
   /// to if the next revision, the history catching up, lists it. Dropped then either way, so
   /// that it never pulls back someone who has since gone elsewhere.
   @State private var pendingAnchor: String?
+  @State private var promptCursor: String?
 
   /// What the turn is held up by, said instead of a verb.
   private var workingStatus: String? {
@@ -91,7 +92,8 @@ struct TranscriptView: View {
     // Each earlier part's rows, grouped once for the rows, the rail and the day dividers.
     let earlierGroups = earlier.map { $0.transcript?.grouped() }
     // Built for the bar too, which names the turn being read with or without the rail.
-    let turns = makeTimeline(groups.top, earlier: earlierGroups)
+    let navigation = makeTimeline(groups.top, earlier: earlierGroups)
+    let turns = navigation.promptCount >= 2 ? navigation : nil
     let timeline = showsTimeline ? turns : nil
     let days = showsTimes ? dayStarts(groups.top, earlier: earlierGroups) : [:]
     // Read on a click only, so assigning it here costs nothing and redraws nothing.
@@ -200,6 +202,7 @@ struct TranscriptView: View {
       isAtBottom = atBottom
     }
     .onScrollPhaseChange { old, new in
+      if new == .interacting { promptCursor = nil }
       isUserScrolling = new == .tracking || new == .interacting || new == .decelerating
       if new == .idle, old == .interacting || old == .decelerating {
         isFollowing = isAtBottom
@@ -207,7 +210,18 @@ struct TranscriptView: View {
         if isFollowing { position.scrollTo(edge: .bottom) }
       }
     }
+    .onChange(of: find?.promptStep) { _, step in
+      guard let step,
+        let id = navigation.promptDestination(
+          forward: step.forward, cursor: promptCursor, visible: onScreenIDs,
+          following: isFollowing)
+      else { return }
+      promptCursor = id
+      isFollowing = false
+      position.scrollTo(id: id, anchor: .top)
+    }
     .onChange(of: reveal) { _, request in
+      promptCursor = nil
       guard let request else { return }
       // The row the transcript lists it in: its own, or the card it sits in when that card is
       // itself a row (`grouped()`); a call deeper than that is listed as a row of its own.
@@ -253,6 +267,7 @@ struct TranscriptView: View {
           timeline: timeline, onScreen: timeline.turns(onScreen: onScreenIDs), find: find
         ) { id in
           isFollowing = false
+          promptCursor = nil
           position.scrollTo(id: id, anchor: .top)
         }
         .padding(.top, LastPromptBar.room + 4)
@@ -289,6 +304,7 @@ struct TranscriptView: View {
         if showsFollowButton {
           FollowButton(isRunning: transcript.isRunning, hasUnseenOutput: hasUnseenOutput) {
             isFollowing = true
+            promptCursor = nil
             position.scrollTo(edge: .bottom)
           }
           .padding(12)
@@ -365,9 +381,9 @@ struct TranscriptView: View {
   }
 
   /// The rail's turns: the earlier parts', under the ids their rows have, then this session's.
-  /// Nil below two prompts, where there is nothing to find one's way in.
+  /// A single long turn still has a prompt to jump back to.
   private func makeTimeline(_ top: [Transcript.Entry], earlier groups: [EarlierGroups?])
-    -> TranscriptTimeline?
+    -> TranscriptTimeline
   {
     var timeline = TranscriptTimeline()
     for (part, groups) in zip(earlier, groups) {
@@ -378,7 +394,7 @@ struct TranscriptView: View {
     }
     timeline.append(top)
     timeline.settle(transcript)
-    return timeline.promptCount >= 2 ? timeline : nil
+    return timeline
   }
 
   /// Whether the transcript lists a row of this id yet: one of this session's entries, or of
@@ -411,6 +427,7 @@ struct TranscriptView: View {
       opened = true
     }
     let anchor = UnitPoint(x: 0.5, y: min(max(match.position, 0), 1))
+    promptCursor = nil
     position.scrollTo(id: match.rowID, anchor: anchor)
     guard opened else { return }
     Task { @MainActor in
@@ -450,6 +467,7 @@ struct TranscriptView: View {
     if let headline = prompt.entry.headline {
       LastPromptBar(prompt: prompt, headline: headline) {
         isFollowing = false
+        promptCursor = nil
         position.scrollTo(id: prompt.rowID, anchor: .top)
       }
     }
@@ -679,6 +697,7 @@ struct EntryView: View, Equatable {
         // Beside the reply, on hover. The extension calls this "Copy response" and keeps
         // the icon off the words: a corner button would cover a one-line reply.
         MarkdownView(text: text)
+          .environment(\.canQuoteReply, true)
           .copyOnHover(
             CopyText.of(text), placement: .beside, label: "Copy response",
             identifier: "copy.response")
@@ -1474,6 +1493,7 @@ private struct QueuedPromptView: View {
         Text(prompt.text)
           .textSelection(.enabled)
           .foregroundStyle(.secondary)
+        QueuedEditButton(prompt: prompt)
         if let sendNow {
           Button("Send Now", systemImage: "arrow.up.circle.fill", action: sendNow)
             .labelStyle(.iconOnly)

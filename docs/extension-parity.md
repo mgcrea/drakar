@@ -44,6 +44,12 @@ Protocol changes are the other half and have their own procedure (end of
 
 ## Conversation
 
+In the 2.1.347 review, three actions also came across without a dedicated host request.
+Select reply prose and right-click **Quote in Reply** to insert a Markdown quote into the
+draft. Session › Previous Prompt and Next Prompt use ⇧⌥⌘↑ and ⇧⌥⌘↓. A session tab’s
+context menu copies or saves the loaded conversation as Markdown, including earlier
+providers and tool summaries.
+
 | request | status | what | evidence | decision |
 | --- | --- | --- | --- | --- |
 | `interrupt_claude` | has | Stop the running turn | `apps/apple/Drakar/Services/AgentSession.swift:1094` | |
@@ -51,6 +57,7 @@ Protocol changes are the other half and have their own procedure (end of
 | `set_permission_mode` | has | Change the permission mode (Auto only for a model that takes it, and not while settings set `disableAutoMode: "disable"`, as the extension decides) | `apps/apple/Drakar/Services/AgentSession.swift:614` | |
 | `persist_session_permission_mode` | has | Remember a session's permission mode | `apps/apple/Drakar/Services/SessionMeta.swift:11` | |
 | `set_thinking_level` | partial | Turn extended thinking on or off (Drakar: an effort level picker) | `apps/apple/Drakar/Views/SessionPills.swift:98` | differ: the effort picker |
+| `change_queued_message` | has | Edit a queued Claude prompt after cancellation, keeping the draft and attachments | `apps/apple/Drakar/Services/QueuedEdit.swift` | Edit loses the original queue position. Send Now still sends the queue in order. |
 | `get_context_usage` | has | Context window usage breakdown (/context) | `apps/apple/Drakar/Services/ClaudeBackend.swift:153` | |
 | `prompt_draft_activity` | no | Tells the CLI the person is typing in the idle composer, so a guessed next prompt can wait (2.1.332; 2.1.325 does not know it) | | adopt later: with prompt suggestions, once the CLI that takes it is the usual one |
 | `side_question` | no | Ask a side question without derailing the session | | adopt: one CLI request each |
@@ -99,6 +106,7 @@ Protocol changes are the other half and have their own procedure (end of
 | --- | --- | --- | --- | --- |
 | `launch_claude` | has | Start or resume a session's CLI process | `apps/apple/Drakar/Services/ClaudeLaunch.swift:22` | |
 | `close_channel` | has | End a session's CLI process | `apps/apple/Drakar/Services/Project.swift:1622` | |
+| `find_sessions_with_text` | has | Search older user prompts in local sessions | `apps/apple/Drakar/Services/PromptHistory.swift` | adopt across local providers |
 | `list_sessions_request` | has | List past sessions | `apps/apple/Packages/DrakarKit/Sources/DrakarKit/SessionIndex.swift:125` | |
 | `get_session_request` | has | Load a session's transcript to show or resume | `apps/apple/Packages/DrakarKit/Sources/DrakarKit/History.swift:117` | |
 | `resolve_session_request` | partial | Find which worktree a session's transcript lives in (Drakar: worktree sessions folded into the project) | `apps/apple/Drakar/Services/SessionMonitor.swift:91` | differ: worktrees folded into the project |
@@ -267,6 +275,7 @@ the SDK sends outside this path.
 | --- | --- | --- | --- | --- |
 | `apply_flag_settings` | sends | `launch_claude` | Focus view at launch; Drakar sends the effort level with it | |
 | `background_tasks` | sends | `run_in_background` | | |
+| `update_queued_message` | no | SDK priority change | 2.1.347 uses `cancel_async_message` for Edit | skip for text editing |
 | `cancel_async_message` | sends | unused | Drakar cancels a queued prompt with it | |
 | `channel_enable` | no | unused | SDK `enableChannel` | |
 | `claim_session` | no | unused | SDK `claimSession` | |

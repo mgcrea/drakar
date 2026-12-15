@@ -76,6 +76,10 @@ struct SessionView: View {
     .environment(\.signInOffer, signInOffer)
     .environment(\.rewindOffer, rewindOffer)
     .environment(\.rewindAction, rewindAction)
+    .environment(
+      \.queuedEdit,
+      session.features.editsQueued && !session.isReadOnly ? QueuedEditAction(item: item) : nil
+    )
     // The card takes the keys when its question arrives or the session is shown, asked from
     // here: run after the update that made the card, the request reaches a card already up.
     // A session just shown builds its transcript lazily after this runs: a card made then

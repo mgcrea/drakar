@@ -1794,7 +1794,11 @@ final class Project {
 
   /// What the Sessions pane's search field holds; empty lists every row. Kept while the
   /// window is open, not between launches.
-  var sessionSearch = ""
+  var sessionSearch = "" {
+    didSet {
+      if SessionFilter(sessionSearch) != SessionFilter(oldValue) { searchPromptHistory() }
+    }
+  }
   /// Whether the Sessions pane shows its search field.
   var showsSessionSearch = false
 
@@ -1860,6 +1864,80 @@ final class Project {
     sessionSearchRequests += 1
   }
 
+  // MARK: Prompt history
+
+  /// The rows whose full prompt history matches `promptHistoryFilter`: `promptHistoryKey`s.
+  /// Read off the main thread after the person stops typing, so the title and last prompt
+  /// narrow the list at once and older prompts' matches join it a moment later.
+  private(set) var promptHistoryMatches: Set<String> = []
+  /// The search `promptHistoryMatches` answers; a stale answer matches nothing.
+  private(set) var promptHistoryFilter = SessionFilter("")
+  /// Whether prompts are still being read for the search typed.
+  private(set) var isSearchingPromptHistory = false
+  @ObservationIgnored private var promptHistoryTask: Task<Void, Never>?
+
+  /// How long the search waits for the person to stop typing before reading prompts.
+  @ObservationIgnored var promptHistoryDelay: Duration = .milliseconds(250)
+
+  /// Reads every session's prompts for the search typed, the previous reading abandoned.
+  func searchPromptHistory() {
+    promptHistoryTask?.cancel()
+    let filter = SessionFilter(sessionSearch)
+    guard !filter.isEmpty else {
+      promptHistoryTask = nil
+      promptHistoryMatches = []
+      promptHistoryFilter = filter
+      isSearchingPromptHistory = false
+      return
+    }
+    isSearchingPromptHistory = true
+    let delay = promptHistoryDelay
+    promptHistoryTask = Task { [weak self] in
+      try? await Task.sleep(for: delay)
+      guard !Task.isCancelled else { return }
+      guard let items = self?.promptSearchItems() else { return }
+      let found = await PromptHistoryIndex.shared.matches(filter, in: items)
+      guard !Task.isCancelled, let self else { return }
+      self.promptHistoryMatches = found
+      self.promptHistoryFilter = filter
+      self.isSearchingPromptHistory = false
+    }
+  }
+
+  /// The prompt history search under way, for a test to wait on.
+  var promptHistorySearch: Task<Void, Never>? { promptHistoryTask }
+
+  /// Every row the search lists from, with the session whose prompts it reads: this Mac's
+  /// transcripts only, a runner's being on another Mac.
+  private func promptSearchItems() -> [PromptSearchItem] {
+    guard runner == nil else { return [] }
+    let summaries = monitor.summaries(under: ProjectPath.normalize(folder))
+    let byID = Dictionary(
+      summaries.map { ($0.sessionID.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+    let open = held.compactMap { item -> PromptSearchItem? in
+      guard let id = item.sessionID, let summary = byID[id.lowercased()] else { return nil }
+      return PromptSearchItem(
+        key: Self.promptHistoryKey(held: item), sessionID: id, texts: texts(of: item),
+        summary: summary)
+    }
+    return open
+      + summaries.map { summary in
+        PromptSearchItem(
+          key: Self.promptHistoryKey(summary), sessionID: summary.sessionID,
+          texts: texts(of: summary), summary: summary)
+      }
+  }
+
+  static func promptHistoryKey(_ summary: SessionSummary) -> String { summary.id }
+  static func promptHistoryKey(held item: ProjectSession) -> String {
+    "held:\(item.id.uuidString)"
+  }
+
+  /// Whether the prompt history search found `key` for `filter`.
+  private func historyMatches(_ key: String, _ filter: SessionFilter) -> Bool {
+    promptHistoryFilter == filter && promptHistoryMatches.contains(key)
+  }
+
   /// Hides the search field and lists every row again.
   func endSessionSearch() {
     sessionSearch = ""
@@ -1871,19 +1949,27 @@ final class Project {
     let filter = SessionFilter(sessionSearch)
     guard !filter.isEmpty else { return items }
     return items.filter { item in
-      filter.matches(
-        [
-          item.displayTitle, item.session.title, item.session.status.firstPrompt,
-          item.preview?.title, item.preview?.lastPrompt,
-          subfolder(of: item.session.folder.path(percentEncoded: false)),
-        ], sessionID: item.sessionID)
+      filter.matches(texts(of: item), sessionID: item.sessionID)
+        || historyMatches(Self.promptHistoryKey(held: item), filter)
     }
   }
 
   private func matches(_ summary: SessionSummary, _ filter: SessionFilter) -> Bool {
-    filter.matches(
-      [summary.title, summary.lastPrompt, summary.cwd.flatMap(subfolder(of:))],
-      sessionID: summary.sessionID)
+    filter.matches(texts(of: summary), sessionID: summary.sessionID)
+      || historyMatches(Self.promptHistoryKey(summary), filter)
+  }
+
+  /// What a row is searched by before its prompt history.
+  private func texts(of item: ProjectSession) -> [String?] {
+    [
+      item.displayTitle, item.session.title, item.session.status.firstPrompt,
+      item.preview?.title, item.preview?.lastPrompt,
+      subfolder(of: item.session.folder.path(percentEncoded: false)),
+    ]
+  }
+
+  private func texts(of summary: SessionSummary) -> [String?] {
+    [summary.title, summary.lastPrompt, summary.cwd.flatMap(subfolder(of:))]
   }
 
   /// The project's subfolder `path` is in, when not the project's own: the folder name of
