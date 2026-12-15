@@ -213,7 +213,155 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_21_0, v1_20_0, v1_19_0, v1_18_0, v1_17_0]
+  static let releases: [Release] = [v1_22_0, v1_21_0, v1_20_0, v1_19_0, v1_18_0]
+
+  // swift-format-ignore
+  private static let v1_22_0: Release = Release(
+    version: "1.22.0",
+    date: "2026-12-15",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Search finds old prompts.",
+            body: [
+              "The Sessions pane's search now also reads every prompt you sent in this project's sessions, ended ones included, and lists the sessions that hold a match; a small spinner shows while older prompts are still being read.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "Edit a queued message.",
+            body: [
+              "A Claude Code message waiting for the turn to end has an Edit button beside Send Now and Cancel: it goes back to the composer with its attachments, ahead of what you were typing. Sent again, it joins the end of the queue.",
+            ]),
+          Entry(
+            ordinal: 2,
+            headline: "Quote in Reply.",
+            body: [
+              "Select text in a reply, right-click, Quote in Reply: it lands in the composer as a quote, under the line you were on, with the caret ready for your answer.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: "Previous Prompt and Next Prompt",
+            body: [
+              ", ⇧⌥⌘↑ and ⇧⌥⌘↓, jump through the transcript from one of your prompts to the next.",
+            ]),
+          Entry(
+            ordinal: 4,
+            headline: "Export a session as Markdown.",
+            body: [
+              "The session menu has Copy Session as Markdown and Export Session…, its earlier parts included.",
+            ]),
+          Entry(
+            ordinal: 5,
+            headline: "Archive ended sessions automatically.",
+            body: [
+              "Settings › General can archive ended sessions after 24 hours, 3 days, a week or 30 days without activity. Archived sessions stay searchable and can be resumed.",
+            ]),
+          Entry(
+            ordinal: 6,
+            headline: "Star a session",
+            body: [
+              "from its right-click menu to keep it at the top of the sidebar, in the order you chose. Stars come back with the window.",
+            ]),
+          Entry(
+            ordinal: 7,
+            headline: "Team workers have alternates.",
+            body: [
+              "In Settings › Teams, Add Alternate under a role gives it other agents and models to try, in the order the arrows set. Before starting a worker, Drakar skips the choices whose usage is full, and tells the lead why when none is left. A research or review worker that hits its limit mid-turn is retried once on the next choice.",
+            ]),
+          Entry(
+            ordinal: 8,
+            headline: "Workers close themselves.",
+            body: [
+              "Settings › Teams › Close workers: after the lead reviews a worker's work (the default), when the lead's turn ends, or manually. Workers that failed, hit a limit or asked a question stay open.",
+            ]),
+          Entry(
+            ordinal: 9,
+            headline: "Fork Codex and Antigravity sessions.",
+            body: [
+              "The composer's Fork, and Fork conversation from here or Fork entire session on a prompt, now work for Codex and Antigravity sessions too. Grok Build cannot fork yet.",
+            ]),
+          Entry(
+            ordinal: 10,
+            headline: "Codex speed.",
+            body: [
+              "For a Codex model that offers faster tiers, a pill in the composer picks the speed of the next turn.",
+            ]),
+          Entry(
+            ordinal: 11,
+            headline: "Two more team roles: fact research and testing.",
+            body: [
+              "Fact research checks outside facts and cites its sources; testing reproduces issues and writes and runs tests, editing only test files. Each role in Settings › Teams is now Disabled, Optional or Preferred, and the new two start disabled.",
+            ]),
+          Entry(
+            ordinal: 12,
+            headline: "The lead knows its team.",
+            body: [
+              "When you pick, swap or edit a team, or go back to Solo, the lead is told with your next prompt, and Drakar's MCP server lists each worker's role and model.",
+            ]),
+        ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 13,
+            headline: "Sessions another session started are grouped.",
+            body: [
+              "In the sidebar, a session's agents and child sessions sit under it, behind a disclosure saying how many there are and how many are working. In the tab bar, its read-only children (reviewers, research) sit behind a badge on its tab, which lists them with a preview; Pin Child Tab keeps one in the strip.",
+            ]),
+          Entry(
+            ordinal: 14,
+            headline: "Settings' panes are grouped",
+            body: [
+              "under Sessions and Connections headings.",
+            ]),
+          Entry(
+            ordinal: 15,
+            headline: "Prompts sent by another agent are marked.",
+            body: [
+              "A message a session received through Drakar's MCP server shows \"Agent via MCP\" with the sending session's name, which a click opens, so it is not mistaken for one you wrote.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 16,
+            headline: "Sort Project Tabs by Name moves the tabs too.",
+            body: [
+              "It reordered the windows and left the tab bar as it was, so clicking a project's tab showed another project's sessions, and adding a tab afterwards could crash Drakar.",
+            ]),
+          Entry(
+            ordinal: 17,
+            headline: "A composer shortcut no longer types its key too",
+            body: [
+              ", once it has run.",
+            ]),
+          Entry(
+            ordinal: 18,
+            headline: "Typing a team's name no longer lags.",
+            body: [
+              "Each letter used to redraw every open project window.",
+            ]),
+          Entry(
+            ordinal: 19,
+            headline: "VoiceOver names the agent",
+            body: [
+              "of a session tab and, on iPhone, of a session row.",
+            ]),
+          Entry(
+            ordinal: 20,
+            headline: "Drakar for iPhone",
+            body: [
+              ": a question's answer scrolls above the keyboard, answers that need the Mac are disabled while it is offline (plans, forms and drafts are kept), and pairing another Mac clears what the previous one showed.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_21_0: Release = Release(
@@ -478,89 +626,11 @@ nonisolated enum Changelog {
         ]),
     ])
 
-  // swift-format-ignore
-  private static let v1_17_0: Release = Release(
-    version: "1.17.0",
-    date: "2026-12-10",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Ask other agents what they would answer.",
-            body: [
-              "When a session ends its turn asking you something, Review › Answer Last Question sends the question to another agent, or to all of them at once, with the conversation for context. Review › Brainstorm the Draft does the same with whatever you typed in the composer, attachments included, even in a session that hasn't started yet. Each agent reads the code and gives its recommendation and the alternatives it weighed, without editing anything. Their answers go back to your session, which says where they agree and where they differ, gives its own recommendation and waits for you.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Reconnect an MCP server from the composer.",
-            body: [
-              "Type `/mcp reconnect ` and the menu lists the session's MCP servers with their status, failed ones first, narrowed as you type. Return reconnects the highlighted one, at once even while a turn runs, and the transcript says whether it came back. With two or more failed, the first row reconnects them all. Claude Code refuses `/mcp reconnect` outside a terminal, so Drakar does it, as Inspector › Connectors does; `/mcp` alone still goes to Claude Code, which answers with a count of its servers.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "Switch a session's account from its footer.",
-            body: [
-              "Click the account name under the composer, such as \"Personal (Max 20x)\", for a menu of your Claude accounts. Picking one moves a started session there, as its tab's Move to does; a tab not started yet starts under it, and so do the window's next sessions.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "Go on under another account when one hits its limit.",
-            body: [
-              "With more than one Claude account, the usage-limit card offers Continue on <account> beside Continue When It Resets, or a menu of them when there are several. It moves the session there and sends what the composer holds, or \"continue\". An account at its own limit is greyed.",
-            ]),
-          Entry(
-            ordinal: 4,
-            headline: "Skills complete anywhere in a prompt.",
-            body: [
-              "Type `/` at the start of a word further into a prompt, or back at the start of one already written, and the menu lists the session's skills, narrowed as you type. Tab or Return writes the name in and keeps the rest of the prompt. Further in, Claude Code's model runs the skill with its Skill tool, and Codex is sent the skill as it is for one at the start; Claude Code's own commands, such as `/compact`, still only run from the start, so the menu leaves them out there. Claude Code and Codex sessions only.",
-            ]),
-          Entry(
-            ordinal: 5,
-            headline: "Pick a search result on Home with the keys.",
-            body: [
-              "While Home's search field has the keys, the first result is highlighted. ↓ or Tab moves the highlight down through the projects, recent folders and sessions, ↑ or ⇧Tab moves it back, and Return opens it. Return used to open the first project only, with nothing showing which.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 6,
-            headline: "Long sessions come back faster.",
-            body: [
-              "Reading a session's lines is about 17 times quicker, so a long conversation reopened after a relaunch, a transcript loaded from disk, and the sidebar's scans of your sessions all take less time. A 50,000-line session the session host kept is replayed in 0.8 s instead of 1.8 s, without the app pausing while it does.",
-            ]),
-        ]),
-    ])
-
   /// Work that is written down but not shipped.
   ///
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  // swift-format-ignore
-  private static let unreleasedRelease: Release = Release(
-    version: "Unreleased",
-    date: "",
-    sections: [
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Sort Project Tabs by Name moves the tabs too.",
-            body: [
-              "It reordered the windows and left the tab bar as it was, so clicking a project's tab showed another project's sessions, and adding a tab afterwards could crash Drakar.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  static let unreleased: Release? = unreleasedRelease
+  static let unreleased: Release? = nil
   // </generated:changelog>
 }

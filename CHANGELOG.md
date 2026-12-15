@@ -4,17 +4,45 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.21.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.22.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
-## [Unreleased]
+## [1.22.0] - 2026-12-15
+
+**Search every prompt you ever sent.** Sessions an agent starts sit under it, a queued message can be edited, a reply can be quoted, Codex and Antigravity sessions fork, and a team's workers move to another agent when one runs out of usage.
+
+### Added
+
+- **Search finds old prompts.** The Sessions pane's search now also reads every prompt you sent in this project's sessions, ended ones included, and lists the sessions that hold a match; a small spinner shows while older prompts are still being read.
+- **Edit a queued message.** A Claude Code message waiting for the turn to end has an Edit button beside Send Now and Cancel: it goes back to the composer with its attachments, ahead of what you were typing. Sent again, it joins the end of the queue.
+- **Quote in Reply.** Select text in a reply, right-click, Quote in Reply: it lands in the composer as a quote, under the line you were on, with the caret ready for your answer.
+- **Previous Prompt and Next Prompt**, ⇧⌥⌘↑ and ⇧⌥⌘↓, jump through the transcript from one of your prompts to the next.
+- **Export a session as Markdown.** The session menu has Copy Session as Markdown and Export Session…, its earlier parts included.
+- **Archive ended sessions automatically.** Settings › General can archive ended sessions after 24 hours, 3 days, a week or 30 days without activity. Archived sessions stay searchable and can be resumed.
+- **Star a session** from its right-click menu to keep it at the top of the sidebar, in the order you chose. Stars come back with the window.
+- **Team workers have alternates.** In Settings › Teams, Add Alternate under a role gives it other agents and models to try, in the order the arrows set. Before starting a worker, Drakar skips the choices whose usage is full, and tells the lead why when none is left. A research or review worker that hits its limit mid-turn is retried once on the next choice.
+- **Workers close themselves.** Settings › Teams › Close workers: after the lead reviews a worker's work (the default), when the lead's turn ends, or manually. Workers that failed, hit a limit or asked a question stay open.
+- **Fork Codex and Antigravity sessions.** The composer's Fork, and Fork conversation from here or Fork entire session on a prompt, now work for Codex and Antigravity sessions too. Grok Build cannot fork yet.
+- **Codex speed.** For a Codex model that offers faster tiers, a pill in the composer picks the speed of the next turn.
+- **Two more team roles: fact research and testing.** Fact research checks outside facts and cites its sources; testing reproduces issues and writes and runs tests, editing only test files. Each role in Settings › Teams is now Disabled, Optional or Preferred, and the new two start disabled.
+- **The lead knows its team.** When you pick, swap or edit a team, or go back to Solo, the lead is told with your next prompt, and Drakar's MCP server lists each worker's role and model.
+
+### Changed
+
+- **Sessions another session started are grouped.** In the sidebar, a session's agents and child sessions sit under it, behind a disclosure saying how many there are and how many are working. In the tab bar, its read-only children (reviewers, research) sit behind a badge on its tab, which lists them with a preview; Pin Child Tab keeps one in the strip.
+- **Settings' panes are grouped** under Sessions and Connections headings.
+- **Prompts sent by another agent are marked.** A message a session received through Drakar's MCP server shows "Agent via MCP" with the sending session's name, which a click opens, so it is not mistaken for one you wrote.
 
 ### Fixed
 
 - **Sort Project Tabs by Name moves the tabs too.** It reordered the windows and left the tab bar as it was, so clicking a project's tab showed another project's sessions, and adding a tab afterwards could crash Drakar.
+- **A composer shortcut no longer types its key too**, once it has run.
+- **Typing a team's name no longer lags.** Each letter used to redraw every open project window.
+- **VoiceOver names the agent** of a session tab and, on iPhone, of a session row.
+- **Drakar for iPhone**: a question's answer scrolls above the keyboard, answers that need the Mac are disabled while it is offline (plans, forms and drafts are kept), and pairing another Mac clears what the previous one showed.
 
 ## [1.21.0] - 2026-12-15
 
