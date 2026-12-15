@@ -974,8 +974,14 @@ private struct ShortcutMonitorBinder: View {
       guard let self, !ComposerShortcutCapture.isRecording, let window = self.window,
         event.window === window, window.isKeyWindow
       else { return event }
-      return self.perform?(event) ?? event
+      return self.dispatch(event)
     }
+  }
+
+  func dispatch(_ event: NSEvent) -> NSEvent? {
+    // A handler returning nil consumed the chord. Only a missing handler passes it through.
+    guard let perform else { return event }
+    return perform(event)
   }
 
   func remove() {

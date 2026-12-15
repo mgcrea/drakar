@@ -21,6 +21,17 @@ struct ComposerKeyChordTests {
         isARepeat: false, keyCode: code))
   }
 
+  @Test func onlyHandledShortcutsStopKeyDispatch() throws {
+    let monitor = ComposerShortcutMonitor()
+    defer { monitor.remove() }
+    let event = try key(.option, code: UInt16(kVK_ANSI_K), characters: "k")
+    #expect(monitor.dispatch(event) === event)
+    monitor.install { $0 }
+    #expect(monitor.dispatch(event) === event)
+    monitor.install { _ in nil }
+    #expect(monitor.dispatch(event) == nil)
+  }
+
   @Test func aLetterNeedsAModifierOtherThanShift() {
     #expect(
       ComposerKeyChord.record(keyCode: UInt16(kVK_ANSI_K), flags: [], characters: "k")
