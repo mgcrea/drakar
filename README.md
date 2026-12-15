@@ -86,6 +86,18 @@ read-only. Implementation workers can edit the same checkout, so assign distinct
 files when working in parallel. The lead can collect replies with `drakar_wait`
 using `until: "turn_end"`. The agent map shows the resulting sessions.
 
+Use **Add Alternate** under a role to choose backup agents and models. The arrows
+set their order. Drakar checks usage before launching the worker and skips choices
+that report a full or rejected window. Unknown usage stays eligible. Claude account
+routing, when enabled, tries the eligible Claude accounts before moving to the next
+provider. If every choice is blocked, the lead gets the reasons and no worker starts.
+Hover over the branch icon in the agent map to see the decision for an open worker.
+
+If a running worker hits a usage limit, `drakar_wait` reports `usageLimited` on
+turn end. The lead is asked to retry research or review once when alternatives
+are configured. Keep the limited tab open during the retry. Drakar does not
+replay implementation work or move a running conversation between providers.
+
 ## Choosing a Claude account for delegated work
 
 In Settings › Teams › Account Routing, enable the Claude accounts you want to share with MCP clients.

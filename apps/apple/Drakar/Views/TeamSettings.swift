@@ -182,7 +182,10 @@ private struct TeamEditor: View {
         Text("Workers")
       } footer: {
         Text(
-          "Choose this team from Solo in the composer. The lead needs access to Drakar’s MCP server with Allow writes turned on."
+          """
+          Choose this team from Solo in the composer. The lead needs access to Drakar’s MCP server with Allow writes turned on.
+          When a worker’s agent has no capacity left, its alternates are tried in order before the worker is launched.
+          """
         )
       }
       Section {
@@ -214,7 +217,8 @@ private struct TeamEditor: View {
   }
 }
 
-/// A role, what it may do to the files, and the agent and model that fill it.
+/// A role, what it may do to the files, the agent and model that fill it, and the alternates
+/// tried in order when that agent has no capacity left.
 private struct WorkerRow: View {
   let title: LocalizedStringKey
   let access: LocalizedStringKey
@@ -226,6 +230,97 @@ private struct WorkerRow: View {
   static var claudeAccount: ClaudeAccount {
     ClaudeChoice.newSessionAccount ?? AccountStore.shared.shellAccount
   }
+
+  /// Picking another primary agent drops its model but keeps the alternates.
+  private var primary: Binding<TeamWorker> {
+    Binding {
+      worker
+    } set: { picked in
+      var next = picked
+      next.fallbacks = worker.fallbacks
+      worker = next
+    }
+  }
+
+  /// A binding that reads nothing once the alternate is gone, so a row removed mid-update
+  /// does not index past the end.
+  private func fallback(at index: Int) -> Binding<TeamWorker> {
+    Binding {
+      worker.fallbacks.indices.contains(index)
+        ? worker.fallbacks[index] : TeamWorker(agent: worker.agent)
+    } set: { value in
+      guard worker.fallbacks.indices.contains(index) else { return }
+      worker.fallbacks[index] = value
+    }
+  }
+
+  /// The first agent not already in the chain, so a new alternate is a real alternative.
+  private var nextAgent: AgentKind {
+    let used = Set([worker.agent] + worker.fallbacks.map(\.agent))
+    return AgentKind.allCases.first { !used.contains($0) } ?? worker.agent
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        Text(title)
+        Spacer()
+        Text(access).font(.caption).foregroundStyle(.secondary)
+      }
+      WorkerPickers(worker: primary, identifier: "settings.team.\(role)")
+      ForEach(Array(worker.fallbacks.indices), id: \.self) { index in
+        HStack(spacing: 6) {
+          Text("then")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .frame(width: 30, alignment: .trailing)
+          WorkerPickers(
+            worker: fallback(at: index), identifier: "settings.team.\(role).fallback\(index)")
+          fallbackControls(index)
+        }
+      }
+      Button("Add Alternate", systemImage: "plus") {
+        worker.fallbacks.append(TeamWorker(agent: nextAgent))
+      }
+      .buttonStyle(.borderless)
+      .font(.caption)
+      .help("Add an agent and model to try when \(worker.agent.name) has no capacity left")
+      .accessibilityIdentifier("settings.team.\(role).fallback.add")
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(Text(title))
+  }
+
+  private func fallbackControls(_ index: Int) -> some View {
+    HStack(spacing: 4) {
+      Button("Move Up", systemImage: "chevron.up") {
+        worker.fallbacks.swapAt(index, index - 1)
+      }
+      .disabled(index == 0)
+      .help("Try earlier")
+      .accessibilityIdentifier("settings.team.\(role).fallback\(index).up")
+      Button("Move Down", systemImage: "chevron.down") {
+        worker.fallbacks.swapAt(index, index + 1)
+      }
+      .disabled(index == worker.fallbacks.count - 1)
+      .help("Try later")
+      .accessibilityIdentifier("settings.team.\(role).fallback\(index).down")
+      Button("Remove Alternate", systemImage: "minus.circle") {
+        worker.fallbacks.remove(at: index)
+      }
+      .help("Remove Alternate")
+      .accessibilityIdentifier("settings.team.\(role).fallback\(index).remove")
+    }
+    .buttonStyle(.borderless)
+    .labelStyle(.iconOnly)
+  }
+}
+
+/// An agent picker and the model picker for that agent's models.
+private struct WorkerPickers: View {
+  @Binding var worker: TeamWorker
+  /// Prefix of the pickers' identifiers.
+  let identifier: String
 
   /// Picking another agent drops the model, which only the agent it was picked for has.
   private var agent: Binding<AgentKind> {
@@ -240,7 +335,7 @@ private struct WorkerRow: View {
   private var models: [ModelOption]? {
     switch worker.agent {
     case .claude:
-      ModelCatalog.shared.models(for: Self.claudeAccount).map { models in
+      ModelCatalog.shared.models(for: WorkerRow.claudeAccount).map { models in
         // "Default (recommended)" is the first choice already.
         ClaudeChoice.offered(models, keeping: worker.model).filter { $0.value != "default" }
       }
@@ -251,29 +346,20 @@ private struct WorkerRow: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack {
-        Text(title)
-        Spacer()
-        Text(access).font(.caption).foregroundStyle(.secondary)
-      }
-      HStack(spacing: 8) {
-        Picker("Agent", selection: agent) {
-          ForEach(AgentKind.allCases, id: \.self) { agent in
-            Text(agent.name).tag(agent)
-          }
+    HStack(spacing: 8) {
+      Picker("Agent", selection: agent) {
+        ForEach(AgentKind.allCases, id: \.self) { agent in
+          Text(agent.name).tag(agent)
         }
-        .frame(width: 130)
-        .accessibilityIdentifier("settings.team.\(role).agent")
-        AgentModelPicker(
-          title: "Model", defaultLabel: "Default model", selection: $worker.model,
-          models: models, identifier: "settings.team.\(role).model"
-        )
-        .frame(maxWidth: .infinity)
-      }.labelsHidden()
-    }
-    .accessibilityElement(children: .contain)
-    .accessibilityLabel(Text(title))
+      }
+      .frame(width: 130)
+      .accessibilityIdentifier("\(identifier).agent")
+      AgentModelPicker(
+        title: "Model", defaultLabel: "Default model", selection: $worker.model,
+        models: models, identifier: "\(identifier).model"
+      )
+      .frame(maxWidth: .infinity)
+    }.labelsHidden()
   }
 }
 

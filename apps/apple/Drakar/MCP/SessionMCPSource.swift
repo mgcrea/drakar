@@ -211,7 +211,7 @@ extension SessionMCPSource {
         guard parent.startedBy == nil, parent.reviewOf == nil, !parent.session.readsOnly,
           !parent.session.isReadOnly, !parent.session.isMoving,
           let team = teamStore.teams.first(where: { $0.id == parent.teamID }),
-          let worker = team.worker(for: role)
+          let primary = team.worker(for: role)
         else { throw SessionError("This tab cannot delegate that role. Check its selected team.") }
         guard let id = parent.sessionID,
           StartedSession.isDelegating(
@@ -225,6 +225,10 @@ extension SessionMCPSource {
             "The team is at its limit. Wait for a worker to finish before delegating again.")
         }
         let folder = parent.session.folder.path(percentEncoded: false)
+        let decision = try WorkerRoute.choose(
+          primary, folder: parent.session.folder,
+          store: accountStore, defaults: defaults, windows: openSessions, automatic: automatic)
+        let worker = decision.worker
         let model = worker.model.trimmingCharacters(in: .whitespacesAndNewlines)
         let readOnly = role != "implementation"
         guard let agent = Agent(rawValue: worker.agent.rawValue) else {
@@ -235,7 +239,7 @@ extension SessionMCPSource {
           readOnly: readOnly, readsUnasked: readOnly && readsUnasked)
         return try await launch(
           request, route: localRoute(folder), project: project,
-          caller: (project, index, parent), wasOpen: true, automatic: automatic)
+          caller: (project, index, parent), wasOpen: true, automatic: false, decision: decision)
       }
       try await Task.sleep(for: .milliseconds(50))
     } while ContinuousClock.now < deadline
@@ -244,7 +248,7 @@ extension SessionMCPSource {
 
   @MainActor private func launch(
     _ request: StartRequest, route: WindowRoute, project: Project,
-    caller: Caller?, wasOpen: Bool, automatic: Bool
+    caller: Caller?, wasOpen: Bool, automatic: Bool, decision: WorkerRoute? = nil
   ) async throws -> String {
     try ensureOpen(project)
     // Opening a window can take seconds, in which the trial may have ended: checked again
@@ -261,7 +265,7 @@ extension SessionMCPSource {
     let blank = wasOpen ? nil : project.blankRow()
     let target =
       agent ?? blank?.session.agent ?? ClaudeChoice.agent(forNewSessionIn: project.folder)
-    var account: ClaudeAccount?
+    var account = decision?.account
     if request.account != nil || (automatic && target == .claude && project.runner == nil) {
       guard project.runner == nil, target == .claude else {
         throw SessionError("Account selection requires local Claude Code.")
@@ -280,6 +284,7 @@ extension SessionMCPSource {
         select: false,
         at: caller.map { $0.index + 1 })
     guard item.session.canSend else { throw SessionError(sendRefusal(item, in: project)) }
+    item.routingNote = decision?.note
     // Its tab names the session that started it from the start; a caller not told apart is
     // named once its call answers (`Project.linkStarted`).
     if let caller, let parentID = caller.item.sessionID {

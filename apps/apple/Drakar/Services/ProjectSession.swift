@@ -140,6 +140,8 @@ final class ProjectSession: Identifiable {
   var startedBy: StartedBy?
   /// Selected for this open tab only. Workers and restored sessions start solo.
   var teamID: UUID?
+  /// Decision at launch, retained while this tab is open.
+  var routingNote: String?
   /// Reviews are being prepared: its history read, its folder's changes looked at. Starts
   /// wait for each other, a batch (Review with All Agents) being one.
   var isStartingReview = false

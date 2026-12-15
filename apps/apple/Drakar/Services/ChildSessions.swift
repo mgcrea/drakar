@@ -37,6 +37,7 @@ struct ChildSession: Identifiable, Equatable {
   var readOnly: Bool
   var state: State
   var accountName: String? = nil
+  var routingNote: String? = nil
 
   /// What the pill counts: working, or waiting on the person mid-turn.
   var isWorking: Bool { state == .working || state == .waiting }
@@ -114,6 +115,7 @@ extension Project {
         if let title = tab.knownTitle { child.title = title }
         child.agent = tab.session.agent
         child.accountName = tab.session.effectiveAccount?.name
+        child.routingNote = tab.routingNote
       case .elsewhere(_, let summary):
         child.state = .background
         if let title = summary.title { child.title = title }

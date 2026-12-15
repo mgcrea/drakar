@@ -117,11 +117,18 @@ struct SessionMCPWritesTests {
     let teams = TeamStore(defaults: defaults)
     var team = AgentTeam()
     team.limit = 1
-    team.review = TeamWorker(agent: .claude, model: "opus")
+    team.review = TeamWorker(agent: .codex, fallbacks: [TeamWorker(agent: .claude, model: "opus")])
+    let accounts = AccountStore()
+    accounts.recordCodex(
+      CodexUsage(
+        usage: AccountUsage(
+          fiveHour: UsageWindow(percent: 100, resetsAt: Date().addingTimeInterval(3600)),
+          sevenDay: nil, readAt: .now, source: .live), plan: nil))
     teams.teams = [team]
     #expect(TeamStore(defaults: defaults).teams == [team])
     let source = SessionMCPSource(
-      defaults: defaults, openSessions: open, monitor: SessionMonitor(), teamStore: teams)
+      defaults: defaults, openSessions: open, monitor: SessionMonitor(), accountStore: accounts,
+      teamStore: teams)
     let folder = try folder()
     let lead = project.newSession(agent: .claude, folder: folder)
     let token = lead.id.uuidString
@@ -145,6 +152,9 @@ struct SessionMCPWritesTests {
     let id = try await delegate()
     let child = try #require(project.sessions.first { $0.sessionID == id })
     #expect(child.startedBy?.sessionID == "s-team")
+    #expect(child.session.agent == .claude)
+    #expect(child.routingNote?.contains("Codex") == true)
+    #expect(child.routingNote?.contains("opus") == true)
     #expect(child.session.readsOnly)
     #expect(child.session.folder.standardizedFileURL == folder.standardizedFileURL)
     #expect(child.teamID == nil)

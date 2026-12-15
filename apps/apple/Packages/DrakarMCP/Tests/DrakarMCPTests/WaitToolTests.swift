@@ -75,6 +75,17 @@ struct WaitToolTests {
     #expect(result.structuredContent?["moved"]?[1]?["reply"] == .null)
   }
 
+  @Test func reportsCurrentUsageLimitOnTurnEnd() async {
+    let line = #"""
+      {"type":"assistant","uuid":"u1","message":{"id":"m1","model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"Limit reached"}]},"apiErrorParams":{"rate_limit_info":{"status":"rejected","resetsAt":4070908800,"rateLimitType":"five_hour"}},"error":"rate_limit","isApiErrorMessage":true}
+      """#
+    source.transcripts = [Self.a: Transcript.history(lines: [Data(line.utf8)])]
+    source.sessions = [Self.row(Self.a, .working)]
+    source.liveThen = [[Self.row(Self.a, .idle)]]
+    let result = await wait(["until": "turn_end", "timeout_seconds": 5])
+    #expect(result.structuredContent?["moved"]?[0]?["usageLimited"] == .bool(true))
+  }
+
   @Test("A turn that said nothing since its prompt has no reply")
   func replyNeedsTextSincePrompt() {
     let transcript = Transcript.history(

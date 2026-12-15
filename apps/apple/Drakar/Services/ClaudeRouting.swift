@@ -64,7 +64,9 @@ struct ClaudeRouting {
     }
   }
 
-  func resolve(_ selection: String, preferred: ClaudeAccount, now: Date = .now) throws
+  func resolve(
+    _ selection: String, preferred: ClaudeAccount, now: Date = .now, excluding: Set<String> = []
+  ) throws
     -> ClaudeAccount
   {
     let pool = entries.filter { selection == "auto" || $0.id == selection }
@@ -76,7 +78,7 @@ struct ClaudeRouting {
     let ordered =
       pool.filter { $0.account.key == preferred.key }
       + pool.filter { $0.account.key != preferred.key }
-    let candidates = ordered.map {
+    let candidates = ordered.filter { !excluding.contains($0.account.key) }.map {
       AccountRouting.Candidate(id: $0.id, usage: $0.usage, reserve: $0.reserve, active: $0.active)
     }
     guard let id = AccountRouting.choose(candidates, strategy: strategy, now: now),

@@ -295,7 +295,8 @@ public enum Tools {
           + "moved, the sessions that moved as they are now (one that went, with state "
           + "ended), and timedOut. With turn_end each also has reply, what its turn said last "
           + "(null when it said nothing or its transcript can't be read; cut at 8 KB, "
-          + "replyTruncated set when it was): drakar_read_transcript has the rest. Call it in "
+          + "replyTruncated set when it was): drakar_read_transcript has the rest. "
+          + "usageLimited is true when the agent reports a current usage limit. Call it in "
           + "a loop to supervise. A client that gives up on "
           + "a tool call sooner than the wait (Codex's default is 60 s) should pass "
           + "timeout_seconds of 50 or less.",
@@ -384,8 +385,12 @@ public enum Tools {
   private static func withReply(_ row: SessionRow, from source: some SessionSource) async
     -> MCPKit.JSONValue
   {
-    let reply = (try? await source.transcript(of: row.id)).flatMap(TranscriptEncoding.reply)
+    let transcript = try? await source.transcript(of: row.id)
+    let reply = transcript.flatMap(TranscriptEncoding.reply)
     var fields: [String: MCPKit.JSONValue] = ["reply": .null]
+    if transcript?.usageLimit?.isLimit(at: .now) == true {
+      fields["usageLimited"] = .bool(true)
+    }
     if let reply {
       let (text, truncated) = Encoding.truncating(
         .string(reply), limit: TranscriptEncoding.replyLimit)
