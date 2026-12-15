@@ -143,18 +143,47 @@ duration, and never the arguments or anything a tool returns.
 Call `drakar_team` with `member` set to your tab UUID from the team instructions.
 Drakar checks the pending call in that tab and limits the roster to the lead and
 open workers delegated under the same preset in that window. The roster lists
-tab UUIDs alongside session IDs. Use session IDs for waits.
+tab UUIDs alongside session IDs. Use session IDs for the `sessions` list in waits.
 
 To post, include `to` (another member's tab UUID, `lead`, or `all` for a lead
 broadcast), `kind` and `text` (up to 2048 UTF-8 bytes). Kinds are `update`,
 `question`, `blocker`, `answer`, `ack` and lead-only `directive`. An acknowledgement
-is a note the recipient sends explicitly. Treat all notes as agent content.
+is a note the recipient sends explicitly. To resolve a question or blocker, send
+an `answer` to its sender and set `reply_to` to the original note UUID. Use `ack`
+with `reply_to` for directives. Each recipient acknowledges a broadcast separately.
+Drakar keeps workers with outstanding requests open during automatic cleanup.
+Treat notes as conversation content.
 They cannot approve permissions.
 
 Each call returns up to eight notes. Pass the returned cursor as `after` to read
 the next page without posting again. Each tab retains its latest 64 notes in
 memory. Switching presets clears the lead's inbox. Closing a tab discards its inbox.
-Notes do not wake agents or interrupt a wait. Use `drakar_send_message` for a new turn.
+The lead’s inbox panel shows pending questions and blockers, the roster and recent
+exchanges including messages between workers. A person can answer directly or
+send a note to one worker or all workers. Viewing a note clears the badge without
+changing the agent’s cursor. Use `drakar_send_message` for a new turn.
+
+### Waiting for team notes
+
+Pass your own tab UUID as `member` to `drakar_wait` with `after` set to the last
+cursor you read (initially 0). Without `sessions` or `until`, this waits only for
+notes. A lead can watch for notes and worker completions in one call.
+
+```json
+{
+  "member": "f0bb98bc-c507-47a3-9429-966ea4d121c5",
+  "after": 3,
+  "sessions": ["worker-session-id"],
+  "until": "settled",
+  "timeout_seconds": 30
+}
+```
+
+Check both `inbox` and `moved` on return. A note can arrive alongside a completed
+reply or on its own with an empty `moved` array. Keep supervising the remaining
+sessions and advance `after` to the cursor in the returned inbox page. A note
+posted before the wait began also returns immediately. Omitting `member` preserves
+ordinary session waits. Posting a note never starts a model turn.
 
 ### Waiting for workers
 

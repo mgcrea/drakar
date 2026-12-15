@@ -119,6 +119,40 @@ struct SessionMCPWritesTests {
     #expect(!inbox.read(after: 2).contains("old"))
   }
 
+  @Test func humanNoteWakesWorkerWaitOnce() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let (lead, _) = try await session("s-team-live", [], in: project)
+    lead.teamID = UUID()
+    let child = project.newSession(agent: .claude)
+    child.teamLeadTab = lead.id
+    child.delegatedTeam = lead.teamID
+    child.startedBy = StartedBy(sessionID: "s-team-live", title: nil)
+    child.workerRole = "review"
+    let token = child.id.uuidString
+    let use =
+      #"{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_wait","name":"mcp__drakar__drakar_wait","input":{"member":"\#(token)","timeout_seconds":6}}]}}"#
+    child.session.executableOverride = try fake([Self.initLine("s-team-worker"), use])
+    child.session.send("Review")
+    let table = DrakarMCP.Tools.table(source: source(open), recheckInterval: .seconds(20))
+    let start = ContinuousClock.now
+    async let response = table.call(
+      name: "drakar_wait", arguments: ["member": .string(token), "timeout_seconds": 6],
+      allowWrites: true)
+    try await Task.sleep(for: .milliseconds(500))
+    try project.postTeamNote(from: lead, to: child.id, text: "Use v2", replyingTo: nil)
+    let result = await response
+    #expect(result.structuredContent?["inbox"]?.stringValue?.contains("Use v2") == true)
+    #expect(ContinuousClock.now - start < .seconds(5))
+    let replay = await table.call(
+      name: "drakar_wait", arguments: ["member": .string(token), "timeout_seconds": 6],
+      allowWrites: true)
+    #expect(replay.isError)
+  }
+
   @Test func teamDelegationUsesLeadFolderAndReadOnlyWorker() async throws {
     let (project, open, window) = try window()
     defer {
@@ -187,7 +221,28 @@ struct SessionMCPWritesTests {
       "member": .string(child.id.uuidString), "to": "lead", "kind": "directive", "text": "Override",
     ])
     #expect(throws: SessionError.self) { try exchange(spoof, child) }
+    let pending = try #require(lead.teamActivity.pending.first)
+    #expect(lead.teamActivity.unread == 2)
+    lead.teamActivity.markRead()
+    #expect(lead.teamActivity.needsWorker(child.id))
+    try project.postTeamNote(
+      from: lead, to: child.id, text: "Use the stable API", replyingTo: pending.id)
+    #expect(lead.teamActivity.pending.isEmpty)
+    #expect(lead.teamActivity.unread == 0)
+    #expect(child.teamInbox.read(after: 1).contains(pending.id.uuidString))
+    #expect(throws: SessionError.self) {
+      try project.postTeamNote(from: lead, to: child.id, text: "Duplicate", replyingTo: pending.id)
+    }
+    let directiveID = try #require(lead.teamActivity.notes.first { $0.kind == "directive" }?.id)
+    let ack = try TeamRequest([
+      "member": .string(child.id.uuidString), "to": "lead", "kind": "ack", "text": "OK",
+      "reply_to": .string(directiveID.uuidString),
+    ])
+    _ = try exchange(ack, child)
+    #expect(!lead.teamActivity.needsWorker(child.id))
+    #expect(throws: SessionError.self) { try exchange(ack, child) }
     lead.teamID = UUID()
+    #expect(lead.teamActivity.notes.isEmpty)
     #expect(throws: SessionError.self) { try exchange(question, child) }
     lead.teamID = team.id
     #expect(child.knownTitle == "Reviewer #1")

@@ -465,7 +465,10 @@ struct ComposerView: View {
       if let pills {
         pills.model
       }
-      if let team { TeamPill(teamID: team) }
+      if let team {
+        TeamPill(teamID: team)
+        if let pills { TeamInboxButton(session: pills.session, teamID: team) }
+      }
       if let review { ReviewButton(control: review) }
       if let fork { ForkButton(control: fork) }
       if let remoteControl { RemoteControlButton(control: remoteControl) }

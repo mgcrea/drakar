@@ -47,6 +47,7 @@ nonisolated struct ObservedSessions: Equatable, Sendable {
   var rows: [SessionRow]
   var attention: [String]
   var registry: [String]
+  var inboxes: [Int] = []
 }
 
 extension SessionMCPSource {
@@ -70,7 +71,9 @@ extension SessionMCPSource {
         summary.live?.status ?? "-", summary.live?.waitingFor ?? "-",
       ].joined(separator: " ")
     }
-    return ObservedSessions(rows: windows.map(\.row), attention: attention, registry: registry)
+    return ObservedSessions(
+      rows: windows.map(\.row), attention: attention, registry: registry,
+      inboxes: windows.map { $0.item.teamInbox.cursor })
   }
 }
 

@@ -231,6 +231,35 @@ struct WaitToolTests {
     #expect(result.text == "Nothing settled in 1 s.")
   }
 
+  @Test func inboxAndCompletionTogether() async {
+    source.sessions = [Self.row(Self.a, .idle)]
+    source.postNote("question")
+    let result = await wait([
+      "member": .string(UUID().uuidString), "after": 0, "until": "settled",
+      "sessions": [.string(Self.a)],
+    ])
+    #expect(result.structuredContent?["inbox"] == "question")
+    #expect(Self.movedIDs(result) == [.string(Self.a)])
+    let again = await wait([
+      "member": .string(UUID().uuidString), "after": 1, "until": "settled",
+      "sessions": [.string(Self.a)],
+    ])
+    #expect(again.structuredContent?["inbox"] == nil)
+  }
+
+  @Test func inboxWakesWithoutSessionChange() async throws {
+    let table = Tools.table(source: source, recheckInterval: .seconds(20))
+    async let result = table.call(
+      name: "drakar_wait", arguments: ["member": .string(UUID().uuidString), "timeout_seconds": 2],
+      allowWrites: false)
+    try await Task.sleep(for: .milliseconds(80))
+    source.postNote("answer")
+    let reply = await result
+    #expect(reply.structuredContent?["inbox"] == "answer")
+    #expect(Self.movedIDs(reply) == [])
+    #expect(reply.structuredContent?["timedOut"] == false)
+  }
+
   // MARK: - What moved
 
   @Test("settled waits through connection loss and accepts an idle tab on return")
