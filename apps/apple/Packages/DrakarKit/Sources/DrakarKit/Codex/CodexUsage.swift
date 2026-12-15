@@ -99,10 +99,7 @@ public struct CodexUsage: Sendable, Equatable {
     return trimmed.prefix(1).uppercased() + trimmed.dropFirst()
   }
 
-  private enum WindowKind {
-    case fiveHour
-    case sevenDay
-  }
+  private typealias WindowKind = UsageWindow.CodexPeriod
 
   private static func parseWindows(
     from object: JSONValue,
@@ -118,14 +115,12 @@ public struct CodexUsage: Sendable, Equatable {
         let percent = entry[percentKey]?.numberValue,
         let minutes = entry[minutesKey]?.intValue
       else { continue }
-      let resets = entry[resetsKey]?.numberValue.map { Date(timeIntervalSince1970: $0) }
-      let kind = windowKind(minutes: minutes)
-      let rejected =
-        reached == key
-        || (kind == .fiveHour && reached == "five_hour")
-        || (kind == .sevenDay && reached == "seven_day")
-      let window = UsageWindow(
-        percent: Int(percent.rounded()), resetsAt: resets, isRejected: rejected)
+      let kind = WindowKind(minutes: minutes)
+      guard
+        let window = UsageWindow.codex(
+          percent: percent, resetEpoch: entry[resetsKey]?.numberValue, key: key,
+          reached: reached, minutes: minutes)
+      else { continue }
       switch kind {
       case .fiveHour: if fiveHour == nil { fiveHour = window }
       case .sevenDay: if sevenDay == nil { sevenDay = window }
@@ -171,15 +166,6 @@ public struct CodexUsage: Sendable, Equatable {
       return .sevenDay
     case (.none, .none):
       return nil
-    }
-  }
-
-  /// Measured on Codex: 300 minutes (5 hours) and 10080 minutes (7 days).
-  private static func windowKind(minutes: Int) -> WindowKind? {
-    switch minutes {
-    case ...600: .fiveHour
-    case ...20160: .sevenDay
-    default: nil
     }
   }
 }

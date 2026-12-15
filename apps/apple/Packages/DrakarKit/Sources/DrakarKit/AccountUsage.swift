@@ -1,41 +1,8 @@
+// Preserve access to members of the public UsageWindow and ClaudeAuthStatus aliases.
+@_exported import AgentKit
 import Foundation
 
-/// How much of one plan window (5 hours, 7 days) an account has used.
-public struct UsageWindow: Sendable, Equatable {
-  /// 0–100.
-  public var percent: Int
-  public var resetsAt: Date?
-  /// The CLI refused a request against this window: the limit is reached, whatever the
-  /// percentage says.
-  public var isRejected: Bool
-
-  public enum Level: Sendable, Equatable {
-    /// Below 70 %.
-    case normal
-    /// From 70 %.
-    case high
-    /// From 90 %, or rejected.
-    case critical
-  }
-
-  public init(percent: Int, resetsAt: Date?, isRejected: Bool = false) {
-    self.percent = min(max(percent, 0), 100)
-    self.resetsAt = resetsAt
-    self.isRejected = isRejected
-  }
-
-  public var level: Level {
-    if isRejected || percent >= 90 { return .critical }
-    return percent >= 70 ? .high : .normal
-  }
-
-  /// As it stands at `now`: a window past its reset has been emptied, whatever was read
-  /// before.
-  public func current(at now: Date) -> UsageWindow {
-    guard let resetsAt, resetsAt <= now else { return self }
-    return UsageWindow(percent: 0, resetsAt: nil)
-  }
-}
+public typealias UsageWindow = AgentKit.QuotaWindow
 
 /// An account's plan windows, from whichever source read them last.
 public struct AccountUsage: Sendable, Equatable {
@@ -103,9 +70,8 @@ public struct AccountUsage: Sendable, Equatable {
   }
 
   private static func cacheWindow(_ json: JSONValue?) -> UsageWindow? {
-    guard let value = json?["utilization"]?.numberValue else { return nil }
-    let resets = json?["resets_at"]?.stringValue.flatMap(parseISO8601)
-    return UsageWindow(percent: Int(value.rounded()), resetsAt: resets)
+    UsageWindow.claudeCache(
+      percent: json?["utilization"]?.numberValue, reset: json?["resets_at"]?.stringValue)
   }
 
   private static func liveWindow(_ json: JSONValue?, rejected: Bool) -> UsageWindow? {
@@ -118,11 +84,8 @@ public struct AccountUsage: Sendable, Equatable {
   /// Parses an ISO-8601 timestamp with or without fractional seconds (one to nine digits,
   /// `Z` or numeric offset). `Date.ISO8601FormatStyle` is `Sendable` under Swift 6.
   public static func parseISO8601(_ text: String) -> Date? {
-    (try? isoWithFractional.parse(text)) ?? (try? isoPlain.parse(text))
+    UsageWindow.timestamp(text)
   }
-
-  private static let isoWithFractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-  private static let isoPlain = Date.ISO8601FormatStyle()
 }
 
 /// How long until a window resets, narrow (`2h 14m`, `6d 14h`), for the popover's meters.
