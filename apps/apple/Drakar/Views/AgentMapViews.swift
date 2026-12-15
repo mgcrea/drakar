@@ -308,7 +308,7 @@ private struct AgentRow: View {
 
 /// A session this one set going: its agent, title and state; a click shows its tab, Stop
 /// ends its turn, and the menu reveals the call that started it or ends it.
-private struct ChildSessionRow: View {
+struct ChildSessionRow: View {
   let child: ChildSession
   let actions: ChildSessionActions?
   /// Reveals the `drakar_start_session` card in this session's transcript.
@@ -324,6 +324,9 @@ private struct ChildSessionRow: View {
       Circle().fill(state.tint).frame(width: 7, height: 7).help(state.label)
       if let agent = child.agent {
         AgentIcon(agent: agent).foregroundStyle(.secondary).help(agent.name)
+      }
+      if let role = child.role {
+        Text(role.capitalized).font(.caption.weight(.medium)).foregroundStyle(.secondary)
       }
       Text(child.title).lineLimit(1).truncationMode(.tail)
       if let note = child.routingNote {

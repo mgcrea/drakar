@@ -120,7 +120,9 @@ extension Project {
     if origin(of: item) != nil { return true }
     guard let id = item.sessionID else { return false }
     return sessions.contains { parent in
-      parent.session.status.startedSessions.contains { $0.sessionID == id && $0.readOnly }
+      parent.session.status.startedSessions.contains {
+        $0.sessionID == id && ($0.readOnly || $0.role != nil)
+      }
     }
   }
 

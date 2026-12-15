@@ -43,15 +43,35 @@ extension EnvironmentValues {
   @Entry var askedElicitation: AskedElicitation?
 }
 
+struct WorkerContext {
+  let project: Project
+  let parent: ProjectSession
+}
+
+extension EnvironmentValues {
+  @Entry var workerContext: WorkerContext?
+}
+
 /// An MCP tool call's card, with the panel answering its server's question under it while
 /// one waits.
 struct MCPCallView: View {
+  @Environment(\.workerContext) private var context
   let call: Transcript.ToolCall
   @Environment(\.askedElicitation) private var asked
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       ToolCallView(call: call)
+      if let context, StartedSession.parse(call)?.role != nil,
+        let worker = context.project.children(of: context.parent).first(where: {
+          $0.callID == call.id
+        })
+      {
+        ChildSessionRow(
+          child: worker, actions: context.project.childActions(of: context.parent), showCall: nil
+        )
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+      }
       if let asked, asked.callID == call.id {
         // Not folded into the call's card: folded away, the question would stall the turn
         // unseen.
