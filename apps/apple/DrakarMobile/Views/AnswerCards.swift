@@ -184,6 +184,7 @@ struct QuestionControls: View {
   let item: WireAttention
   let questions: [WireQuestion]
   @Environment(AppModel.self) private var model
+  @Environment(\.sessionFocus) private var sessionFocus
   @State private var draft: QuestionDraft
 
   init(item: WireAttention, questions: [WireQuestion]) {
@@ -217,13 +218,19 @@ struct QuestionControls: View {
             }
             .buttonStyle(.borderless)
           }
-          TextField(
+          let field = TextField(
             "Other",
             text: Binding(
               get: { draft.other[question.question] ?? "" },
               set: { draft.write($0, for: question) })
           )
           .textFieldStyle(.roundedBorder)
+          if let sessionFocus {
+            let target = SessionFocus.answer(item.key, question.id)
+            field.focused(sessionFocus, equals: target).id(target)
+          } else {
+            field
+          }
         }
       }
       Button("Send") {

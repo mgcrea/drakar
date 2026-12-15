@@ -2,59 +2,136 @@ import DrakarRemote
 import DrakarRender
 import SwiftUI
 
-/// One session's transcript, live while it is open, with what it waits on and the composer
-/// (spec §6.1).
+/// Where the keyboard is in a session: in a pending card, named by its request, or in the
+/// composer.
+enum SessionFocus: Hashable {
+  case answer(String, String)
+  case composer
+}
+
+/// One session's transcript, live while it is open, ending with what it waits on, and the
+/// composer under it (spec §6.1).
 struct SessionView: View {
   let sessionID: String
   @Environment(AppModel.self) private var model
+  @FocusState private var focus: SessionFocus?
 
   private var session: WireSession? { model.sessions.first { $0.id == sessionID } }
   private var transcript: AppModel.Transcript? { model.transcripts[sessionID] }
+  private var asks: [WireAttention] { model.attention(for: sessionID) }
 
   var body: some View {
-    ScrollViewReader { proxy in
-      ScrollView {
-        // Not lazy: a page holds 60 items at most, and a lazy stack blanks when an item it
-        // holds grows while scrolled to the end (seen on iOS 26 with a streaming text).
-        VStack(alignment: .leading, spacing: 12) {
-          ConnectionBanner()
-          if transcript?.hasEarlier == true {
-            Button("Load Earlier") { Task { await model.loadEarlier(sessionID) } }
-              .frame(maxWidth: .infinity)
-          }
-          if let error = transcript?.error {
-            Text(error).foregroundStyle(.secondary)
-          } else if transcript?.loaded != true {
-            ProgressView().frame(maxWidth: .infinity)
-          }
-          ForEach(transcript?.items ?? []) { item in
-            ItemView(item: item).id(item.id)
-          }
-          if transcript?.isRunning == true {
-            HStack {
-              ProgressView()
-              Text("Working…").foregroundStyle(.secondary)
+    VStack(spacing: 0) {
+      ScrollViewReader { proxy in
+        ScrollView {
+          // Not lazy: a page holds 60 items at most, and a lazy stack blanks when an item it
+          // holds grows while scrolled to the end (seen on iOS 26 with a streaming text).
+          VStack(alignment: .leading, spacing: 12) {
+            ConnectionBanner()
+            if transcript?.hasEarlier == true {
+              Button("Load Earlier") { Task { await model.loadEarlier(sessionID) } }
+                .frame(maxWidth: .infinity)
             }
+            if let error = transcript?.error {
+              Text(error).foregroundStyle(.secondary)
+            } else if transcript?.loaded != true {
+              ProgressView().frame(maxWidth: .infinity)
+            }
+            ForEach(transcript?.items ?? []) { item in
+              ItemView(item: item).id(item.id)
+            }
+            if transcript?.isRunning == true {
+              HStack {
+                ProgressView()
+                Text("Working…").foregroundStyle(.secondary)
+              }
+            }
+            // With large text or a keyboard the cards can be taller than the screen.
+            ForEach(asks, id: \.key) { item in
+              PendingCard(item: item)
+                .environment(\.sessionFocus, $focus)
+            }
+            Color.clear.frame(height: 1).id("end")
           }
-          Color.clear.frame(height: 1).id("end")
+          .padding()
         }
-        .padding()
+        .defaultScrollAnchor(.bottom)
+        .defaultScrollAnchor(.top, for: .alignment)
+        .onChange(of: transcript?.items.last) { _, _ in
+          withAnimation { followTail(proxy) }
+        }
+        .task(id: transcript?.loaded) {
+          guard transcript?.loaded == true else { return }
+          await Task.yield()
+          guard !Task.isCancelled else { return }
+          followTail(proxy)
+        }
+        .onChange(of: asks.map(\.key)) { old, new in
+          // Something new to answer; one answered or dropped moves nothing.
+          guard !Set(new).isSubset(of: old) else { return }
+          withAnimation { followTail(proxy) }
+        }
+        .onChange(of: focus) { _, _ in withAnimation { revealFocus(proxy) } }
+        // The keyboard comes up after the focus moves, and the composer grows as it is typed in.
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+          geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
+        } action: { old, new in
+          guard new < old else { return }
+          withAnimation { revealFocus(proxy) }
+        }
       }
-      .onChange(of: transcript?.items.last) { _, _ in
-        withAnimation { proxy.scrollTo("end", anchor: .bottom) }
-      }
-      .onChange(of: transcript?.loaded) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+      SessionFooter(
+        sessionID: sessionID, session: session, transcript: transcript, focus: $focus)
     }
     .navigationTitle(session?.shownTitle ?? "")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       if let session { SessionMenu(session: session) }
     }
-    .safeAreaInset(edge: .bottom) {
-      SessionFooter(sessionID: sessionID, session: session, transcript: transcript)
-    }
     .task { await model.follow(sessionID) }
     .onDisappear { model.unfollow(sessionID) }
+  }
+
+  /// To the end, unless an answer is being typed in a card: what streams in meanwhile must not
+  /// take it off the screen.
+  private func followTail(_ proxy: ScrollViewProxy) {
+    if case .answer = focus { return }
+    proxy.scrollTo("end", anchor: .bottom)
+  }
+
+  private func revealFocus(_ proxy: ScrollViewProxy) {
+    switch focus {
+    case .answer:
+      if let focus { proxy.scrollTo(focus, anchor: .center) }
+    case .composer where !asks.isEmpty:
+      proxy.scrollTo("end", anchor: .bottom)
+    case .composer, nil:
+      break
+    }
+  }
+}
+
+extension EnvironmentValues {
+  @Entry var sessionFocus: FocusState<SessionFocus?>.Binding? = nil
+}
+
+/// One thing the session waits on, answerable here, at the end of its transcript.
+private struct PendingCard: View {
+  let item: WireAttention
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      if let text = item.text {
+        Text(text).font(.footnote)
+      }
+      // A reply to an ask is the composer's work here.
+      if item.pending != nil || item.session.place == .background {
+        AnswerControls(item: item)
+      }
+    }
+    .padding(10)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(.orange.opacity(0.12), in: .rect(cornerRadius: 10))
   }
 }
 
@@ -296,32 +373,19 @@ struct MarkdownText: View {
   }
 }
 
-/// Under the transcript: what the session waits on, answerable here, then the composer, or
-/// the sentence saying why there is none.
+/// Under the transcript: the composer, or the sentence saying why there is none. What the
+/// session waits on is in the transcript, which scrolls (`PendingCard`).
 struct SessionFooter: View {
   let sessionID: String
   let session: WireSession?
   let transcript: AppModel.Transcript?
+  let focus: FocusState<SessionFocus?>.Binding
   @Environment(AppModel.self) private var model
 
   private var asks: [WireAttention] { model.attention(for: sessionID) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      ForEach(asks, id: \.key) { item in
-        VStack(alignment: .leading, spacing: 6) {
-          if let text = item.text {
-            Text(text).font(.footnote).lineLimit(4)
-          }
-          // A reply to an ask is the composer's work here.
-          if item.pending != nil || item.session.place == .background {
-            AnswerControls(item: item)
-          }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.orange.opacity(0.12), in: .rect(cornerRadius: 10))
-      }
       // Open on Mac, from here or the menu: its progress and its refusal.
       if model.inFlight.contains("\(sessionID)/open") {
         ProgressView().frame(maxWidth: .infinity, alignment: .leading)
@@ -341,7 +405,7 @@ struct SessionFooter: View {
             .buttonStyle(.bordered)
           }
         } else {
-          Composer(sessionID: sessionID, transcript: transcript)
+          Composer(sessionID: sessionID, transcript: transcript, focus: focus)
         }
       }
     }
@@ -367,9 +431,9 @@ struct SessionFooter: View {
 struct Composer: View {
   let sessionID: String
   let transcript: AppModel.Transcript?
+  let focus: FocusState<SessionFocus?>.Binding
   @Environment(AppModel.self) private var model
   @State private var text = ""
-  @FocusState private var focused: Bool
 
   private var key: String { "\(sessionID)/composer" }
   private var running: Bool { transcript?.isRunning == true }
@@ -387,7 +451,7 @@ struct Composer: View {
         TextField(running ? "Queue a message" : "Message", text: $text, axis: .vertical)
           .textFieldStyle(.roundedBorder)
           .lineLimit(1...6)
-          .focused($focused)
+          .focused(focus, equals: SessionFocus.composer)
         if running {
           Button("Stop", systemImage: "stop.circle.fill") {
             Task { await model.perform(.stop(sessionID: sessionID), key: key) }
