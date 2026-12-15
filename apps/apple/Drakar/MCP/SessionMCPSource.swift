@@ -328,6 +328,24 @@ extension SessionMCPSource {
     }
     // As the composer's mode picker sets it before a first prompt: kept for the start.
     if let mode = request.mode { item.session.setMode(mode) }
+    if let parent = caller?.item, let role, let kind = DelegateRole(rawValue: role) {
+      // Count completed calls and workers still waiting for their launch result once each.
+      let recorded = parent.session.status.startedSessions.filter { $0.role == role }
+      let ids = Set(recorded.map(\.sessionID))
+      let pending = openSessions.projects.values.flatMap(\.sessions).filter {
+        $0 !== item && $0.startedBy?.sessionID == parent.sessionID && $0.workerRole == role
+          && !ids.contains($0.sessionID ?? "")
+      }
+      let name =
+        switch kind {
+        case .research: "Researcher"
+        case .implementation: "Implementer"
+        case .review: "Reviewer"
+        case .factResearch: "Fact Researcher"
+        case .testing: "Tester"
+        }
+      item.session.rename(to: "\(name) #\(ids.count + pending.count + 1)")
+    }
     project.forAgent { item.session.send(request.prompt) }
     return try await sessionID(
       of: item, in: project,
