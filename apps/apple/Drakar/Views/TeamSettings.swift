@@ -99,10 +99,13 @@ struct TeamsSettingsPane: View {
       }
       .help("Add Team")
       .accessibilityIdentifier("settings.teams.add")
-      Button("Delete Team", systemImage: "minus") { deleting = current }
-        .disabled(current == nil || routing)
-        .help("Delete Team")
-        .accessibilityIdentifier("settings.teams.delete")
+      Button("Delete Team", systemImage: "minus") {
+        store.saveName()
+        deleting = current
+      }
+      .disabled(current == nil || routing)
+      .help("Delete Team")
+      .accessibilityIdentifier("settings.teams.delete")
       Button("Duplicate Team", systemImage: "plus.square.on.square") {
         guard let current else { return }
         selection = store.add(copying: current)
@@ -147,30 +150,10 @@ struct TeamsSettingsPane: View {
 
 private struct TeamEditor: View {
   @Binding var team: AgentTeam
-  @State private var draft: String?
-  private var name: String { draft ?? team.name }
 
   var body: some View {
     Form {
-      Section {
-        TextField(
-          "Name",
-          text: Binding(
-            get: { name },
-            set: { value in
-              draft = value
-              if TeamStore.shared.nameAvailable(value, excluding: team.id) {
-                team.name = value.trimmingCharacters(in: .whitespacesAndNewlines)
-              }
-            })
-        )
-        .accessibilityIdentifier("settings.team.name")
-      } footer: {
-        if !TeamStore.shared.nameAvailable(name, excluding: team.id) {
-          Text("Enter a unique name. This team is still saved as “\(team.name)”.")
-            .foregroundStyle(.red)
-        }
-      }
+      TeamNameSection(id: team.id, saved: team.name)
       Section {
         WorkerRow(
           title: "Research", access: "Reads only", role: "research", worker: $team.research)
@@ -214,6 +197,43 @@ private struct TeamEditor: View {
     catalog.loadCodex()
     catalog.loadAgy()
     catalog.loadGrok()
+  }
+}
+
+/// The team's name, kept here while it is typed and saved once the typing pauses: each save
+/// writes the defaults, and any write to them redraws every open project window
+/// (`docs/performance.md`).
+private struct TeamNameSection: View {
+  let id: UUID
+  let saved: String
+  @State private var draft: String?
+  private var name: String { draft ?? saved }
+
+  var body: some View {
+    Section {
+      TextField("Name", text: Binding(get: { name }, set: edit))
+        .onSubmit(TeamStore.shared.saveName)
+        // Another team picked, Settings closed or Drakar quit before the pause is over.
+        .onDisappear(perform: TeamStore.shared.saveName)
+        .onReceive(
+          NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
+        ) { _ in TeamStore.shared.saveName() }
+        .task(id: draft) {
+          try? await Task.sleep(for: .seconds(1))
+          if !Task.isCancelled { TeamStore.shared.saveName() }
+        }
+        .accessibilityIdentifier("settings.team.name")
+    } footer: {
+      if !TeamStore.shared.nameAvailable(name, excluding: id) {
+        Text("Enter a unique name. This team is still saved as “\(saved)”.")
+          .foregroundStyle(.red)
+      }
+    }
+  }
+
+  private func edit(_ name: String) {
+    draft = name
+    TeamStore.shared.unsavedName = (id, name)
   }
 }
 

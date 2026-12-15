@@ -91,7 +91,26 @@ final class TeamStore {
       }
   }
 
-  func add(copying original: AgentTeam? = nil) -> UUID {
+  /// A name being typed, not saved yet: each save writes the defaults, so the field saves once
+  /// the typing pauses. Whatever reads or copies the team by name before then saves it first.
+  @ObservationIgnored var unsavedName: (team: UUID, name: String)?
+
+  /// Saves the name being typed, trimmed. Not one another team has, nor an empty one: the team
+  /// then keeps the name it had.
+  func saveName() {
+    guard let (id, typed) = unsavedName else { return }
+    unsavedName = nil
+    let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let index = teams.firstIndex(where: { $0.id == id }), teams[index].name != name,
+      nameAvailable(name, excluding: id)
+    else { return }
+    teams[index].name = name
+  }
+
+  func add(copying source: AgentTeam? = nil) -> UUID {
+    saveName()
+    // As just saved: `source` was read before.
+    let original = source.map { source in teams.first { $0.id == source.id } ?? source }
     var team = original ?? AgentTeam()
     team.id = UUID()
     let base =

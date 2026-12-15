@@ -239,7 +239,18 @@ was measured.
   `AttentionDefaults` bumps `revision` on any `UserDefaults` write in any suite, and
   `StoredProjectTracker` writes on every tab switch (decoding and encoding the whole of
   `drakar.projectSessions` on main), so each switch redraws every window root and accent view
-  250 ms later; AppKit's frame autosave does the same on a resize. `FolderWatcher` handles each
+  250 ms later; AppKit's frame autosave does the same on a resize. A second thing redraws
+  them on the same writes, found on 2026-12-15: `@AppStorage` whose key contains a dot, as all
+  of Drakar's do (`drakar.…`). In a probe of its own, writing an unrelated key ran the body of
+  a view reading a dotted key and left one reading a plain key alone. In the app
+  `_logChanges()` named `_editorLeads` (`ContentView`) and `_picks` (`SessionListView`), which
+  nobody had written. Bumping `revision` only for a value that changed was tried: those views
+  still redrew, so it takes both. Not tried: both at once, or what either saves on a tab
+  switch. Until then, don't write the defaults at each letter or drag step. The Teams pane's
+  name did: with six nearly empty project windows, in Debug, each letter kept the main run loop
+  busy 222 ms (median of 10; 211–244). Saved once the typing pauses (`TeamStore.unsavedName`)
+  it is 5.5 ms, then 270 ms once for the save. That is main-thread time after a letter, not
+  the time to the letter on screen, which was not measured. `FolderWatcher` handles each
   FSEvents batch path by path on the main thread, and a build writes thousands of paths a
   batch into a watched folder. The provider scan in `SessionMonitor` runs every 15 s whether
   or not the app is active, where `Fleet` skips its tick while it is not.
