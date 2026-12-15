@@ -1,9 +1,10 @@
 import DrakarKit
 import SwiftUI
 
-/// Settings › Agents: which agent New Session starts, where the composer's Review goes and
-/// whether Bypass permissions is offered, then one section per agent CLI: its executable, version and update, account, and the model,
-/// effort and permission mode new sessions start with.
+/// Settings › Agents: which agent New Session starts, where the composer's Review goes, the
+/// teams a session can lead and whether Bypass permissions is offered, then one section per
+/// agent CLI: its executable, version and update, account, and the model, effort and
+/// permission mode new sessions start with.
 struct AgentsSettingsPane: View {
   @AppStorage(PreferenceKey.defaultAgent) private var defaultAgent = AgentKind.claude.rawValue
   @AppStorage(PreferenceKey.codexTitleModel) private var codexTitleModel = ""
@@ -21,6 +22,7 @@ struct AgentsSettingsPane: View {
   @State private var codexPath: String?
   @State private var agyPath: String?
   @State private var grokPath: String?
+  @State private var teamEditing = TeamEditing()
 
   var body: some View {
     Form {
@@ -52,6 +54,7 @@ struct AgentsSettingsPane: View {
           "The composer’s Review button. Picking an agent in its menu changes this too. Another agent than the session’s means Codex for a Claude Code session, and Claude Code for any other."
         )
       }
+      TeamsSection(editing: $teamEditing)
       Section {
         Toggle("Allow Bypass permissions", isOn: $allowsBypass)
           .accessibilityIdentifier("settings.allowsBypass")
@@ -136,6 +139,7 @@ struct AgentsSettingsPane: View {
       }
     }
     .formStyle(.grouped)
+    .teamPresentations($teamEditing)
     .task {
       let environment = await AgentSession.environment.value
       codexPath = CodexLaunch.locate(path: environment["PATH"])?.path(percentEncoded: false)
@@ -477,14 +481,15 @@ private struct ProviderHeader: View {
 
 /// Model picker shared across providers, keeping any previously chosen model id visible while
 /// the list loads or if the server stops offering it.
-private struct AgentModelPicker: View {
+struct AgentModelPicker: View {
+  var title: LocalizedStringKey = "Model for new sessions"
   let defaultLabel: LocalizedStringKey
   @Binding var selection: String
   let models: [ModelOption]?
   let identifier: String
 
   var body: some View {
-    Picker("Model for new sessions", selection: $selection) {
+    Picker(title, selection: $selection) {
       Text(defaultLabel).tag("")
       ForEach(models ?? []) { option in
         Text(option.displayName).tag(option.value)

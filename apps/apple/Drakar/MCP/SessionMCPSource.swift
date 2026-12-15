@@ -12,6 +12,7 @@ import SupportKit
 /// id, in the first place it is found: a window, then a host, then the monitor (spec §2).
 /// One with no id yet is listed nowhere.
 nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
+  @MainActor let teamStore: TeamStore
   @MainActor let accountStore: AccountStore
   let routesDelegates: Bool
   let defaults: UserDefaults
@@ -46,8 +47,9 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
   init(
     defaults: UserDefaults = SupportDefaults.store, openSessions: OpenSessions = .shared,
     monitor: SessionMonitor = .shared, routesDelegates: Bool = false,
-    accountStore: AccountStore = .shared
+    accountStore: AccountStore = .shared, teamStore: TeamStore = .shared
   ) {
+    self.teamStore = teamStore
     self.accountStore = accountStore
     self.routesDelegates = routesDelegates
     self.defaults = defaults
@@ -182,6 +184,68 @@ extension SessionMCPSource {
     } else {
       project = try await windowed(route)
     }
+    return try await launch(
+      request, route: route, project: project, caller: caller, wasOpen: wasOpen,
+      automatic: automatic)
+  }
+
+  private typealias Caller = (project: Project, index: Int, item: ProjectSession)
+
+  /// Only a live tool call from the selected tab can use its preset. In particular,
+  /// a worker cannot delegate again by copying its lead's identifier.
+  @MainActor func delegate(lead: String, role: String, prompt: String, readsUnasked: Bool)
+    async throws -> String
+  {
+    guard allowsWork() else { throw SessionError(LockedComposerCard.refusal) }
+    guard let tab = UUID(uuidString: lead) else {
+      throw SessionError("Use the lead ID from the current team instructions.")
+    }
+    let automatic = routesDelegates && defaults.bool(forKey: "drakar.routing.delegates")
+    if automatic { await accountStore.start() }
+    let deadline = ContinuousClock.now + Self.callerLimit
+    repeat {
+      try Task.checkCancellation()
+      for project in openSessions.projects.values where project.runner == nil {
+        guard let index = project.sessions.firstIndex(where: { $0.id == tab }) else { continue }
+        let parent = project.sessions[index]
+        guard parent.startedBy == nil, parent.reviewOf == nil, !parent.session.readsOnly,
+          !parent.session.isReadOnly, !parent.session.isMoving,
+          let team = teamStore.teams.first(where: { $0.id == parent.teamID }),
+          let worker = team.worker(for: role)
+        else { throw SessionError("This tab cannot delegate that role. Check its selected team.") }
+        guard let id = parent.sessionID,
+          StartedSession.isDelegating(
+            in: parent.session.transcript, lead: lead, role: role, prompt: prompt)
+        else { continue }
+        let active = openSessions.projects.values.flatMap(\.sessions).filter {
+          $0.startedBy?.sessionID == id && ($0.session.isAtWork || $0.session.phase == .starting)
+        }
+        guard active.count < team.limit else {
+          throw SessionError(
+            "The team is at its limit. Wait for a worker to finish before delegating again.")
+        }
+        let folder = parent.session.folder.path(percentEncoded: false)
+        let model = worker.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let readOnly = role != "implementation"
+        guard let agent = Agent(rawValue: worker.agent.rawValue) else {
+          throw SessionError("Unknown worker agent.")
+        }
+        let request = StartRequest(
+          folder: folder, prompt: prompt, agent: agent, model: model.isEmpty ? nil : model,
+          readOnly: readOnly, readsUnasked: readOnly && readsUnasked)
+        return try await launch(
+          request, route: localRoute(folder), project: project,
+          caller: (project, index, parent), wasOpen: true, automatic: automatic)
+      }
+      try await Task.sleep(for: .milliseconds(50))
+    } while ContinuousClock.now < deadline
+    throw SessionError("No matching delegation call in an open local lead tab.")
+  }
+
+  @MainActor private func launch(
+    _ request: StartRequest, route: WindowRoute, project: Project,
+    caller: Caller?, wasOpen: Bool, automatic: Bool
+  ) async throws -> String {
     try ensureOpen(project)
     // Opening a window can take seconds, in which the trial may have ended: checked again
     // before a row is made for a prompt that would not be sent.
@@ -289,7 +353,7 @@ extension SessionMCPSource {
   /// one, is found within `callerLimit`.
   @MainActor private func caller(
     asking prompt: String
-  ) async -> (project: Project, index: Int, item: ProjectSession)? {
+  ) async -> Caller? {
     let deadline = ContinuousClock.now + Self.callerLimit
     while true {
       let found = openSessions.projects.values.filter { $0.runner == nil }.flatMap { project in

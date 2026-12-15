@@ -138,6 +138,8 @@ final class ProjectSession: Identifiable {
   var reviewOf: ProjectSession.ID?
   /// The session whose `drakar_start_session` call started this one (`SessionParent`).
   var startedBy: StartedBy?
+  /// Selected for this open tab only. Workers and restored sessions start solo.
+  var teamID: UUID?
   /// Reviews are being prepared: its history read, its folder's changes looked at. Starts
   /// wait for each other, a batch (Review with All Agents) being one.
   var isStartingReview = false

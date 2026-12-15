@@ -16,14 +16,15 @@ extension Tools {
   /// (Bastion) holds back while its own write switch is off: every tool gated
   /// `.requiresWrites`, in table order. A test keeps the two the same.
   public static let writeTools = [
-    "drakar_start_session", "drakar_send_message", "drakar_interrupt", "drakar_end_session",
-    "drakar_reload_connectors", "drakar_open_file", "drakar_answer_question",
-    "drakar_answer_permission",
+    "drakar_start_session", "drakar_delegate", "drakar_send_message", "drakar_interrupt",
+    "drakar_end_session", "drakar_reload_connectors", "drakar_open_file",
+    "drakar_answer_question", "drakar_answer_permission",
   ]
 
   /// The write tools, added after the reads in the order `writeTools` lists them.
   static func addWriteTools(to table: inout ToolTable, source: some SessionSource) {
     addStartSession(to: &table, source: source)
+    addDelegate(to: &table, source: source)
     addSendMessage(to: &table, source: source)
     addInterrupt(to: &table, source: source)
     addEndSession(to: &table, source: source)
@@ -159,6 +160,77 @@ extension Tools {
       // Started and gone again before it could be read: the id is still the answer.
       let session = await source.detail(of: id).map { Encoding.row($0.row) } ?? ["id": .string(id)]
       return .answer(StartedSession.lede(sessionID: id, folder: folder), ["session": session])
+    }
+  }
+
+  /// `drakar_delegate`'s arguments, all of them: any other is refused.
+  private static let delegateArguments: Set<String> = ["lead", "role", "prompt"]
+
+  private static func addDelegate(to table: inout ToolTable, source: some SessionSource) {
+    table.add(
+      MCPTool(
+        name: "drakar_delegate",
+        description:
+          "Hand a piece of work to a new session of your team, when you are the lead of a tab "
+          + "with one. The team the person set up picks its agent, model and account from "
+          + "role, and it works in your tab's project: none of them can be chosen here. "
+          + "research and review read the folder and write nothing in it; implementation may "
+          + "edit files. Returns once the session has an id, with its row as "
+          + "drakar_list_sessions gives it. Then call drakar_wait with until turn_end on that "
+          + "id, again while it answers timedOut: it gives the session's reply. Once you are "
+          + "done with the session, end it with drakar_end_session, close_tab true. Refused "
+          + "when the tab has no team, or the team is at its limit.",
+        properties: [
+          "lead": [
+            "type": "string", "format": "uuid",
+            "description":
+              "Your own tab's id, the UUID Drakar gave you as the lead; not a session id.",
+          ],
+          "role": [
+            "type": "string",
+            "enum": .array(DelegateRole.allCases.map { .string($0.rawValue) }),
+            "description": "The kind of work, which picks who does it.",
+          ],
+          "prompt": [
+            "type": "string",
+            "description":
+              "The first message. The session sees none of your conversation: say all it needs.",
+          ],
+        ],
+        required: ["lead", "role", "prompt"],
+        gate: .requiresWrites,
+        annotations: .mutating(destructive: false, idempotent: false))
+    ) { arguments in
+      // Said rather than ignored: a caller that named a model would think it got it.
+      let extra = (arguments.objectValue ?? [:]).keys
+        .filter { !delegateArguments.contains($0) }.sorted()
+      guard extra.isEmpty else {
+        throw SessionError(
+          "drakar_delegate takes lead, role and prompt only; the team settles the rest. Leave "
+            + "out: \(extra.joined(separator: ", ")).")
+      }
+      let given = try Arguments.requiredString(arguments["lead"], name: "lead")
+      guard let lead = UUID(uuidString: given) else {
+        throw SessionError("lead must be your tab's id, a UUID.")
+      }
+      guard
+        let role = try Arguments.choice(arguments["role"], name: "role", as: DelegateRole.self)
+      else {
+        throw SessionError("Give role: research, implementation or review.")
+      }
+      let prompt = try Arguments.requiredString(arguments["prompt"], name: "prompt")
+      if let refusal = await source.workRefusal() { throw SessionError(refusal) }
+
+      let id = try await source.delegate(
+        lead: lead.uuidString, role: role.rawValue, prompt: prompt,
+        readsUnasked: await source.permissionsAllowed())
+      // The lede and `session` of drakar_start_session, which the agent map reads. Gone again
+      // before it could be read, the session's folder is unknown: the id is still the answer.
+      let row = await source.detail(of: id)?.row
+      let folder = row.map { $0.cwd ?? $0.folder } ?? "the lead's project"
+      return .answer(
+        StartedSession.lede(sessionID: id, folder: folder),
+        ["session": row.map(Encoding.row) ?? ["id": .string(id)]])
     }
   }
 

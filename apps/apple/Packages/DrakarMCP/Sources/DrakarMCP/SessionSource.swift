@@ -244,6 +244,12 @@ public struct StartRequest: Sendable, Equatable {
   }
 }
 
+/// What a lead hands a session of its team, as `drakar_delegate` takes it. The team says which
+/// agent, model and account take each.
+public enum DelegateRole: String, Sendable, CaseIterable {
+  case research, implementation, review
+}
+
 /// A file to show in Drakar's editor, and what to select in it.
 public struct OpenFileRequest: Sendable, Equatable {
   public enum Selection: Sendable, Equatable {
@@ -354,6 +360,14 @@ public protocol SessionSource: Sendable {
   /// Returns the new session's id. Refuses an `account` that is not eligible, or
   /// `automaticAccount` when none can take the session.
   func start(_ request: StartRequest) async throws -> String
+  /// Starts a session for `role` (a `DelegateRole`'s raw value) from the team of the tab
+  /// `lead` (its UUID), which settles its folder, agent, model and account, and sends it
+  /// `prompt`. Returns the new session's id. Research and review are read-only, and
+  /// `readsUnasked` (`StartRequest.readsUnasked`) is for those alone: the source ignores it for
+  /// implementation. Refuses a tab it does not hold, a role its team leaves out, and a start
+  /// past the team's caps.
+  func delegate(lead: String, role: String, prompt: String, readsUnasked: Bool) async throws
+    -> String
   func send(to id: String, text: String) async throws -> SendOutcome
   /// Ends the running turn as Escape does: what was queued behind it runs next.
   func interrupt(_ id: String) async throws
@@ -393,6 +407,13 @@ public protocol SessionSource: Sendable {
 extension SessionSource {
   /// No account to choose: a source that starts sessions on the configured one only.
   public func accounts() async -> [[String: JSONValue]] { [] }
+
+  /// No team to hand work to: a source with no tabs of its own.
+  public func delegate(lead: String, role: String, prompt: String, readsUnasked: Bool)
+    async throws -> String
+  {
+    throw SessionError("Drakar can't delegate work here.")
+  }
 
   /// No editor to show it in: a source that lists sessions and nothing more.
   public func openFile(_ request: OpenFileRequest) async throws -> OpenedFile {

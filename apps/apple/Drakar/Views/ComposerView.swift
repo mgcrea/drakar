@@ -46,6 +46,8 @@ struct ComposerView: View {
   var focused: () -> Void = {}
   /// The session's model and mode, on the toolbar under the field.
   var pills: SessionPills? = nil
+  /// The team the session leads, after the model: nil where it can lead none.
+  var team: Binding<UUID?>? = nil
   /// Review, after the model: nil where the session offers none.
   var review: ReviewControl? = nil
   /// Fork, after Review: nil where the session's agent forks nothing.
@@ -444,6 +446,7 @@ struct ComposerView: View {
       if let pills {
         pills.model
       }
+      if let team { TeamPill(teamID: team) }
       if let review { ReviewButton(control: review) }
       if let fork { ForkButton(control: fork) }
       if let remoteControl { RemoteControlButton(control: remoteControl) }

@@ -108,6 +108,53 @@ struct SessionMCPWritesTests {
     return source
   }
 
+  @Test func teamDelegationUsesLeadFolderAndReadOnlyWorker() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let teams = TeamStore(defaults: defaults)
+    var team = AgentTeam()
+    team.limit = 1
+    team.review = TeamWorker(agent: .claude, model: "opus")
+    teams.teams = [team]
+    #expect(TeamStore(defaults: defaults).teams == [team])
+    let source = SessionMCPSource(
+      defaults: defaults, openSessions: open, monitor: SessionMonitor(), teamStore: teams)
+    let folder = try folder()
+    let lead = project.newSession(agent: .claude, folder: folder)
+    let token = lead.id.uuidString
+    let use =
+      #"{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_team","#
+      + #""name":"mcp__drakar__drakar_delegate","input":{"lead":"\#(token)","role":"review","prompt":"Check tests"}}]}}"#
+    lead.session.executableOverride = try fake([Self.initLine("s-team"), use])
+    lead.session.send("Check this", teamInstructions: team.instructions(lead: lead.id))
+    #expect(lead.session.status.firstPrompt == "Check this")
+    for _ in 0..<100 where lead.sessionID == nil { try await Task.sleep(for: .milliseconds(50)) }
+    func delegate() async throws -> String {
+      try await source.delegate(
+        lead: token, role: "review", prompt: "Check tests", readsUnasked: false)
+    }
+    await #expect(throws: SessionError.self) { try await delegate() }
+    #expect(lead.teamInstructions(for: "Work", store: teams) == nil)
+    lead.teamID = team.id
+    #expect(lead.teamInstructions(for: "Work", store: teams)?.contains(token) == true)
+    #expect(lead.teamInstructions(for: " /compact", store: teams) == nil)
+    project.executableOverride = try fake([Self.initLine("s-worker")])
+    let id = try await delegate()
+    let child = try #require(project.sessions.first { $0.sessionID == id })
+    #expect(child.startedBy?.sessionID == "s-team")
+    #expect(child.session.readsOnly)
+    #expect(child.session.folder.standardizedFileURL == folder.standardizedFileURL)
+    #expect(child.teamID == nil)
+    child.teamID = team.id
+    #expect(child.teamInstructions(for: "Work", store: teams) == nil)
+    #expect(project.selectedID == lead.id)
+    await #expect(throws: SessionError.self) { try await delegate() }
+    #expect(project.sessions.count == 2)
+  }
+
   // MARK: - Start
 
   @Test func routesOnlyThroughEnabledAccounts() async throws {

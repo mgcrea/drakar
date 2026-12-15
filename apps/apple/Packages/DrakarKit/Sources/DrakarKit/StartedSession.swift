@@ -35,6 +35,8 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
   /// `local-drakar`).
   public static let toolName = "drakar_start_session"
 
+  public static let delegateTool = "drakar_delegate"
+
   /// The answer's lede, which `drakar_start_session` writes and `parse` reads back from a
   /// client that keeps the text alone.
   public static func lede(sessionID: String, folder: String) -> String {
@@ -64,7 +66,7 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
   private static func arguments(of call: Transcript.ToolCall) -> JSONValue? {
     guard case .mcp(_, let tool) = call.kind else { return nil }
     let inner = MCPCall.unwrap(tool: tool, arguments: call.input)
-    guard inner.tool == toolName else { return nil }
+    guard inner.tool == toolName || inner.tool == delegateTool else { return nil }
     return inner.arguments ?? .object([:])
   }
 
@@ -74,9 +76,33 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
   public static func isCalling(in transcript: Transcript, prompt: String) -> Bool {
     for entry in transcript.entries.reversed().prefix(Self.callScan) {
       guard case .tool(let call) = entry.kind, call.result == nil,
+        case .mcp(_, let tool) = call.kind,
+        MCPCall.unwrap(tool: tool, arguments: call.input).tool == toolName,
         let input = arguments(of: call)
       else { continue }
       if input["prompt"]?.stringValue == prompt { return true }
+    }
+    return false
+  }
+
+  /// Match the pending call as well as the tab. A copied lead ID alone is insufficient.
+  public static func isDelegating(
+    in transcript: Transcript, lead: String, role: String, prompt: String
+  ) -> Bool {
+    for entry in transcript.entries.reversed().prefix(callScan) {
+      guard case .tool(let call) = entry.kind, call.result == nil,
+        case .mcp(_, let tool) = call.kind
+      else { continue }
+      let inner = MCPCall.unwrap(tool: tool, arguments: call.input)
+      guard inner.tool == delegateTool, let input = inner.arguments else { continue }
+      if input["lead"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        == lead.lowercased(),
+        input["role"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+          == role,
+        input["prompt"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) == prompt
+      {
+        return true
+      }
     }
     return false
   }
