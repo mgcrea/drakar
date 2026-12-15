@@ -365,7 +365,7 @@ private struct TabCommands: View {
   private static let backTab = KeyEquivalent("\u{19}")
 
   var body: some View {
-    let count = project?.tabs.count ?? 0
+    let count = project?.visibleTabs.count ?? 0
     Divider()
     ForEach(0..<8, id: \.self) { index in
       Button("Select Tab \(index + 1)") { project?.selectTab(at: index) }

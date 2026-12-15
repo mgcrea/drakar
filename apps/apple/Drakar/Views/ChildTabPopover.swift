@@ -1,0 +1,123 @@
+import DrakarKit
+import SwiftUI
+
+/// The tab compares just what the badge shows. The popover reads its own live rows.
+@MainActor
+struct ChildTabGroup: Equatable {
+  let project: Project
+  let parent: ProjectSession
+  let summary: AgentMap.Summary
+
+  init?(project: Project, parent: ProjectSession) {
+    guard !parent.session.status.startedSessions.isEmpty || !parent.reviews.isEmpty else {
+      return nil
+    }
+    let children = project.children(of: parent)
+    guard !children.isEmpty else { return nil }
+    self.project = project
+    self.parent = parent
+    summary = AgentMap.Summary().adding(children)
+  }
+
+  nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.parent === rhs.parent && lhs.project === rhs.project && lhs.summary == rhs.summary
+  }
+
+  var help: String {
+    var parts = [
+      summary.total == 1
+        ? String(localized: "1 child session")
+        : String(localized: "\(summary.total) child sessions")
+    ]
+    if summary.working > 0 { parts.append(String(localized: "\(summary.working) active")) }
+    if summary.state == .waiting { parts.append(String(localized: "Waiting for you")) }
+    if summary.hasFailure { parts.append(String(localized: "Failed")) }
+    return parts.joined(separator: " · ")
+  }
+
+  var badge: some View {
+    HStack(spacing: 3) {
+      if summary.state == .waiting {
+        Image(systemName: "hand.raised.fill").foregroundStyle(.blue)
+      } else if summary.working > 0 {
+        Circle().fill(summary.state.tint).frame(width: 6, height: 6)
+      } else if !summary.hasFailure {
+        Image(systemName: "person.2")
+      }
+      if summary.hasFailure {
+        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+      }
+      Text(summary.total, format: .number).monospacedDigit()
+    }
+    .font(.caption2.weight(.medium))
+    .padding(.horizontal, 5).frame(height: 17)
+    .background(.quaternary, in: Capsule())
+    .fixedSize()
+  }
+}
+
+struct ChildTabPopover: View {
+  let project: Project
+  let parent: ProjectSession
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    let children = project.children(of: parent)
+    let actions = project.childActions(of: parent)
+    VStack(alignment: .leading, spacing: 0) {
+      Text("Child Sessions").font(.headline).padding(12)
+      Divider()
+      ScrollView {
+        VStack(spacing: 0) {
+          ForEach(children) { child in
+            HStack(spacing: 8) {
+              Button {
+                dismiss()
+                actions.open(child)
+              } label: {
+                row(child)
+              }
+              .buttonStyle(.plain)
+              .disabled(!actions.canOpen(child))
+              if child.readOnly, let tab = project.childTab(child, of: parent) {
+                Button {
+                  tab.isChildPinned.toggle()
+                } label: {
+                  Image(systemName: tab.isChildPinned ? "pin.fill" : "pin")
+                    .frame(width: 22, height: 22)
+                }
+                .buttonStyle(.borderless)
+                .help(tab.isChildPinned ? "Unpin Child Tab" : "Pin Child Tab")
+                .accessibilityLabel(tab.isChildPinned ? "Unpin Child Tab" : "Pin Child Tab")
+              }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+          }
+        }
+      }
+      .scrollBounceBehavior(.basedOnSize)
+      .frame(maxHeight: 360)
+      .fixedSize(horizontal: false, vertical: true)
+    }
+    .frame(width: 330)
+  }
+
+  private func row(_ child: ChildSession) -> some View {
+    VStack(alignment: .leading, spacing: 3) {
+      Text(child.title).fontWeight(.medium).lineLimit(2)
+      HStack(spacing: 5) {
+        Circle().fill(child.agentStatus.tint).frame(width: 6, height: 6)
+        Text(child.agentStatus.label)
+        if child.readOnly { Text("· Read-only") }
+      }
+      .font(.caption)
+      if !child.detailLines.isEmpty {
+        Text(child.detailLines.joined(separator: "\n"))
+          .font(.caption).foregroundStyle(.secondary)
+      }
+    }
+    .multilineTextAlignment(.leading)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .contentShape(Rectangle())
+  }
+}

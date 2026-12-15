@@ -114,3 +114,25 @@ extension Project {
     return links
   }
 }
+
+extension Project {
+  func canPinChild(_ item: ProjectSession) -> Bool {
+    if origin(of: item) != nil { return true }
+    guard let id = item.sessionID else { return false }
+    return sessions.contains { parent in
+      parent.session.status.startedSessions.contains { $0.sessionID == id && $0.readOnly }
+    }
+  }
+
+  /// Pinning applies to this window. A child in another window already has a tab there.
+  func childTab(_ child: ChildSession, of parent: ProjectSession) -> ProjectSession? {
+    switch child.origin {
+    case .review:
+      return reviewers(of: parent).first {
+        $0.reviewOf == parent.id && ($0.sessionID ?? $0.id.uuidString) == child.id
+      }
+    case .started:
+      return sessions.first { $0.sessionID == child.id }
+    }
+  }
+}

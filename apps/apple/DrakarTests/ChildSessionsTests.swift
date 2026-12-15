@@ -1,6 +1,7 @@
 import DrakarKit
 import DrakarMCP
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import Drakar
@@ -35,12 +36,14 @@ struct ChildSessionsTests {
 
   /// A finished session that started `children` through `drakar_start_session`, Claude Code's
   /// way: the structured content alone as each result.
-  private func parent(_ id: String, starting children: [String]) throws -> ResumeTarget {
+  private func parent(_ id: String, starting children: [String], readOnly: Bool = true) throws
+    -> ResumeTarget
+  {
     var lines = [#"{"type":"user","cwd":"/tmp","message":{"role":"user","content":"Hand it off"}}"#]
     for (index, child) in children.enumerated() {
       lines += [
         #"{"type":"assistant","message":{"id":"m-\#(index)","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"t-\#(index)","name":"mcp__local-drakar__drakar_start_session","input":{"folder":"/tmp","prompt":"Do part \#(index)","agent":"codex"}}],"stop_reason":"tool_use"}}"#,
-        #"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t-\#(index)","content":"{\"session\":{\"id\":\"\#(child)\",\"agent\":\"codex\",\"readOnly\":true,\"title\":\"Part \#(index)\"}}"}]}}"#,
+        #"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t-\#(index)","content":"{\"session\":{\"id\":\"\#(child)\",\"agent\":\"codex\",\"readOnly\":\#(readOnly),\"title\":\"Part \#(index)\"}}"}]}}"#,
       ]
     }
     lines.append(
@@ -56,6 +59,82 @@ struct ChildSessionsTests {
         #"{"type":"user","cwd":"/tmp","message":{"role":"user","content":"\#(prompt)"}}"#,
         #"{"type":"assistant","message":{"id":"a-\#(id)","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"Done."}],"stop_reason":"end_turn"}}"#,
       ])
+  }
+
+  @Test func stripGroupsOnlyReadOnlyChildrenAndUsesVisibleOrder() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      let lead = project.attach(try parent("lead", starting: ["worker"]))
+      let worker = project.attach(try finished("worker", prompt: "Inspect"))
+      let next = project.attach(try parent("next", starting: ["writer"], readOnly: false))
+      let writer = project.attach(try finished("writer", prompt: "Edit"))
+      await lead.session.loadHistory()
+      await next.session.loadHistory()
+      project.select(lead)
+      #expect(project.tabs.map(\.id) == [lead.id, worker.id, next.id, writer.id])
+      #expect(project.visibleTabs.map(\.id) == [lead.id, next.id, writer.id])
+      #expect(project.canPinChild(worker))
+      #expect(!project.canPinChild(writer))
+      #expect(project.neighbour(of: lead) === next)
+      project.selectTab(at: 1)
+      #expect(project.selected === next)
+      project.selectTab(at: 8)
+      #expect(project.selected === writer)
+      project.select(worker)
+      #expect(project.visibleTabs.count == 4)
+      project.step(1, wrapping: true)
+      #expect(project.selected === next)
+      #expect(project.visibleTabs.count == 3)
+      worker.isChildPinned = true
+      #expect(project.visibleTabs.count == 4)
+      worker.isChildPinned = false
+      project.click(lead, .plain, inStrip: true)
+      project.click(next, .extend, inStrip: true)
+      #expect(project.marked == [lead.id, next.id])
+      project.markAll(inStrip: true)
+      #expect(!project.marked.contains(worker.id))
+      project.clearMarks()
+      SessionTabStrip.drop([writer.id.uuidString], onto: next, in: project)
+      #expect(project.visibleTabs.map(\.id) == [lead.id, writer.id, next.id])
+      project.closeToTheRight(of: lead)
+      #expect(project.tabs.contains { $0 === worker })
+      project.closeTab(lead)
+      #expect(project.visibleTabs.contains { $0 === worker })
+    }
+  }
+
+  @Test func popoverFitsOneChildAndBoundsLongLists() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      let one = project.attach(try parent("one", starting: ["worker"]))
+      let many = project.attach(try parent("many", starting: (1...20).map { "worker-\($0)" }))
+      await one.session.loadHistory()
+      await many.session.loadHistory()
+      #expect(ChildTabGroup(project: project, parent: one)?.summary.total == 1)
+      #expect(ChildTabGroup(project: project, parent: many)?.summary.total == 20)
+      let small = NSHostingView(rootView: ChildTabPopover(project: project, parent: one))
+        .fittingSize
+      let large = NSHostingView(rootView: ChildTabPopover(project: project, parent: many))
+        .fittingSize
+      #expect(small.width == large.width)
+      #expect(small.height > 60)
+      #expect(small.height < large.height)
+      #expect(large.height < 450)
+    }
+  }
+
+  @Test func childDetailsOmitBlankFields() {
+    var value = child(.waiting)
+    value.role = "research"
+    value.model = "  "
+    value.accountName = "Work"
+    value.routingNote = "Alternate route"
+    #expect(value.detailLines.count == 3)
+    #expect(value.detailLines.last == value.routingNote)
   }
 
   @Test func listsWhatTheTranscriptStartedResolvedAgainstTheWindows() async throws {
@@ -133,6 +212,9 @@ struct ChildSessionsTests {
 
       let children = project.children(of: item, in: OpenSessions())
       #expect(children.map(\.id) == ["r1"])
+      #expect(project.visibleTabs.map(\.id) == [item.id])
+      #expect(project.childTab(children[0], of: item) === reviewer)
+      #expect(project.canPinChild(reviewer))
       #expect(children.first?.origin == .review)
       #expect(children.first?.readOnly == true)
       // A reviewer is no team worker, but says the model it runs.

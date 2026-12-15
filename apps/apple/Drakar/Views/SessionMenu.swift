@@ -21,6 +21,11 @@ struct SessionMenu: View {
       Button("Dismiss") { project.dismissAsk(item) }
       Divider()
     }
+    if item.isChildPinned || project.canPinChild(item) {
+      Button(item.isChildPinned ? "Unpin Child Tab" : "Pin Child Tab") {
+        item.isChildPinned.toggle()
+      }
+    }
     Button("Rename…") { RenameSessionPrompt.run(for: item) }
       .disabled(!project.canRename(item))
     if project.parent(of: item) != nil {
@@ -37,15 +42,16 @@ struct SessionMenu: View {
       Button("End Session") { Self.confirmEnding([item]) { project.end(item) } }
     }
     Button("Close Tab") { TabClosing.request(item, in: project) }
+    let visible = project.visibleTabs
     Button("Close Other Tabs") { project.closeOthers(than: item) }
-      .disabled(project.tabs.count < 2)
+      .disabled(visible.count < 2 || !visible.contains { $0 === item })
     Button("Close Tabs to the Right") { project.closeToTheRight(of: item) }
-      .disabled(project.tabs.last?.id == item.id)
+      .disabled(visible.last === item || !visible.contains { $0 === item })
     Divider()
     // Not greyed when already sorted: reading every tab's title here would redraw every
     // tab as any title changes.
     Button("Sort Tabs by Name") { project.sortTabsByName() }
-      .disabled(project.tabs.count < 2)
+      .disabled(visible.count < 2)
     let accountCandidate = SessionMoves.candidate(for: item)
     let accountTargets = accountCandidate.map { SessionMoves.destinations(from: $0.account) } ?? []
     let offersProvider = project.offersProviderMove(for: item)
