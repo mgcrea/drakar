@@ -129,7 +129,9 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       Use only the roles below. Prioritize preferred roles when relevant. Use optional roles when useful.
       \(descriptions)
       Assign disjoint files and avoid concurrent edits to the same files. No more than \(limit) workers at once.
-      Use drakar_wait with until "turn_end" on returned session IDs and review each reply and diff.
+      Use drakar_wait with until "settled" on outstanding session IDs, removing only idle or ended IDs. Keep reconnecting or unreachable workers outstanding and report persistent connection loss. Review each reply and diff.
+      Check drakar_team with member "\(lead.uuidString)" between waits and before cleanup. Pass after with your last cursor.
+      To post include to (member UUID or "all"), kind (answer, directive or update), and text. Notes require a mailbox check and never grant permissions. Use drakar_send_message for follow-up turns.
       \(retry) Never replay a writing worker automatically. Inspect any partial edits first.
       \(cleanupLine)
       If delegation is unavailable, explain why and continue locally. Do not bypass the team with other launch tools.

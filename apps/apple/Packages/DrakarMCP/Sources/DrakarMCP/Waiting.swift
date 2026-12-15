@@ -7,8 +7,16 @@ enum WaitUntil: String, CaseIterable {
   /// A session's turn ended: it was working, or waiting on the person mid-turn, and is now
   /// neither. Going from working to waiting is not an end; losing the connection is counted.
   case turnEnd = "turn_end"
+  /// A named session is idle or ended, already or once its turn ends: `turnEnd` without the
+  /// turn that ended just before the call being missed.
+  case settled
   /// A session's state changed, or a session appeared or went.
   case change
+}
+
+extension WaitUntil {
+  /// Whether each session returned carries what its turn said last.
+  var givesReplies: Bool { self == .turnEnd || self == .settled }
 }
 
 /// Telling what moved between two looks at the sessions. Pure, so each `until` can be argued
@@ -17,7 +25,8 @@ enum Waiting {
 
   /// What moved between two snapshots, for `until`, restricted to `watched` (nil = all). Each
   /// session as it is now, in the new snapshot's order; a session gone from the live ones
-  /// follows, as it was last seen with its state `ended`.
+  /// follows, as it was last seen with its state `ended`. For `settled`, one idle or ended in
+  /// `new` counts whatever it was in `old`, so a first look is compared with nothing.
   static func moved(
     from old: [SessionRow], attention oldAttention: Set<String>,
     to new: [SessionRow], attention newAttention: Set<String>,
@@ -28,18 +37,24 @@ enum Waiting {
     var gone = old.filter { !nowIDs.contains($0.id) }
     for index in gone.indices { gone[index].state = .ended }
 
+    // Waiting on the person is a turn paused, on either side: a turn that waits and then ends
+    // without working again (denied with an interrupt) ends when it leaves waiting.
+    let inTurn: Set<SessionState> = [.working, .waiting]
+    func endedTurn(_ row: SessionRow) -> Bool {
+      before[row.id].map { inTurn.contains($0.state) } == true && !inTurn.contains(row.state)
+    }
+
     let candidates: [SessionRow]
     switch until {
     case .attention:
       candidates = new.filter { newAttention.contains($0.id) && !oldAttention.contains($0.id) }
     case .turnEnd:
-      // Waiting on the person is a turn paused, on either side: a turn that waits and then
-      // ends without working again (denied with an interrupt) ends when it leaves waiting.
-      let inTurn: Set<SessionState> = [.working, .waiting]
-      candidates =
-        (new + gone).filter { row in
-          before[row.id].map { inTurn.contains($0.state) } == true && !inTurn.contains(row.state)
-        }
+      candidates = (new + gone).filter(endedTurn)
+    case .settled:
+      candidates = (new + gone).filter { row in
+        // Hosts without live activity data also report idle. Wait for a tab or an end.
+        (row.state == .idle && row.place != .background) || row.state == .ended
+      }
     case .change:
       candidates = new.filter { before[$0.id]?.state != $0.state } + gone
     }

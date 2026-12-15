@@ -142,11 +142,19 @@ final class ProjectSession: Identifiable {
   /// Keep this child on the strip for the lifetime of its tab.
   var isChildPinned = false
   /// Selected for this open tab only. Workers and restored sessions start solo.
-  var teamID: UUID?
+  var teamID: UUID? {
+    didSet {
+      if oldValue != teamID { teamInbox.clear() }
+    }
+  }
   /// Snapshot sent with the last eligible composer prompt, including preset edits.
   @ObservationIgnored var lastPromptTeam: AgentTeam?
   /// Delegation role at launch, independent of later changes to the lead's preset.
   var workerRole: String?
+  @ObservationIgnored var teamLeadTab: UUID?
+  @ObservationIgnored var delegatedTeam: UUID?
+  @ObservationIgnored var teamInbox = TeamInbox()
+
   /// Captured at launch. A later preset change cannot claim a worker from another turn.
   var workerCleanup: WorkerCleanup?
   var cleanupLeadID: ProjectSession.ID?

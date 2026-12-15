@@ -291,9 +291,13 @@ public enum Tools {
           + "session newly wants the person, as drakar_needs_attention counts it), turn_end "
           + "(a session's turn ended: it was working, or waiting on the person mid-turn, and is "
           + "now idle or ended, or loses its connection; stopping to wait on the person is not "
-          + "an end), change (a session's state changed, or one started or ended). Returns "
+          + "an end), settled (requires named sessions, returns ended sessions "
+          + "and idle tabs immediately or as they finish. Keep worker tabs open since background "
+          + "idle states can be estimates. Omit finished IDs on later calls), change (a "
+          + "session's state changed, or one started or ended). Returns "
           + "moved, the sessions that moved as they are now (one that went, with state "
-          + "ended), and timedOut. With turn_end each also has reply, what its turn said last "
+          + "ended), and timedOut. With turn_end and settled each also has reply, what its "
+          + "turn said last "
           + "(null when it said nothing or its transcript can't be read; cut at 8 KB, "
           + "replyTruncated set when it was): drakar_read_transcript has the rest. "
           + "usageLimited is true when the agent reports a current usage limit. Call it in "
@@ -303,7 +307,8 @@ public enum Tools {
         properties: [
           "sessions": [
             "type": "array", "items": sessionArgument,
-            "description": "The sessions to watch; every live session when left out.",
+            "description":
+              "The sessions to watch; every live session when left out. Required, with at least one, for until settled.",
           ],
           "until": [
             "type": "string",
@@ -321,6 +326,9 @@ public enum Tools {
       let watched = try await Arguments.sessions(arguments["sessions"], in: source)
       let until =
         try Arguments.choice(arguments["until"], name: "until", as: WaitUntil.self) ?? .attention
+      if until == .settled, watched == nil {
+        throw SessionError("Give sessions: until settled needs at least one session id.")
+      }
       let timeout = try Arguments.clampedInt(
         arguments["timeout_seconds"], name: "timeout_seconds", in: 1...waitMaximum,
         default: waitDefault)
@@ -330,24 +338,59 @@ public enum Tools {
       // Taken before the first look, so a change between that look and the wait is kept.
       let changes = source.changes()
       var before = await snapshot(of: source)
+      if until == .settled, let watched {
+        before.rows += try await unlisted(watched, in: before.rows, from: source)
+        let settled = Waiting.moved(
+          from: [], attention: [], to: before.rows, attention: before.attention, until: until,
+          watched: watched)
+        if !settled.isEmpty { return await movedAnswer(settled, until: until, from: source) }
+      }
       for await _ in ticks(on: changes, every: recheckInterval, until: deadline) {
         let now = await snapshot(of: source)
         let moved = Waiting.moved(
           from: before.rows, attention: before.attention, to: now.rows, attention: now.attention,
           until: until, watched: watched)
-        if !moved.isEmpty {
-          let lede = "\(moved.count) \(moved.count == 1 ? "session" : "sessions") moved."
-          var rows: [MCPKit.JSONValue] = []
-          for row in moved {
-            rows.append(until == .turnEnd ? await withReply(row, from: source) : Encoding.row(row))
-          }
-          return .answer(lede, ["moved": .array(rows), "timedOut": false])
-        }
+        if !moved.isEmpty { return await movedAnswer(moved, until: until, from: source) }
         before = now
       }
       try Task.checkCancellation()
-      return .answer("Nothing moved in \(timeout) s.", ["moved": [], "timedOut": true])
+      let verb = until == .settled ? "settled" : "moved"
+      return .answer("Nothing \(verb) in \(timeout) s.", ["moved": [], "timedOut": true])
     }
+  }
+
+  /// `drakar_wait`'s answer when `moved` did, or had already settled.
+  private static func movedAnswer(
+    _ moved: [SessionRow], until: WaitUntil, from source: some SessionSource
+  ) async -> ToolResult {
+    let verb = until == .settled ? "settled" : "moved"
+    let lede = "\(moved.count) \(moved.count == 1 ? "session" : "sessions") \(verb)."
+    var rows: [MCPKit.JSONValue] = []
+    for row in moved {
+      rows.append(until.givesReplies ? await withReply(row, from: source) : Encoding.row(row))
+    }
+    return .answer(lede, ["moved": .array(rows), "timedOut": false])
+  }
+
+  /// The rows of `watched` that the live sessions `rows` lack: ended ones, however long ago.
+  /// One gone since its id was resolved reads as any unknown id does.
+  private static func unlisted(
+    _ watched: Set<String>, in rows: [SessionRow], from source: some SessionSource
+  ) async throws -> [SessionRow] {
+    let missing = watched.subtracting(rows.map(\.id)).sorted()
+    guard !missing.isEmpty else { return [] }
+    let listed = await source.sessions(includeEnded: true, endedLimit: endedMaximum)
+    var found: [SessionRow] = []
+    for id in missing {
+      if let row = listed.first(where: { $0.id == id }) {
+        found.append(row)
+      } else if let row = await source.detail(of: id)?.row {
+        found.append(row)
+      } else {
+        throw SessionIDs.unknown(id)
+      }
+    }
+    return found
   }
 
   /// When `drakar_wait` looks again: at each of `changes`' elements, at least every
@@ -381,7 +424,7 @@ public enum Tools {
     return ticks
   }
 
-  /// `row` with what its turn said last, `reply`, for `drakar_wait`'s turn_end.
+  /// `row` with what its turn said last, `reply`, for `drakar_wait`'s turn_end and settled.
   private static func withReply(_ row: SessionRow, from source: some SessionSource) async
     -> MCPKit.JSONValue
   {

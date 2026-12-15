@@ -54,6 +54,23 @@ struct StartedSessionTests {
     #expect(transcript.startedSessions.first?.sessionID == "01a2282f-a73a-7343-af9b-34b3cb90e4af")
   }
 
+  @Test func teamCallMustBePendingAndMatchAllArguments() {
+    var transcript = Transcript()
+    transcript.addPrompt("Check")
+    let args: JSONValue = .object(["member": .string("tab"), "text": .string("hello")])
+    let tool = call(
+      "c1", tool: "bastion_call_write_tool",
+      input: .object([
+        "name": .string("drakar_team"), "arguments": args,
+      ]))
+    transcript.apply(.itemStarted(.init(id: "c1", parent: nil, kind: .tool(tool))))
+    #expect(StartedSession.hasTeamCall(in: transcript, arguments: args))
+    #expect(
+      !StartedSession.hasTeamCall(in: transcript, arguments: .object(["member": .string("tab")])))
+    transcript.apply(.toolResult(callID: "c1", result("ok")))
+    #expect(!StartedSession.hasTeamCall(in: transcript, arguments: args))
+  }
+
   @Test func readsClaudeCodesStructuredResult() {
     let started = StartedSession.parse(call(result: result(Self.claudeResult)))
     #expect(started?.sessionID == "01a2282f-a73a-7343-af9b-34b3cb90e4af")

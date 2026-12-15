@@ -12,7 +12,8 @@ struct WriteToolsTests {
 
   static let id = "aaaaaaaa-1111"
   static let names = [
-    "drakar_start_session", "drakar_delegate", "drakar_send_message", "drakar_interrupt",
+    "drakar_start_session", "drakar_delegate", "drakar_team", "drakar_send_message",
+    "drakar_interrupt",
     "drakar_end_session", "drakar_reload_connectors", "drakar_open_file",
     "drakar_answer_question", "drakar_answer_permission",
   ]
@@ -73,6 +74,24 @@ struct WriteToolsTests {
         ])))
   }
 
+  @Test func teamRejectsPartialOrOversizedNotes() async throws {
+    let member = MCPKit.JSONValue.string(UUID().uuidString)
+    let read = try TeamRequest(["member": member, "after": 3])
+    #expect(read.after == 3)
+    #expect(read.text == nil)
+    #expect(throws: SessionError.self) { try TeamRequest(["member": member, "to": "lead"]) }
+    #expect(throws: SessionError.self) { try TeamRequest(["member": member, "after": -1]) }
+    #expect(throws: SessionError.self) {
+      try TeamRequest([
+        "member": member, "to": "lead", "kind": "update",
+        "text": .string(String(repeating: "é", count: 1025)),
+      ])
+    }
+    let result = await table.call(
+      name: "drakar_team", arguments: ["member": member], allowWrites: false)
+    #expect(result.isError)
+  }
+
   // MARK: - The gate
 
   @Test("Without writes none of the write tools is listed; with writes all are")
@@ -93,7 +112,8 @@ struct WriteToolsTests {
   @Test("Starting and sending are not destructive; interrupting and ending are")
   func annotations() throws {
     for name in [
-      "drakar_start_session", "drakar_delegate", "drakar_send_message", "drakar_answer_question",
+      "drakar_start_session", "drakar_delegate", "drakar_team", "drakar_send_message",
+      "drakar_answer_question",
     ] {
       let tool = try #require(table.tool(named: name))
       #expect(!tool.annotations.readOnlyHint, "\(name)")
