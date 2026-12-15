@@ -76,7 +76,7 @@ cd "$(dirname "$0")/.."
 # (apps/apple/DrakarNotifications) are left out by name: their sockets are the phone's, which
 # the privacy page's iPhone section covers, not this Mac's claim.
 # DrakarRemote is in: the Mac links it, and it must open no socket of its own.
-SOURCES="apps/apple/Drakar apps/apple/DrakarHost apps/apple/Packages/DrakarKit/Sources apps/apple/Packages/DrakarMCP/Sources apps/apple/Packages/DrakarRemote/Sources"
+SOURCES="apps/apple/Packages/AgentKit/Sources apps/apple/Drakar apps/apple/DrakarHost apps/apple/Packages/DrakarKit/Sources apps/apple/Packages/DrakarMCP/Sources apps/apple/Packages/DrakarRemote/Sources"
 failures=0
 checked=0
 

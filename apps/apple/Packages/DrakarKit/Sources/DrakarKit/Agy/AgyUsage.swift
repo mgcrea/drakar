@@ -104,21 +104,14 @@ public struct AgyUsage: Sendable, Equatable {
     guard case .object(let quota) = json["quota"], !quota.isEmpty else { return nil }
     var buckets: [Bucket] = []
     for (id, entry) in quota {
-      if entry["disabled"]?.boolValue == true { continue }
-      guard let remaining = entry["remaining_fraction"]?.numberValue else { continue }
-      let clamped = min(max(remaining, 0), 1)
-      let percent = Int(((1.0 - clamped) * 100.0).rounded())
-      let resetInSeconds = entry["reset_in_seconds"]?.numberValue
-      let parsedReset = entry["reset_time"]?.stringValue.flatMap(AccountUsage.parseISO8601)
-      let resetsAt: Date? =
-        if let seconds = resetInSeconds, seconds <= 0 {
-          nil
-        } else if let parsedReset, parsedReset.timeIntervalSince1970 <= 1 {
-          nil
-        } else {
-          parsedReset
-        }
-      buckets.append(Bucket(id: id, window: UsageWindow(percent: percent, resetsAt: resetsAt)))
+      guard
+        let window = UsageWindow.antigravity(
+          remaining: entry["remaining_fraction"]?.numberValue,
+          reset: entry["reset_time"]?.stringValue,
+          seconds: entry["reset_in_seconds"]?.numberValue,
+          disabled: entry["disabled"]?.boolValue == true)
+      else { continue }
+      buckets.append(Bucket(id: id, window: window))
     }
     guard !buckets.isEmpty else { return nil }
     buckets.sort { $0.sortRank < $1.sortRank }

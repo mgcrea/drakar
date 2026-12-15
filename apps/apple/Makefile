@@ -94,7 +94,7 @@ build-release: sparkle ## Build the app in Release (the root's build-release is 
 
 # ── Tests ─────────────────────────────────────────────────────────────────────
 #
-# `test` is the package suites. DrakarKit's resolves nothing: it has no dependencies and no
+# `test` is the package suites. DrakarKit uses only local packages and has no
 # networking, and its tests are where the model is argued about. DrakarMCP resolves
 # swift-mcp-kit from GitHub, the one network fetch of the suite; once resolved, it runs
 # offline too. `test-app` is the hosted suite, which needs Xcode and launches the app.
