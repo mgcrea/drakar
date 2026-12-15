@@ -396,6 +396,10 @@ struct SessionFooter: View {
       if let session {
         if let reason = Self.noComposer(session) {
           Text(reason).font(.footnote).foregroundStyle(.secondary)
+          // Why Open on Mac is off, here, in a card or in the menu.
+          if session.place == .background, let refusal = model.writeRefusal {
+            Text(refusal).font(.footnote).foregroundStyle(.secondary)
+          }
           if session.place == .background, asks.isEmpty {
             Button("Open on Mac", systemImage: "macwindow") {
               Task {
@@ -403,6 +407,7 @@ struct SessionFooter: View {
               }
             }
             .buttonStyle(.bordered)
+            .disabled(model.writeRefusal != nil)
           }
         } else {
           Composer(sessionID: sessionID, transcript: transcript, focus: focus)
@@ -499,9 +504,11 @@ struct SessionMenu: View {
             await model.perform(.takeIntoWindow(sessionID: session.id), key: "\(session.id)/open")
           }
         }
+        .disabled(model.writeRefusal != nil)
       }
       if session.place != .elsewhere, !session.followedOnly {
         Button("End Session…", systemImage: "xmark.circle", role: .destructive) { ending = true }
+          .disabled(model.writeRefusal != nil)
       }
     }
     .confirmationDialog(
@@ -510,6 +517,7 @@ struct SessionMenu: View {
       Button("End Session", role: .destructive) {
         Task { await model.perform(.end(sessionID: session.id), key: "\(session.id)/composer") }
       }
+      .disabled(model.writeRefusal != nil)
     } message: {
       Text("Its agent stops. Its tab stays open on your Mac.")
     }

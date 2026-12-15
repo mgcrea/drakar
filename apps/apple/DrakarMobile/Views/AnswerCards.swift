@@ -31,6 +31,7 @@ struct AnswerControls: View {
           send(.takeIntoWindow(sessionID: sessionID))
         }
         .buttonStyle(.bordered)
+        .disabled(model.writeRefusal != nil)
       }
     } else if let pending = item.pending {
       switch pending {
@@ -88,18 +89,22 @@ struct PermissionControls: View {
           Button("Deny", role: .destructive) { denying = true }
             .buttonStyle(.bordered)
         }
+        .disabled(model.writeRefusal != nil)
         ForEach(permission.suggestions) { suggestion in
           Button(suggestion.label) { answer(.allow, always: [suggestion.id]) }
             .buttonStyle(.bordered)
             .font(.footnote)
+            .disabled(model.writeRefusal != nil)
         }
       }
       .alert("Deny \(permission.tool)?", isPresented: $denying) {
         TextField("Why (optional)", text: $reason)
         Button("Deny") { answer(.deny, message: reason) }
+          .disabled(model.writeRefusal != nil)
         Button("Deny and Stop the Turn", role: .destructive) {
           answer(.deny, message: reason, interrupt: true)
         }
+        .disabled(model.writeRefusal != nil)
         Button("Cancel", role: .cancel) {}
       } message: {
         Text("The session's agent is told why, if you say.")
@@ -141,9 +146,7 @@ struct PlanSheet: View {
       }
       .safeAreaInset(edge: .bottom) {
         VStack(spacing: 8) {
-          if let refusal = model.refusals[key] {
-            Text(refusal).font(.footnote).foregroundStyle(.red)
-          }
+          RefusalNote(key: key)
           TextField("What to change", text: $feedback, axis: .vertical)
             .textFieldStyle(.roundedBorder)
             .lineLimit(1...4)
@@ -155,6 +158,8 @@ struct PlanSheet: View {
             Button("Approve") { answer(.allow) }
               .buttonStyle(.borderedProminent)
           }
+          // Offline, the plan stays readable and the feedback editable; only sending waits.
+          .disabled(model.writeRefusal != nil)
           Text("Approved, the session still asks before each edit.")
             .font(.caption).foregroundStyle(.secondary)
         }
@@ -174,6 +179,21 @@ struct PlanSheet: View {
           message: message.isEmpty ? nil : message, interrupt: false),
         key: key)
       if result != nil { dismiss() }
+    }
+  }
+}
+
+/// Inside a sheet, which hides the Inbox's connection banner: the last answer's refusal, else
+/// why the phone can't answer now.
+private struct RefusalNote: View {
+  let key: String
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    if let refusal = model.refusals[key] {
+      Text(refusal).font(.footnote).foregroundStyle(.red)
+    } else if let refusal = model.writeRefusal {
+      Text(refusal).font(.footnote).foregroundStyle(.secondary)
     }
   }
 }
@@ -242,7 +262,7 @@ struct QuestionControls: View {
         }
       }
       .buttonStyle(.borderedProminent)
-      .disabled(draft.answers == nil)
+      .disabled(draft.answers == nil || model.writeRefusal != nil)
     }
   }
 
@@ -321,9 +341,7 @@ struct FormSheet: View {
             }
           }
         }
-        if let refusal = model.refusals[key] {
-          Text(refusal).foregroundStyle(.red)
-        }
+        RefusalNote(key: key)
         Section {
           if form.canAccept {
             Button("Submit") { answer(.accept) }
@@ -336,6 +354,8 @@ struct FormSheet: View {
           Button("Decline", role: .destructive) { answer(.decline) }
           Button("Dismiss Without Answering") { answer(.cancel) }
         }
+        // Offline, the fields stay editable and Close dismisses; only the answers wait.
+        .disabled(model.writeRefusal != nil)
       }
       .disabled(model.inFlight.contains(key))
       .navigationTitle("Form")
@@ -448,7 +468,9 @@ struct ReplyField: View {
       .font(.title2)
       // In a List row, only the button sends, not a tap beside the field.
       .buttonStyle(.borderless)
-      .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+      // A reply is work for the session, refused as the composer's is.
+      .disabled(
+        model.workRefusal != nil || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
   }
 }
