@@ -504,6 +504,7 @@ struct SessionTab: View, Equatable {
       case .unread: String(localized: "Unread")
       case .none: nil
       }
-    return [title, parent, state, group?.help].compactMap(\.self).joined(separator: ", ")
+    return [title, agent.name, parent, state, group?.help].compactMap(\.self).joined(
+      separator: ", ")
   }
 }
