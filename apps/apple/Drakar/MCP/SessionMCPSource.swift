@@ -242,7 +242,7 @@ extension SessionMCPSource {
           store: accountStore, defaults: defaults, windows: openSessions, automatic: automatic)
         let worker = decision.worker
         let model = worker.model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let readOnly = role != "implementation"
+        let readOnly = DelegateRole(rawValue: role)?.readOnly ?? true
         guard let agent = Agent(rawValue: worker.agent.rawValue) else {
           throw SessionError("Unknown worker agent.")
         }

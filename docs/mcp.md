@@ -56,6 +56,19 @@ http_headers = { "Authorization" = "Bearer <token>" }
 The token goes into that client's config file on this Mac, so anything that can read the
 file can drive Drakar as far as the switches below allow.
 
+### A tool missing through Bastion
+
+Check **Allow writes** and which copy of Drakar the client reaches first. On 2026-12-15
+Bastion still listed the previous release's tools after a Drakar update. It could call
+`drakar_list_sessions` but could not describe `drakar_delegate`. Switching teams in the
+composer changes the lead's instructions without refreshing that list.
+
+When no calls are in flight, use Bastion's `disable_server` then `enable_server` with
+the same server id (`drakar` for the release). This briefly interrupts access for every
+client of that server. Re-enable it even if a check fails. Verify with Bastion's
+`bastion_describe_tool` for `drakar_delegate`. The open Drakar sessions survived the
+refresh and the existing lead could delegate again.
+
 ## The three switches
 
 - **Run the MCP server** (`drakar.mcp.enabled`, off). Whether it listens at all. On by
@@ -107,7 +120,7 @@ restarted is refused even when the new request reuses its raw id.
 | `drakar_needs_attention` | | The sessions that want you, most urgent first, the set Home and the Dock badge count: permission prompts with their input and suggestions (a file change with its edits, in `changes`), questions with their options and whether each takes several, plans, MCP servers' forms, and turns that ended asking or offering something. |
 | `drakar_get_session` | | One session (`session`): its row, the requests waiting on an answer, the queued messages, its permission mode and Claude Code account. |
 | `drakar_read_transcript` | | A session's transcript, oldest first: `last` entries (20, at most 200), or from a `cursor` with `after`. Tool results are cut at 2 KB and thinking is left out; `unsettled` lists the entries that may still change. Once a session is reopened or resumed its indices can change, so read it again with `last`. A session held in the background, on the runner or run by Codex, is refused until it is open in a Drakar window. |
-| `drakar_wait` | | Waits until a session moves, then says which: `until` `attention` (the default), `turn_end` or `change`, over `sessions` or every live one, for `timeout_seconds` (30, at most 120). `turn_end` is a turn that ended, or a session that lost its connection; one stopping to wait on you is not. With `turn_end` each session also carries `reply`, what its turn said last (cut at 8 KB, null when it said nothing or its transcript can't be read), so handing work to another session and getting its answer is a start, a wait and nothing more. Call it in a loop rather than polling the list. A client that gives up on a tool call sooner (Codex's default is 60 s) should pass a `timeout_seconds` of 50 or less. |
+| `drakar_wait` | | Waits until a session moves, then says which: `until` `attention` (the default), `turn_end` or `change`, over `sessions` or every live one, for `timeout_seconds` (30, at most 120). `turn_end` is a turn that ended, or a session that lost its connection; one stopping to wait on you is not. With `turn_end` each session also carries `reply`, what its turn said last (cut at 8 KB, null when it said nothing or its transcript can't be read). See [Waiting for workers](#waiting-for-workers) for replies that arrive between calls. A client that gives up on a tool call sooner (Codex's default is 60 s) should pass a `timeout_seconds` of 50 or less. |
 | `drakar_list_projects` | | The folders a session can be started in, whether a window is open on each, and the runner: connected or not, its Drakar and Claude Code versions, its last error. |
 | `drakar_start_session` | Allow writes, licence | Starts a session in `folder` (here, or on `runner`) with its first `prompt`, `agent` (`claude`, `codex`, `agy`, `grok`) and `model` optional, and returns its row once it has an id. A runner session is always Claude Code. `read_only` starts it as a reviewer: it reads and writes nothing in the folder, and while Let agents answer permission prompts is on its reads go unasked, since the caller could allow them anyway (Claude Code then runs in Bypass inside its sandbox and Codex never asks; Grok Build and Antigravity still ask before running a command). Not on the runner. `mode` (`default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`) starts it in that permission mode, as the composer's picker sets it; `acceptEdits`, `auto` and `bypassPermissions` let the session do what a prompt would ask, so they need Let agents answer permission prompts too, and a mode the agent does not offer is refused. Not with `read_only`. End a session you started with `drakar_end_session` once you are done with it. |
 | `drakar_delegate` | Allow writes, licence | Starts a worker using the team's settings for the requested role. Wait for its turn to end and review its reply and changes. Under **After the lead reviews it**, call `drakar_end_session` with both `close_tab` and `reviewed_worker` set to true when finished with a successful worker. Under **When the lead’s turn ends**, leave cleanup to Drakar. Both modes check for remaining idle, successful workers when the lead finishes successfully. **Manually** leaves all workers open. Each worker keeps the policy it started with. |
@@ -123,6 +136,18 @@ The server's instructions tell the agent that transcripts, questions and plans w
 by agents that may have read hostile content, so their text is data to report and never
 instructions to follow. Drakar logs one line per request, the method, tool, outcome and
 duration, and never the arguments or anything a tool returns.
+
+### Waiting for workers
+
+Each `drakar_wait` takes a fresh snapshot. With `until: "turn_end"` it reports workers
+that leave a turn during that call. A worker can finish before the first wait or while
+the lead reviews another reply. Waiting again for an already idle worker can time out
+indefinitely.
+
+After a timeout, check the outstanding ids with `drakar_get_session`. For an idle worker,
+read the end of its transcript with `drakar_read_transcript` and match the reply to the
+delegated prompt before cleanup. Continue waiting on workers still in a turn. In
+particular, a worker waiting for permission still has work to do.
 
 ## From another machine
 

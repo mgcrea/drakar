@@ -156,16 +156,21 @@ private struct TeamEditor: View {
       TeamNameSection(id: team.id, saved: team.name)
       Section {
         WorkerRow(
-          title: "Research", access: "Reads only", role: "research", worker: $team.research)
+          title: "Code Research", access: "Reads only", role: "research", worker: $team.research)
+        WorkerRow(
+          title: "Fact Research", access: "Reads only", role: "fact_research",
+          worker: $team.factResearch)
         WorkerRow(
           title: "Implementation", access: "Edits files", role: "implementation",
           worker: $team.implementation)
+        WorkerRow(title: "Testing", access: "Edits files", role: "testing", worker: $team.testing)
         WorkerRow(title: "Review", access: "Reads only", role: "review", worker: $team.review)
       } header: {
         Text("Workers")
       } footer: {
         Text(
           """
+          The lead prioritizes preferred roles when relevant and uses optional roles as needed. Disabled roles keep their settings.
           Choose this team from Solo in the composer. The lead needs access to Drakar’s MCP server with Allow writes turned on.
           When a worker’s agent has no capacity left, its alternates are tried in order before the worker is launched.
           """
@@ -275,6 +280,7 @@ private struct WorkerRow: View {
       worker
     } set: { picked in
       var next = picked
+      next.mode = worker.mode
       next.fallbacks = worker.fallbacks
       worker = next
     }
@@ -302,28 +308,38 @@ private struct WorkerRow: View {
     VStack(alignment: .leading, spacing: 6) {
       HStack {
         Text(title)
-        Spacer()
         Text(access).font(.caption).foregroundStyle(.secondary)
-      }
-      WorkerPickers(worker: primary, identifier: "settings.team.\(role)")
-      ForEach(Array(worker.fallbacks.indices), id: \.self) { index in
-        HStack(spacing: 6) {
-          Text("then")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .frame(width: 30, alignment: .trailing)
-          WorkerPickers(
-            worker: fallback(at: index), identifier: "settings.team.\(role).fallback\(index)")
-          fallbackControls(index)
+        Spacer()
+        Picker(title, selection: $worker.mode) {
+          Text("Disabled").tag(RoleMode.disabled)
+          Text("Optional").tag(RoleMode.optional)
+          Text("Preferred").tag(RoleMode.preferred)
         }
+        .labelsHidden()
+        .fixedSize()
+        .accessibilityIdentifier("settings.team.\(role).mode")
       }
-      Button("Add Alternate", systemImage: "plus") {
-        worker.fallbacks.append(TeamWorker(agent: nextAgent))
+      if worker.mode != .disabled {
+        WorkerPickers(worker: primary, identifier: "settings.team.\(role)")
+        ForEach(Array(worker.fallbacks.indices), id: \.self) { index in
+          HStack(spacing: 6) {
+            Text("then")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .frame(width: 30, alignment: .trailing)
+            WorkerPickers(
+              worker: fallback(at: index), identifier: "settings.team.\(role).fallback\(index)")
+            fallbackControls(index)
+          }
+        }
+        Button("Add Alternate", systemImage: "plus") {
+          worker.fallbacks.append(TeamWorker(agent: nextAgent))
+        }
+        .buttonStyle(.borderless)
+        .font(.caption)
+        .help("Add an agent and model to try when \(worker.agent.name) has no capacity left")
+        .accessibilityIdentifier("settings.team.\(role).fallback.add")
       }
-      .buttonStyle(.borderless)
-      .font(.caption)
-      .help("Add an agent and model to try when \(worker.agent.name) has no capacity left")
-      .accessibilityIdentifier("settings.team.\(role).fallback.add")
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel(Text(title))

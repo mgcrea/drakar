@@ -1,22 +1,34 @@
+import DrakarMCP
 import Foundation
 import Observation
 import SupportKit
 
+enum RoleMode: String, Codable {
+  case disabled, optional, preferred
+}
+
 struct TeamWorker: Codable, Equatable {
   var agent: AgentKind
+  var mode: RoleMode = .optional
   var model = ""
   var fallbacks: [TeamWorker] = []
 
-  init(agent: AgentKind, model: String = "", fallbacks: [TeamWorker] = []) {
+  init(
+    agent: AgentKind, model: String = "", fallbacks: [TeamWorker] = [], mode: RoleMode = .optional
+  ) {
+    self.mode = mode
     self.agent = agent
     self.model = model
     self.fallbacks = fallbacks
   }
 
-  private enum CodingKeys: CodingKey { case agent, model, fallbacks }
+  private enum CodingKeys: CodingKey { case agent, model, fallbacks, mode }
 
   init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
+    mode =
+      values.contains(.mode)
+      ? (try? values.decode(RoleMode.self, forKey: .mode)) ?? .disabled : .optional
     agent = try values.decode(AgentKind.self, forKey: .agent)
     model = try values.decode(String.self, forKey: .model)
     fallbacks = try values.decodeIfPresent([TeamWorker].self, forKey: .fallbacks) ?? []
@@ -42,26 +54,57 @@ struct AgentTeam: Identifiable, Codable, Equatable {
   var research = TeamWorker(agent: .claude)
   var implementation = TeamWorker(agent: .claude)
   var review = TeamWorker(agent: .codex)
+  var factResearch = TeamWorker(agent: .grok, mode: .disabled)
+  var testing = TeamWorker(agent: .codex, mode: .disabled)
   var cleanup = WorkerCleanup.afterReview
 
   private enum CodingKeys: String, CodingKey {
-    case id, name, limit, proactive, research, implementation, review, cleanup
+    case id, name, limit, proactive, research, implementation, review, factResearch, testing,
+      cleanup
   }
 
   func worker(for role: String) -> TeamWorker? {
-    switch role {
-    case "research": research
-    case "implementation": implementation
-    case "review": review
-    default: nil
+    guard let role = DelegateRole(rawValue: role) else { return nil }
+    let worker =
+      switch role {
+      case .research: research
+      case .implementation: implementation
+      case .review: review
+      case .factResearch: factResearch
+      case .testing: testing
+      }
+    return worker.mode == .disabled ? nil : worker
+  }
+
+  private var enabledRoles: [(DelegateRole, TeamWorker)] {
+    DelegateRole.allCases.compactMap { role in
+      worker(for: role.rawValue).map { (role, $0) }
     }
   }
 
   func instructions(lead: UUID, automaticAccounts: Bool = false) -> String {
-    let retryRoles = ["research", "review"].filter { role in
-      guard let worker = worker(for: role) else { return false }
-      return !worker.fallbacks.isEmpty || (automaticAccounts && worker.agent == .claude)
+    let roles = enabledRoles
+    guard !roles.isEmpty else {
+      return
+        "[Drakar team for this turn] No roles enabled. Work locally. Do not call drakar_delegate."
     }
+    let descriptions = roles.map { role, worker in
+      let task =
+        switch role {
+        case .research: "Explore the project and trace code paths."
+        case .implementation: "Implement changes."
+        case .review: "Review changes for bugs and regressions."
+        case .factResearch:
+          "Verify external facts using available sources, including X when accessible. Cite links and dates, flag uncertainty, and keep private project data out of searches."
+        case .testing: "Reproduce issues, write and run tests. Limit edits to test files."
+        }
+      return
+        "\(role.rawValue) (\(worker.mode.rawValue), \(role.readOnly ? "read-only" : "may edit files")): \(task)"
+    }.joined(separator: "\n")
+    let retryRoles = roles.filter { role, worker in
+      guard role.readOnly else { return false }
+      return !worker.fallbacks.isEmpty || (automaticAccounts && worker.agent == .claude)
+    }.map { $0.0.rawValue }
     let retry =
       retryRoles.isEmpty
       ? "No role has a read-only retry route."
@@ -83,10 +126,11 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       [Drakar team for this turn]
       You are the lead. \(approach) Keep planning, integration and final verification yourself.
       Use drakar_delegate with lead "\(lead.uuidString)", role and a self-contained prompt.
-      Roles: research and review are read-only. Implementation may edit the same checkout.
+      Use only the roles below. Prioritize preferred roles when relevant. Use optional roles when useful.
+      \(descriptions)
       Assign disjoint files and avoid concurrent edits to the same files. No more than \(limit) workers at once.
       Use drakar_wait with until "turn_end" on returned session IDs and review each reply and diff.
-      \(retry) Never replay an implementation automatically. Inspect any partial edits first.
+      \(retry) Never replay a writing worker automatically. Inspect any partial edits first.
       \(cleanupLine)
       If delegation is unavailable, explain why and continue locally. Do not bypass the team with other launch tools.
       """
@@ -175,6 +219,9 @@ extension AgentTeam {
       try values.decodeIfPresent(TeamWorker.self, forKey: .implementation)
       ?? defaults.implementation
     review = try values.decodeIfPresent(TeamWorker.self, forKey: .review) ?? defaults.review
+    factResearch =
+      try values.decodeIfPresent(TeamWorker.self, forKey: .factResearch) ?? defaults.factResearch
+    testing = try values.decodeIfPresent(TeamWorker.self, forKey: .testing) ?? defaults.testing
     cleanup =
       (try? values.decodeIfPresent(String.self, forKey: .cleanup))
       .flatMap(WorkerCleanup.init(rawValue:)) ?? defaults.cleanup
@@ -190,9 +237,11 @@ extension AgentTeam {
     func describe(_ worker: TeamWorker) -> String {
       "\(worker.agent.rawValue)/\(Self.safe(worker.model, fallback: "default", limit: 40))"
     }
-    return [("research", research), ("implementation", implementation), ("review", review)]
+    guard !enabledRoles.isEmpty else { return "none" }
+    return
+      enabledRoles
       .map { role, worker in
-        ([role + " " + describe(worker)] + worker.fallbacks.map(describe))
+        ([role.rawValue + " " + describe(worker)] + worker.fallbacks.map(describe))
           .joined(separator: " → ")
       }
       .joined(separator: "; ")

@@ -7,6 +7,32 @@ import Testing
 
 @MainActor
 struct WorkerRouteTests {
+  @Test func roleModesAndPermissions() throws {
+    var team = try JSONDecoder().decode(AgentTeam.self, from: Data("{}".utf8))
+    #expect(team.research.mode == .optional)
+    #expect(team.worker(for: "fact_research") == nil)
+    #expect(team.worker(for: "testing") == nil)
+    team.research.mode = .disabled
+    team.review.mode = .disabled
+    team.implementation.mode = .disabled
+    #expect(team.roleSummary == "none")
+    #expect(team.instructions(lead: UUID()).contains("Do not call drakar_delegate"))
+    team.factResearch.mode = .preferred
+    team.testing.mode = .optional
+    team.testing.fallbacks = [TeamWorker(agent: .claude)]
+    team.factResearch.fallbacks = [TeamWorker(agent: .codex)]
+    #expect(team.worker(for: "research") == nil)
+    #expect(team.worker(for: "fact_research")?.agent == .grok)
+    #expect(team.worker(for: "testing")?.agent == .codex)
+    #expect(!team.roleSummary.contains("implementation"))
+    let prompt = team.instructions(lead: UUID())
+    #expect(prompt.contains("fact_research (preferred, read-only)"))
+    #expect(prompt.contains("testing (optional, may edit files)"))
+    #expect(prompt.contains("Only for fact_research,"))
+    let saved = try JSONEncoder().encode(team)
+    #expect(try JSONDecoder().decode(AgentTeam.self, from: saved) == team)
+  }
+
   @Test func retriesOnlyReadOnlyRolesWithAlternatives() {
     var team = AgentTeam()
     let lead = UUID()

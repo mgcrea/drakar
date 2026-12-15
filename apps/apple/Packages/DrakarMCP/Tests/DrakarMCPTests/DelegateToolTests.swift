@@ -38,7 +38,10 @@ struct DelegateToolTests {
     let tool = try #require(Tools.table(source: source).tool(named: "drakar_delegate"))
     #expect(Set(tool.properties.keys) == ["lead", "role", "prompt"])
     #expect(Set(tool.required) == ["lead", "role", "prompt"])
-    #expect(tool.properties["role"]?["enum"] == ["research", "implementation", "review"])
+    #expect(
+      tool.properties["role"]?["enum"] == [
+        "research", "implementation", "review", "fact_research", "testing",
+      ])
     #expect(tool.description.contains("drakar_wait with until turn_end"))
   }
 

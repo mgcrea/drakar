@@ -174,7 +174,7 @@ extension Tools {
           "Hand a piece of work to a new session of your team, when you are the lead of a tab "
           + "with one. The team the person set up picks its agent, model and account from "
           + "role, and it works in your tab's project: none of them can be chosen here. "
-          + "research and review read the folder and write nothing in it; implementation may "
+          + "Use only enabled roles. research, fact_research and review are read-only. Implementation and testing may "
           + "edit files. Returns once the session has an id, with its row as "
           + "drakar_list_sessions gives it. Then call drakar_wait with until turn_end on that "
           + "id, again while it answers timedOut: it gives the session's reply. Then follow your "
@@ -218,7 +218,7 @@ extension Tools {
       guard
         let role = try Arguments.choice(arguments["role"], name: "role", as: DelegateRole.self)
       else {
-        throw SessionError("Give role: research, implementation or review.")
+        throw SessionError("Give role: research, implementation, review, fact_research or testing.")
       }
       let prompt = try Arguments.requiredString(arguments["prompt"], name: "prompt")
       if let refusal = await source.workRefusal() { throw SessionError(refusal) }

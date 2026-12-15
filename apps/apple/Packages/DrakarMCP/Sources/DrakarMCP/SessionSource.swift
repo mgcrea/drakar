@@ -248,6 +248,15 @@ public struct StartRequest: Sendable, Equatable {
 /// agent, model and account take each.
 public enum DelegateRole: String, Sendable, CaseIterable {
   case research, implementation, review
+  case factResearch = "fact_research"
+  case testing
+
+  public var readOnly: Bool {
+    switch self {
+    case .research, .review, .factResearch: true
+    case .implementation, .testing: false
+    }
+  }
 }
 
 /// A file to show in Drakar's editor, and what to select in it.
@@ -362,9 +371,9 @@ public protocol SessionSource: Sendable {
   func start(_ request: StartRequest) async throws -> String
   /// Starts a session for `role` (a `DelegateRole`'s raw value) from the team of the tab
   /// `lead` (its UUID), which settles its folder, agent, model and account, and sends it
-  /// `prompt`. Returns the new session's id. Research and review are read-only, and
+  /// `prompt`. Returns the new session's id. Both research roles and review are read-only, and
   /// `readsUnasked` (`StartRequest.readsUnasked`) is for those alone: the source ignores it for
-  /// implementation. Refuses a tab it does not hold, a role its team leaves out, and a start
+  /// implementation or testing. Refuses a tab it does not hold, a role its team leaves out, and a start
   /// past the team's caps.
   func delegate(lead: String, role: String, prompt: String, readsUnasked: Bool) async throws
     -> String
