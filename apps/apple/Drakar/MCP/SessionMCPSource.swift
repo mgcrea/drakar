@@ -301,6 +301,7 @@ extension SessionMCPSource {
     item.routingNote = decision?.note
     item.workerRole = role
     item.workerCleanup = cleanup
+    item.closeWithLeadID = cleanup == .manual ? nil : caller?.item.id
     if let cleanup, cleanup != .manual { item.cleanupLeadID = caller?.item.id }
     // Its tab names the session that started it from the start; a caller not told apart is
     // named once its call answers (`Project.linkStarted`).
