@@ -63,6 +63,8 @@ public struct Transcript: Sendable, Equatable {
     public var input: JSONValue
     /// What it does, read once where it was made.
     public var kind: ToolKind
+    /// A native message to another agent, displayed as an outgoing tool call.
+    public var isAgentMessage = false
     public var result: ToolResult?
     /// On an `AskUserQuestion` its process never got the answer to, the answers a later
     /// prompt gave it (`UserQuestion.earlierAnswerPrompt`).

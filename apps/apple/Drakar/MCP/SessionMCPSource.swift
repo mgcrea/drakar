@@ -470,16 +470,24 @@ extension SessionMCPSource {
     } else {
       throw SessionError(sendRefusal(item, in: project))
     }
-    Self.send(text, to: item, in: project)
+    let callers = openSessions.projects.values.flatMap(\.sessions).filter {
+      !$0.isWatching && StartedSession.isSending(in: $0.session.transcript, to: id, text: text)
+    }
+    let sender = callers.count == 1 ? callers.first : nil
+    let origin = PromptOrigin(
+      sessionID: sender?.sessionID, title: sender?.knownTitle,
+      provider: sender?.session.agent.shortName)
+    Self.send(text, to: item, in: project, origin: origin)
     return outcome
   }
 
   /// As the composer sends: a watched row becomes one of the window's own first. Not async,
   /// so that it is the window's `takeOver`, not the handoff's of the same name.
-  @MainActor private static func send(_ text: String, to item: ProjectSession, in project: Project)
-  {
+  @MainActor private static func send(
+    _ text: String, to item: ProjectSession, in project: Project, origin: PromptOrigin
+  ) {
     project.takeOver(item)
-    project.forAgent { item.session.send(text) }
+    project.forAgent { item.session.send(text, origin: origin) }
   }
 
   /// The running turn's end: Escape's, which keeps what was queued (`keepingQueued`), or the

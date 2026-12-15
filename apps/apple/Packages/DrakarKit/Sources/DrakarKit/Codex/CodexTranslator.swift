@@ -424,9 +424,10 @@ public struct CodexTranslator: Sendable {
         }
       }
     }
-    let item = AgentEvent.Item(
-      id: id, parent: parent,
-      kind: .tool(.init(id: id, name: card.name, input: card.input, kind: card.kind)))
+    var call = Transcript.ToolCall(id: id, name: card.name, input: card.input, kind: card.kind)
+    call.isAgentMessage = ["sendMessage", "sendInput", "followupTask"].contains(
+      item["tool"]?.stringValue ?? "")
+    let item = AgentEvent.Item(id: id, parent: parent, kind: .tool(call))
     var events: [AgentEvent] = [completed ? .itemCompleted(item) : .itemStarted(item)]
     // The spawn's own result would end its card: its task does.
     if let result = card.result, !card.kind.isSubagent {

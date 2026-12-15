@@ -323,6 +323,7 @@ struct TranscriptView: View {
         )
         .equatable()
         .padding(.top, entry.isPrompt ? 12 : 0)
+        .environment(\.promptOrigins, PromptOrigins())
         .environment(\.rewindAction, nil)
         .environment(\.taskControls, nil)
         .environment(\.askedQuestion, nil)
@@ -655,13 +656,7 @@ struct EntryView: View, Equatable {
                 .foregroundStyle(.secondary)
             }
             if !entry.attachments.isEmpty { AttachmentRow(previews: entry.attachments) }
-            if !text.isEmpty {
-              FindableText(text, key: "prompt")
-                .textSelection(.enabled)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
-            }
+            PromptBubble(entry: entry, text: text)
           }
           // Beside the bubble, not on it: a prompt is often one line, and a corner button
           // would cover it. The rewind arrow, when there is one, sits further along.
@@ -954,9 +949,16 @@ struct ToolCallView: View {
           HStack(spacing: 8) {
             TaskStatusIcon(state: state)
             VStack(alignment: .leading, spacing: 2) {
-              Text(toolTitle)
-                .fontWeight(.semibold)
-                .lineLimit(1)
+              if call.isAgentMessage {
+                Label(toolTitle, systemImage: "bubble.left.and.bubble.right")
+                  .fontWeight(.semibold)
+                  .foregroundStyle(Color.accentColor)
+                  .lineLimit(1)
+              } else {
+                Text(toolTitle)
+                  .fontWeight(.semibold)
+                  .lineLimit(1)
+              }
               let summary = displayedSummary
               if !summary.isEmpty, summary != toolTitle {
                 if let openInEditor, let target = Self.pathTarget(for: call) {
@@ -1390,9 +1392,68 @@ private struct ToolPathLink: View {
   }
 }
 
+extension EnvironmentValues {
+  @Entry var promptOrigins = PromptOrigins()
+}
+
+private struct OriginLabel: View {
+  let origin: PromptOrigin
+
+  var body: some View {
+    Group {
+      if let id = origin.sessionID, let (project, item) = OpenSessions.shared.locate(id) {
+        Button {
+          project.select(item)
+          project.workspace.window?.makeKeyAndOrderFront(nil)
+        } label: {
+          label
+        }
+        .buttonStyle(.plain)
+        .help("Show sending session")
+      } else {
+        label
+      }
+    }
+    .font(.caption.weight(.medium))
+    .foregroundStyle(Color.accentColor)
+  }
+
+  private var label: some View {
+    HStack(spacing: 5) {
+      Label("Agent via MCP", systemImage: "bubble.left.and.bubble.right")
+      if let title = origin.title { Text(verbatim: title).lineLimit(1) }
+      if let provider = origin.provider { Text(verbatim: provider) }
+      if let id = origin.sessionID { Text(id.prefix(8)).monospaced() }
+    }
+  }
+}
+
+private struct PromptBubble: View {
+  @Environment(\.promptOrigins) private var origins
+  let entry: Transcript.Entry
+  let text: String
+
+  var body: some View {
+    if !text.isEmpty {
+      let origin = origins.origin(for: entry)
+      VStack(alignment: .leading, spacing: 5) {
+        if let origin { OriginLabel(origin: origin) }
+        FindableText(text, key: "prompt").textSelection(.enabled)
+      }
+      .padding(.horizontal, 12)
+      .padding(.vertical, 8)
+      .background(in: RoundedRectangle(cornerRadius: 8))
+      .backgroundStyle(
+        origin == nil
+          ? AnyShapeStyle(.quaternary.opacity(0.6)) : AnyShapeStyle(Color.accentColor.opacity(0.1)))
+    }
+  }
+}
+
 /// A prompt sent while a turn ran, waiting for the CLI to take it: dimmed, labelled, and
 /// taken back with ×, or sent at once with ↑, which stops the turn.
 private struct QueuedPromptView: View {
+  @Environment(\.promptOrigins) private var origins
   let prompt: QueuedPrompt
   let cancel: (() -> Void)?
   let sendNow: (() -> Void)?
@@ -1401,6 +1462,7 @@ private struct QueuedPromptView: View {
     VStack(alignment: .leading, spacing: 4) {
       HStack(spacing: 6) {
         Label("Queued", systemImage: "clock")
+        if let origin = origins.pending[prompt.uuid] { OriginLabel(origin: origin) }
         if let context = prompt.context {
           Label(context, systemImage: "doc.text")
         }
