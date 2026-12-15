@@ -139,7 +139,119 @@ struct WaitToolTests {
     #expect(result.text == "No session cccccccc. drakar_list_sessions lists them.")
   }
 
+  // MARK: - Settled
+
+  private static func saying(_ text: String) -> Transcript {
+    Transcript.history(
+      lines: [
+        #"{"type":"user","message":{"role":"user","content":"Check it"}}"#,
+        #"{"type":"assistant","message":{"id":"m1","stop_reason":"end_turn","content":[{"type":"text","text":"\#(text)"}]}}"#,
+      ].map { Data($0.utf8) })
+  }
+
+  @Test(
+    "settled needs sessions named: left out, null, empty or blank is refused",
+    arguments: [
+      ["until": "settled"], ["until": "settled", "sessions": .null],
+      ["until": "settled", "sessions": []], ["until": "settled", "sessions": [" "]],
+      ["until": "settled", "sessions": ""],
+    ] as [MCPKit.JSONValue])
+  func settledNeedsSessions(_ arguments: MCPKit.JSONValue) async {
+    source.sessions = [Self.row(Self.a, .idle)]
+    let result = await wait(arguments)
+    #expect(result.isError)
+    #expect(result.text == "Give sessions: until settled needs at least one session id.")
+  }
+
+  @Test("settled returns an idle session at once with its reply; turn_end waits on it")
+  func settledAlreadyIdle() async {
+    source.sessions = [Self.row(Self.a, .idle), Self.row(Self.b, .working)]
+    source.transcripts = [Self.a: Self.saying("It holds.")]
+    let clock = ContinuousClock()
+    let started = clock.now
+    var result = await wait([
+      "sessions": [.string(Self.a), .string(Self.b)], "until": "settled", "timeout_seconds": 20,
+    ])
+    #expect(clock.now - started < .seconds(5))
+    #expect(Self.movedIDs(result) == [.string(Self.a)])
+    #expect(result.structuredContent?["moved"]?[0]?["state"] == "idle")
+    #expect(result.structuredContent?["moved"]?[0]?["reply"] == "It holds.")
+    #expect(result.structuredContent?["timedOut"] == false)
+    #expect(result.text == "1 session settled.")
+
+    result = await wait([
+      "sessions": [.string(Self.a)], "until": "turn_end", "timeout_seconds": 1,
+    ])
+    #expect(result.structuredContent?["timedOut"] == true)
+  }
+
+  @Test("settled returns ended sessions at once: a tab's, a listed one, one past the list")
+  func settledAlreadyEnded() async {
+    let old = "dddddddd-4444"
+    source.sessions = [Self.row(Self.a, .ended)]
+    source.ended = [Self.row(Self.b, .ended)]
+    source.details = [old: SessionDetail(row: Self.row(old, .ended))]
+    source.transcripts = [Self.b: Self.saying("Done.")]
+    let result = await wait([
+      "sessions": [.string(Self.a), "bbbbbbbb", .string(old)], "until": "settled",
+      "timeout_seconds": 5,
+    ])
+    #expect(Self.movedIDs(result) == [.string(Self.a), .string(Self.b), .string(old)])
+    #expect(result.structuredContent?["moved"]?[0]?["reply"] == .null)
+    #expect(result.structuredContent?["moved"]?[1]?["reply"] == "Done.")
+    #expect(result.structuredContent?["moved"]?[1]?["state"] == "ended")
+  }
+
+  @Test("settled waits out a running turn and its questions, then gives the reply")
+  func settledWaitsForTurnEnd() async {
+    source.sessions = [Self.row(Self.a, .working), Self.row(Self.b, .idle)]
+    source.liveThen = [
+      [Self.row(Self.a, .waiting), Self.row(Self.b, .idle)],
+      [Self.row(Self.a, .working), Self.row(Self.b, .idle)],
+      [Self.row(Self.a, .idle), Self.row(Self.b, .idle)],
+    ]
+    source.transcripts = [Self.a: Self.saying("It holds.")]
+    let result = await wait([
+      "sessions": [.string(Self.a)], "until": "settled", "timeout_seconds": 5,
+    ])
+    #expect(Self.movedIDs(result) == [.string(Self.a)])
+    #expect(result.structuredContent?["moved"]?[0]?["state"] == "idle")
+    #expect(result.structuredContent?["moved"]?[0]?["reply"] == "It holds.")
+  }
+
+  @Test(
+    "settled times out on a session in its turn or out of reach, whatever others do",
+    arguments: [SessionState.working, .waiting, .reconnecting, .unreachable])
+  func settledTimesOut(_ state: SessionState) async {
+    source.sessions = [Self.row(Self.a, state), Self.row(Self.b, .idle)]
+    let result = await wait([
+      "sessions": [.string(Self.a)], "until": "settled", "timeout_seconds": 1,
+    ])
+    #expect(result.structuredContent == ["moved": [], "timedOut": true])
+    #expect(result.text == "Nothing settled in 1 s.")
+  }
+
   // MARK: - What moved
+
+  @Test("settled waits through connection loss and accepts an idle tab on return")
+  func settledMoves() {
+    let c = "cccccccc-3333"
+    let moved = Waiting.moved(
+      from: [
+        Self.row(Self.a, .working), Self.row(Self.b, .reconnecting), Self.row(c, .unreachable),
+      ], attention: [],
+      to: [Self.row(Self.a, .reconnecting), Self.row(Self.b, .idle)], attention: [],
+      until: .settled, watched: [Self.a, Self.b, c])
+    #expect(moved.map(\.id) == [Self.b, c])
+    #expect(moved.map(\.state) == [.idle, .ended])
+    var background = Self.row(Self.a, .idle)
+    background.place = .background
+    #expect(
+      Waiting.moved(
+        from: [], attention: [], to: [background], attention: [], until: .settled,
+        watched: [Self.a]
+      ).isEmpty)
+  }
 
   @Test("change counts a state change, a session appearing and one going")
   func changeSeesAppearingAndGoing() {

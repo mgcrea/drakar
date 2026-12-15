@@ -42,7 +42,7 @@ struct DelegateToolTests {
       tool.properties["role"]?["enum"] == [
         "research", "implementation", "review", "fact_research", "testing",
       ])
-    #expect(tool.description.contains("drakar_wait with until turn_end"))
+    #expect(tool.description.contains("drakar_wait with until settled"))
   }
 
   @Test("Ending the worker is left to the team's cleanup instructions, never told outright")

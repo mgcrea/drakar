@@ -84,7 +84,12 @@ the lead tab, selects the configured worker, and opens it beside the lead. Worke
 receive the task prompt and share the lead’s folder. Research and review are
 read-only. Implementation workers can edit the same checkout, so assign distinct
 files when working in parallel. The lead can collect replies with `drakar_wait`
-using `until: "turn_end"`. The agent map shows the resulting sessions.
+using `until: "settled"`, including workers that finished before the wait began.
+Keep the worker tabs open. The agent map shows the resulting sessions.
+
+The lead and workers can use `drakar_team` to see their teammates, ask questions
+and share findings. The lead can also broadcast a change. Agents check their
+inboxes explicitly. A note alone never starts a turn. See [team messages](docs/mcp.md#team-messages).
 
 Use **Add Alternate** under a role to choose backup agents and models. The arrows
 set their order. Drakar checks usage before launching the worker and skips choices

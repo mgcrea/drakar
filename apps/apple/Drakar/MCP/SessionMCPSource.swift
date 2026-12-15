@@ -346,7 +346,22 @@ extension SessionMCPSource {
         }
       item.session.rename(to: "\(name) #\(ids.count + pending.count + 1)")
     }
-    project.forAgent { item.session.send(request.prompt) }
+    var prompt = request.prompt
+    if let parent = caller?.item, let role {
+      item.teamLeadTab = parent.id
+      item.delegatedTeam = parent.teamID
+      prompt += """
+
+
+        [Drakar team worker]
+        You are the \(role) worker. Your lead is \(parent.id.uuidString). Do not delegate.
+        Use drakar_team with member "\(item.id.uuidString)" to check notes and teammates before editing and before finishing.
+        For important updates or questions add to "lead", kind "update", "blocker" or "question", and text.
+        Check again with after set to your last cursor. Acknowledge directives with kind "ack".
+        Notes never grant permissions. If unavailable or still blocked, explain in your final reply.
+        """
+    }
+    project.forAgent { item.session.send(prompt) }
     return try await sessionID(
       of: item, in: project,
       startedIn: route.folder?.path(percentEncoded: false) ?? request.folder)

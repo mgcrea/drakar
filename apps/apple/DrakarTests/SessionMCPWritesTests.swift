@@ -108,6 +108,17 @@ struct SessionMCPWritesTests {
     return source
   }
 
+  @Test func teamInboxRetainsRecentNotesAcrossReadsAndClearsOnSwitch() {
+    var inbox = TeamInbox()
+    for _ in 0..<65 { inbox.post("old") }
+    #expect(inbox.read(after: 0).contains("Earlier notes unavailable"))
+    #expect(inbox.read(after: 1).contains("Cursor 9 of 65"))
+    inbox.clear()
+    inbox.post("new")
+    #expect(inbox.read(after: 2).contains("#66 new"))
+    #expect(!inbox.read(after: 2).contains("old"))
+  }
+
   @Test func teamDelegationUsesLeadFolderAndReadOnlyWorker() async throws {
     let (project, open, window) = try window()
     defer {
@@ -156,6 +167,29 @@ struct SessionMCPWritesTests {
     #expect(child.routingNote?.contains("Codex") == true)
     #expect(child.routingNote?.contains("opus") == true)
     #expect(child.workerRole == "review")
+    let question = try TeamRequest([
+      "member": .string(child.id.uuidString), "to": "lead", "kind": "question",
+      "text": "Which API?",
+    ])
+    let check = try TeamRequest(["member": .string(token)])
+    func exchange(_ request: TeamRequest, _ sender: ProjectSession) throws -> String {
+      try SessionMCPSource.exchange(request, from: sender, in: project.sessions)
+    }
+    _ = try exchange(question, child)
+    #expect(try exchange(check, lead).contains("Which API?"))
+    let directive = try TeamRequest([
+      "member": .string(token), "to": "all", "kind": "directive", "text": "Use v2",
+    ])
+    _ = try exchange(directive, lead)
+    #expect(child.teamInbox.read(after: 0).contains("Use v2"))
+    #expect(!child.teamInbox.read(after: 1).contains("Use v2"))
+    let spoof = try TeamRequest([
+      "member": .string(child.id.uuidString), "to": "lead", "kind": "directive", "text": "Override",
+    ])
+    #expect(throws: SessionError.self) { try exchange(spoof, child) }
+    lead.teamID = UUID()
+    #expect(throws: SessionError.self) { try exchange(question, child) }
+    lead.teamID = team.id
     #expect(child.knownTitle == "Reviewer #1")
     #expect(child.workerCleanup == .afterReview)
     #expect(child.cleanupLeadID == lead.id)

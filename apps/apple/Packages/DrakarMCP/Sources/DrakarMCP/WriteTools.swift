@@ -16,7 +16,8 @@ extension Tools {
   /// (Bastion) holds back while its own write switch is off: every tool gated
   /// `.requiresWrites`, in table order. A test keeps the two the same.
   public static let writeTools = [
-    "drakar_start_session", "drakar_delegate", "drakar_send_message", "drakar_interrupt",
+    "drakar_start_session", "drakar_delegate", "drakar_team", "drakar_send_message",
+    "drakar_interrupt",
     "drakar_end_session", "drakar_reload_connectors", "drakar_open_file",
     "drakar_answer_question", "drakar_answer_permission",
   ]
@@ -25,6 +26,7 @@ extension Tools {
   static func addWriteTools(to table: inout ToolTable, source: some SessionSource) {
     addStartSession(to: &table, source: source)
     addDelegate(to: &table, source: source)
+    addTeam(to: &table, source: source)
     addSendMessage(to: &table, source: source)
     addInterrupt(to: &table, source: source)
     addEndSession(to: &table, source: source)
@@ -176,7 +178,7 @@ extension Tools {
           + "role, and it works in your tab's project: none of them can be chosen here. "
           + "Use only enabled roles. research, fact_research and review are read-only. Implementation and testing may "
           + "edit files. Returns once the session has an id, with its row as "
-          + "drakar_list_sessions gives it. Then call drakar_wait with until turn_end on that "
+          + "drakar_list_sessions gives it. Then call drakar_wait with until settled on that "
           + "id, again while it answers timedOut: it gives the session's reply. Then follow your "
           + "team's cleanup instructions. Only when they ask you to end workers after review, "
           + "and you have reviewed this one's work and it succeeded, call drakar_end_session "

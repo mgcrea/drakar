@@ -97,6 +97,17 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
     return false
   }
 
+  /// Match the exact team request, including through a gateway.
+  public static func hasTeamCall(in transcript: Transcript, arguments: JSONValue) -> Bool {
+    transcript.entries.suffix(callScan).contains { entry in
+      guard case .tool(let call) = entry.kind, call.result == nil,
+        case .mcp(_, let tool) = call.kind
+      else { return false }
+      let inner = MCPCall.unwrap(tool: tool, arguments: call.input)
+      return inner.tool == "drakar_team" && inner.arguments == arguments
+    }
+  }
+
   /// Only a still-open structured tool call can identify a possible sender.
   public static func isSending(in transcript: Transcript, to id: String, text: String) -> Bool {
     transcript.entries.suffix(callScan).contains { entry in
