@@ -38,6 +38,10 @@ struct ChildSession: Identifiable, Equatable {
   var state: State
   var accountName: String? = nil
   var routingNote: String? = nil
+  /// The team role a lead delegated it (`drakar_delegate`); nil for any other start.
+  var role: String? = nil
+  /// The live model when known, otherwise the one reported at launch.
+  var model: String? = nil
 
   /// What the pill counts: working, or waiting on the person mid-turn.
   var isWorking: Bool { state == .working || state == .waiting }
@@ -108,7 +112,7 @@ extension Project {
         id: started.sessionID, origin: .started(callID: started.callID),
         title: started.title ?? String(localized: "Session"),
         agent: started.agent.flatMap(AgentKind.init(rawValue:)), readOnly: started.readOnly,
-        state: .ended)
+        state: .ended, role: started.role, model: started.model)
       switch place {
       case .window(_, let tab):
         child.state = ChildSession.State(tab.session)
@@ -116,6 +120,8 @@ extension Project {
         child.agent = tab.session.agent
         child.accountName = tab.session.effectiveAccount?.name
         child.routingNote = tab.routingNote
+        child.role = tab.workerRole ?? started.role
+        child.model = tab.session.runningModel ?? started.model
       case .elsewhere(_, let summary):
         child.state = .background
         if let title = summary.title { child.title = title }
@@ -135,7 +141,8 @@ extension Project {
           id: reviewer.sessionID ?? reviewer.id.uuidString, origin: .review,
           title: reviewer.knownTitle ?? String(localized: "Review"), agent: reviewer.session.agent,
           readOnly: true, state: ChildSession.State(reviewer.session),
-          accountName: reviewer.session.effectiveAccount?.name)
+          accountName: reviewer.session.effectiveAccount?.name,
+          model: reviewer.session.runningModel)
       }
     return started + reviewers
   }

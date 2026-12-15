@@ -49,6 +49,8 @@ struct StartedSessionTests {
     #expect(!StartedSession.isCalling(in: transcript, prompt: "Inspect"))
     transcript.apply(.toolResult(callID: "c1", result(Self.claudeResult)))
     #expect(!matches("review"))
+    #expect(transcript.startedSessions.first?.role == "review")
+    #expect(transcript.startedSessions.first?.model == "grok-4.7")
     #expect(transcript.startedSessions.first?.sessionID == "01a2282f-a73a-7343-af9b-34b3cb90e4af")
   }
 
@@ -56,6 +58,7 @@ struct StartedSessionTests {
     let started = StartedSession.parse(call(result: result(Self.claudeResult)))
     #expect(started?.sessionID == "01a2282f-a73a-7343-af9b-34b3cb90e4af")
     #expect(started?.agent == "grok")
+    #expect(started?.role == nil)
     #expect(started?.readOnly == false)
     #expect(started?.title == "Implement task 3")
     #expect(started?.callID == "call-1")

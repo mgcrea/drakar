@@ -155,6 +155,7 @@ struct SessionMCPWritesTests {
     #expect(child.session.agent == .claude)
     #expect(child.routingNote?.contains("Codex") == true)
     #expect(child.routingNote?.contains("opus") == true)
+    #expect(child.workerRole == "review")
     #expect(child.session.readsOnly)
     #expect(child.session.folder.standardizedFileURL == folder.standardizedFileURL)
     #expect(child.teamID == nil)

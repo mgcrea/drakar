@@ -134,14 +134,91 @@ final class TeamStore {
   }
 }
 
+extension AgentTeam {
+  /// The name as a prompt quotes it: one line, no quotes or brackets, at most 40 characters.
+  /// A team's name is typed by the person and goes to the lead verbatim otherwise.
+  var safeName: String { Self.safe(name, fallback: "Unnamed", limit: 40) }
+
+  /// Each role's agent and model, its fallbacks after an arrow:
+  /// "research claude/opus → codex/default; implementation claude/default; review codex/default".
+  var roleSummary: String {
+    func describe(_ worker: TeamWorker) -> String {
+      "\(worker.agent.rawValue)/\(Self.safe(worker.model, fallback: "default", limit: 40))"
+    }
+    return [("research", research), ("implementation", implementation), ("review", review)]
+      .map { role, worker in
+        ([role + " " + describe(worker)] + worker.fallbacks.map(describe))
+          .joined(separator: " → ")
+      }
+      .joined(separator: "; ")
+  }
+
+  static func safe(_ text: String, fallback: String, limit: Int) -> String {
+    let kept = text.unicodeScalars.map { scalar -> String in
+      if CharacterSet.controlCharacters.contains(scalar)
+        || CharacterSet.newlines.contains(scalar) || "\"`[]{}<>\\".unicodeScalars.contains(scalar)
+      {
+        return " "
+      }
+      return String(scalar)
+    }.joined()
+    let words = kept.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    guard !words.isEmpty else { return fallback }
+    return words.count > limit ? String(words.prefix(limit - 1)) + "…" : words
+  }
+}
+
 extension ProjectSession {
+  /// What the lead's next prompt carries: the team's instructions, after a notice when the
+  /// team changed since the last prompt that carried any (`lastPromptTeam`): picked, swapped
+  /// for another, its preset edited, or switched to Solo or deleted. The Solo/deleted notice
+  /// goes once; after it Solo is silent again. A prompt the guards refuse (a slash command, a
+  /// worker, a reviewer, a read-only or runner session) carries nothing and leaves the notice
+  /// for the next one.
   func teamInstructions(for text: String, store: TeamStore = .shared) -> String? {
     guard !session.isOnRunner, !session.isReadOnly, !session.readsOnly,
       startedBy == nil, reviewOf == nil,
-      !text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/"),
-      let team = store.teams.first(where: { $0.id == teamID })
+      !text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/")
     else { return nil }
-    return team.instructions(
+    // Leave edits to unrelated presets alone.
+    if let teamID, store.unsavedName?.team == teamID { store.saveName() }
+    let previous = lastPromptTeam
+    guard let team = store.teams.first(where: { $0.id == teamID }) else {
+      lastPromptTeam = nil
+      guard let previous else { return nil }
+      let deleted = teamID == previous.id
+      return """
+        [Drakar team change]
+        Team "\(previous.safeName)" \(deleted ? "was deleted" : "is off"): \
+        this session is Solo now. \
+        Do not call drakar_delegate for new work. Workers already started keep running: \
+        you may still drakar_wait on them and review their replies and diffs.
+        """
+    }
+    lastPromptTeam = team
+    let instructions = team.instructions(
       lead: id, automaticAccounts: SupportDefaults.store.bool(forKey: "drakar.routing.delegates"))
+    let change: String
+    switch previous {
+    case nil:
+      change = "Team \"\(team.safeName)\" is now active for this session."
+    case let previous? where previous.id != team.id:
+      change =
+        "Switched from team \"\(previous.safeName)\" to team \"\(team.safeName)\". "
+        + "Workers already started keep running with their old settings."
+    case let previous? where previous != team:
+      change =
+        "Team \"\(team.safeName)\" was edited. "
+        + "Workers already started keep running with their old settings."
+    default:
+      return instructions
+    }
+    return """
+      [Drakar team change]
+      \(change)
+      Roles: \(team.roleSummary). Up to \(team.limit) workers at once.
+
+      \(instructions)
+      """
   }
 }

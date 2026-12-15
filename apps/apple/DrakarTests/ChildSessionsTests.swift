@@ -67,6 +67,7 @@ struct ChildSessionsTests {
       let tab = project.attach(try finished("open-child", prompt: "Part zero, as its tab says"))
       await item.session.loadHistory()
       await tab.session.loadHistory()
+      tab.workerRole = "research"
       let open = OpenSessions()
       open.register(project, window: UUID())
 
@@ -77,11 +78,17 @@ struct ChildSessionsTests {
       #expect(children[0].title == "Part zero, as its tab says")
       #expect(children[0].agent == .claude)
       #expect(children[0].state == ChildSession.State(tab.session))
+      // Its delegated role and the model its session runs, read from its tab.
+      #expect(children[0].role == "research")
+      #expect(children[0].model == tab.session.runningModel)
       // In no window: what the start answered, ended.
       #expect(children[1].title == "Part 1")
       #expect(children[1].agent == .codex)
       #expect(children[1].readOnly)
       #expect(children[1].state == .ended)
+      // This start supplied neither role nor model.
+      #expect(children[1].role == nil)
+      #expect(children[1].model == nil)
     }
   }
 
@@ -128,6 +135,9 @@ struct ChildSessionsTests {
       #expect(children.map(\.id) == ["r1"])
       #expect(children.first?.origin == .review)
       #expect(children.first?.readOnly == true)
+      // A reviewer is no team worker, but says the model it runs.
+      #expect(children.first?.role == nil)
+      #expect(children.first?.model == reviewer.session.runningModel)
       #expect(project.children(of: reviewer, in: OpenSessions()).isEmpty)
 
       // An earlier reviewer kept open (a draft in it) still says `reviewOf`: not listed.

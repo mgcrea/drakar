@@ -239,7 +239,8 @@ extension SessionMCPSource {
           readOnly: readOnly, readsUnasked: readOnly && readsUnasked)
         return try await launch(
           request, route: localRoute(folder), project: project,
-          caller: (project, index, parent), wasOpen: true, automatic: false, decision: decision)
+          caller: (project, index, parent), wasOpen: true, automatic: false, decision: decision,
+          role: role)
       }
       try await Task.sleep(for: .milliseconds(50))
     } while ContinuousClock.now < deadline
@@ -248,7 +249,8 @@ extension SessionMCPSource {
 
   @MainActor private func launch(
     _ request: StartRequest, route: WindowRoute, project: Project,
-    caller: Caller?, wasOpen: Bool, automatic: Bool, decision: WorkerRoute? = nil
+    caller: Caller?, wasOpen: Bool, automatic: Bool, decision: WorkerRoute? = nil,
+    role: String? = nil
   ) async throws -> String {
     try ensureOpen(project)
     // Opening a window can take seconds, in which the trial may have ended: checked again
@@ -285,6 +287,7 @@ extension SessionMCPSource {
         at: caller.map { $0.index + 1 })
     guard item.session.canSend else { throw SessionError(sendRefusal(item, in: project)) }
     item.routingNote = decision?.note
+    item.workerRole = role
     // Its tab names the session that started it from the start; a caller not told apart is
     // named once its call answers (`Project.linkStarted`).
     if let caller, let parentID = caller.item.sessionID {
