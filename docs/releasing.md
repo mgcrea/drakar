@@ -321,11 +321,11 @@ things Homebrew's make 4.x forgives.
 
 **A local build does not prove CI's.** CI builds with the runner's Xcode, which can be older than
 the author's: on 2026-11-02 CI had Xcode 26.6 (Swift 6.3.3) and the Mac Xcode 27.2, and 6.3.3
-crashed in IRGen on a closure that 6.4 compiled (the first app-v1.2.0 run). When `main` holds
-commits no CI run has built, push them to a scratch branch and run
-`gh workflow run ci.yml --ref <branch>` before tagging. That run publishes nothing: deploys need a
-push to `main` and `release-app` a tag. Its Revocations job fails at once, because the
-`production` environment admits only `main` and `app-v*`; that failure means nothing.
+crashed in IRGen on a closure that 6.4 compiled (the first app-v1.2.0 run). The tag's own run
+finds that out at no risk: nothing is uploaded before Build, sign and notarize and Verify the
+artifact pass, so a red App job means a commit on top and the tag moved. Don't spend a scratch
+branch run on it first. macOS runners are scarce, and on 2026-12-15 a scratch App job waited for
+one twice and never ran, holding back the release it was meant to clear.
 
 ### 4. Commit, tag, push: the tag first
 

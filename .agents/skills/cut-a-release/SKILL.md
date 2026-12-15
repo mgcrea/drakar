@@ -103,11 +103,11 @@ node scripts/changelog-notes.mjs "$v" CHANGELOG.md >/dev/null && echo notes-ok
 
 **A local Release build does not prove CI's.** CI builds with its own Xcode (26.6, Swift
 6.3.3, on 2026-11-02), older than this Mac's; app-v1.2.0's first run died in a compiler
-crash that 6.4 never showed. When `main` has commits no CI run has built, push them to a
-scratch branch and `gh workflow run ci.yml --ref <branch>` before tagging: deploys need a
-push to `main` and `release-app` a tag, so that run publishes nothing. Its Revocations job
-fails at once (the `production` environment admits only `main` and `app-v*`), which means
-nothing; Node, Website and App are the ones to read. Delete the branch afterwards.
+crash that 6.4 never showed. Do not run a scratch CI run to find out first: macOS runners
+are scarce (app-v1.22.0's scratch App job waited 15 minutes for one, twice, and never ran), and
+the tag's own run is the place to learn it. Everything before `release-app` publishes nothing,
+so a red App job on the tag costs only a commit on top and the tag moved (step 6). Spend a
+scratch run only when the owner asks for one.
 
 `changelog-notes.mjs` is what `make appcast` runs in CI. It exits non-zero on a
 missing or empty section, which would otherwise stop the release after notarization
