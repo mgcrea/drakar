@@ -144,7 +144,10 @@ final class ProjectSession: Identifiable {
   /// Selected for this open tab only. Workers and restored sessions start solo.
   var teamID: UUID? {
     didSet {
-      if oldValue != teamID { teamInbox.clear() }
+      if oldValue != teamID {
+        teamInbox.clear()
+        teamActivity.clear()
+      }
     }
   }
   /// Snapshot sent with the last eligible composer prompt, including preset edits.
@@ -153,7 +156,8 @@ final class ProjectSession: Identifiable {
   var workerRole: String?
   @ObservationIgnored var teamLeadTab: UUID?
   @ObservationIgnored var delegatedTeam: UUID?
-  @ObservationIgnored var teamInbox = TeamInbox()
+  var teamInbox = TeamInbox()
+  let teamActivity = TeamActivity()
 
   /// Captured at launch. A later preset change cannot claim a worker from another turn.
   var workerCleanup: WorkerCleanup?

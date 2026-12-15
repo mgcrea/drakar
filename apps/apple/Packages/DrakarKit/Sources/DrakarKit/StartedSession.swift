@@ -98,13 +98,18 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
   }
 
   /// Match the exact team request, including through a gateway.
-  public static func hasTeamCall(in transcript: Transcript, arguments: JSONValue) -> Bool {
-    transcript.entries.suffix(callScan).contains { entry in
+  public static func pendingTeamCalls(
+    in transcript: Transcript, arguments: JSONValue, waiting: Bool = false
+  ) -> [String] {
+    transcript.entries.suffix(callScan).compactMap { entry in
       guard case .tool(let call) = entry.kind, call.result == nil,
         case .mcp(_, let tool) = call.kind
-      else { return false }
+      else { return nil }
       let inner = MCPCall.unwrap(tool: tool, arguments: call.input)
-      return inner.tool == "drakar_team" && inner.arguments == arguments
+      guard inner.tool == (waiting ? "drakar_wait" : "drakar_team"),
+        inner.arguments == arguments
+      else { return nil }
+      return call.id
     }
   }
 

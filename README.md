@@ -88,8 +88,9 @@ using `until: "settled"`, including workers that finished before the wait began.
 Keep the worker tabs open. The agent map shows the resulting sessions.
 
 The lead and workers can use `drakar_team` to see their teammates, ask questions
-and share findings. The lead can also broadcast a change. Agents check their
-inboxes explicitly. A note alone never starts a turn. See [team messages](docs/mcp.md#team-messages).
+and share findings. The lead can also broadcast a change. Open the inbox beside
+the team picker to see recent exchanges, jump to a member’s tab, answer a blocker
+or send a note. Notes wake agents waiting on their inbox and never start a turn. See [team messages](docs/mcp.md#team-messages).
 
 Use **Add Alternate** under a role to choose backup agents and models. The arrows
 set their order. Drakar checks usage before launching the worker and skips choices

@@ -310,6 +310,15 @@ public enum Tools {
             "description":
               "The sessions to watch; every live session when left out. Required, with at least one, for until settled.",
           ],
+          "member": [
+            "type": "string", "format": "uuid",
+            "description":
+              "Your team tab UUID. Wake on inbox notes as well as named sessions. Without sessions, watch only your inbox.",
+          ],
+          "after": [
+            "type": "integer", "minimum": 0,
+            "description": "Last inbox cursor. New notes return in inbox, independently of moved.",
+          ],
           "until": [
             "type": "string",
             "enum": .array(WaitUntil.allCases.map { .string($0.rawValue) }),
@@ -333,24 +342,34 @@ public enum Tools {
         arguments["timeout_seconds"], name: "timeout_seconds", in: 1...waitMaximum,
         default: waitDefault)
 
+      let inbox = try await inboxReader(arguments, source: source)
+      let inboxOnly = inbox != nil && watched == nil
       let clock = ContinuousClock()
       let deadline = clock.now.advanced(by: .seconds(timeout))
       // Taken before the first look, so a change between that look and the wait is kept.
       let changes = source.changes()
-      var before = await snapshot(of: source)
+      var before =
+        inboxOnly ? (rows: [SessionRow](), attention: Set<String>()) : await snapshot(of: source)
+      var ready: [SessionRow] = []
       if until == .settled, let watched {
         before.rows += try await unlisted(watched, in: before.rows, from: source)
-        let settled = Waiting.moved(
+        ready = Waiting.moved(
           from: [], attention: [], to: before.rows, attention: before.attention, until: until,
           watched: watched)
-        if !settled.isEmpty { return await movedAnswer(settled, until: until, from: source) }
       }
+      if let notes = try await inbox?() {
+        return await movedAnswer(ready, until: until, from: source, notes: notes)
+      }
+      if !ready.isEmpty { return await movedAnswer(ready, until: until, from: source) }
       for await _ in ticks(on: changes, every: recheckInterval, until: deadline) {
-        let now = await snapshot(of: source)
+        let now = inboxOnly ? before : await snapshot(of: source)
         let moved = Waiting.moved(
           from: before.rows, attention: before.attention, to: now.rows, attention: now.attention,
           until: until, watched: watched)
-        if !moved.isEmpty { return await movedAnswer(moved, until: until, from: source) }
+        let notes = try await inbox?()
+        if notes != nil || !moved.isEmpty {
+          return await movedAnswer(moved, until: until, from: source, notes: notes)
+        }
         before = now
       }
       try Task.checkCancellation()
@@ -361,13 +380,18 @@ public enum Tools {
 
   /// `drakar_wait`'s answer when `moved` did, or had already settled.
   private static func movedAnswer(
-    _ moved: [SessionRow], until: WaitUntil, from source: some SessionSource
+    _ moved: [SessionRow], until: WaitUntil, from source: some SessionSource, notes: String? = nil
   ) async -> ToolResult {
     let verb = until == .settled ? "settled" : "moved"
     let lede = "\(moved.count) \(moved.count == 1 ? "session" : "sessions") \(verb)."
     var rows: [MCPKit.JSONValue] = []
     for row in moved {
       rows.append(until.givesReplies ? await withReply(row, from: source) : Encoding.row(row))
+    }
+    if let notes {
+      return .answer(
+        "Team inbox updated. " + lede,
+        ["moved": .array(rows), "timedOut": false, "inbox": .string(notes)])
     }
     return .answer(lede, ["moved": .array(rows), "timedOut": false])
   }

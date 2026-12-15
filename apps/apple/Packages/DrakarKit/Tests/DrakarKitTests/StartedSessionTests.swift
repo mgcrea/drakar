@@ -64,11 +64,13 @@ struct StartedSessionTests {
         "name": .string("drakar_team"), "arguments": args,
       ]))
     transcript.apply(.itemStarted(.init(id: "c1", parent: nil, kind: .tool(tool))))
-    #expect(StartedSession.hasTeamCall(in: transcript, arguments: args))
+    #expect(StartedSession.pendingTeamCalls(in: transcript, arguments: args) == ["c1"])
     #expect(
-      !StartedSession.hasTeamCall(in: transcript, arguments: .object(["member": .string("tab")])))
+      StartedSession.pendingTeamCalls(
+        in: transcript, arguments: .object(["member": .string("tab")])
+      ).isEmpty)
     transcript.apply(.toolResult(callID: "c1", result("ok")))
-    #expect(!StartedSession.hasTeamCall(in: transcript, arguments: args))
+    #expect(StartedSession.pendingTeamCalls(in: transcript, arguments: args).isEmpty)
   }
 
   @Test func readsClaudeCodesStructuredResult() {

@@ -11,6 +11,11 @@ extension Project {
     guard !isStopped, item.workerRole != nil, sessions.contains(where: { $0 === item }) else {
       return false
     }
+    if let lead = sessions.first(where: { $0.id == item.teamLeadTab }),
+      lead.teamActivity.needsWorker(item.id)
+    {
+      return false
+    }
     return !isInPersonsHands(item) && isReachable(item.session) && hasSucceeded(item)
       && !hasMoreToDo(item) && closeAsk(for: item) == nil
   }

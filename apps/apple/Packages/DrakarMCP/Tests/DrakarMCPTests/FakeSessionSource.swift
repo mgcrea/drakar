@@ -6,8 +6,17 @@ import Foundation
 /// Drakar in memory. Every read answers what a test stored; every write records itself in
 /// `calls`, with its arguments, and keeps what it was handed, so a test can check the tool
 /// passed the source what it meant to.
-final class FakeSessionSource: SessionSource, @unchecked Sendable {
+final class FakeSessionSource: SessionSource, TeamWaitSource, @unchecked Sendable {
   private let lock = NSLock()
+
+  private var inbox: String?
+  func postNote(_ note: String) {
+    lock.withLock { inbox = note }
+    emit(.sessions)
+  }
+  func teamReader(member: UUID, after: Int, arguments: JSONValue) async throws -> TeamReader {
+    { self.lock.withLock { after == 0 ? self.inbox : nil } }
+  }
 
   // MARK: Reads, settable per test
 
