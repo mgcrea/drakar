@@ -264,10 +264,11 @@ docs/claude-stream-json.md explains. Drakar does it itself, with a command to ru
 
 ## CLI control requests
 
-What `claude` accepts on stdin as a `control_request`, read from the Agent SDK bundled in
+Control requests exposed by the Agent SDK bundled in
 `extension.js` (2.1.311). **Used by** names the webview requests whose handler sends it,
 traced through `….query.<method>(` calls; "unused" means the extension never calls the SDK
-method, so the CLI can do it but the extension does not expose it. Status here is `sends`
+method. A method in the bundle does not guarantee that the CLI accepts the request from
+Drakar's `sdk-cli` entrypoint. Status here is `sends`
 (Drakar sends it, in `ClientMessage.swift`) or `no`. Drakar also sends `initialize`, which
 the SDK sends outside this path.
 
@@ -275,8 +276,8 @@ the SDK sends outside this path.
 | --- | --- | --- | --- | --- |
 | `apply_flag_settings` | sends | `launch_claude` | Focus view at launch; Drakar sends the effort level with it | |
 | `background_tasks` | sends | `run_in_background` | | |
-| `update_queued_message` | no | SDK priority change | 2.1.347 uses `cancel_async_message` for Edit | skip for text editing |
-| `cancel_async_message` | sends | unused | Drakar cancels a queued prompt with it | |
+| `update_queued_message` | no | unused | CLI 2.1.347 probe (2026-12-15) with an unknown `message_uuid` returned `Unsupported control request subtype` under `sdk-cli`. Under `claude-vscode` the schema accepts priority (`now`, `next`, `later`) and rejects `content`. | skip for text editing |
+| `cancel_async_message` | sends | `change_queued_message` | In extension 2.1.347 (2026-12-15), Edit and Remove both use `cancel`. Trace `queuedSends.change` in `extension.js`. | |
 | `channel_enable` | no | unused | SDK `enableChannel` | |
 | `claim_session` | no | unused | SDK `claimSession` | |
 | `claude_authenticate` | no | sign-in | Starts the Claude login, returns its URLs | |
@@ -297,7 +298,7 @@ the SDK sends outside this path.
 | `get_status` | no | `get_status` | | |
 | `get_task_output` | sends | `get_task_output` | fallback only: Drakar reads the task's output file when its path is known | |
 | `get_usage` | no | `get_usage` | The SDK names its method `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` | |
-| `interrupt` | sends | `interrupt_claude` | | |
+| `interrupt` | sends | `interrupt_claude`, `change_queued_message` | Extension 2.1.347 (2026-12-15) targets one queued prompt with `send_now: true` and `message_uuid` in `sendQueuedNow`. | |
 | `list_permission_rules` | sends | `list_permission_rules`, `add_permission_rules`, `remove_permission_rule` | Rules are added and removed through `claude edit-permission-rules`, as the extension does | |
 | `mcp_authenticate` | no | `authenticate_mcp_server` | | |
 | `mcp_clear_auth` | no | `clear_mcp_server_auth` | | |
