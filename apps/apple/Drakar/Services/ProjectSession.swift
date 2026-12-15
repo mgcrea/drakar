@@ -146,6 +146,9 @@ final class ProjectSession: Identifiable {
   @ObservationIgnored var lastPromptTeam: AgentTeam?
   /// Delegation role at launch, independent of later changes to the lead's preset.
   var workerRole: String?
+  /// Captured at launch. A later preset change cannot claim a worker from another turn.
+  var workerCleanup: WorkerCleanup?
+  var cleanupLeadID: ProjectSession.ID?
   /// Decision at launch, retained while this tab is open.
   var routingNote: String?
   /// Reviews are being prepared: its history read, its folder's changes looked at. Starts

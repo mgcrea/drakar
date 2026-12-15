@@ -177,8 +177,10 @@ extension Tools {
           + "research and review read the folder and write nothing in it; implementation may "
           + "edit files. Returns once the session has an id, with its row as "
           + "drakar_list_sessions gives it. Then call drakar_wait with until turn_end on that "
-          + "id, again while it answers timedOut: it gives the session's reply. Once you are "
-          + "done with the session, end it with drakar_end_session, close_tab true. Refused "
+          + "id, again while it answers timedOut: it gives the session's reply. Then follow your "
+          + "team's cleanup instructions. Only when they ask you to end workers after review, "
+          + "and you have reviewed this one's work and it succeeded, call drakar_end_session "
+          + "with close_tab and reviewed_worker true; otherwise leave the session open. Refused "
           + "when the tab has no team, or the team is at its limit.",
         properties: [
           "lead": [
@@ -290,13 +292,19 @@ extension Tools {
           + "anew). With close_tab its tab closes too, as Close Tab does, and it is listed with "
           + "the ended sessions. A runner session ends on the runner. Refused for a session "
           + "held by another Drakar or running elsewhere, and with close_tab for a tab holding "
-          + "a message the person typed and has not sent.",
+          + "a message the person typed and has not sent. With reviewed_worker it ends only a "
+          + "worker of your team that Drakar finds safe to clean up, and is refused otherwise.",
         properties: [
           "session": sessionArgument,
           "close_tab": [
             "type": "boolean", "default": false,
             "description":
               "Close its tab too: for a session you started and are done with, out of the person's tabs.",
+          ],
+          "reviewed_worker": [
+            "type": "boolean", "default": false,
+            "description":
+              "True only for a session drakar_delegate started, whose work succeeded and you have reviewed, when your team's instructions say to end workers after review. Needs close_tab true.",
           ],
         ],
         required: ["session"],
@@ -305,7 +313,15 @@ extension Tools {
     ) { arguments in
       let id = try await Arguments.session(arguments["session"], in: source)
       let closeTab = try Arguments.bool(arguments["close_tab"], name: "close_tab") ?? false
-      try await source.end(id, closingTab: closeTab)
+      let reviewedWorker =
+        try Arguments.bool(arguments["reviewed_worker"], name: "reviewed_worker") ?? false
+      if reviewedWorker {
+        guard closeTab else { throw SessionError("reviewed_worker needs close_tab true.") }
+        // Never falls back to `end`, which checks nothing about the worker.
+        try await source.endReviewedWorker(id)
+      } else {
+        try await source.end(id, closingTab: closeTab)
+      }
       return .answer(closeTab ? "Ended \(id) and closed its tab." : "Ended \(id).", ["ok": true])
     }
   }

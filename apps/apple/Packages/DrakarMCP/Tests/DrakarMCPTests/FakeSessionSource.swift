@@ -150,7 +150,8 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
 
   /// Each write, in order: `"start <folder> <prompt>"`, `"delegate <role> <prompt>"`,
   /// `"send <id> <text>"`,
-  /// `"interrupt <id>"`, `"stop <id>"`, `"end <id>"`, `"permission <id> <raw requestID>"`,
+  /// `"interrupt <id>"`, `"stop <id>"`, `"end <id>"`, `"end reviewed <id>"`,
+  /// `"permission <id> <raw requestID>"`,
   /// `"elicitation <id> <raw requestID>"`.
   var calls: [String] { lock.withLock { _calls } }
   /// The last request `start` received.
@@ -265,6 +266,10 @@ final class FakeSessionSource: SessionSource, @unchecked Sendable {
 
   func end(_ id: String, closingTab: Bool) async throws {
     try record(closingTab ? "end \(id) closing tab" : "end \(id)") {}
+  }
+
+  func endReviewedWorker(_ id: String) async throws {
+    try record("end reviewed \(id)") {}
   }
 
   /// What `reloadConnectors` answers: a reload now unless a test says the turn runs.

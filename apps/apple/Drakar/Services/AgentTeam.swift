@@ -23,6 +23,16 @@ struct TeamWorker: Codable, Equatable {
   }
 }
 
+/// When a team's worker sessions are ended and their tabs closed.
+enum WorkerCleanup: String, Codable, CaseIterable {
+  /// The lead ends each worker that succeeded once it has reviewed it and is done with it.
+  case afterReview
+  /// Drakar closes the workers once the lead's turn is over.
+  case afterLead
+  /// Workers stay open until the person closes them.
+  case manual
+}
+
 /// A preset selects workers. The session in which it is picked remains the lead.
 struct AgentTeam: Identifiable, Codable, Equatable {
   var id = UUID()
@@ -32,6 +42,11 @@ struct AgentTeam: Identifiable, Codable, Equatable {
   var research = TeamWorker(agent: .claude)
   var implementation = TeamWorker(agent: .claude)
   var review = TeamWorker(agent: .codex)
+  var cleanup = WorkerCleanup.afterReview
+
+  private enum CodingKeys: String, CodingKey {
+    case id, name, limit, proactive, research, implementation, review, cleanup
+  }
 
   func worker(for role: String) -> TeamWorker? {
     switch role {
@@ -55,6 +70,15 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       proactive
       ? "Actively look for independent work to delegate in parallel."
       : "Delegate only when a separate worker would improve the result."
+    let cleanupLine =
+      switch cleanup {
+      case .afterReview:
+        "Once you have reviewed a worker that succeeded and are done with it, call drakar_end_session with its session ID, close_tab true and reviewed_worker true. If refused, leave it open. Keep a worker that failed, hit a usage limit or asked a question open."
+      case .afterLead:
+        "Do not end or close worker sessions: leave them open, Drakar closes them after your turn."
+      case .manual:
+        "Do not end or close worker sessions: leave them open, the person closes them."
+      }
     return """
       [Drakar team for this turn]
       You are the lead. \(approach) Keep planning, integration and final verification yourself.
@@ -63,6 +87,7 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       Assign disjoint files and avoid concurrent edits to the same files. No more than \(limit) workers at once.
       Use drakar_wait with until "turn_end" on returned session IDs and review each reply and diff.
       \(retry) Never replay an implementation automatically. Inspect any partial edits first.
+      \(cleanupLine)
       If delegation is unavailable, explain why and continue locally. Do not bypass the team with other launch tools.
       """
   }
@@ -135,6 +160,26 @@ final class TeamStore {
 }
 
 extension AgentTeam {
+  /// Keys may be missing from a preset saved by an older Drakar, and an
+  /// unknown cleanup reads as the default.
+  init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    let defaults = AgentTeam()
+    id = try values.decodeIfPresent(UUID.self, forKey: .id) ?? defaults.id
+    name = try values.decodeIfPresent(String.self, forKey: .name) ?? defaults.name
+    limit = try values.decodeIfPresent(Int.self, forKey: .limit) ?? defaults.limit
+    proactive = try values.decodeIfPresent(Bool.self, forKey: .proactive) ?? defaults.proactive
+    research =
+      try values.decodeIfPresent(TeamWorker.self, forKey: .research) ?? defaults.research
+    implementation =
+      try values.decodeIfPresent(TeamWorker.self, forKey: .implementation)
+      ?? defaults.implementation
+    review = try values.decodeIfPresent(TeamWorker.self, forKey: .review) ?? defaults.review
+    cleanup =
+      (try? values.decodeIfPresent(String.self, forKey: .cleanup))
+      .flatMap(WorkerCleanup.init(rawValue:)) ?? defaults.cleanup
+  }
+
   /// The name as a prompt quotes it: one line, no quotes or brackets, at most 40 characters.
   /// A team's name is typed by the person and goes to the lead verbatim otherwise.
   var safeName: String { Self.safe(name, fallback: "Unnamed", limit: 40) }

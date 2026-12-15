@@ -132,6 +132,18 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
     try await endOnMain(id, closingTab: closingTab)
   }
 
+  /// A delayed cleanup request must never resume a session or interrupt a new turn.
+  @MainActor func endReviewedWorker(_ id: String) async throws {
+    guard let (project, item) = openSessions.locate(id),
+      item.workerCleanup == .afterReview, item.cleanupLeadID != nil,
+      heldRefusal(item, in: project) == nil, project.canCleanUpWorker(item)
+    else {
+      throw SessionError(
+        "Worker unavailable or protected. Leave it open. Do not retry without reviewed_worker.")
+    }
+    project.closeTab(item)
+  }
+
   func reloadConnectors(_ id: String, message: String?) async throws -> ReloadOutcome {
     try await reloadOnMain(id, message: message)
   }
@@ -240,7 +252,7 @@ extension SessionMCPSource {
         return try await launch(
           request, route: localRoute(folder), project: project,
           caller: (project, index, parent), wasOpen: true, automatic: false, decision: decision,
-          role: role)
+          role: role, cleanup: team.cleanup)
       }
       try await Task.sleep(for: .milliseconds(50))
     } while ContinuousClock.now < deadline
@@ -250,7 +262,7 @@ extension SessionMCPSource {
   @MainActor private func launch(
     _ request: StartRequest, route: WindowRoute, project: Project,
     caller: Caller?, wasOpen: Bool, automatic: Bool, decision: WorkerRoute? = nil,
-    role: String? = nil
+    role: String? = nil, cleanup: WorkerCleanup? = nil
   ) async throws -> String {
     try ensureOpen(project)
     // Opening a window can take seconds, in which the trial may have ended: checked again
@@ -288,6 +300,8 @@ extension SessionMCPSource {
     guard item.session.canSend else { throw SessionError(sendRefusal(item, in: project)) }
     item.routingNote = decision?.note
     item.workerRole = role
+    item.workerCleanup = cleanup
+    if let cleanup, cleanup != .manual { item.cleanupLeadID = caller?.item.id }
     // Its tab names the session that started it from the start; a caller not told apart is
     // named once its call answers (`Project.linkStarted`).
     if let caller, let parentID = caller.item.sessionID {

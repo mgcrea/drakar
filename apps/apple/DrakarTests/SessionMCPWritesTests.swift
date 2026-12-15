@@ -156,6 +156,9 @@ struct SessionMCPWritesTests {
     #expect(child.routingNote?.contains("Codex") == true)
     #expect(child.routingNote?.contains("opus") == true)
     #expect(child.workerRole == "review")
+    #expect(child.workerCleanup == .afterReview)
+    #expect(child.cleanupLeadID == lead.id)
+    await #expect(throws: SessionError.self) { try await source.endReviewedWorker(id) }
     #expect(child.session.readsOnly)
     #expect(child.session.folder.standardizedFileURL == folder.standardizedFileURL)
     #expect(child.teamID == nil)
@@ -164,6 +167,49 @@ struct SessionMCPWritesTests {
     #expect(project.selectedID == lead.id)
     await #expect(throws: SessionError.self) { try await delegate() }
     #expect(project.sessions.count == 2)
+  }
+
+  @Test func cleanupHonorsLaunchPolicyAndProtectsKeptWorkers() async throws {
+    let (project, open, window) = try window()
+    defer {
+      open.unregister(window: window)
+      project.stopAll()
+    }
+    let source = source(open)
+    let (lead, _) = try await session("lead", [], in: project)
+    func worker(_ id: String, _ policy: WorkerCleanup) async throws -> ProjectSession {
+      let (item, _) = try await session(id, Self.done, in: project) {
+        $0.transcript.turnEnd == .completed
+      }
+      item.startedBy = StartedBy(sessionID: "lead", title: nil)
+      item.workerRole = "implementation"
+      item.workerCleanup = policy
+      item.cleanupLeadID = lead.id
+      project.select(lead)
+      return item
+    }
+    let reviewed = try await worker("reviewed", .afterReview)
+    let deferred = try await worker("deferred", .afterLead)
+    let kept = try await worker("kept", .manual)
+    let forgotten = try await worker("forgotten", .afterReview)
+    let draft = try await worker("draft", .afterReview)
+    draft.draft = "Keep this"
+    for id in ["lead", "deferred", "kept", "draft"] {
+      await #expect(throws: SessionError.self) { try await source.endReviewedWorker(id) }
+    }
+    try await source.endReviewedWorker("reviewed")
+    #expect(!project.sessions.contains { $0 === reviewed })
+    #expect(project.sessions.contains { $0 === deferred })
+    project.finishDelegations(of: lead, successful: true)
+    #expect(!project.sessions.contains { $0 === deferred || $0 === forgotten })
+    #expect(project.sessions.contains { $0 === kept })
+    draft.draft = ""
+    project.finishDelegations(of: lead, successful: true)
+    #expect(project.sessions.contains { $0 === draft })
+    let interrupted = try await worker("interrupted", .afterLead)
+    project.finishDelegations(of: lead, successful: false)
+    project.finishDelegations(of: lead, successful: true)
+    #expect(project.sessions.contains { $0 === interrupted })
   }
 
   // MARK: - Start

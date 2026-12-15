@@ -297,6 +297,81 @@ struct WriteToolsTests {
     #expect(source.calls == ["end \(Self.id) closing tab"])
   }
 
+  @Test("reviewed_worker is an optional flag, off by default")
+  func reviewedWorkerSchema() throws {
+    let tool = try #require(table.tool(named: "drakar_end_session"))
+    #expect(tool.properties["reviewed_worker"]?["type"] == "boolean")
+    #expect(tool.properties["reviewed_worker"]?["default"] == false)
+    #expect(tool.required == ["session"])
+  }
+
+  @Test("reviewed_worker goes to the checked end, never the plain one")
+  func endReviewedWorker() async {
+    live()
+    let result = await call(
+      "drakar_end_session",
+      ["session": .string(Self.id), "close_tab": true, "reviewed_worker": true])
+    #expect(result.structuredContent == ["ok": true])
+    #expect(result.text == "Ended \(Self.id) and closed its tab.")
+    #expect(source.calls == ["end reviewed \(Self.id)"])
+  }
+
+  @Test("reviewed_worker false or null ends as before, with close_tab or without")
+  func notReviewedWorker() async {
+    live()
+    for flag in [false, .null] as [MCPKit.JSONValue] {
+      _ = await call("drakar_end_session", ["session": .string(Self.id), "reviewed_worker": flag])
+      _ = await call(
+        "drakar_end_session",
+        ["session": .string(Self.id), "close_tab": true, "reviewed_worker": flag])
+    }
+    let pair = ["end \(Self.id)", "end \(Self.id) closing tab"]
+    #expect(source.calls == pair + pair)
+  }
+
+  @Test("reviewed_worker without close_tab, or not a boolean, ends nothing")
+  func reviewedWorkerRefused() async {
+    live()
+    for arguments in [
+      ["session": .string(Self.id), "reviewed_worker": true],
+      ["session": .string(Self.id), "close_tab": false, "reviewed_worker": true],
+    ] as [MCPKit.JSONValue] {
+      let result = await call("drakar_end_session", arguments)
+      #expect(result.isError)
+      #expect(result.text == "reviewed_worker needs close_tab true.")
+    }
+    let result = await call(
+      "drakar_end_session",
+      ["session": .string(Self.id), "close_tab": true, "reviewed_worker": "yes"])
+    #expect(result.isError)
+    #expect(result.text == "reviewed_worker must be true or false.")
+    #expect(source.calls.isEmpty)
+  }
+
+  @Test("The source's refusal to clean up a worker reaches the caller, with no plain end after")
+  func reviewedWorkerSourceRefusal() async {
+    live()
+    source.writeError = SessionError("That worker is still running.")
+    let result = await call(
+      "drakar_end_session",
+      ["session": .string(Self.id), "close_tab": true, "reviewed_worker": true])
+    #expect(result.isError)
+    #expect(result.text == "That worker is still running.")
+    #expect(source.calls == ["end reviewed \(Self.id)"])
+  }
+
+  @Test("A source that can't check workers refuses reviewed_worker and ends nothing")
+  func reviewedWorkerUnsupported() async {
+    live()
+    let result = await Tools.table(source: UncheckedSource(base: source)).call(
+      name: "drakar_end_session",
+      arguments: ["session": .string(Self.id), "close_tab": true, "reviewed_worker": true],
+      allowWrites: true)
+    #expect(result.isError)
+    #expect(result.text == "Drakar can't clean up reviewed workers here.")
+    #expect(source.calls.isEmpty)
+  }
+
   @Test("A source's refusal reaches the caller as a tool error")
   func writeErrorSurfaces() async {
     live()
@@ -579,4 +654,45 @@ struct WriteToolsTests {
     #expect(result.isError)
     #expect(source.calls.isEmpty)
   }
+}
+
+/// `base` without `endReviewedWorker`, left to the protocol's default.
+private struct UncheckedSource: SessionSource {
+  let base: FakeSessionSource
+
+  func sessions(includeEnded: Bool, endedLimit: Int) async -> [SessionRow] {
+    await base.sessions(includeEnded: includeEnded, endedLimit: endedLimit)
+  }
+  func detail(of id: String) async -> SessionDetail? { await base.detail(of: id) }
+  func attention(includeBackground: Bool) async -> [AttentionItem] {
+    await base.attention(includeBackground: includeBackground)
+  }
+  func transcript(of id: String) async throws -> Transcript { try await base.transcript(of: id) }
+  func projects() async -> [ProjectRow] { await base.projects() }
+  func runner() async -> RunnerStatus? { await base.runner() }
+  func workRefusal() async -> String? { await base.workRefusal() }
+  func permissionsAllowed() async -> Bool { await base.permissionsAllowed() }
+  func start(_ request: StartRequest) async throws -> String { try await base.start(request) }
+  func send(to id: String, text: String) async throws -> SendOutcome {
+    try await base.send(to: id, text: text)
+  }
+  func interrupt(_ id: String) async throws { try await base.interrupt(id) }
+  func stop(_ id: String) async throws { try await base.stop(id) }
+  func end(_ id: String, closingTab: Bool) async throws {
+    try await base.end(id, closingTab: closingTab)
+  }
+  func reloadConnectors(_ id: String, message: String?) async throws -> ReloadOutcome {
+    try await base.reloadConnectors(id, message: message)
+  }
+  func answer(_ id: String, requestID: RequestID, with decision: PermissionDecision)
+    async throws
+  {
+    try await base.answer(id, requestID: requestID, with: decision)
+  }
+  func answer(_ id: String, requestID: RequestID, with answer: ElicitationAnswer) async throws {
+    try await base.answer(id, requestID: requestID, with: answer)
+  }
+  func takeIntoWindow(_ id: String) async throws { try await base.takeIntoWindow(id) }
+  func changes() -> AsyncStream<SourceChange> { base.changes() }
+  func follow(_ id: String) -> AsyncThrowingStream<Transcript, Error> { base.follow(id) }
 }

@@ -377,6 +377,10 @@ public protocol SessionSource: Sendable {
   /// ended rather than staying open in its window. Refused, nothing ended, for a tab holding
   /// a message typed and not sent.
   func end(_ id: String, closingTab: Bool) async throws
+  /// Ends a team's worker its lead has reviewed, and closes its tab. The lead's word is not
+  /// enough: the source checks that `id` is a worker whose team cleans up after review and
+  /// that it is safe to end, and refuses, nothing ended, when it can't tell.
+  func endReviewedWorker(_ id: String) async throws
   /// Reload Connectors: the process ends and the session resumes in a new one, which reads
   /// the MCP config again. Mid-turn, once the turn ends, `message` then sent; between turns,
   /// now, `message` sent only when given. Claude Code on this Mac only.
@@ -413,6 +417,11 @@ extension SessionSource {
     async throws -> String
   {
     throw SessionError("Drakar can't delegate work here.")
+  }
+
+  /// No team to check the worker against: refused, rather than ended unchecked.
+  public func endReviewedWorker(_ id: String) async throws {
+    throw SessionError("Drakar can't clean up reviewed workers here.")
   }
 
   /// No editor to show it in: a source that lists sessions and nothing more.

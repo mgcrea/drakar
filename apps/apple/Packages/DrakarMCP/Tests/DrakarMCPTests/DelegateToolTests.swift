@@ -42,6 +42,16 @@ struct DelegateToolTests {
     #expect(tool.description.contains("drakar_wait with until turn_end"))
   }
 
+  @Test("Ending the worker is left to the team's cleanup instructions, never told outright")
+  func cleanupDescription() throws {
+    let tool = try #require(Tools.table(source: source).tool(named: "drakar_delegate"))
+    #expect(tool.description.contains("follow your team's cleanup instructions"))
+    #expect(tool.description.contains("Only when they ask you to end workers after review"))
+    #expect(tool.description.contains("close_tab and reviewed_worker true"))
+    #expect(tool.description.contains("otherwise leave the session open"))
+    #expect(!tool.description.contains("Once you are done with the session, end it"))
+  }
+
   @Test(
     "Each role reaches the source with the lead and the prompt", arguments: DelegateRole.allCases)
   func passesRole(_ role: DelegateRole) async {

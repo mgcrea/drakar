@@ -183,10 +183,28 @@ private struct TeamEditor: View {
           )
         }
         .accessibilityIdentifier("settings.team.proactive")
+        Picker(selection: $team.cleanup) {
+          Text("After the lead reviews it").tag(WorkerCleanup.afterReview)
+          Text("When the lead’s turn ends").tag(WorkerCleanup.afterLead)
+          Text("Manually").tag(WorkerCleanup.manual)
+        } label: {
+          Text("Close workers")
+          Text(cleanupDetail)
+        }
+        .accessibilityIdentifier("settings.team.cleanup")
       }
     }
     .formStyle(.grouped)
     .task { loadModels() }
+  }
+
+  private var cleanupDetail: LocalizedStringKey {
+    switch team.cleanup {
+    case .afterReview:
+      "The lead ends each worker that succeeded once it has reviewed it. Workers that failed, hit a limit or asked a question stay open."
+    case .afterLead: "Workers stay open until the lead’s turn is over."
+    case .manual: "Workers stay open until you close them."
+    }
   }
 
   /// Every agent's list, since any may be picked; one already read is not asked for again.

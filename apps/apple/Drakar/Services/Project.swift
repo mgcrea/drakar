@@ -2705,6 +2705,18 @@ final class Project {
     return true
   }
 
+  /// One sweep per lead turn, including workers a lead forgot to close after review.
+  /// A skipped worker belongs to the person from now on, even if a later turn succeeds.
+  func finishDelegations(of lead: ProjectSession, successful: Bool) {
+    for worker in sessions where worker.cleanupLeadID == lead.id {
+      worker.cleanupLeadID = nil
+      guard successful, let policy = worker.workerCleanup, policy != .manual,
+        canCleanUpWorker(worker)
+      else { continue }
+      closeTab(worker)
+    }
+  }
+
   /// A turn ended. One that left tasks running in the background did not leave the session
   /// done: each task's report starts a turn of its own, so its batch slot, its auto-close and
   /// "Finished" wait for the turn after the last, or, should none come, for the tasks to end.
@@ -2731,6 +2743,11 @@ final class Project {
       return
     }
     item.turnEndAwaitsTasks = false
+    let status = item.session.status
+    finishDelegations(
+      of: item,
+      successful: status.turnEnd == .completed && status.usageLimit == nil
+        && status.signInFailure == nil)
     fanOutFinished(item)
     if autoCloseIfNeeded(item) { return }
     if item.id != selectedID { item.isUnread = true }
@@ -2790,6 +2807,7 @@ final class Project {
     // A start that failed reports no stop: its slot in a batch is freed all the same.
     session.onFailed = { [weak self, weak item] in
       guard let self, let item else { return }
+      self.finishDelegations(of: item, successful: false)
       item.closesAfterTurn = false
       self.fanOutFinished(item)
       self.reviewerStopped(item)
@@ -2803,7 +2821,8 @@ final class Project {
       guard let self, let item else { return }
       self.takenOver(item)
     }
-    session.onPromptSent = { [weak item] in
+    session.onPromptSent = { [weak self, weak item] in
+      if self?.isWritingForAgent != true { item?.cleanupLeadID = nil }
       item?.closesAfterTurn = false
       // The person wrote themselves: nothing more goes on its own.
       if item?.heldResume != nil { item?.cancelHeldResume() }
@@ -2816,6 +2835,7 @@ final class Project {
     session.onStopped = { [weak self, weak item] in
       Attention.shared.refresh()
       guard let self, let item else { return }
+      self.finishDelegations(of: item, successful: false)
       item.closesAfterTurn = false
       // Its background tasks went with it: their end is not a turn's.
       item.turnEndAwaitsTasks = false

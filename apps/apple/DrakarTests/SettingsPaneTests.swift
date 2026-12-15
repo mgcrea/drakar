@@ -58,6 +58,53 @@ struct SettingsPaneTests {
     #expect(TeamStore(defaults: defaults).teams == store.teams)
   }
 
+  /// A preset saved before the setting existed, or with a value this Drakar does not know,
+  /// cleans up after review; a picked mode is kept.
+  @Test func workerCleanupDecodesLegacyPresetsAndRoundTrips() throws {
+    let legacy = Data(
+      """
+      [{"id":"\(UUID().uuidString)","name":"Old","limit":2,"proactive":true,
+        "research":{"agent":"claude","model":""},
+        "implementation":{"agent":"claude","model":""},
+        "review":{"agent":"codex","model":""}},
+       {"name":"Future","cleanup":"someday"}]
+      """.utf8)
+    let decoded = try JSONDecoder().decode([AgentTeam].self, from: legacy)
+    #expect(decoded.map(\.cleanup) == [.afterReview, .afterReview])
+    #expect(decoded[0].limit == 2 && decoded[0].proactive && decoded[0].name == "Old")
+    #expect(AgentTeam().cleanup == .afterReview)
+    for mode in WorkerCleanup.allCases {
+      var team = AgentTeam()
+      team.cleanup = mode
+      let data = try JSONEncoder().encode(team)
+      #expect(try JSONDecoder().decode(AgentTeam.self, from: data) == team)
+    }
+  }
+
+  @Test func workerCleanupInstructionsFollowTheMode() {
+    let lead = UUID()
+    var team = AgentTeam()
+    team.review.fallbacks = [TeamWorker(agent: .claude)]
+    let afterReview = team.instructions(lead: lead)
+    #expect(
+      afterReview.contains(
+        "call drakar_end_session with its session ID, close_tab true and reviewed_worker true"))
+    #expect(
+      afterReview.contains("Keep a worker that failed, hit a usage limit or asked a question open.")
+    )
+    #expect(afterReview.contains("delegate the same task once more"))
+    team.cleanup = .afterLead
+    let afterLead = team.instructions(lead: lead)
+    #expect(!afterLead.contains("close_tab"))
+    #expect(afterLead.contains("Drakar closes them after your turn"))
+    #expect(afterLead.contains("delegate the same task once more"))
+    team.cleanup = .manual
+    let manual = team.instructions(lead: lead)
+    #expect(!manual.contains("close_tab"))
+    #expect(manual.contains("the person closes them"))
+    #expect(manual.contains("delegate the same task once more"))
+  }
+
   /// Duplicate pressed before the typing pause has saved the name.
   @Test @MainActor func duplicatingATeamWhileItsNameIsTypedCopiesTheNewName() throws {
     let suite = ScratchDefaults.name()
