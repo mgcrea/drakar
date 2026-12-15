@@ -33,13 +33,16 @@ public struct AgentMap: Sendable, Equatable {
   /// the map's rows but none of this, so it does not redraw what reads the status.
   public struct Summary: Sendable, Equatable {
     /// The session started a subagent: the pill shows.
-    public var hasAgents = false
+    public var hasAgents: Bool { total > 0 }
+    public var total = 0
+    public var hasFailure = false
     /// Agents working now, nested or not.
     public var working = 0
     public var state: State = .idle
 
-    public init(hasAgents: Bool = false, working: Int = 0, state: State = .idle) {
-      self.hasAgents = hasAgents
+    public init(total: Int = 0, working: Int = 0, state: State = .idle, hasFailure: Bool = false) {
+      self.total = total
+      self.hasFailure = hasFailure || state == .failed
       self.working = working
       self.state = state
     }
@@ -88,7 +91,12 @@ public struct AgentMap: Sendable, Equatable {
       failed: all.contains { $0.task.status == .failed })
   }
 
-  public var summary: Summary { Summary(hasAgents: !isEmpty, working: working, state: state) }
+  public var summary: Summary {
+    let agents = allAgents
+    return Summary(
+      total: agents.count, working: working, state: state,
+      hasFailure: agents.contains { $0.task.status == .failed })
+  }
 
   public static func state(waiting: Bool, working: Bool, failed: Bool) -> State {
     waiting ? .waiting : working ? .running : failed ? .failed : .idle
@@ -106,7 +114,7 @@ extension Transcript {
     var failed = false
     let asking = pendingPermissions.isEmpty ? nil : askingAgents()
     for (call, task) in agentTasks where task.isSubagent {
-      summary.hasAgents = true
+      summary.total += 1
       if isAgentWorking(call: call, task: task) {
         summary.working += 1
         working = true
@@ -115,6 +123,7 @@ extension Transcript {
         failed = true
       }
     }
+    summary.hasFailure = failed
     summary.state = AgentMap.state(waiting: waiting, working: working, failed: failed)
     return summary
   }

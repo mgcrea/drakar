@@ -228,19 +228,22 @@ struct ChildSessionsTests {
     #expect(ended.working == 0)
     #expect(ended.state == .idle)
 
-    let working = AgentMap.Summary(hasAgents: true, working: 1, state: .running)
+    let working = AgentMap.Summary(total: 1, working: 1, state: .running)
       .adding([child(.working), child(.waiting)])
+    #expect(working.total == 3)
     #expect(working.working == 3)
     #expect(working.state == .waiting)
 
     #expect(none.adding([child(.failed)]).state == .failed)
-    #expect(none.adding([child(.failed), child(.working)]).state == .running)
+    let mixed = none.adding([child(.failed), child(.working)])
+    #expect(mixed.state == .running)
+    #expect(mixed.hasFailure)
   }
 
   @Test func thePillsHelpSaysWhatItsDotSays() {
     let idle = AgentMap.Summary()
     #expect(AgentsPill.help(own: idle, children: [child(.working)]) == AgentMap.State.running.help)
-    let failedEarlier = AgentMap.Summary(hasAgents: true, working: 0, state: .failed)
+    let failedEarlier = AgentMap.Summary(total: 1, working: 0, state: .failed)
     #expect(
       AgentsPill.help(own: failedEarlier, children: [child(.working)])
         == AgentMap.State.running.help)
@@ -249,7 +252,7 @@ struct ChildSessionsTests {
   }
 
   @Test func theHelpNamesAWaitingChildOnlyWhenNoSubagentWaits() {
-    let waitingSubagent = AgentMap.Summary(hasAgents: true, working: 1, state: .waiting)
+    let waitingSubagent = AgentMap.Summary(total: 1, working: 1, state: .waiting)
     #expect(!waitingSubagent.childWaits([child(.waiting)]))
     #expect(AgentMap.Summary().childWaits([child(.waiting)]))
     #expect(!AgentMap.Summary().childWaits([child(.working)]))

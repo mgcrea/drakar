@@ -128,6 +128,7 @@ struct SessionListView: View {
   @FocusState private var isFocused: Bool
   @FocusState private var searchFocused: Bool
   /// Files are over the header: dropped, they open a new session.
+  @State private var expandedAgents: Set<UUID> = []
   @State private var isDropTargeted = false
   private var monitor: SessionMonitor { project.monitor }
 
@@ -314,6 +315,8 @@ struct SessionListView: View {
             }
             .contextMenu { SessionMenu(item: item, project: project) }
             .accessibilityIdentifier("sessions.attached.\(item.sessionID ?? item.id.uuidString)")
+            SidebarAgents(project: project, item: item, expanded: $expandedAgents)
+
           }
         } header: {
           // The sessions open in this window, as against those running elsewhere or ended.
@@ -896,5 +899,88 @@ struct StateDot: View {
     }
     .frame(width: 7, height: 7)
     .help(state.label)
+  }
+}
+
+/// Only expanded groups observe the full transcript. The disclosure follows the same
+/// lightweight status as the agent map pill.
+private struct SidebarAgents: View {
+  let project: Project
+  let item: ProjectSession
+  @Binding var expanded: Set<UUID>
+
+  var body: some View {
+    let children = project.children(of: item)
+    let summary = item.session.status.agents.adding(children)
+    if summary.hasAgents {
+      let isOpen = expanded.contains(item.id)
+      Button {
+        if isOpen { expanded.remove(item.id) } else { expanded.insert(item.id) }
+      } label: {
+        HStack(spacing: 5) {
+          Image(systemName: isOpen ? "chevron.down" : "chevron.right")
+            .frame(width: 10)
+          Circle().fill(summary.state.tint).frame(width: 6, height: 6)
+          Text(summary.total == 1 ? "1 agent" : "\(summary.total) agents")
+          if summary.working > 0 { Text("· \(summary.working) active") }
+          if summary.state == .waiting {
+            Image(systemName: "hand.raised.fill").foregroundStyle(.blue)
+              .accessibilityLabel("Waiting for you")
+          }
+          if summary.hasFailure {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+              .accessibilityLabel("Agent failed")
+          }
+        }
+        .font(.caption).foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .padding(.leading, 14)
+      .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+      .accessibilityIdentifier("sessions.agents.\(item.id)")
+      if isOpen {
+        // Hidden tabs pause displayedTranscript while their sidebar rows stay visible.
+        let map = item.session.transcript.agentMap
+        ForEach(map.rows(map.agents, depth: 1), id: \.agent.id) { row in
+          let agent = row.agent
+          let title = agent.task.description ?? String(localized: "Agent")
+          entry(title, status: agent.agentStatus, depth: row.depth) {
+            if let file = item.session.tasks.resolvedTranscriptFile() {
+              project.workspace.openSubagent(
+                .init(
+                  toolUseID: agent.callID, agentID: agent.task.taskID, title: title,
+                  transcriptFile: file, folder: item.session.folder))
+            } else {
+              project.click(item, .plain)
+              item.reveal(call: agent.callID)
+            }
+          }
+        }
+        let actions = project.childActions(of: item)
+        ForEach(children) { child in
+          entry(child.title, status: child.agentStatus) { actions.open(child) }
+            .disabled(!actions.canOpen(child))
+        }
+      }
+    }
+  }
+
+  private func entry(
+    _ title: String, status: (tint: Color, label: String), depth: Int = 1,
+    open: @escaping () -> Void
+  ) -> some View {
+    Button(action: open) {
+      HStack(spacing: 6) {
+        Circle().fill(status.tint).frame(width: 6, height: 6)
+        Text(title).lineLimit(1)
+      }
+      .font(.caption)
+      .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .padding(.leading, 29 + CGFloat(min(depth - 1, 4)) * 10)
+    .accessibilityValue(status.label)
+    .help("\(title) · \(status.label)")
   }
 }

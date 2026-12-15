@@ -50,6 +50,16 @@ struct AgentMapTests {
     return transcript
   }
 
+  @Test func countsNestedAgentsAndKeepsFailuresVisibleWhileOthersWork() {
+    let value = transcript(
+      start("a", task: "1") + start("b", task: "2", parent: "a") + [status("b", "failed")])
+    let summary = value.agentSummary
+    #expect(summary.total == 2)
+    #expect(summary.working == 1)
+    #expect(summary.hasFailure)
+    #expect(summary == value.agentMap.summary)
+  }
+
   @Test func readsTheBackgroundSet() throws {
     let messages = try Fixture.forkSubagent.messages
     guard case .system(.backgroundTasks(let tasks)) = messages[3] else {

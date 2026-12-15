@@ -73,10 +73,10 @@ extension AgentMap.Summary {
     guard !children.isEmpty else { return self }
     let waiting = state == .waiting || children.contains { $0.state == .waiting }
     let working = self.working > 0 || children.contains(where: \.isWorking)
-    let failed = state == .failed || children.contains { $0.state == .failed }
+    let failed = hasFailure || children.contains { $0.state == .failed }
     return AgentMap.Summary(
-      hasAgents: true, working: self.working + children.count(where: \.isWorking),
-      state: AgentMap.state(waiting: waiting, working: working, failed: failed))
+      total: total + children.count, working: self.working + children.count(where: \.isWorking),
+      state: AgentMap.state(waiting: waiting, working: working, failed: failed), hasFailure: failed)
   }
 
   /// Only a child, no subagent, waits on the person: the pill's help says so.
