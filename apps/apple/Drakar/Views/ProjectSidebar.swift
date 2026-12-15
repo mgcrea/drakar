@@ -112,6 +112,7 @@ struct ProjectSidebar: View {
 struct SessionListView: View {
   let project: Project
   @Binding var isCollapsed: Bool
+  @AppStorage(PreferenceKey.autoArchiveDays) private var autoArchiveDays = 0
   /// Read only to redraw the account badges when a pick or the Settings default changes.
   @AppStorage(PreferenceKey.accountForFolder) private var picks = ""
   @AppStorage(PreferenceKey.newSessionAccount) private var settingsAccount = ""
@@ -151,6 +152,15 @@ struct SessionListView: View {
     }
     // Folded, the list can't take back the keys it had at the last quit: the composer does.
     .onAppear { if isCollapsed { _ = project.claimsRestoredSidebarFocus(shown: false) } }
+    .task(id: monitor.isLoaded ? autoArchiveDays : 0) {
+      guard monitor.isLoaded, project.runner == nil, autoArchiveDays > 0 else { return }
+      while !Task.isCancelled {
+        project.autoArchiveEnded(afterDays: autoArchiveDays)
+        do {
+          try await Task.sleep(for: .seconds(300))
+        } catch { return }
+      }
+    }
     // This Mac's transcripts under the path are none of a runner's folder's.
     .task {
       if project.runner == nil {

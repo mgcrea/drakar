@@ -16,6 +16,8 @@ final class SessionMonitor {
           home: FileManager.default.homeDirectoryForCurrentUser))
     monitor.archiveDefaults = SupportDefaults.store
     monitor.archived = Set(SupportDefaults.store.stringArray(forKey: archivePreference) ?? [])
+    monitor.unarchivedAt =
+      SupportDefaults.store.dictionary(forKey: restorePreference) as? [String: Date] ?? [:]
     return monitor
   }()
 
@@ -32,10 +34,16 @@ final class SessionMonitor {
   @ObservationIgnored private var archiveDefaults: UserDefaults?
   private static let archivePreference = "drakar.archivedSessions"
 
+  private static let restorePreference = "drakar.unarchivedAt"
+  private(set) var unarchivedAt: [String: Date] = [:]
+
   /// Archives or unarchives each of `summaries`, saved once for them all.
   func setArchived(_ summaries: some Sequence<SessionSummary>, to value: Bool) {
     let keys = summaries.map(\.archiveKey)
     if value { archived.formUnion(keys) } else { archived.subtract(keys) }
+    let now = Date.now
+    for key in keys { unarchivedAt[key] = value ? nil : now }
+    archiveDefaults?.set(unarchivedAt, forKey: Self.restorePreference)
     archiveDefaults?.set(archived.sorted(), forKey: Self.archivePreference)
   }
 

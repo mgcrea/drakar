@@ -198,6 +198,7 @@ enum PreferenceKey {
   static let editorLeads = "drakar.editorLeads"
   /// A launch has linked the `drakar` command once: a link removed since stays removed.
   static let commandLinked = "drakar.commandLinked"
+  static let autoArchiveDays = "drakar.autoArchiveDays"
   /// Whether the Mac stays awake while an agent works (`KeepAwake`); on unless turned off.
   static let keepsAwake = "drakar.keepsAwake"
   /// Whether an idle Claude Code session compacts before its prompt cache expires
@@ -556,6 +557,7 @@ struct SettingsView: View {
 
 /// What runs in the background of a working session, and what a terminal reaches of Drakar.
 struct GeneralPane: View {
+  @AppStorage(PreferenceKey.autoArchiveDays) private var autoArchiveDays = 0
   @AppStorage(PreferenceKey.editorScope) private var editorScope = EditorScope.openFolders
   @AppStorage(PreferenceKey.keepsAwake) private var keepsAwake = true
 
@@ -569,6 +571,20 @@ struct GeneralPane: View {
       } footer: {
         Text(
           "From a prompt to the end of its turn, even after you close its window or quit Drakar, but not while it waits for you. The display still sleeps, and a laptop closed on battery sleeps anyway."
+        )
+      }
+      Section {
+        Picker("Automatically archive ended sessions", selection: $autoArchiveDays) {
+          Text("Never").tag(0)
+          Text("After 24 hours").tag(1)
+          Text("After 3 days").tag(3)
+          Text("After a week").tag(7)
+          Text("After 30 days").tag(30)
+        }
+        .accessibilityIdentifier("settings.autoArchiveDays")
+      } footer: {
+        Text(
+          "Time starts from the last activity or when you unarchive a session. Archived sessions stay searchable and can be resumed."
         )
       }
       CompactionSection()

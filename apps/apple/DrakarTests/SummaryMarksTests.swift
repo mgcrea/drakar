@@ -35,6 +35,33 @@ struct SummaryMarksTests {
 
   private func ids(_ rows: [SessionSummary]) -> [String] { rows.map(\.sessionID) }
 
+  @Test func automaticArchiveSkipsOpenTabsAndIgnoresSearch() async throws {
+    let (project, rows) = try await project(ended: ["open", "ended"])
+    project.attach(try #require(ResumeTarget(rows[0])))
+    project.sessionSearch = "no matching sessions"
+    project.autoArchiveEnded(afterDays: 7, now: .now.addingTimeInterval(8 * 86_400))
+    #expect(project.monitor.archived == [rows[1].archiveKey])
+    project.sessionSearch = "go"
+    #expect(ids(project.shownArchived) == [rows[1].sessionID])
+  }
+
+  @Test func automaticArchiveRespectsCutoffAndRestores() async throws {
+    let (project, rows) = try await project(ended: ["a"])
+    let boundary = rows[0].modified.addingTimeInterval(86_400)
+    project.autoArchiveEnded(afterDays: 0, now: boundary.addingTimeInterval(1))
+    project.autoArchiveEnded(afterDays: 1, now: boundary)
+    #expect(project.archivedEnded.isEmpty)
+    project.autoArchiveEnded(afterDays: 1, now: boundary.addingTimeInterval(1))
+    #expect(ids(project.archivedEnded) == ["a"])
+    project.monitor.setArchived(rows, to: false)
+    let restored = try #require(project.monitor.unarchivedAt[rows[0].archiveKey])
+    project.autoArchiveEnded(afterDays: 1, now: restored.addingTimeInterval(86_399))
+    #expect(project.archivedEnded.isEmpty)
+    project.autoArchiveEnded(afterDays: 1, now: restored.addingTimeInterval(86_401))
+    #expect(ids(project.archivedEnded) == ["a"])
+    #expect(project.monitor.unarchivedAt.isEmpty)
+  }
+
   /// ⌘-click marks and unmarks, without opening the row.
   @Test func commandClickTogglesWithoutOpening() async throws {
     let (project, rows) = try await project(ended: ["a", "b", "c"])

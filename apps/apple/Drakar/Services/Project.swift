@@ -1007,6 +1007,18 @@ final class Project {
     return true
   }
 
+  /// Use the whole project's ended list even during a search. Restoring a row gives it
+  /// a fresh interval before automatic cleanup can move it again.
+  func autoArchiveEnded(afterDays days: Int, now: Date = .now) {
+    guard days > 0 else { return }
+    let cutoff = now.addingTimeInterval(-Double(days) * 86_400)
+    archiveEnded(
+      groups.ended.filter { row in
+        row.modified < cutoff && !monitor.archived.contains(row.archiveKey)
+          && (monitor.unarchivedAt[row.archiveKey] ?? .distantPast) < cutoff
+      })
+  }
+
   /// Archives every ended row, those past the first 20 too; while searching, those that match.
   func archiveAllEnded() { archiveEnded(shownGroups.ended) }
 
