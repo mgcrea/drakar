@@ -40,6 +40,39 @@ struct SettingsPaneTests {
     #expect(TeamStore(defaults: defaults).teams == store.teams)
   }
 
+  @Test @MainActor func renamingATeamKeepsItsNameWhenTheNewOneIsTaken() throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let store = TeamStore(defaults: defaults)
+    let first = store.add()
+    let second = store.add()
+    for (id, name) in [
+      (first, " Astra lead "), (second, "astra LEAD"), (second, " "), (UUID(), "Nobody"),
+    ] {
+      store.unsavedName = (id, name)
+      store.saveName()
+      #expect(store.unsavedName == nil)
+    }
+    #expect(store.teams.map(\.name) == ["Astra lead", "New Team 2"])
+    #expect(TeamStore(defaults: defaults).teams == store.teams)
+  }
+
+  /// Duplicate pressed before the typing pause has saved the name.
+  @Test @MainActor func duplicatingATeamWhileItsNameIsTypedCopiesTheNewName() throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let store = TeamStore(defaults: defaults)
+    let id = store.add()
+    let asShown = try #require(store.teams.first)
+    store.unsavedName = (id, "Astra lead")
+    #expect(store.teams.map(\.name) == ["New Team"])
+    _ = store.add(copying: asShown)
+    #expect(store.teams.map(\.name) == ["Astra lead", "Astra lead Copy"])
+    #expect(store.unsavedName == nil)
+  }
+
   @Test func shipsAnAboutPane() {
     #expect(SettingsPane.allCases.contains { $0.rawValue == "about" })
   }
