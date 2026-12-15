@@ -11,6 +11,11 @@ extension Project {
     guard !isStopped, item.workerRole != nil, sessions.contains(where: { $0 === item }) else {
       return false
     }
+    return canCloseWithLead(item)
+  }
+
+  /// Also applies to sessions started without a team role.
+  @MainActor func canCloseWithLead(_ item: ProjectSession) -> Bool {
     if let lead = sessions.first(where: { $0.id == item.teamLeadTab }),
       lead.teamActivity.needsWorker(item.id)
     {

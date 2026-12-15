@@ -2557,12 +2557,17 @@ final class Project {
     TabSignposts.closeTab { closingTab(item) }
   }
 
-  private func closingTab(_ item: ProjectSession) {
+  private func closingTab(_ item: ProjectSession, keeping keptID: UUID? = nil) {
     // Closed already, in the same batch: a review round that went back closes its tabs.
     guard sessions.contains(where: { $0.id == item.id }) else { return }
     let sessionID = item.session.sessionID
     let hostID = item.session.hostID
     let closed = sessionID.map { ClosedTab(item, sessionID: $0) }
+    // Close descendants first so Reopen Closed Tab restores the lead first.
+    for child in sessions
+    where child.closeWithLeadID == item.id && child.id != keptID && canCloseWithLead(child) {
+      closingTab(child, keeping: keptID)
+    }
     if let sessionID, let link = item.startedBy { closedStartedBy[sessionID] = link }
     let onRunner = item.session.isOnRunner
     var marked = false
@@ -2690,7 +2695,9 @@ final class Project {
   private func closeQuietly(_ items: [ProjectSession], keeping item: ProjectSession) {
     let closing = items.filter { closeAsk(for: $0) == nil }
     if closing.contains(where: { $0.id == selectedID }) { select(item) }
-    for other in closing { closeTab(other) }
+    for other in closing {
+      TabSignposts.closeTab { closingTab(other, keeping: item.id) }
+    }
   }
 
   /// `item`'s row out of the window once `stop` has let its session go. Shown, its
@@ -2927,7 +2934,10 @@ final class Project {
       self.takenOver(item)
     }
     session.onPromptSent = { [weak self, weak item] in
-      if self?.isWritingForAgent != true { item?.cleanupLeadID = nil }
+      if self?.isWritingForAgent != true {
+        item?.cleanupLeadID = nil
+        item?.closeWithLeadID = nil
+      }
       item?.closesAfterTurn = false
       // The person wrote themselves: nothing more goes on its own.
       if item?.heldResume != nil { item?.cancelHeldResume() }

@@ -248,6 +248,7 @@ struct SessionMCPWritesTests {
     #expect(child.knownTitle == "Reviewer #1")
     #expect(child.workerCleanup == .afterReview)
     #expect(child.cleanupLeadID == lead.id)
+    #expect(child.closeWithLeadID == lead.id)
     await #expect(throws: SessionError.self) { try await source.endReviewedWorker(id) }
     #expect(child.session.readsOnly)
     #expect(child.session.folder.standardizedFileURL == folder.standardizedFileURL)
@@ -257,6 +258,39 @@ struct SessionMCPWritesTests {
     #expect(project.selectedID == lead.id)
     await #expect(throws: SessionError.self) { try await delegate() }
     #expect(project.sessions.count == 2)
+  }
+
+  @Test func closingLeadClosesOwnedWorkersAndProtectsKeptChildren() async throws {
+    let (project, open, window) = try window()
+    defer {
+      open.unregister(window: window)
+      project.stopAll()
+    }
+    let (lead, _) = try await session("lead", [], in: project)
+    func child(_ id: String) async throws -> ProjectSession {
+      let (item, _) = try await session(id, Self.done, in: project) {
+        $0.transcript.turnEnd == .completed
+      }
+      item.closeWithLeadID = lead.id
+      return item
+    }
+    let team = try await child("team")
+    team.teamLeadTab = lead.id
+    team.workerRole = "review"
+    let delegated = try await child("delegated")
+    let pinned = try await child("pinned")
+    pinned.isChildPinned = true
+    let draft = try await child("draft")
+    draft.draft = "Keep this"
+    let claimed = try await child("claimed")
+    claimed.session.onPromptSent?()
+    project.select(lead)
+    project.closeTab(lead)
+    #expect(!project.sessions.contains { $0 === lead || $0 === team || $0 === delegated })
+    for kept in [pinned, draft, claimed] {
+      #expect(project.sessions.contains { $0 === kept })
+    }
+    #expect(project.closedTabs.last?.sessionID == "lead")
   }
 
   @Test func cleanupHonorsLaunchPolicyAndProtectsKeptWorkers() async throws {
@@ -397,6 +431,7 @@ struct SessionMCPWritesTests {
     #expect(project.selectedID == last.id)
     // Its tab names the session that started it.
     #expect(child.startedBy?.sessionID == "s-caller")
+    #expect(child.closeWithLeadID == caller.id)
     // Its row names the project it is listed under and the folder it runs in.
     let rows = await source(open).sessions(includeEnded: false, endedLimit: 1)
     let row = try #require(rows.first { $0.id == "s-child" })

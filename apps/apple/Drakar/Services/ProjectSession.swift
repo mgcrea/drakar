@@ -161,6 +161,8 @@ final class ProjectSession: Identifiable {
 
   /// Captured at launch. A later preset change cannot claim a worker from another turn.
   var workerCleanup: WorkerCleanup?
+  /// Live ownership survives turn cleanup, but ends when the person writes to the child.
+  @ObservationIgnored var closeWithLeadID: UUID?
   var cleanupLeadID: ProjectSession.ID?
   /// Decision at launch, retained while this tab is open.
   var routingNote: String?
