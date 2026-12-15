@@ -140,6 +140,10 @@ final class ProjectSession: Identifiable {
   var startedBy: StartedBy?
   /// Selected for this open tab only. Workers and restored sessions start solo.
   var teamID: UUID?
+  /// Snapshot sent with the last eligible composer prompt, including preset edits.
+  @ObservationIgnored var lastPromptTeam: AgentTeam?
+  /// Delegation role at launch, independent of later changes to the lead's preset.
+  var workerRole: String?
   /// Decision at launch, retained while this tab is open.
   var routingNote: String?
   /// Reviews are being prepared: its history read, its folder's changes looked at. Starts
