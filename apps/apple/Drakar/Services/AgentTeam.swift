@@ -56,6 +56,31 @@ final class TeamStore {
     }
   }
 
+  func nameAvailable(_ name: String, excluding id: UUID? = nil) -> Bool {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    return !trimmed.isEmpty
+      && !teams.contains {
+        $0.id != id
+          && $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            .localizedCaseInsensitiveCompare(trimmed) == .orderedSame
+      }
+  }
+
+  func add(copying original: AgentTeam? = nil) -> UUID {
+    var team = original ?? AgentTeam()
+    team.id = UUID()
+    let base =
+      original.map { String(localized: "\($0.name) Copy") } ?? String(localized: "New Team")
+    team.name = base
+    var number = 2
+    while !nameAvailable(team.name) {
+      team.name = "\(base) \(number)"
+      number += 1
+    }
+    teams.append(team)
+    return team.id
+  }
+
   init(defaults: UserDefaults = SupportDefaults.store) {
     self.defaults = defaults
     teams =

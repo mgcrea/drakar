@@ -14,6 +14,32 @@ import Testing
 @Suite("Settings panes")
 struct SettingsPaneTests {
 
+  @Test @MainActor func duplicateTeamHasIndependentWorkersAndUniqueName() throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let store = TeamStore(defaults: defaults)
+    var original = AgentTeam()
+    original.name = "Review"
+    original.review = TeamWorker(agent: .claude, model: "opus")
+    original.limit = 5
+    original.proactive = true
+    store.teams = [original]
+    let copyID = store.add(copying: original)
+    #expect(copyID != original.id)
+    #expect(store.teams[1].review == original.review)
+    #expect(store.teams[1].limit == 5)
+    #expect(store.teams[1].proactive)
+    store.teams[1].review.model = "sonnet"
+    _ = store.add(copying: original)
+    #expect(store.teams[0] == original)
+    #expect(store.teams[1].name != store.teams[2].name)
+    #expect(!store.nameAvailable(" review "))
+    #expect(!store.nameAvailable(" "))
+    #expect(store.nameAvailable("Review", excluding: original.id))
+    #expect(TeamStore(defaults: defaults).teams == store.teams)
+  }
+
   @Test func shipsAnAboutPane() {
     #expect(SettingsPane.allCases.contains { $0.rawValue == "about" })
   }
@@ -23,7 +49,8 @@ struct SettingsPaneTests {
   @Test func keepsPaneIdentifiersStable() {
     #expect(
       SettingsPane.allCases.map(\.rawValue) == [
-        "general", "models", "composerShortcuts", "attention", "theme", "terminal", "runner",
+        "general", "models", "teams", "composerShortcuts", "attention", "theme", "terminal",
+        "runner",
         "mcp", "iphone",
         "whatsNew",
         "updates", "about", "licence",
@@ -34,7 +61,8 @@ struct SettingsPaneTests {
   /// alone. This fails the day a pane lands without a section of its own picked.
   @Test func drawsThreeSections() {
     let groups: [(Drakar.SettingsPane, SettingsPaneGroup)] = [
-      (.general, .configuration), (.agents, .configuration), (.shortcuts, .configuration),
+      (.general, .configuration), (.agents, .configuration), (.teams, .configuration),
+      (.shortcuts, .configuration),
       (.attention, .configuration), (.appearance, .configuration), (.terminal, .configuration),
       (.runner, .configuration),
       (.mcp, .configuration), (.iphone, .configuration), (.whatsNew, .information),

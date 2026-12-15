@@ -70,7 +70,7 @@ struct ClaudeRouting {
     let pool = entries.filter { selection == "auto" || $0.id == selection }
     guard !pool.isEmpty else {
       throw SessionError(
-        "No matching Claude account. Enable accounts in Settings → Agents and check drakar_list_accounts."
+        "No matching Claude account. Enable accounts in Settings → Teams and check drakar_list_accounts."
       )
     }
     let ordered =

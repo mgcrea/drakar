@@ -454,7 +454,7 @@ public enum Tools {
       let accounts = await source.accounts()
       let lede =
         accounts.isEmpty
-        ? "No eligible Claude accounts. Check Settings → Agents for account routing."
+        ? "No eligible Claude accounts. Check Settings → Teams for account routing."
         : "\(accounts.count) eligible Claude \(accounts.count == 1 ? "account" : "accounts")."
       return .answer(
         lede, ["accounts": .array(accounts.map { .object($0.mapValues(JSONBridge.mcp)) })])

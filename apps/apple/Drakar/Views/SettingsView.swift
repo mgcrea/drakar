@@ -7,7 +7,7 @@ import SwiftUI
 
 /// The panes, in three sections, as Cupertino and Armada draw them.
 ///
-/// The first is how sessions behave: General, Agents, Shortcuts and Attention, then how Drakar
+/// The first is how sessions behave: General, Agents, Teams, Shortcuts and Attention, then how Drakar
 /// looks (Appearance) and its terminal, then Runner, which says where sessions may run, and MCP
 /// Server, which says what an agent on this Mac may do with them.
 ///
@@ -25,6 +25,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
   /// Shipped as Models: the raw value is the stored pane and the accessibility identifier, so it
   /// stays.
   case agents = "models"
+  case teams
   /// Shipped as Composer Shortcuts: the raw value is the stored pane and the accessibility
   /// identifier, so it stays.
   case shortcuts = "composerShortcuts"
@@ -45,6 +46,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
     switch self {
     case .general: "General"
     case .agents: "Agents"
+    case .teams: "Teams"
     case .shortcuts: "Shortcuts"
     case .terminal: "Terminal"
     case .appearance: "Appearance"
@@ -63,6 +65,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
     switch self {
     case .general: "gearshape"
     case .agents: "person.2"
+    case .teams: "person.3"
     case .shortcuts: "bolt"
     case .terminal: "terminal"
     case .appearance: "paintpalette"
@@ -79,7 +82,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
 
   var group: SettingsPaneGroup {
     switch self {
-    case .general, .agents, .shortcuts, .attention, .appearance, .terminal, .runner, .mcp,
+    case .general, .agents, .teams, .shortcuts, .attention, .appearance, .terminal, .runner, .mcp,
       .iphone:
       .configuration
     case .whatsNew, .updates, .about: .information
@@ -530,6 +533,7 @@ struct SettingsView: View {
       switch pane {
       case .general: GeneralPane()
       case .agents: AgentsSettingsPane()
+      case .teams: TeamsSettingsPane()
       case .shortcuts: ShortcutsPane()
       case .attention: AttentionPane()
       case .appearance: AppearancePane()

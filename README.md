@@ -71,7 +71,8 @@ settings sync needs, on the app alone; the hardened runtime).
 
 1. Connect the lead agent to Drakar’s MCP server and enable **Allow writes** in
    Settings › MCP Server. Starting a worker requires this even for read-only work.
-2. In Settings › Agents › Teams, click **Add Team…**. Choose an agent and model for
+2. In Settings › Teams, click **+** for a new team or **Duplicate Team** to copy
+   the selected team. Changes save automatically. Choose an agent and model for
    research, implementation and review. For example, assign Claude Code with Opus to
    implementation and keep Codex as the lead by using a Codex tab.
 3. In the local tab’s composer, open **Solo** and choose your team. Send a normal
@@ -87,7 +88,7 @@ using `until: "turn_end"`. The agent map shows the resulting sessions.
 
 ## Choosing a Claude account for delegated work
 
-In Settings › Agents, enable the Claude accounts you want to share with MCP clients.
+In Settings › Teams › Account Routing, enable the Claude accounts you want to share with MCP clients.
 Turn on **Automatically choose for MCP sessions** to route local Claude starts, including
 Opus sessions requested by Codex. Reviews have a separate switch. Sessions you start
 yourself still use the usual account.

@@ -1,7 +1,7 @@
 import DrakarKit
 import SwiftUI
 
-/// Settings › Agents: whether Drakar picks the account for Claude Code sessions other agents
+/// Settings › Teams: whether Drakar picks the account for Claude Code sessions other agents
 /// start and for Claude Code reviews, how it picks, and which accounts it may pick from.
 struct ClaudeRoutingSection: View {
   @AppStorage("drakar.routing.delegates") private var routesDelegates = false
