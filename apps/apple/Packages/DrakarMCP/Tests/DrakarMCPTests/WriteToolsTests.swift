@@ -12,8 +12,8 @@ struct WriteToolsTests {
 
   static let id = "aaaaaaaa-1111"
   static let names = [
-    "drakar_start_session", "drakar_delegate", "drakar_team", "drakar_send_message",
-    "drakar_interrupt",
+    "drakar_start_session", "drakar_delegate", "drakar_review", "drakar_team",
+    "drakar_send_message", "drakar_interrupt",
     "drakar_end_session", "drakar_reload_connectors", "drakar_open_file",
     "drakar_answer_question", "drakar_answer_permission",
   ]

@@ -165,6 +165,16 @@ private struct TeamEditor: View {
           worker: $team.implementation)
         WorkerRow(title: "Testing", access: "Edits files", role: "testing", worker: $team.testing)
         WorkerRow(title: "Review", access: "Reads only", role: "review", worker: $team.review)
+        if team.review.mode != .disabled {
+          Toggle("Prefer a review panel", isOn: $team.reviewPanel)
+            .accessibilityIdentifier("settings.team.review.panel")
+          Text(
+            team.reviewPanel
+              ? "Add alternates to review independently in parallel, up to the worker limit."
+              : "The lead can also request a specific reviewer or a panel from these choices."
+          )
+          .font(.caption).foregroundStyle(.secondary)
+        }
       } header: {
         Text("Workers")
       } footer: {

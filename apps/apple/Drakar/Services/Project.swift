@@ -2855,6 +2855,15 @@ final class Project {
       return
     }
     item.turnEndAwaitsTasks = false
+    if let (panel, index) = item.panelSeat {
+      panel.finish(item, index: index)
+      item.panelSeat = nil
+    }
+    for panel in item.pendingPanels {
+      panel.consolidation = item.session.transcript.closingText?.text
+      panel.persist()
+    }
+    item.pendingPanels.removeAll()
     let status = item.session.status
     finishDelegations(
       of: item,

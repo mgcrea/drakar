@@ -12,6 +12,7 @@ import SupportKit
 /// id, in the first place it is found: a window, then a host, then the monitor (spec §2).
 /// One with no id yet is listed nowhere.
 nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
+  @MainActor var reviewDirectory: ((String) -> URL)?
   @MainActor let teamStore: TeamStore
   @MainActor let accountStore: AccountStore
   let routesDelegates: Bool
@@ -89,6 +90,10 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
 
   func workRefusal() async -> String? {
     await MainActor.run { allowsWork() ? nil : LockedComposerCard.refusal }
+  }
+
+  func writesAllowed() async -> Bool? {
+    await MainActor.run { defaults.bool(forKey: MCPSettingsKey.allowsWrites) }
   }
 
   func permissionsAllowed() async -> Bool {
@@ -208,6 +213,23 @@ extension SessionMCPSource {
   @MainActor func delegate(lead: String, role: String, prompt: String, readsUnasked: Bool)
     async throws -> String
   {
+    try await delegateRequest(
+      lead: lead, role: role, prompt: prompt, readsUnasked: readsUnasked, models: nil)
+  }
+
+  @MainActor func review(lead: String, prompt: String, models: [String], readsUnasked: Bool)
+    async throws -> String
+  {
+    guard (1...8).contains(models.count), Set(models).count == models.count else {
+      throw SessionError("Choose one to eight distinct reviewers.")
+    }
+    return try await delegateRequest(
+      lead: lead, role: "review", prompt: prompt, readsUnasked: readsUnasked, models: models)
+  }
+
+  @MainActor private func delegateRequest(
+    lead: String, role: String, prompt: String, readsUnasked: Bool, models: [String]?
+  ) async throws -> String {
     guard allowsWork() else { throw SessionError(LockedComposerCard.refusal) }
     guard let tab = UUID(uuidString: lead) else {
       throw SessionError("Use the lead ID from the current team instructions.")
@@ -225,18 +247,42 @@ extension SessionMCPSource {
           let team = teamStore.teams.first(where: { $0.id == parent.teamID }),
           let primary = team.worker(for: role)
         else { throw SessionError("This tab cannot delegate that role. Check its selected team.") }
-        guard let id = parent.sessionID,
-          StartedSession.isDelegating(
+        let panelCalls = models.map {
+          StartedSession.pendingReviews(
+            in: parent.session.transcript, lead: lead, prompt: prompt, models: $0)
+        }
+        let matches =
+          panelCalls.map { !$0.isEmpty }
+          ?? StartedSession.isDelegating(
             in: parent.session.transcript, lead: lead, role: role, prompt: prompt)
-        else { continue }
+        guard let id = parent.sessionID, matches else { continue }
         let active = openSessions.projects.values.flatMap(\.sessions).filter {
           $0.startedBy?.sessionID == id && ($0.session.isAtWork || $0.session.phase == .starting)
         }
-        guard active.count < team.limit else {
+        guard active.count + (models?.count ?? 1) <= team.limit else {
           throw SessionError(
             "The team is at its limit. Wait for a worker to finish before delegating again.")
         }
         let folder = parent.session.folder.path(percentEncoded: false)
+        if let models, let panelCalls {
+          let routes = try models.map { name in
+            guard
+              var selected = ([primary] + primary.fallbacks).first(where: { $0.reviewName == name })
+            else {
+              throw SessionError("Choose only models configured for this team's review role.")
+            }
+            selected.fallbacks = []
+            return try WorkerRoute.choose(
+              selected, folder: parent.session.folder, store: accountStore,
+              defaults: defaults, windows: openSessions, automatic: automatic)
+          }
+          guard parent.teamInbox.claim(panelCalls) else {
+            throw SessionError("That review call has already been handled.")
+          }
+          return try await startPanel(
+            routes, prompt: prompt, readsUnasked: readsUnasked, caller: (project, index, parent),
+            leadID: id, cleanup: team.cleanup)
+        }
         let decision = try WorkerRoute.choose(
           primary, folder: parent.session.folder,
           store: accountStore, defaults: defaults, windows: openSessions, automatic: automatic)
@@ -264,6 +310,65 @@ extension SessionMCPSource {
     caller: Caller?, wasOpen: Bool, automatic: Bool, decision: WorkerRoute? = nil,
     role: String? = nil, cleanup: WorkerCleanup? = nil
   ) async throws -> String {
+    let item = try begin(
+      request, route: route, project: project, caller: caller, wasOpen: wasOpen,
+      automatic: automatic, decision: decision, role: role, cleanup: cleanup)
+    return try await sessionID(
+      of: item, in: project, startedIn: route.folder?.path(percentEncoded: false) ?? request.folder)
+  }
+
+  /// Send all prompts on the main actor before suspending for any CLI's session ID.
+  @MainActor private func startPanel(
+    _ routes: [WorkerRoute], prompt: String, readsUnasked: Bool, caller: Caller, leadID: String,
+    cleanup: WorkerCleanup
+  ) async throws -> String {
+    let folder = caller.item.session.folder.path(percentEncoded: false)
+    let route = try localRoute(folder)
+    let panel = ReviewPanel(
+      lead: leadID, prompt: prompt, choices: routes.map { $0.worker.reviewName },
+      directory: reviewDirectory?(leadID))
+    try panel.save()
+    caller.item.pendingPanels.append(panel)
+    var started: [(Int, ProjectSession)] = []
+    for (index, decision) in routes.enumerated() {
+      do {
+        let worker = decision.worker
+        guard let agent = Agent(rawValue: worker.agent.rawValue) else {
+          throw SessionError("Unknown reviewer.")
+        }
+        let model = worker.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let request = StartRequest(
+          folder: folder, prompt: prompt + ReviewPanel.instructions, agent: agent,
+          model: model.isEmpty ? nil : model, readOnly: true, readsUnasked: readsUnasked)
+        let item = try begin(
+          request, route: route, project: caller.project, caller: caller, wasOpen: true,
+          automatic: false, decision: decision, role: "review", cleanup: cleanup)
+        item.panelSeat = (panel, index)
+        started.append((index, item))
+      } catch {
+        panel.workers[index].error = error.localizedDescription
+      }
+    }
+    let deadline = ContinuousClock.now + Self.sessionIDLimit
+    for (index, item) in started {
+      do {
+        let id = try await sessionID(
+          of: item, in: caller.project, startedIn: folder, deadline: deadline)
+        panel.workers[index].session = id
+        panel.workers[index].model = item.session.runningModel
+      } catch {
+        panel.workers[index].error = error.localizedDescription
+      }
+    }
+    panel.persist()
+    return try panel.launchReport()
+  }
+
+  @MainActor private func begin(
+    _ request: StartRequest, route: WindowRoute, project: Project,
+    caller: Caller?, wasOpen: Bool, automatic: Bool, decision: WorkerRoute?,
+    role: String?, cleanup: WorkerCleanup?
+  ) throws -> ProjectSession {
     try ensureOpen(project)
     // Opening a window can take seconds, in which the trial may have ended: checked again
     // before a row is made for a prompt that would not be sent.
@@ -364,9 +469,7 @@ extension SessionMCPSource {
         """
     }
     project.forAgent { item.session.send(prompt) }
-    return try await sessionID(
-      of: item, in: project,
-      startedIn: route.folder?.path(percentEncoded: false) ?? request.folder)
+    return item
   }
 
   /// The model `session` runs for `name` as a start asked for it: Codex, Antigravity and Grok
@@ -475,9 +578,9 @@ extension SessionMCPSource {
   /// `item`'s session id once it has one; refused when its start failed, when it or its
   /// window was closed, or once `sessionIDLimit` has gone by.
   @MainActor private func sessionID(
-    of item: ProjectSession, in project: Project, startedIn folder: String
+    of item: ProjectSession, in project: Project, startedIn folder: String,
+    deadline: ContinuousClock.Instant = .now + SessionMCPSource.sessionIDLimit
   ) async throws -> String {
-    let deadline = ContinuousClock.now + Self.sessionIDLimit
     while true {
       if let id = item.sessionID { return id }
       try ensureOpen(project, holding: item, title: "The session started in \(folder)")

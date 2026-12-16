@@ -87,6 +87,12 @@ files when working in parallel. The lead can collect replies with `drakar_wait`
 using `until: "settled"`, including workers that finished before the wait began.
 Keep the worker tabs open. The agent map shows the resulting sessions.
 
+For [review panels](docs/mcp.md#review-panels), add alternates under Review and
+turn on **Prefer a review panel**. With `drakar_review` the lead can target one
+configured choice or ask several reviewers to check the same work in parallel.
+Open the team inbox to compare findings, read the original replies and see how
+the lead weighed them. Completed reviews stay there after reviewer tabs close.
+
 The lead and workers can use `drakar_team` to see their teammates, ask questions
 and share findings. The lead can also broadcast a change. Open the inbox beside
 the team picker to see recent exchanges, jump to a member’s tab, answer a blocker

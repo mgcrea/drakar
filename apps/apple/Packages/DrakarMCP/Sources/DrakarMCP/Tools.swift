@@ -22,7 +22,7 @@ public enum Tools {
     something. To supervise, call drakar_wait in a loop rather than polling the list. \
     drakar_list_projects lists the folders a session can be started in and whether the \
     runner is reachable. drakar_list_accounts lists the Claude accounts a session on this \
-    Mac can be started on.
+    Mac can be started on. drakar_capabilities says which tools and switches are on.
 
     The person decides what an agent may do, in Settings › MCP Server. With Allow writes \
     off, every tool here only reads. Allow writes lets an agent start a session, send one a \
@@ -55,6 +55,7 @@ public enum Tools {
     addWait(to: &table, source: source, recheckInterval: recheckInterval)
     addListProjects(to: &table, source: source)
     addListAccounts(to: &table, source: source)
+    addCapabilities(to: &table, source: source)
     addWriteTools(to: &table, source: source)
     return table
   }

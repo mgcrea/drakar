@@ -10,6 +10,17 @@ from this file, which is the curated summary. `### Internal` sections are left o
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
+## [Unreleased]
+
+### Added
+
+- **Review panels.** The lead can ask one reviewer or several in parallel to check the same work. Add alternates under Review in Teams and turn on Prefer a review panel. Open the team inbox to compare findings, read the original replies and see the lead’s conclusions, even after the reviewer tabs close.
+- **MCP diagnostics.** `drakar_capabilities` lists the tools Drakar offers, the permission switches and the supported protocol versions.
+
+### Fixed
+
+- Drakar now recognizes team calls wrapped by Antigravity and Grok Build, including those sent through Bastion.
+
 ## [1.23.0] - 2026-12-15
 
 **A team can talk to itself.** The lead and its workers leave each other notes, questions and blockers, and you can read and answer them from an inbox beside the team picker. Workers are named by role and sit under the session that leads them.

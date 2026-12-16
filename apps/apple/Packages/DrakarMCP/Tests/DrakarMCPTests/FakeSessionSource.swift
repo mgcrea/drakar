@@ -153,11 +153,13 @@ final class FakeSessionSource: SessionSource, TeamWaitSource, @unchecked Sendabl
   private var _calls: [String] = []
   private var _started: StartRequest?
   private var _delegated: Delegated?
+  private var _reviewed: Reviewed?
   private var _decision: PermissionDecision?
   private var _elicitationAnswer: ElicitationAnswer?
   private var _answered: RequestID?
 
   /// Each write, in order: `"start <folder> <prompt>"`, `"delegate <role> <prompt>"`,
+  /// `"review <prompt>"`,
   /// `"send <id> <text>"`,
   /// `"interrupt <id>"`, `"stop <id>"`, `"end <id>"`, `"end reviewed <id>"`,
   /// `"permission <id> <raw requestID>"`,
@@ -174,6 +176,15 @@ final class FakeSessionSource: SessionSource, TeamWaitSource, @unchecked Sendabl
   }
   /// The last delegation received.
   var delegated: Delegated? { lock.withLock { _delegated } }
+  /// What `review` was handed.
+  struct Reviewed: Equatable {
+    var lead: String
+    var prompt: String
+    var models: [String]
+    var readsUnasked: Bool
+  }
+  /// The last review received.
+  var reviewed: Reviewed? { lock.withLock { _reviewed } }
   /// The last permission decision received.
   var decision: PermissionDecision? { lock.withLock { _decision } }
   /// The last elicitation answer received.
@@ -231,6 +242,31 @@ final class FakeSessionSource: SessionSource, TeamWaitSource, @unchecked Sendabl
       return _startedID
     }
   }
+
+  /// What `review` answers.
+  var reviewReport: String {
+    get { lock.withLock { _reviewReport } }
+    set { lock.withLock { _reviewReport = newValue } }
+  }
+  private var _reviewReport = #"{"panel":"panel-1","workers":[]}"#
+
+  func review(lead: String, prompt: String, models: [String], readsUnasked: Bool) async throws
+    -> String
+  {
+    try record("review \(prompt)") {
+      _reviewed = Reviewed(lead: lead, prompt: prompt, models: models, readsUnasked: readsUnasked)
+      return _reviewReport
+    }
+  }
+
+  /// Allow writes as the source tells it; nil when it can't.
+  var allowsWrites: Bool? {
+    get { lock.withLock { _allowsWrites } }
+    set { lock.withLock { _allowsWrites = newValue } }
+  }
+  private var _allowsWrites: Bool? = false
+
+  func writesAllowed() async -> Bool? { allowsWrites }
 
   func send(to id: String, text: String) async throws -> SendOutcome {
     try record("send \(id) \(text)") { _sendOutcome }

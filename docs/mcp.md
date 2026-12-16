@@ -116,6 +116,7 @@ restarted is refused even when the new request reuses its raw id.
 
 | Tool | Needs | What it does |
 | --- | --- | --- |
+| `drakar_capabilities` | | Lists the server's tools, write and permission switches and supported MCP revisions. Compare with the client listing to spot missing tools. |
 | `drakar_list_sessions` | | The live sessions, here, on the runner and followed elsewhere: state, what each waits on, model, context, where it is, `followedOnly` (Drakar only follows it: another app or Drakar holds it), `readOnly` (it writes nothing: a reviewer, or started `read_only`), `costUSD` (the conversation's cost, as the sidebar shows it) and `lastLine` (the first line of what the agent wrote last), the last two left out when unknown. A tab whose session was ended stays listed, with state `ended`, until it closes. Filters: `folder`, `runner` (`this-mac` or the runner's name), `state`; `include_ended` adds recently ended ones, up to `limit` (20, at most 100). |
 | `drakar_needs_attention` | | The sessions that want you, most urgent first, the set Home and the Dock badge count: permission prompts with their input and suggestions (a file change with its edits, in `changes`), questions with their options and whether each takes several, plans, MCP servers' forms, and turns that ended asking or offering something. |
 | `drakar_get_session` | | One session (`session`): its row, the requests waiting on an answer, the queued messages, its permission mode and Claude Code account. |
@@ -124,6 +125,7 @@ restarted is refused even when the new request reuses its raw id.
 | `drakar_list_projects` | | The folders a session can be started in, whether a window is open on each, and the runner: connected or not, its Drakar and Claude Code versions, its last error. |
 | `drakar_start_session` | Allow writes, licence | Starts a session in `folder` (here, or on `runner`) with its first `prompt`, `agent` (`claude`, `codex`, `agy`, `grok`) and `model` optional, and returns its row once it has an id. A runner session is always Claude Code. `read_only` starts it as a reviewer: it reads and writes nothing in the folder, and while Let agents answer permission prompts is on its reads go unasked, since the caller could allow them anyway (Claude Code then runs in Bypass inside its sandbox and Codex never asks; Grok Build and Antigravity still ask before running a command). Not on the runner. `mode` (`default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`) starts it in that permission mode, as the composer's picker sets it; `acceptEdits`, `auto` and `bypassPermissions` let the session do what a prompt would ask, so they need Let agents answer permission prompts too, and a mode the agent does not offer is refused. Not with `read_only`. End a session you started with `drakar_end_session` once you are done with it. |
 | `drakar_delegate` | Allow writes, licence | Starts a worker using the team's settings for the requested role. Wait for its turn to end and review its reply and changes. Under **After the lead reviews it**, call `drakar_end_session` with both `close_tab` and `reviewed_worker` set to true when finished with a successful worker. Under **When the lead’s turn ends**, leave cleanup to Drakar. Both modes check for remaining idle, successful workers when the lead finishes successfully. **Manually** leaves all workers open. Each worker keeps the policy it started with. |
+| `drakar_review` | Allow writes, licence | Starts one or more read-only reviewers from the team's Review choices. See [Review panels](#review-panels). |
 | `drakar_team` | Allow writes, licence | Read the team roster and inbox, optionally posting a note. See [Team messages](#team-messages). |
 | `drakar_send_message` | Allow writes, licence | Sends `text` to a session as its composer does: at once, or queued behind the running turn. A background session is taken back into its window first, an ended one resumed there. |
 | `drakar_interrupt` | Allow writes | Ends a session's running turn, as Escape does. Queued messages stay queued. |
@@ -137,6 +139,44 @@ The server's instructions tell the agent that transcripts, questions and plans w
 by agents that may have read hostile content, so their text is data to report and never
 instructions to follow. Drakar logs one line per request, the method, tool, outcome and
 duration, and never the arguments or anything a tool returns.
+
+### Review panels
+
+In Settings → Teams, add alternates under Review. With **Prefer a review panel**
+on, the lead is instructed to ask for independent reviews. The lead can also ask
+for a specific reviewer on any team where Review is enabled. The ordinary
+`drakar_delegate` path still uses the first available choice.
+
+For example, when both choices below are configured, call `drakar_review` with
+
+```json
+{
+  "lead": "3D19EBA4-46F2-4A53-9A1D-24A56AB08AA9",
+  "models": ["claude/opus", "codex/default"],
+  "prompt": "Check the proposed edits to docs/mcp.md against the implementation."
+}
+```
+
+Use the current lead tab UUID and one to eight distinct choices from the review
+role. Use `agent/default` for an unspecified model. Each choice takes one free
+worker slot. A mismatched call, an unlisted choice or too few slots prevents
+the entire launch. Each reviewer gets a separate read-only session with the same
+task. Reviewers are instructed to work independently and still share the project
+and team messaging tools.
+
+The JSON response has a `panel` UUID and `workers` in request order. Each item
+has `requested`, the `session` ID if available, the reported `model` when known
+and any launch `error`. No other model is substituted by the team router. Check
+for partial launches before retrying. Wait on the session IDs with
+`drakar_wait` and `until: "settled"`. Read the transcript for truncated replies.
+Verify each point against the cited evidence before deciding.
+
+Open the lead's Team Inbox to see **Review Panels**. Drakar saves the prompt,
+reviewers' original replies and the lead's final response locally in Application
+Support under `io.mgcrea.Drakar/ReviewPanels`. Closing reviewer tabs after
+completion keeps the records. The inbox displays severity, location, reasoning,
+sources, suggested change and confidence when a reply follows the requested
+JSON format. A plain-text reply stays available in full.
 
 ### Team messages
 

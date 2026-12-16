@@ -30,6 +30,55 @@ struct StartedSessionTests {
     Transcript.ToolResult(content: content, isError: isError)
   }
 
+  @Test func teamCallsThroughAgentEnvelopes() {
+    let args: JSONValue = .object(["member": .string("tab"), "after": .number(0)])
+    let wrapped: JSONValue = .object(["name": .string("drakar_team"), "arguments": args])
+    let inputs: [JSONValue] = [
+      .object([
+        "ServerName": .string("local-drakar"), "ToolName": .string("bastion_call_write_tool"),
+        "Arguments": wrapped,
+      ]),
+      .object([
+        "tool_name": .string("local-drakar__bastion_call_write_tool"), "tool_input": wrapped,
+      ]),
+    ]
+    for input in inputs {
+      var transcript = Transcript()
+      let tool = call("c1", tool: "bastion_call_write_tool", input: input)
+      transcript.apply(.itemStarted(.init(id: "c1", parent: nil, kind: .tool(tool))))
+      #expect(StartedSession.pendingTeamCalls(in: transcript, arguments: args) == ["c1"])
+      #expect(StartedSession.pendingTeamCalls(in: transcript, arguments: .object([:])).isEmpty)
+    }
+  }
+
+  @Test func reviewMatchesItsModelsAndLinksEachSuccessfulSeat() {
+    var transcript = Transcript()
+    let args: JSONValue = .object([
+      "lead": .string("tab"), "prompt": .string("Check"),
+      "models": .array([.string(" claude/opus "), .string("agy/default")]),
+    ])
+    let tool = call("c1", tool: "drakar_review", input: args)
+    transcript.apply(.itemStarted(.init(id: "c1", parent: nil, kind: .tool(tool))))
+    #expect(
+      StartedSession.pendingReviews(
+        in: transcript, lead: "tab", prompt: "Check", models: ["claude/opus", "agy/default"]) == [
+          "c1"
+        ])
+    #expect(
+      StartedSession.pendingReviews(
+        in: transcript, lead: "tab", prompt: "Check", models: ["claude/opus"]
+      ).isEmpty)
+    let answer =
+      #"{"panel":"p","workers":[{"requested":"claude/opus","session":"a"},{"requested":"agy/default","session":"b"}]}"#
+    transcript.apply(.toolResult(callID: "c1", result(answer)))
+    #expect(transcript.startedSessions.map(\.sessionID) == ["a", "b"])
+    #expect(Set(transcript.startedSessions.map(\.callID)).count == 2)
+    #expect(
+      StartedSession.pendingReviews(
+        in: transcript, lead: "tab", prompt: "Check", models: ["claude/opus", "agy/default"]
+      ).isEmpty)
+  }
+
   @Test func delegateThroughGatewayMatchesOnlyItsOwnCallAndLinksTheResult() {
     var transcript = Transcript()
     transcript.addPrompt("Review this")

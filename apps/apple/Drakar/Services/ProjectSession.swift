@@ -160,6 +160,8 @@ final class ProjectSession: Identifiable {
   let teamActivity = TeamActivity()
 
   /// Captured at launch. A later preset change cannot claim a worker from another turn.
+  var panelSeat: (ReviewPanel, Int)?
+  var pendingPanels: [ReviewPanel] = []
   var workerCleanup: WorkerCleanup?
   /// Live ownership survives turn cleanup, but ends when the person writes to the child.
   @ObservationIgnored var closeWithLeadID: UUID?

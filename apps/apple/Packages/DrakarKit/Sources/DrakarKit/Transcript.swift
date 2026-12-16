@@ -771,10 +771,16 @@ public struct Transcript: Sendable, Equatable {
   /// Keeps the session a `drakar_start_session` call started, once its result names it.
   private mutating func noteStarted(_ call: ToolCall, at time: Date) {
     guard case .mcp = call.kind, call.result != nil,
-      !startedSessions.contains(where: { $0.callID == call.id }),
-      let started = StartedSession.parse(call, at: time)
+      !startedSessions.contains(where: { $0.callID == call.id })
     else { return }
-    startedSessions.append(started)
+    if let started = StartedSession.parse(call, at: time) {
+      startedSessions.append(started)
+    } else {
+      for member in StartedSession.panelMembers(call, at: time)
+      where !startedSessions.contains(where: { $0.callID == member.callID }) {
+        startedSessions.append(member)
+      }
+    }
   }
 
   /// The note just added as `signInFailure`, with the prompt it refused: the main thread's

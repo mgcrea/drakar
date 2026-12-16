@@ -53,13 +53,15 @@ struct AgentTeam: Identifiable, Codable, Equatable {
   var proactive = false
   var research = TeamWorker(agent: .claude)
   var implementation = TeamWorker(agent: .claude)
+  var reviewPanel = false
   var review = TeamWorker(agent: .codex)
   var factResearch = TeamWorker(agent: .grok, mode: .disabled)
   var testing = TeamWorker(agent: .codex, mode: .disabled)
   var cleanup = WorkerCleanup.afterReview
 
   private enum CodingKeys: String, CodingKey {
-    case id, name, limit, proactive, research, implementation, review, factResearch, testing,
+    case id, name, limit, proactive, reviewPanel, research, implementation, review, factResearch,
+      testing,
       cleanup
   }
 
@@ -101,6 +103,13 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       return
         "\(role.rawValue) (\(worker.mode.rawValue), \(role.readOnly ? "read-only" : "may edit files")): \(task)"
     }.joined(separator: "\n")
+    let reviewInstructions =
+      review.mode == .disabled
+      ? ""
+      : """
+      For a targeted review use drakar_review with the same lead ID, prompt and models (one exact agent/model from review). For independent parallel reviews pass multiple distinct choices in models, within the free worker slots. \(reviewPanel ? "Prefer a panel of the configured reviewers for review tasks." : "Use drakar_delegate for normal fallback.")
+      Wait on returned workers' session IDs. Report launch errors. Verify findings against original sources. In your final reply include a Markdown table with one row per issue, a column per reviewer and your decision with reasons (accept, discuss, reject or investigate). Agreement alone is not proof.
+      """
     let retryRoles = roles.filter { role, worker in
       guard role.readOnly else { return false }
       return !worker.fallbacks.isEmpty || (automaticAccounts && worker.agent == .claude)
@@ -128,6 +137,7 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       Use drakar_delegate with lead "\(lead.uuidString)", role and a self-contained prompt.
       Use only the roles below. Prioritize preferred roles when relevant. Use optional roles when useful.
       \(descriptions)
+      \(reviewInstructions)
       Assign disjoint files and avoid concurrent edits to the same files. No more than \(limit) workers at once.
       Use drakar_wait with member "\(lead.uuidString)", after (last inbox cursor, initially 0), until "settled" and outstanding session IDs. Handle both inbox and moved. Remove only idle or ended IDs in moved. Keep reconnecting or unreachable workers outstanding and report persistent connection loss. Review each reply and diff.
       Check drakar_team with member "\(lead.uuidString)" between waits and before cleanup. Pass after with your last cursor.
@@ -220,6 +230,7 @@ extension AgentTeam {
     implementation =
       try values.decodeIfPresent(TeamWorker.self, forKey: .implementation)
       ?? defaults.implementation
+    reviewPanel = try values.decodeIfPresent(Bool.self, forKey: .reviewPanel) ?? false
     review = try values.decodeIfPresent(TeamWorker.self, forKey: .review) ?? defaults.review
     factResearch =
       try values.decodeIfPresent(TeamWorker.self, forKey: .factResearch) ?? defaults.factResearch

@@ -366,6 +366,9 @@ public protocol SessionSource: Sendable {
   func workRefusal() async -> String?
   /// Settings › MCP Server › Let agents answer permission prompts, read at each call.
   func permissionsAllowed() async -> Bool
+  /// Settings › MCP Server › Allow writes, read at each call; nil when the source can't tell.
+  /// For `drakar_capabilities` to report: the gate itself is the kit's.
+  func writesAllowed() async -> Bool?
   /// Returns the new session's id. Refuses an `account` that is not eligible, or
   /// `automaticAccount` when none can take the session.
   func start(_ request: StartRequest) async throws -> String
@@ -376,6 +379,13 @@ public protocol SessionSource: Sendable {
   /// implementation or testing. Refuses a tab it does not hold, a role its team leaves out, and a start
   /// past the team's caps.
   func delegate(lead: String, role: String, prompt: String, readsUnasked: Bool) async throws
+    -> String
+  /// Starts one read-only reviewer for each of `models` (agent/model), all at once and each on
+  /// its own, for the tab `lead` (its UUID), and sends every one `prompt`. Returns JSON text
+  /// naming the panel's id and its workers, which the tool forwards as it is. `readsUnasked` is
+  /// `StartRequest.readsUnasked`. Refuses a tab it does not hold, a model its team's review
+  /// role does not have, and a panel past the team's caps.
+  func review(lead: String, prompt: String, models: [String], readsUnasked: Bool) async throws
     -> String
   func send(to id: String, text: String) async throws -> SendOutcome
   /// Ends the running turn as Escape does: what was queued behind it runs next.
@@ -420,6 +430,16 @@ public protocol SessionSource: Sendable {
 extension SessionSource {
   /// No account to choose: a source that starts sessions on the configured one only.
   public func accounts() async -> [[String: JSONValue]] { [] }
+
+  /// Not known: a source with no switch to read.
+  public func writesAllowed() async -> Bool? { nil }
+
+  /// No tab to review for: a source with none of its own.
+  public func review(lead: String, prompt: String, models: [String], readsUnasked: Bool)
+    async throws -> String
+  {
+    throw SessionError("Drakar can't start reviews here.")
+  }
 
   /// No team to hand work to: a source with no tabs of its own.
   public func delegate(lead: String, role: String, prompt: String, readsUnasked: Bool)

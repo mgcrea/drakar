@@ -12,11 +12,13 @@
 		FDB69292D0EA8C8056DFCD6B /* DrakarRemote in Frameworks */ = {isa = PBXBuildFile; productRef = 01FEE970E8C4F2E47F2D1ABD /* DrakarRemote */; };
 		CD57090D9B5E1A4B59F6E11D /* DrakarRender in Frameworks */ = {isa = PBXBuildFile; productRef = 0AC48D8049E8BDB2CF1F4927 /* DrakarRender */; };
 		A510ED304D6F4B14A1000001 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = A510ED304D6F4B14A1000002 /* SwiftTerm */; };
+		13DF2B528E7D48459CED3526 /* AgentKit in Frameworks */ = {isa = PBXBuildFile; productRef = A4A1831EEB0946B4A4747F3E /* AgentKit */; };
 		3E80B7BA135636AC4B745378 /* DrakarKit in Frameworks */ = {isa = PBXBuildFile; productRef = 809EA92470DEDB18D477D24C /* DrakarKit */; };
 		F1C9B657C93050E3F977D0BD /* SupportKit in Frameworks */ = {isa = PBXBuildFile; productRef = C279DA30D7E3D3646465C3FF /* SupportKit */; };
 		44BF45B4A1D0AD5DD67CD068 /* SupportKitDriving in Frameworks */ = {isa = PBXBuildFile; productRef = 62FFEFBCF475B96E3A110690 /* SupportKitDriving */; };
 		64C74DC5A1E47ABDC1D6D619 /* SupportKitUI in Frameworks */ = {isa = PBXBuildFile; productRef = 24E6378434F4CE00BE121D77 /* SupportKitUI */; };
 		C12D79D19C8932BB5DDA1C56 /* SupportKitSettings in Frameworks */ = {isa = PBXBuildFile; productRef = 20A2A3B33FD206E5D7B00920 /* SupportKitSettings */; };
+		D9A3DED1E1E24104903B6D13 /* AgentKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0D6D2BB8773549BFB482E342 /* AgentKit */; };
 		0CC424A04C743F231ED77367 /* DrakarKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5829524B3BA986FB6681C1E6 /* DrakarKit */; };
 		9C6C5EA1B2F3CA06F0C1162F /* SupportKit in Frameworks */ = {isa = PBXBuildFile; productRef = 6AE69D3EEC51E82E422259BC /* SupportKit */; };
 		DD5BC15626DF390ABC899053 /* SupportKitUI in Frameworks */ = {isa = PBXBuildFile; productRef = B334DF48ECFE129A1A02AE0D /* SupportKitUI */; };
@@ -150,6 +152,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				13DF2B528E7D48459CED3526 /* AgentKit in Frameworks */,
 				3E80B7BA135636AC4B745378 /* DrakarKit in Frameworks */,
 				F1C9B657C93050E3F977D0BD /* SupportKit in Frameworks */,
 				64C74DC5A1E47ABDC1D6D619 /* SupportKitUI in Frameworks */,
@@ -172,6 +175,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D9A3DED1E1E24104903B6D13 /* AgentKit in Frameworks */,
 				0CC424A04C743F231ED77367 /* DrakarKit in Frameworks */,
 				9C6C5EA1B2F3CA06F0C1162F /* SupportKit in Frameworks */,
 				DD5BC15626DF390ABC899053 /* SupportKitUI in Frameworks */,
@@ -285,6 +289,7 @@
 			name = Drakar;
 			packageProductDependencies = (
 				A510ED304D6F4B14A1000002 /* SwiftTerm */,
+				A4A1831EEB0946B4A4747F3E /* AgentKit */,
 				809EA92470DEDB18D477D24C /* DrakarKit */,
 				C279DA30D7E3D3646465C3FF /* SupportKit */,
 				24E6378434F4CE00BE121D77 /* SupportKitUI */,
@@ -321,6 +326,7 @@
 			);
 			name = DrakarTests;
 			packageProductDependencies = (
+				0D6D2BB8773549BFB482E342 /* AgentKit */,
 				5829524B3BA986FB6681C1E6 /* DrakarKit */,
 				6AE69D3EEC51E82E422259BC /* SupportKit */,
 				B334DF48ECFE129A1A02AE0D /* SupportKitUI */,
@@ -1063,9 +1069,17 @@
 			package = A510ED304D6F4B14A1000003 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
 			productName = SwiftTerm;
 		};
+		A4A1831EEB0946B4A4747F3E /* AgentKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AgentKit;
+		};
 		809EA92470DEDB18D477D24C /* DrakarKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = DrakarKit;
+		};
+		0D6D2BB8773549BFB482E342 /* AgentKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AgentKit;
 		};
 		5829524B3BA986FB6681C1E6 /* DrakarKit */ = {
 			isa = XCSwiftPackageProductDependency;

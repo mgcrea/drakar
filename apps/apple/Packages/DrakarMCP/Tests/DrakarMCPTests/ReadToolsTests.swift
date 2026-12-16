@@ -38,7 +38,7 @@ struct ReadToolsTests {
       table.listing(allowWrites: false).map(\.name) == [
         "drakar_list_sessions", "drakar_needs_attention", "drakar_get_session",
         "drakar_read_transcript", "drakar_wait", "drakar_list_projects",
-        "drakar_list_accounts",
+        "drakar_list_accounts", "drakar_capabilities",
       ])
   }
 

@@ -126,6 +126,7 @@ private struct TeamInboxPanel: View {
               }
             }
           }
+          ReviewPanelView(lead: lead)
           section("Members") {
             if members.isEmpty { placeholder("No teammates yet. The lead starts them as needed.") }
             ForEach(members) { member in

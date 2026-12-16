@@ -70,6 +70,19 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
     return started
   }
 
+  /// Antigravity and Grok keep their transport envelope in the transcript. Only
+  /// unwrap one naming the same MCP endpoint the translator identified.
+  private static func request(_ call: Transcript.ToolCall, tool: String) -> (
+    tool: String, arguments: JSONValue?
+  ) {
+    if case .mcp(let server, _) = call.kind, let parts = MCPCall.parts(call.input),
+      parts.server == server, parts.tool == tool
+    {
+      return MCPCall.unwrap(tool: tool, arguments: parts.arguments)
+    }
+    return MCPCall.unwrap(tool: tool, arguments: call.input)
+  }
+
   /// The arguments `call` passed `drakar_start_session`, read through a gateway's call
   /// wrapper (Codex reaches Drakar through Bastion's `bastion_call_write_tool`); nil for a
   /// call to any other tool.
@@ -77,7 +90,7 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
     tool: String, arguments: JSONValue
   )? {
     guard case .mcp(_, let tool) = call.kind else { return nil }
-    let inner = MCPCall.unwrap(tool: tool, arguments: call.input)
+    let inner = request(call, tool: tool)
     guard inner.tool == toolName || inner.tool == delegateTool else { return nil }
     return (inner.tool, inner.arguments ?? .object([:]))
   }
@@ -89,12 +102,53 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
     for entry in transcript.entries.reversed().prefix(Self.callScan) {
       guard case .tool(let call) = entry.kind, call.result == nil,
         case .mcp(_, let tool) = call.kind,
-        MCPCall.unwrap(tool: tool, arguments: call.input).tool == toolName,
+        request(call, tool: tool).tool == toolName,
         let input = startCall(call)?.arguments
       else { continue }
       if input["prompt"]?.stringValue == prompt { return true }
     }
     return false
+  }
+
+  public static func pendingReviews(
+    in transcript: Transcript, lead: String, prompt: String, models: [String]
+  ) -> [String] {
+    transcript.entries.suffix(callScan).compactMap { entry in
+      guard case .tool(let call) = entry.kind, call.result == nil,
+        case .mcp(_, let tool) = call.kind
+      else { return nil }
+      let inner = request(call, tool: tool)
+      guard inner.tool == "drakar_review", let input = inner.arguments,
+        input["lead"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+          == lead.lowercased(),
+        input["prompt"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) == prompt,
+        let choices = input["models"]?.arrayValue, choices.count == models.count,
+        zip(choices, models).allSatisfy({
+          $0.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) == $1
+        })
+      else { return nil }
+      return call.id
+    }
+  }
+
+  static func panelMembers(_ call: Transcript.ToolCall, at time: Date) -> [StartedSession] {
+    guard case .mcp(_, let tool) = call.kind,
+      request(call, tool: tool).tool == "drakar_review",
+      let result = call.result, !result.isError,
+      let json = try? JSONValue.parse(Data(result.content.utf8)),
+      let workers = json["workers"]?.arrayValue
+    else { return [] }
+    return workers.enumerated().compactMap { index, worker in
+      guard let id = worker["session"]?.stringValue, !id.isEmpty,
+        let requested = worker["requested"]?.stringValue
+      else { return nil }
+      var member = StartedSession(
+        callID: call.id + "#review-\(index)", sessionID: id,
+        agent: String(requested.prefix { $0 != "/" }), readOnly: true, startedAt: time)
+      member.role = "review"
+      member.model = worker["model"]?.stringValue
+      return member
+    }
   }
 
   /// Match the exact team request, including through a gateway.
@@ -105,7 +159,7 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
       guard case .tool(let call) = entry.kind, call.result == nil,
         case .mcp(_, let tool) = call.kind
       else { return nil }
-      let inner = MCPCall.unwrap(tool: tool, arguments: call.input)
+      let inner = request(call, tool: tool)
       guard inner.tool == (waiting ? "drakar_wait" : "drakar_team"),
         inner.arguments == arguments
       else { return nil }
@@ -119,7 +173,7 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
       guard case .tool(let call) = entry.kind, call.result == nil,
         case .mcp(_, let tool) = call.kind
       else { return false }
-      let inner = MCPCall.unwrap(tool: tool, arguments: call.input)
+      let inner = request(call, tool: tool)
       guard inner.tool == "drakar_send_message", let input = inner.arguments,
         let target = input["session"]?.stringValue,
         target == id || (target.count >= 8 && id.hasPrefix(target))
@@ -136,7 +190,7 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
       guard case .tool(let call) = entry.kind, call.result == nil,
         case .mcp(_, let tool) = call.kind
       else { continue }
-      let inner = MCPCall.unwrap(tool: tool, arguments: call.input)
+      let inner = request(call, tool: tool)
       guard inner.tool == delegateTool, let input = inner.arguments else { continue }
       if input["lead"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         == lead.lowercased(),
