@@ -138,7 +138,7 @@ export class MacRelay extends DurableObject<APNsEnv> {
 
   private accept(attachment: Attachment, tags: string[]): Response {
     // One socket per side: a new one replaces the old, as a reconnect after a network change.
-    for (const old of this.ctx.getWebSockets(tags[0])) old.close(CLOSE_REPLACED, "replaced");
+    for (const old of this.openSockets(tags[0])) closeQuietly(old, CLOSE_REPLACED, "replaced");
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], tags);
     pair[1].serializeAttachment(attachment);
@@ -147,7 +147,7 @@ export class MacRelay extends DurableObject<APNsEnv> {
     // Each side starts a fresh channel when the other's socket opens (the handshake's hello
     // comes from the Mac): the Mac hears of each phone, each phone of the Mac.
     if (attachment.role === "device") {
-      if (this.ctx.getWebSockets("mac").length > 0) {
+      if (this.newestSocket("mac")) {
         this.sendToMac(control(parseID(attachment.id)!, { type: "online", peer: attachment.id }));
       } else {
         // No Mac to say hello: the phone hears so at once rather than waiting.
@@ -156,11 +156,11 @@ export class MacRelay extends DurableObject<APNsEnv> {
         );
       }
     } else {
-      for (const socket of this.ctx.getWebSockets()) {
+      for (const socket of this.openSockets()) {
         const other = socket.deserializeAttachment() as Attachment | null;
         if (other?.role !== "device") continue;
         pair[1].send(control(parseID(other.id)!, { type: "online", peer: other.id }));
-        socket.send(control(MAC, { type: "online", peer: toBase64URL(MAC) }));
+        sendQuietly(socket, control(MAC, { type: "online", peer: toBase64URL(MAC) }));
       }
     }
     return new Response(null, { status: 101, webSocket: pair[0] });
@@ -188,16 +188,21 @@ export class MacRelay extends DurableObject<APNsEnv> {
     if (from.role === "mac") {
       if (isMac(frame.peer)) return;
       const to = toBase64URL(frame.peer);
-      const target = this.ctx.getWebSockets(`device:${to}`)[0];
+      const target = this.newestSocket(`device:${to}`);
       // The phone reads who it is from: the Mac.
-      if (target) target.send(encodeFrame({ kind: Kind.data, peer: MAC, body: frame.body }));
-      else ws.send(control(frame.peer, { type: "offline", peer: to, since: this.lastSeen(to) }));
+      const sent =
+        target &&
+        sendQuietly(target, encodeFrame({ kind: Kind.data, peer: MAC, body: frame.body }));
+      if (!sent)
+        ws.send(control(frame.peer, { type: "offline", peer: to, since: this.lastSeen(to) }));
     } else {
       if (!isMac(frame.peer)) return; // A phone talks to its Mac only.
-      const target = this.ctx.getWebSockets("mac")[0];
+      const target = this.newestSocket("mac");
       const fromID = parseID(from.id)!;
-      if (target) target.send(encodeFrame({ kind: Kind.data, peer: fromID, body: frame.body }));
-      else
+      const sent =
+        target &&
+        sendQuietly(target, encodeFrame({ kind: Kind.data, peer: fromID, body: frame.body }));
+      if (!sent)
         ws.send(
           control(MAC, { type: "offline", peer: toBase64URL(MAC), since: this.lastSeen(null) }),
         );
@@ -231,8 +236,8 @@ export class MacRelay extends DurableObject<APNsEnv> {
         typeof value.device === "string" && parseID(value.device) ? value.device : null;
       if (!device) return;
       this.ctx.storage.sql.exec(`DELETE FROM device WHERE id = ?`, device);
-      for (const socket of this.ctx.getWebSockets(`device:${device}`))
-        socket.close(CLOSE_REVOKED, "revoked");
+      for (const socket of this.openSockets(`device:${device}`))
+        closeQuietly(socket, CLOSE_REVOKED, "revoked");
       console.log("revoked a device");
     } else if (from.role === "device" && value.type === "register") {
       const token =
@@ -342,16 +347,20 @@ export class MacRelay extends DurableObject<APNsEnv> {
     const from = ws.deserializeAttachment() as Attachment | null;
     if (from) this.touch(from);
     // The Mac went (asleep, quit, offline): each phone hears it now, not at its next frame.
-    // Not when a new socket replaced it, which tells the phones `online` instead.
+    // Not when a new socket replaced it, which tells the phones `online` instead: a replaced
+    // socket whose peer never answered the close can end late, with any code, beside the new one.
     if (
       from?.role === "mac" &&
       code !== CLOSE_REPLACED &&
-      this.ctx.getWebSockets("mac").length <= 1
+      !this.openSockets("mac").some((socket) => socket !== ws)
     ) {
-      for (const socket of this.ctx.getWebSockets()) {
+      for (const socket of this.openSockets()) {
         const other = socket.deserializeAttachment() as Attachment | null;
         if (other?.role === "device") {
-          socket.send(control(MAC, { type: "offline", peer: toBase64URL(MAC), since: Date.now() }));
+          sendQuietly(
+            socket,
+            control(MAC, { type: "offline", peer: toBase64URL(MAC), since: Date.now() }),
+          );
         }
       }
     }
@@ -369,15 +378,31 @@ export class MacRelay extends DurableObject<APNsEnv> {
       .exec(`SELECT id FROM device WHERE confirmed = 0`)
       .toArray();
     for (const row of pending) {
-      for (const socket of this.ctx.getWebSockets(`device:${row.id as string}`)) {
-        socket.close(CLOSE_REVOKED, "not paired");
+      for (const socket of this.openSockets(`device:${row.id as string}`)) {
+        closeQuietly(socket, CLOSE_REVOKED, "not paired");
       }
     }
     this.ctx.storage.sql.exec(`DELETE FROM device WHERE confirmed = 0`);
   }
 
   private sendToMac(frame: Uint8Array): void {
-    this.ctx.getWebSockets("mac")[0]?.send(frame);
+    const mac = this.newestSocket("mac");
+    if (mac) sendQuietly(mac, frame);
+  }
+
+  /**
+   * The sockets of `tag` (every socket without one) that are still open. A socket the relay
+   * closed stays listed, CLOSING, until its peer answers the close, and a peer gone with a
+   * network change never does: sending to it throws, so it is no one's socket any more.
+   */
+  private openSockets(tag?: string): WebSocket[] {
+    const sockets = tag === undefined ? this.ctx.getWebSockets() : this.ctx.getWebSockets(tag);
+    return sockets.filter((socket) => socket.readyState === WebSocket.READY_STATE_OPEN);
+  }
+
+  /** The socket a frame for `tag` goes to: the open one accepted last. */
+  private newestSocket(tag: string): WebSocket | undefined {
+    return this.openSockets(tag).at(-1);
   }
 
   private touch(who: Attachment): void {
@@ -405,5 +430,27 @@ export class MacRelay extends DurableObject<APNsEnv> {
     if (this.tokens < 1) return false;
     this.tokens -= 1;
     return true;
+  }
+}
+
+/**
+ * Sends to another peer's socket, which may have died since it was picked: a failure there is
+ * that peer's, never the sender's request or the accept that sends it. True when it went.
+ */
+function sendQuietly(socket: WebSocket, frame: Uint8Array): boolean {
+  try {
+    socket.send(frame);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Closes another peer's socket, which may be closing already. */
+function closeQuietly(socket: WebSocket, code: number, reason: string): void {
+  try {
+    socket.close(code, reason);
+  } catch {
+    // Already going: nothing more to do.
   }
 }
