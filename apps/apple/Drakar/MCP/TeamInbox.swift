@@ -150,22 +150,29 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
   @MainActor private func caller(member: UUID, arguments: JSONValue, waiting: Bool) async throws
     -> (Project, ProjectSession)
   {
-    var poll = CallerPoll()
+    var poll = CallerPoll(waiting ? "wait" : "team")
     repeat {
       try Task.checkCancellation()
       for project in openSessions.projects.values where project.runner == nil {
         guard let sender = project.sessions.first(where: { $0.id == member }),
           !sender.isWatching
         else { continue }
+        poll.sawTab = true
         let calls = StartedSession.pendingTeamCalls(
           in: sender.session.transcript, arguments: arguments, waiting: waiting)
         guard !calls.isEmpty else { continue }
         guard sender.teamInbox.claim(calls) else {
+          poll.report(.duplicate)
           throw SessionError("That team call has already been handled.")
         }
+        poll.report(.claimed)
         return (project, sender)
       }
+      #if DEBUG
+        try onCallerMiss?()
+      #endif
     } while try await poll.retry()
+    poll.report(poll.sawTab ? .noMatchingCall : .noEligibleTab)
     throw SessionError("Could not confirm the team call yet. Check the member ID and retry.")
   }
 

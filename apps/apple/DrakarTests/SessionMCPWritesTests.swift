@@ -165,6 +165,130 @@ struct SessionMCPWritesTests {
     #expect(replay.isError)
   }
 
+  /// Release the CLI's tool line only after the server has missed it at least once.
+  private func gatedFake(_ id: String, call: String, source: SessionMCPSource) throws -> URL {
+    let fake = try folder().appending(path: "claude")
+    let script = """
+      #!/bin/sh
+      echo '\(Self.initLine(id))'
+      while [ ! -f "$0.ready" ]; do sleep 0.02; done
+      echo '\(call)'
+      cat >> "$0.stdin"
+      """
+    try Data(script.utf8).write(to: fake)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+    source.onCallerMiss = { [weak source] in
+      try Data().write(to: fake.appendingPathExtension("ready"))
+      source?.onCallerMiss = nil
+    }
+    return fake
+  }
+
+  private func delegationTeam(limit: Int = 2) -> (TeamStore, AgentTeam) {
+    let teams = TeamStore(defaults: defaults)
+    var team = AgentTeam()
+    team.limit = limit
+    team.review = TeamWorker(agent: .claude, model: "opus")
+    team.review.strategy = .parallel
+    team.review.maxWorkers = limit
+    teams.teams = [team]
+    return (teams, team)
+  }
+
+  private static func delegateUse(_ token: String) -> String {
+    #"{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_once","#
+      + #""name":"mcp__drakar__drakar_delegate","input":{"lead":"\#(token)","role":"review","prompt":"Check tests"}}]}}"#
+  }
+
+  @Test func replayedSingleDelegationIsRefusedWithCapacityLeft() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let (teams, team) = delegationTeam()
+    let source = SessionMCPSource(
+      defaults: defaults, openSessions: open, monitor: SessionMonitor(),
+      accountStore: AccountStore(), teamStore: teams)
+    let lead = project.newSession(agent: .claude, folder: try folder())
+    lead.teamID = team.id
+    let token = lead.id.uuidString
+    lead.session.executableOverride = try fake([Self.initLine("s-replay"), Self.delegateUse(token)])
+    lead.session.send("Check this", teamInstructions: team.instructions(lead: lead.id))
+    for _ in 0..<100 where lead.sessionID == nil { try await Task.sleep(for: .milliseconds(50)) }
+    func delegate() async throws -> String {
+      try await source.delegate(
+        lead: token, role: "review", prompt: "Check tests", readsUnasked: false)
+    }
+    project.executableOverride = try fake([Self.initLine("s-replay-worker")])
+    let id = try await delegate()
+    #expect(project.sessions.contains { $0.sessionID == id })
+    // One worker of two is running: capacity is left, so only the claim can refuse.
+    await #expect(throws: SessionError("That delegation call has already been handled.")) {
+      try await delegate()
+    }
+    #expect(project.sessions.count == 2)
+  }
+
+  @Test func delegationWaitsForDelayedTranscript() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let (teams, team) = delegationTeam()
+    let source = SessionMCPSource(
+      defaults: defaults, openSessions: open, monitor: SessionMonitor(),
+      accountStore: AccountStore(), teamStore: teams)
+    let lead = project.newSession(agent: .claude, folder: try folder())
+    lead.teamID = team.id
+    let token = lead.id.uuidString
+    lead.session.executableOverride = try gatedFake(
+      "s-late", call: Self.delegateUse(token), source: source)
+    lead.session.send("Check this", teamInstructions: team.instructions(lead: lead.id))
+    for _ in 0..<100 where lead.sessionID == nil { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(
+      !StartedSession.isDelegating(
+        in: lead.session.transcript, lead: token, role: "review", prompt: "Check tests",
+        choice: nil))
+    project.executableOverride = try fake([Self.initLine("s-late-worker")])
+    let id = try await source.delegate(
+      lead: token, role: "review", prompt: "Check tests", readsUnasked: false)
+    let child = try #require(project.sessions.first { $0.sessionID == id })
+    #expect(child.startedBy?.sessionID == "s-late")
+    #expect(child.workerRole == "review")
+  }
+
+  @Test func teamWaitWaitsForDelayedTranscript() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let (lead, _) = try await session("s-team-late", [], in: project)
+    lead.teamID = UUID()
+    let child = project.newSession(agent: .claude)
+    child.teamLeadTab = lead.id
+    child.delegatedTeam = lead.teamID
+    child.startedBy = StartedBy(sessionID: "s-team-late", title: nil)
+    child.workerRole = "review"
+    let token = child.id.uuidString
+    let use =
+      #"{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_late_wait","name":"mcp__drakar__drakar_wait","input":{"member":"\#(token)","timeout_seconds":6}}]}}"#
+    let server = source(open)
+    child.session.executableOverride = try gatedFake(
+      "s-team-late-worker", call: use, source: server)
+    child.session.send("Review")
+    for _ in 0..<100 where child.sessionID == nil { try await Task.sleep(for: .milliseconds(20)) }
+    try project.postTeamNote(from: lead, to: child.id, text: "Late but found", replyingTo: nil)
+    let table = DrakarMCP.Tools.table(source: server, recheckInterval: .seconds(20))
+    let result = await table.call(
+      name: "drakar_wait", arguments: ["member": .string(token), "timeout_seconds": 6],
+      allowWrites: true)
+    #expect(!result.isError)
+    #expect(result.structuredContent?["inbox"]?.stringValue?.contains("Late but found") == true)
+  }
+
   @Test func parallelResearchRespectsRoleLimit() async throws {
     let (project, open, window) = try window()
     defer {
