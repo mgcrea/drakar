@@ -10,7 +10,7 @@ import UIKit
 /// be used under the lock. The connection keeps running under the cover.
 @MainActor @Observable final class AppLock {
   static let enabledKey = "drakar.mobile.appLock"
-  static let grace: TimeInterval = 5 * 60
+  static let grace = Duration.seconds(5 * 60)
 
   private(set) var isLocked: Bool
   /// The app is not in front: covered, unlocked or not.
@@ -25,7 +25,8 @@ import UIKit
     }
   }
 
-  @ObservationIgnored private var backgroundedAt: Date?
+  /// On a clock the person cannot set back, which counts on while the phone sleeps.
+  @ObservationIgnored private var backgroundedAt: ContinuousClock.Instant?
   /// Asked once at launch, then only on a return from the background: the system's own
   /// prompt makes the scene inactive and active again, which must not ask again.
   @ObservationIgnored private var asksOnActive: Bool
@@ -45,7 +46,7 @@ import UIKit
     case .active:
       isCovered = false
       if let backgroundedAt, isEnabled {
-        if Date().timeIntervalSince(backgroundedAt) >= Self.grace { isLocked = true }
+        if backgroundedAt.duration(to: .now) >= Self.grace { isLocked = true }
         asksOnActive = isLocked
       }
       backgroundedAt = nil
