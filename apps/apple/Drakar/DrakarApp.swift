@@ -148,7 +148,7 @@ private struct NewWindowCommand: View {
 
 /// View › Hide Sidebar (⌘B, as in VS Code, and ⌃⌘S, the Mac's key), then a pane's own keys:
 /// ⇧⌘E for Files and ⌃⇧G for Changes, VS Code's Explorer and Source Control keys, and under
-/// Sidebar Panes ⌃⌘1 to ⌃⌘5 for each pane from the top, as Xcode's ⌘1 picks a navigator
+/// Sidebar Panes ⌥⌘1 to ⌥⌘5 for each pane from the top, as Xcode's ⌘1 picks a navigator
 /// (⌘1 is a tab here). A menu item has one shortcut, so a second key is a second item.
 private struct SidebarCommands: View {
   @FocusedBinding(\.sidebarShown) private var sidebarShown
@@ -191,7 +191,7 @@ private struct SidebarPaneCommand: View {
 
   init(
     name: String, pane: KeyPath<FocusedValues, Binding<Bool>?>, key: KeyEquivalent,
-    modifiers: EventModifiers = [.command, .control]
+    modifiers: EventModifiers = [.command, .option]
   ) {
     self.name = name
     self.key = key

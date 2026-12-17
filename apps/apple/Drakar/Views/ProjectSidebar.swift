@@ -172,7 +172,7 @@ struct SessionListView: View {
       title: String(localized: "Sessions"), systemImage: "bubble.left.and.bubble.right",
       isCollapsed: $isCollapsed,
       help: isCollapsed
-        ? String(localized: "Show sessions (⌃⌘1)") : String(localized: "Hide sessions (⌃⌘1)"),
+        ? String(localized: "Show sessions (⌥⌘1)") : String(localized: "Hide sessions (⌥⌘1)"),
       identifier: "sessions.header", isFirst: true
     ) {
       if waiting > 0 {
