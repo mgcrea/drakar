@@ -527,6 +527,118 @@ struct RemoteLinkTests {
     let hello = try #require(relay.data(to: phone.id).first)
     #expect(try fresh.receive(hello).count == 1)
   }
+
+  /// A frame of the phone's that does not open leaves the channel behind: it starts again,
+  /// rather than leave the phone's socket up with nothing more on it. At most once a second.
+  @Test func aFrameThatDoesNotOpenStartsTheChannelAgain() async throws {
+    let phone = try await pairedPhone()
+    try await Task.sleep(for: .milliseconds(500))
+    // Only what follows the bad frames: the old channel's events came before.
+    relay.clear()
+    relay.deliver(Frame(kind: .data, peer: phone.id, body: Data("not sealed".utf8)))
+    relay.deliver(Frame(kind: .data, peer: phone.id, body: Data("nor this".utf8)))
+    let fresh = PhoneStandIn(code: phone.code, id: phone.id, key: phone.key)
+    #expect(relay.data(to: phone.id).count == 1)
+    let hello = try #require(relay.data(to: phone.id).first)
+    #expect(try fresh.receive(hello).count == 1)
+  }
+
+  /// A phone of another major version is told so and dropped, not started again.
+  @Test func aPhoneOfAnotherMajorVersionIsOnlyDropped() async throws {
+    let phone = try await pairedPhone()
+    try await Task.sleep(for: .milliseconds(500))
+    relay.clear()
+    relay.deliver(
+      Frame(
+        kind: .control, peer: .mac, body: try JSONEncoder().encode(Control.online(peer: phone.id))))
+    var channel = try Channel.device(
+      phone.key, deviceID: phone.id, macID: phone.code.macID,
+      macPublicKey: phone.code.macPublicKey)
+    guard case .hello(let mac) = try channel.open(try #require(relay.data(to: phone.id).first))
+    else {
+      Issue.record("no hello")
+      return
+    }
+    relay.clear()
+    let newer = Hello(major: WireVersion.major + 1, appVersion: "test", echo: mac.challenge)
+    relay.deliver(Frame(kind: .data, peer: phone.id, body: try channel.seal(.hello(newer))))
+    try await Task.sleep(for: .seconds(1.3))
+    let told = try relay.data(to: phone.id).map { try channel.open($0) }
+    guard told.count == 1, case .goodbye = told[0] else {
+      Issue.record("not one goodbye: \(told)")
+      return
+    }
+    #expect(!link.connected.contains(phone.id))
+  }
+
+  /// A change above the page the phone holds is not sent, as the phone would add the item at
+  /// the bottom. The earlier page brings it as it is now, and its changes are sent from then.
+  @Test func aChangeAboveThePhonesPageWaitsForTheEarlierPage() async throws {
+    var first = Transcript()
+    first.apply(.prompt(.init(text: "Go"), running: true))
+    for n in 1...4 {
+      first.apply(
+        .itemCompleted(AgentEvent.Item(id: "m\(n)", parent: nil, kind: .text("Part \(n)"))))
+    }
+    source.transcripts["s-1"] = first
+    let phone = try await pairedPhone()
+    guard
+      case .page(let page) = try await ask(
+        .follow(sessionID: "s-1", last: 2), from: phone, id: 1)
+    else {
+      Issue.record("no page")
+      return
+    }
+    #expect(page.items.map(\.text) == ["Part 3", "Part 4"])
+
+    var second = first
+    second.apply(.itemDelta(id: "m1", .text(", changed")))
+    second.apply(.itemCompleted(AgentEvent.Item(id: "m5", parent: nil, kind: .text("Part 5"))))
+    source.push("s-1", second)
+    let grown = try await phone.event(in: relay) { if case .items = $0 { true } else { false } }
+    guard case .items(_, let upserted, _, _) = grown else { return }
+    #expect(upserted.map(\.text) == ["Part 5"])
+
+    guard
+      case .page(let earlier) = try await ask(
+        .earlier(sessionID: "s-1", before: page.items[0].id, count: 60), from: phone, id: 2)
+    else {
+      Issue.record("no earlier page")
+      return
+    }
+    #expect(earlier.items.map(\.text) == ["Go", "Part 1, changed", "Part 2"])
+
+    var third = second
+    third.apply(.itemDelta(id: "m1", .text(" again")))
+    source.push("s-1", third)
+    let changed = try await phone.event(in: relay) { if case .items = $0 { true } else { false } }
+    guard case .items(_, let again, _, _) = changed else { return }
+    #expect(again.map(\.text) == ["Part 1, changed again"])
+  }
+
+  /// A command too long for the phone's card ends in "…", so the person sees it was cut.
+  @Test func aLongCommandToApproveSaysItWasCut() {
+    let input: DrakarKit.JSONValue = .object([
+      "command": .string("make test " + String(repeating: "x", count: 600))
+    ])
+    let request = PermissionRequest(
+      toolName: "Bash", input: input, toolUseID: "toolu_7",
+      kind: ClaudeTools.kind(name: "Bash", input: input))
+    let line = RemoteMapping.text(of: .permission(requestID: "b1", request: request))
+    #expect(line.hasSuffix("…"))
+    #expect(line.count > 500)
+    guard
+      case .permission(let permission) = RemoteMapping.pending(
+        .permission(requestID: "b1", request: request))
+    else {
+      Issue.record("not a permission")
+      return
+    }
+    #expect(permission.target?.hasSuffix("…") == true)
+    #expect(permission.target?.count == 500)
+    #expect(
+      !RemoteMapping.text(of: .permission(requestID: "b2", request: Self.bash())).hasSuffix("…"))
+  }
 }
 
 // MARK: - Stand-ins

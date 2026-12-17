@@ -94,10 +94,14 @@ import os
     }
   }
 
-  /// Unpaired: no Mac to notify this phone, so nothing for the relay to keep.
+  /// Unpaired: no Mac to notify this phone, so nothing for the relay to keep, and nothing
+  /// delivered or counted on the badge that the phone can still open.
   func forget() {
     UIApplication.shared.unregisterForRemoteNotifications()
     token = nil
+    let center = UNUserNotificationCenter.current()
+    center.removeAllDeliveredNotifications()
+    Task { try? await center.setBadgeCount(0) }
   }
 }
 

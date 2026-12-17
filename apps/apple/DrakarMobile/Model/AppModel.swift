@@ -42,8 +42,9 @@ import UIKit
   var tab = Tab.inbox
   var inboxPath: [String] = []
   var sessionsPath: [String] = []
-  /// A session a notification's tap asked for, until a list says whether it still runs.
-  @ObservationIgnored private var routed: String?
+  /// A session a notification's tap asked for, until a list says whether it still runs, and
+  /// when that stops mattering: a tap over a list held waits 10 s for the next one.
+  @ObservationIgnored private var routed: (id: String, until: ContinuousClock.Instant?)?
 
   @ObservationIgnored private var connection: MacConnection?
   @ObservationIgnored private var followed: Set<String> = []
@@ -263,18 +264,30 @@ import UIKit
   // MARK: - Routing
 
   /// A notification tapped: its session, over the Inbox, or the Inbox alone once the list
-  /// shows the session gone. Until the Mac answers with a list, the Inbox.
+  /// shows the session gone. Until the Mac answers with a list, the Inbox. A session the
+  /// list held does not show yet (newer than it) waits for the next list, for a while.
   func open(sessionID: String?) {
     tab = .inbox
     inboxPath = []
-    routed = sessionID
-    if updated != nil { openRouted() }
+    routed = nil
+    guard let sessionID else { return }
+    if sessions.contains(where: { $0.id == sessionID }) {
+      inboxPath = [sessionID]
+    } else {
+      routed = (sessionID, updated == nil ? nil : .now + .seconds(10))
+    }
   }
 
   private func openRouted() {
-    guard let id = routed else { return }
-    routed = nil
-    if sessions.contains(where: { $0.id == id }) { inboxPath = [id] }
+    guard let (id, until) = routed else { return }
+    if sessions.contains(where: { $0.id == id }) {
+      routed = nil
+      inboxPath = [id]
+    } else if let until, ContinuousClock.now < until {
+      // A list sent before the session started can come first: the next may have it.
+    } else {
+      routed = nil
+    }
   }
 
   // MARK: - Transcripts
@@ -283,7 +296,11 @@ import UIKit
     followed.insert(id)
     guard let connection else { return }
     do {
-      let result = try await connection.request(.follow(sessionID: id, last: 60))
+      // As far back as Load Earlier went: the Mac sends changes from the page's first item
+      // on, so what was held above a shorter page would stay as it was.
+      let held = transcripts[id]?.items.count { $0.kind != .queued } ?? 0
+      let result = try await connection.request(
+        .follow(sessionID: id, last: min(max(held, 60), 500)))
       guard isCurrent(connection) else { return }
       switch result {
       case .page(let page):

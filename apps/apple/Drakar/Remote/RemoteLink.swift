@@ -397,9 +397,16 @@ import os
     Self.log.notice("a phone's channel opened")
   }
 
+  /// A channel that failed starts again with a fresh hello, as one a frame short does: the
+  /// phone's socket stays up and would otherwise hear nothing more. A phone of another major
+  /// version, told so in a goodbye, is only dropped.
   fileprivate func failed(_ device: RemoteID, _ error: Error) {
     Self.log.notice("a phone's channel closed: \(String(describing: error), privacy: .public)")
-    dropPeer(device)
+    if case .incompatible? = error as? Handshake.Failure {
+      dropPeer(device)
+    } else {
+      restartPeer(device)
+    }
   }
 
   fileprivate func unpaired(_ device: RemoteID) {
@@ -450,6 +457,10 @@ import os
   private var followed: [String: [Item]] = [:]
   /// Whether each followed session was running when the phone was last told.
   private var followedRunning: [String: Bool] = [:]
+  /// The oldest item the phone holds of each followed session. A change above it is not
+  /// sent: the phone would not know the item, and would add it at the bottom. It gets it as
+  /// it is now with the earlier page it asks for.
+  private var oldestHeld: [String: String] = [:]
   private var closed = false
 
   /// The most items one event carries, encoded: well under a frame's 1 MiB.
@@ -555,11 +566,23 @@ import os
       guard let items = followed[sessionID] else {
         return respond(.refused(String(localized: "Open that session first.")))
       }
-      respond(.page(Page.ending(before: before, count: count, of: items)))
+      let page = Page.ending(before: before, count: count, of: items)
+      if let first = page.items.first(where: { $0.kind != .queued }),
+        let held = oldestHeld[sessionID]
+      {
+        let heldAt = items.firstIndex { $0.id == held }
+        if let firstAt = items.firstIndex(where: { $0.id == first.id }),
+          firstAt < heldAt ?? items.endIndex
+        {
+          oldestHeld[sessionID] = first.id
+        }
+      }
+      respond(.page(page))
     case .unfollow(let sessionID):
       follows.removeValue(forKey: sessionID)?.cancel()
       followed[sessionID] = nil
       followedRunning[sessionID] = nil
+      oldestHeld[sessionID] = nil
       respond(.ok)
     case .unpair:
       respond(.ok)
@@ -707,7 +730,10 @@ import os
           let items = RemoteMapping.items(of: transcript)
           if !answered {
             answered = true
-            respond(.page(Page.ending(count: count, of: items, isRunning: transcript.isRunning)))
+            let page = Page.ending(count: count, of: items, isRunning: transcript.isRunning)
+            // Not a queued prompt: new entries go in before those, and are the phone's.
+            self.oldestHeld[id] = page.items.first { $0.kind != .queued }?.id
+            respond(.page(page))
           } else {
             self.sendChanges(
               id, from: self.followed[id] ?? [], to: items, running: transcript.isRunning,
@@ -725,10 +751,16 @@ import os
   /// The items that moved, in events each under `eventBudget`.
   /// A turn that starts or ends is told even when no item moved with it: the phone's
   /// "Working…" and its Stop follow `isRunning` alone.
+  /// Only items from the oldest the phone holds are upserted; every removed id is sent, as
+  /// the phone passes over one it does not know.
   private func sendChanges(
     _ id: String, from old: [Item], to new: [Item], running: Bool, wasRunning: Bool?
   ) {
-    let (upserted, removed) = RemoteMapping.changes(from: old, to: new)
+    var (upserted, removed) = RemoteMapping.changes(from: old, to: new)
+    if let held = oldestHeld[id], let start = new.firstIndex(where: { $0.id == held }) {
+      let shown = Set(new[start...].map(\.id))
+      upserted.removeAll { !shown.contains($0.id) }
+    }
     guard !upserted.isEmpty || !removed.isEmpty || running != wasRunning else { return }
     var batch: [Item] = []
     var weight = 0
