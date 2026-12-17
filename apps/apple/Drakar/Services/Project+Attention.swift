@@ -94,9 +94,16 @@ extension Project {
   static func attentionRing(from origin: Project?, ownRowsOnly: Bool)
     -> [(project: Project, row: AttentionRow)]
   {
-    let mine = origin?.attentionRows(ownRowsOnly: ownRowsOnly) ?? []
+    attentionRing(from: origin, projects: OpenSessions.shared.ordered) {
+      $0.attentionRows(ownRowsOnly: ownRowsOnly)
+    }
+  }
+
+  private static func attentionRing(
+    from origin: Project?, projects: [Project], rows: (Project) -> [AttentionRow]
+  ) -> [(project: Project, row: AttentionRow)] {
+    let mine = origin.map(rows) ?? []
     let start = mine.firstIndex { $0.isSelected } ?? -1
-    let projects = OpenSessions.shared.ordered
     let others: [Project] =
       if let index = projects.firstIndex(where: { $0 === origin }) {
         Array(projects[(index + 1)...] + projects[..<index])
@@ -106,7 +113,7 @@ extension Project {
     var ring: [(project: Project, row: AttentionRow)] = []
     if let origin { ring += mine[(start + 1)...].map { (project: origin, row: $0) } }
     for other in others {
-      ring += other.attentionRows(ownRowsOnly: ownRowsOnly).map { (project: other, row: $0) }
+      ring += rows(other).map { (project: other, row: $0) }
     }
     if let origin { ring += mine[..<max(start, 0)].map { (project: origin, row: $0) } }
     var seen: Set<String> = []
@@ -130,7 +137,29 @@ extension Project {
   /// `nextNeedingAttentionInAnyProject` and `waitingInAnyProject` from one reading of every
   /// window, for `anyProjectAttention`; `origin` nil for Home's.
   static func attentionInAnyProject(from origin: Project?) -> (next: Destination?, waiting: Int) {
-    let ring = attentionRing(from: origin, ownRowsOnly: false)
+    attentionSummary(attentionRing(from: origin, ownRowsOnly: false))
+  }
+
+  /// Read each project's rows once per refresh, even when several windows need them.
+  static func attentionSummaries(for origins: [Project?]) -> [(hasNext: Bool, waiting: Int)] {
+    let projects = OpenSessions.shared.ordered
+    var cache: [ObjectIdentifier: [AttentionRow]] = [:]
+    return origins.map { origin in
+      let ring = attentionRing(from: origin, projects: projects) { project in
+        let key = ObjectIdentifier(project)
+        if let rows = cache[key] { return rows }
+        let rows = project.attentionRows(ownRowsOnly: false)
+        cache[key] = rows
+        return rows
+      }
+      let answer = attentionSummary(ring)
+      return (answer.next != nil, answer.waiting)
+    }
+  }
+
+  private static func attentionSummary(_ ring: [(project: Project, row: AttentionRow)])
+    -> (next: Destination?, waiting: Int)
+  {
     let counts = { AttentionChoice.isOn($0, .counts) }
     let next = first(in: ring, \.row).map {
       Destination(project: $0.project, stop: $0.row.stop)

@@ -186,12 +186,19 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
   public static func isDelegating(
     in transcript: Transcript, lead: String, role: String, prompt: String, choice: String? = nil
   ) -> Bool {
-    for entry in transcript.entries.reversed().prefix(callScan) {
+    !pendingDelegations(in: transcript, lead: lead, role: role, prompt: prompt, choice: choice)
+      .isEmpty
+  }
+
+  public static func pendingDelegations(
+    in transcript: Transcript, lead: String, role: String, prompt: String, choice: String? = nil
+  ) -> [String] {
+    transcript.entries.suffix(callScan).compactMap { entry in
       guard case .tool(let call) = entry.kind, call.result == nil,
         case .mcp(_, let tool) = call.kind
-      else { continue }
+      else { return nil }
       let inner = request(call, tool: tool)
-      guard inner.tool == delegateTool, let input = inner.arguments else { continue }
+      guard inner.tool == delegateTool, let input = inner.arguments else { return nil }
       if input["lead"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         == lead.lowercased(),
         input["role"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -199,10 +206,10 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
         input["choice"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) == choice,
         input["prompt"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) == prompt
       {
-        return true
+        return call.id
       }
+      return nil
     }
-    return false
   }
 
   /// How far back `isCalling` looks: calls made in parallel sit side by side at the end.
