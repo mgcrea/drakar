@@ -4,11 +4,19 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.25.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.25.1` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
+
+## [1.25.1] - 2026-12-17
+
+**Teams settings fit their window again.** With a role set to Parallel, the team's form ran past both edges of the Settings window and hid most of its controls.
+
+### Fixed
+
+- **Settings › Teams stays inside the window** when a role is set to Parallel. The form was wider than the window, which cut off role names, agents and the Off, Auto or Always menus.
 
 ## [1.25.0] - 2026-12-17
 

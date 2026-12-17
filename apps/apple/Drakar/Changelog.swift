@@ -213,7 +213,25 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_25_0, v1_24_0, v1_23_0, v1_22_0, v1_21_0]
+  static let releases: [Release] = [v1_25_1, v1_25_0, v1_24_0, v1_23_0, v1_22_0]
+
+  // swift-format-ignore
+  private static let v1_25_1: Release = Release(
+    version: "1.25.1",
+    date: "2026-12-17",
+    sections: [
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Settings › Teams stays inside the window",
+            body: [
+              "when a role is set to Parallel. The form was wider than the window, which cut off role names, agents and the Off, Auto or Always menus.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_25_0: Release = Release(
@@ -540,122 +558,6 @@ nonisolated enum Changelog {
             headline: "Drakar for iPhone",
             body: [
               ": a question's answer scrolls above the keyboard, answers that need the Mac are disabled while it is offline (plans, forms and drafts are kept), and pairing another Mac clears what the previous one showed.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  private static let v1_21_0: Release = Release(
-    version: "1.21.0",
-    date: "2026-12-15",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Teams.",
-            body: [
-              "In Settings › Teams, choose an agent and a model for research, implementation and review, and how many may work at once. Pick the team in the composer, where it says Solo, and that session leads: it decides what to hand over, and each worker opens in a tab beside it. Research and review only read; implementation edits the same folder. The lead needs Drakar's MCP server, with Allow writes on.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Claude Code sessions agents start can choose their account.",
-            body: [
-              "In Settings › Teams › Account Routing, turn on the accounts to share and a reserve to keep on each. Drakar can then pick one by what is left of its five-hour and weekly limits, for sessions started through its MCP server, for reviews, or both. An agent can also list those accounts and name one. The sessions you start yourself keep their usual account.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "Codex's own subagents show as agents.",
-            body: [
-              "An agent Codex starts has its card, with its task, its steps and its report, and is listed in the agents pill and the agent map. Its text and its turns used to be mixed into the session's own.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "HTML files open as a web page.",
-            body: [
-              "An `.html` file in the editor shows as its page, with its scripts, styles and pictures from the project, and the edits you have not saved yet. The switch at the right of the editor's tabs, or ⇧⌘V, shows the source. In a project, it loads again when an agent changes the file or a file it uses. A link to another page or text file of the project opens it in a tab, and a web link opens in your browser. Right-click › Inspect Element opens Safari's Web Inspector. The preview loads nothing from the network: what the page tries to fetch is refused and counted in a bar over it.",
-            ]),
-          Entry(
-            ordinal: 4,
-            headline: "Sign in again from Drakar.",
-            body: [
-              "When Claude Code's login runs out (\"this login reached its time limit\"), its card offers Sign In…, which runs `claude auth login` for that session's account in the window's terminal. Once you are signed in, Retry resumes the session in a new process and sends the refused prompt again, or what the composer holds. The account popover warns a week before a login ends, and every Claude account there has Sign In Again… on its right-click menu.",
-            ]),
-          Entry(
-            ordinal: 5,
-            headline: "Help › Check for Updates….",
-            body: [
-              "The menu checks for a new Drakar at once, as Settings › Updates › Check Now does.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 6,
-            headline: "Answer Last Question works while a turn runs.",
-            body: [
-              "Review › Answer Last Question can now be picked mid-turn, even after you have replied: the other agents answer the question the session asked before that turn. Their answers go back once the turn ends.",
-            ]),
-          Entry(
-            ordinal: 7,
-            headline: "The sidebar marks sessions another session started.",
-            body: [
-              "An open session started or used as a reviewer by another has the same arrow there as on its tab, with the other session's name.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 8,
-            headline: "A session Codex starts through Bastion is linked to it",
-            body: [
-              ": its tab names the session that started it, and that session's agents pill lists it.",
-            ]),
-          Entry(
-            ordinal: 9,
-            headline: "\"Drop to attach\" no longer stays over a session",
-            body: [
-              "once the drag is over.",
-            ]),
-          Entry(
-            ordinal: 10,
-            headline: "Asking the same agent for a review again works after its tab was closed.",
-            body: [
-              "With Send Review Back Automatically off, it was refused as already reviewing.",
-            ]),
-          Entry(
-            ordinal: 11,
-            headline: "A question followed by a code block reaches the reviewers whole.",
-            body: [
-              "A blank line inside the code used to leave the question out of what they were asked.",
-            ]),
-          Entry(
-            ordinal: 12,
-            headline: "Switching accounts twice in a row no longer moves a session's files twice.",
-            body: []),
-          Entry(
-            ordinal: 13,
-            headline: "A file that comes back on disk as you saved it loses its deleted or conflict mark",
-            body: [
-              "in the editor.",
-            ]),
-          Entry(
-            ordinal: 14,
-            headline: "`drakar_open_file` finds the passage an agent names exactly",
-            body: [
-              ", its indentation and line breaks included.",
-            ]),
-          Entry(
-            ordinal: 15,
-            headline: "Long sessions and reviews cost less.",
-            body: [
-              "A transcript that grows is no longer read whole for its title at each write, and a reviewer at work no longer redraws the session it reviews.",
             ]),
         ]),
     ])
