@@ -32,6 +32,8 @@ import os
   private var registration: (token: String, environment: String)?
   /// Whether this connection's socket has heard from the relay: it is up.
   private var socketUp = false
+  /// Restarts a handshake the Mac's hello never opened.
+  private var handshakeDeadline: Task<Void, Never>?
   private static let log = Logger(subsystem: "io.mgcrea.Drakar.mobile", category: "Relay")
 
   init(pairing: PhonePairing) {
@@ -173,17 +175,25 @@ import os
             guard let self, generation == self.generation else { return }
             if case .data(let data) = message { self.received(data) }
           } catch {
+            // Cancelled by `disconnect`, which goes on without this socket.
+            guard !Task.isCancelled else { return }
             self?.lost(generation, error)
             return
           }
         }
       })
+    // A socket that died without closing (Wi-Fi to cellular, a NAT forgetting it) says
+    // nothing: one that does not answer a ping is lost.
     loops.append(
       Task<Void, Never> { [weak self] in
         while !Task.isCancelled {
           try? await Task.sleep(for: .seconds(25))
-          guard let self, generation == self.generation else { return }
-          self.task?.sendPing { _ in }
+          guard let task = self?.task, generation == self?.generation else { return }
+          guard !(await Self.answers(task, within: .seconds(10))) else { continue }
+          guard let self, !Task.isCancelled, self.task === task else { return }
+          Self.log.notice("the socket did not answer a ping: reconnecting")
+          self.lost(generation, ConnectionError(String(localized: "The relay stopped answering.")))
+          return
         }
       })
   }
@@ -191,8 +201,14 @@ import os
   private func disconnect(failing error: Error) {
     for loop in loops { loop.cancel() }
     loops = []
+    cancelHandshakeDeadline()
     task?.cancel(with: .goingAway, reason: nil)
     task = nil
+    failPending(error)
+  }
+
+  /// Answers every request on its way with `error`: the channel they went on is gone.
+  private func failPending(_ error: Error) {
     for continuation in pending.values { continuation.resume(throwing: error) }
     pending = [:]
   }
@@ -227,6 +243,8 @@ import os
     let delay = backoff
     backoff = min(backoff * 2, .seconds(60))
     disconnect(failing: ConnectionError(String(localized: "Reconnecting.")))
+    // No socket until the next: a request now is refused at once, not left to time out.
+    status = .connecting
     loops.append(
       Task<Void, Never> { [weak self] in
         try? await Task.sleep(for: delay)
@@ -246,6 +264,26 @@ import os
     handshake = Handshake(role: .device, hello: Hello(appVersion: Self.appVersion))
   }
 
+  /// Restarts the connection if the channel is not open in 15 s: a hello lost on the way
+  /// would leave it connecting for ever, and `wake` leaves a connecting one alone.
+  private func armHandshakeDeadline() {
+    cancelHandshakeDeadline()
+    let generation = generation
+    handshakeDeadline = Task<Void, Never> { [weak self] in
+      try? await Task.sleep(for: .seconds(15))
+      guard let self, !Task.isCancelled, self.running, generation == self.generation,
+        self.status == .connecting
+      else { return }
+      Self.log.notice("the handshake did not open in time: reconnecting")
+      self.restart()
+    }
+  }
+
+  private func cancelHandshakeDeadline() {
+    handshakeDeadline?.cancel()
+    handshakeDeadline = nil
+  }
+
   private func received(_ data: Data) {
     guard let frame = try? Frame(decoding: data) else { return }
     // The relay says whether the Mac is online as each socket opens: from then, it is up.
@@ -257,14 +295,15 @@ import os
     case .control:
       switch try? JSONDecoder().decode(Control.self, from: frame.body) {
       case .online(let peer) where peer == .mac:
+        // The Mac's socket was replaced: nothing sent on the old channel will be answered.
+        failPending(ConnectionError(String(localized: "Reconnecting.")))
         resetChannel()
         status = .connecting
+        armHandshakeDeadline()
       case .offline(_, let since):
+        cancelHandshakeDeadline()
         status = .macOffline(since: since)
-        for continuation in pending.values {
-          continuation.resume(throwing: ConnectionError(String(localized: "Your Mac is offline.")))
-        }
-        pending = [:]
+        failPending(ConnectionError(String(localized: "Your Mac is offline.")))
       default:
         break
       }
@@ -278,6 +317,7 @@ import os
         self.handshake = handshake
         for reply in replies { send(reply) }
         if !wasOpen, handshake.isOpen {
+          cancelHandshakeDeadline()
           backoff = .seconds(1)
           status = .open
         }
