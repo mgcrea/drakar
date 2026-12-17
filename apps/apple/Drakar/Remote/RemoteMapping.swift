@@ -91,7 +91,7 @@ nonisolated enum RemoteMapping {
       }
       var permission = WirePermission(
         tool: request.displayName ?? request.toolName,
-        target: String(ToolKind.other.summary(input: request.input).prefix(500)).nilIfEmpty,
+        target: clipped(ToolKind.other.summary(input: request.input), 500).nilIfEmpty,
         suggestions: AlwaysOffer.offered(request).map {
           WirePermission.Suggestion(id: $0.id, label: PermissionSheet.title($0, for: request))
         },
@@ -180,20 +180,20 @@ nonisolated enum RemoteMapping {
       let first = PlanApproval.plan(request.input)?.split(separator: "\n").first.map {
         $0.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
       }
-      return first.map { String($0.prefix(200)) } ?? String(localized: "A plan to approve")
+      return first.map { clipped($0, 200) } ?? String(localized: "A plan to approve")
     case .permission(_, let request) where request.isChoice:
       // The question asked, not the tool's name, which `summary` would give: it reads no array.
       let questions = UserQuestion.list(request.input)
       guard let first = questions.first else { return String(localized: "A question for you") }
-      let text = String(first.question.prefix(200))
+      let text = clipped(first.question, 200)
       return questions.count > 1
         ? String(localized: "\(text) and \(questions.count - 1) more") : text
     case .permission(_, let request):
       let name = request.displayName ?? request.toolName
       let target = ToolKind.other.summary(input: request.input)
-      return target.isEmpty ? name : "\(name): \(String(target.prefix(200)))"
+      return target.isEmpty ? name : "\(name): \(clipped(target, 500))"
     case .elicitation(_, let elicitation):
-      return "\(elicitation.serverName): \(String(elicitation.message.prefix(200)))"
+      return "\(elicitation.serverName): \(clipped(elicitation.message, 200))"
     }
   }
 
@@ -328,7 +328,7 @@ nonisolated enum RemoteMapping {
     }
     return Tool(
       kind: kind(call.kind), name: call.name,
-      target: String(call.kind.summary(input: call.input).prefix(500)).nilIfEmpty, status: status,
+      target: clipped(call.kind.summary(input: call.input), 500).nilIfEmpty, status: status,
       output: output,
       outputTruncated: (preview?.isClipped ?? false)
         || (output?.utf8.count ?? 0) < (preview?.text.utf8.count ?? 0),
@@ -379,6 +379,12 @@ nonisolated enum RemoteMapping {
   static func cut(_ text: String) -> String {
     guard text.utf8.count > Item.textLimit else { return text }
     return utf8Prefix(text, Item.textLimit - 64) + "\n\n… cut on the phone; the rest is on the Mac."
+  }
+
+  /// At most `limit` characters, ending in "…" when it cut, so the phone shows that the
+  /// rest is on the Mac.
+  static func clipped(_ text: String, _ limit: Int) -> String {
+    text.count > limit ? String(text.prefix(limit - 1)) + "…" : text
   }
 
   /// At most `limit` bytes of UTF-8, never splitting a character.
