@@ -410,6 +410,20 @@ private struct SelectedSessionCommands: View {
   let project: Project?
 
   var body: some View {
+    if let project, let item = project.selected, project.offersProviderMove(for: item) {
+      let canMove = project.canMoveProvider(item)
+      Menu(item.session.isStarted ? "Move to Provider" : "Switch Provider") {
+        ForEach(Array(AgentKind.allCases.enumerated()), id: \.element) { index, agent in
+          Button(agent.name) {
+            Task { await project.moveProvider(item, to: agent) }
+          }
+          .keyboardShortcut(
+            KeyEquivalent(Character("\(index + 1)")), modifiers: [.command, .control]
+          )
+          .disabled(!canMove || item.session.agent == agent)
+        }
+      }
+    }
     // Claude Code's alone: the other agents have no rules to list.
     Button("Permission Rules…") { project?.permissionRulesSession = project?.selected }
       .disabled(project?.selected?.session.agent != .claude)
