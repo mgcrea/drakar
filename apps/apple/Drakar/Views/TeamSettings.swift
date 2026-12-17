@@ -322,17 +322,22 @@ private struct WorkerRow: View {
         .accessibilityIdentifier("settings.team.\(role).mode")
       }
       if worker.mode != .disabled {
+        // A grouped form stretches a labelled control to a row of its own, some 430 points that
+        // `fixedSize` then holds: two of them pushed the whole form past the window's edges.
         HStack {
           Picker("Strategy", selection: $worker.strategy) {
             Text("Fallback").tag(WorkerStrategy.fallback)
             Text("Parallel").tag(WorkerStrategy.parallel)
           }
           .pickerStyle(.segmented)
+          .labelsHidden()
           .fixedSize()
           .accessibilityIdentifier("settings.team.\(role).strategy")
           Spacer()
           if worker.strategy == .parallel {
+            Text("Max workers: \(worker.maxWorkers)").accessibilityHidden(true)
             Stepper("Max workers: \(worker.maxWorkers)", value: $worker.maxWorkers, in: 1...6)
+              .labelsHidden()
               .fixedSize()
               .accessibilityIdentifier("settings.team.\(role).maxWorkers")
           }
