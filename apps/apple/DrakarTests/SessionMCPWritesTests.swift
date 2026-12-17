@@ -108,6 +108,18 @@ struct SessionMCPWritesTests {
     return source
   }
 
+  @Test func callerPollAllowsQueuedTranscriptAfterStallButStillStops() async throws {
+    // Model a stalled main actor without blocking the host app's event loop.
+    var poll = SessionMCPSource.CallerPoll(deadline: .now + .milliseconds(10))
+    let wokeAfterDeadline = try await poll.retry()
+    #expect(wokeAfterDeadline)
+    #expect(ContinuousClock.now >= poll.deadline)
+    let allowedTranscriptUpdate = try await poll.retry()
+    #expect(allowedTranscriptUpdate)
+    let keptPolling = try await poll.retry()
+    #expect(!keptPolling)
+  }
+
   @Test func teamInboxRetainsRecentNotesAcrossReadsAndClearsOnSwitch() {
     var inbox = TeamInbox()
     for _ in 0..<65 { inbox.post("old") }

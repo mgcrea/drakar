@@ -240,7 +240,7 @@ extension SessionMCPSource {
     }
     let automatic = routesDelegates && defaults.bool(forKey: "drakar.routing.delegates")
     if automatic { await accountStore.start() }
-    let deadline = ContinuousClock.now + Self.callerLimit
+    var poll = CallerPoll()
     repeat {
       try Task.checkCancellation()
       for project in openSessions.projects.values where project.runner == nil {
@@ -303,9 +303,8 @@ extension SessionMCPSource {
           caller: (project, index, parent), wasOpen: true, automatic: false, decision: decision,
           role: role, cleanup: team.cleanup)
       }
-      try await Task.sleep(for: .milliseconds(50))
-    } while ContinuousClock.now < deadline
-    throw SessionError("No matching delegation call in an open local lead tab.")
+    } while try await poll.retry()
+    throw SessionError("Could not confirm the delegation call yet. Check the lead ID and retry.")
   }
 
   @MainActor private func launch(
@@ -510,6 +509,24 @@ extension SessionMCPSource {
   /// How long a start looks for the session making it: its call can reach the server a
   /// moment before the line naming it is read from the agent's output.
   static let callerLimit = Duration.seconds(1)
+
+  /// Always check after waking. If the first sleep spans the deadline, allow one
+  /// more interval for transcript updates queued behind us on the main actor.
+  struct CallerPoll {
+    let deadline: ContinuousClock.Instant
+    private var retries = 0
+
+    init(deadline: ContinuousClock.Instant = .now + SessionMCPSource.callerLimit) {
+      self.deadline = deadline
+    }
+
+    mutating func retry() async throws -> Bool {
+      guard retries < 2 || ContinuousClock.now < deadline else { return false }
+      retries += 1
+      try await Task.sleep(for: .milliseconds(50))
+      return true
+    }
+  }
 
   /// The local window holding the session whose running `drakar_start_session` call asks
   /// for `prompt`, and that session's tab index; nil when no such session, or more than

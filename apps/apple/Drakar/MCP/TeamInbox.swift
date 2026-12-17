@@ -150,7 +150,7 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
   @MainActor private func caller(member: UUID, arguments: JSONValue, waiting: Bool) async throws
     -> (Project, ProjectSession)
   {
-    let deadline = ContinuousClock.now + Self.callerLimit
+    var poll = CallerPoll()
     repeat {
       try Task.checkCancellation()
       for project in openSessions.projects.values where project.runner == nil {
@@ -165,9 +165,8 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
         }
         return (project, sender)
       }
-      try await Task.sleep(for: .milliseconds(50))
-    } while ContinuousClock.now < deadline
-    throw SessionError("No matching team call in your open tab.")
+    } while try await poll.retry()
+    throw SessionError("Could not confirm the team call yet. Check the member ID and retry.")
   }
 
   @MainActor func teamReader(member: UUID, after: Int, arguments: JSONValue) async throws
