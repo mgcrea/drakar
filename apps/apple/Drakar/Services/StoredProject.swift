@@ -59,6 +59,9 @@ struct StoredProject: Codable, Equatable {
   /// that a window stored before it existed still decodes.
   var startedBy: [String: StartedBy]? = nil
 
+  /// Local lead selections by session ID. Older windows have no team information.
+  var teamSelections: [String: StoredTeamSelection]?
+
   /// Nothing worth bringing back: no session, no tab, no batch, and no sort or switch chosen.
   var isEmpty: Bool {
     sessions.isEmpty && documents?.isEmpty != false && sessionOrder == nil
@@ -77,6 +80,14 @@ struct StoredFork: Codable, Equatable {
   /// first prompt tells the agent: kept here, as `ResumeTarget` never stores it.
   var movedFrom: String?
   var isStarred: Bool?
+  /// An unsent fork shares its source ID, so keep its selection on the fork itself.
+  var teamSelection: StoredTeamSelection?
+}
+
+/// Never reuse a previous tab's delegation ID or inbox.
+struct StoredTeamSelection: Codable, Equatable {
+  /// Nil keeps a pending Solo notice until the next eligible prompt.
+  var teamID: UUID?
 }
 
 /// Each project's `StoredProject`, app-wide in `UserDefaults` by folder and runner: the only

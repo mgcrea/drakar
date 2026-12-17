@@ -276,6 +276,21 @@ extension AgentTeam {
 }
 
 extension ProjectSession {
+  var storedTeamSelection: StoredTeamSelection? {
+    guard !session.isOnRunner, !session.readsOnly, startedBy == nil, reviewOf == nil,
+      teamID != nil || needsSoloNotice || lastPromptTeam != nil
+    else { return nil }
+    return StoredTeamSelection(teamID: teamID)
+  }
+
+  func restoreTeam(_ selection: StoredTeamSelection?, store: TeamStore) {
+    guard let selection, !session.isOnRunner, !session.readsOnly, startedBy == nil,
+      reviewOf == nil
+    else { return }
+    teamID = store.teams.first { $0.id == selection.teamID }?.id
+    needsSoloNotice = teamID == nil
+  }
+
   /// What the lead's next prompt carries: the team's instructions, after a notice when the
   /// team changed since the last prompt that carried any (`lastPromptTeam`): picked, swapped
   /// for another, its preset edited, or switched to Solo or deleted. The Solo/deleted notice
@@ -289,11 +304,21 @@ extension ProjectSession {
     else { return nil }
     // Leave edits to unrelated presets alone.
     if let teamID, store.unsavedName?.team == teamID { store.saveName() }
+    defer { needsSoloNotice = false }
     let previous = lastPromptTeam
     guard let team = store.teams.first(where: { $0.id == teamID }) else {
+      let missingID = teamID
+      teamID = nil
       lastPromptTeam = nil
-      guard let previous else { return nil }
-      let deleted = teamID == previous.id
+      guard let previous else {
+        guard needsSoloNotice else { return nil }
+        return """
+          [Drakar team change]
+          This session is Solo now. Ignore earlier team instructions and tab IDs.
+          Do not call drakar_delegate or drakar_review.
+          """
+      }
+      let deleted = missingID == previous.id
       return """
         [Drakar team change]
         Team "\(previous.safeName)" \(deleted ? "was deleted" : "is off"): \

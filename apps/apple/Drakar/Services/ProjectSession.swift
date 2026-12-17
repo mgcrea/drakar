@@ -141,7 +141,8 @@ final class ProjectSession: Identifiable {
   var isStarred = false
   /// Keep this child on the strip for the lifetime of its tab.
   var isChildPinned = false
-  /// Selected for this open tab only. Workers and restored sessions start solo.
+  /// Restored for local leads only. Workers start solo.
+  var needsSoloNotice = false
   var teamID: UUID? {
     didSet {
       if oldValue != teamID {
@@ -151,7 +152,7 @@ final class ProjectSession: Identifiable {
     }
   }
   /// Snapshot sent with the last eligible composer prompt, including preset edits.
-  @ObservationIgnored var lastPromptTeam: AgentTeam?
+  var lastPromptTeam: AgentTeam?
   /// Delegation role at launch, independent of later changes to the lead's preset.
   var workerRole: String?
   @ObservationIgnored var teamLeadTab: UUID?
