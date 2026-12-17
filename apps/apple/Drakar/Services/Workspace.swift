@@ -844,6 +844,8 @@ extension FocusedValues {
   @Entry var terminalShown: Binding<Bool>?
   /// Closes the focused window's project and shows home there, for File › Close Project.
   @Entry var closeProject: (() -> Void)?
+  /// Home's, while the focused window shows it, for Session › Next Session Needing You.
+  @Entry var homeAttention: AnyProjectAttention?
 }
 
 /// The question before a close or a quit stops sessions mid-turn.

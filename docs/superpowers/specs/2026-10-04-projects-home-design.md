@@ -6,6 +6,11 @@ and how recently it was worked in. A click enters it: the window becomes that pr
 it does today when a session is picked. Several projects are several tabs or several
 windows, which macOS gives a `WindowGroup` for free.
 
+**Revised 2026-12-17.** Home is a page of the same window shell as a project, not a view that
+replaces it: one split view, toolbar and inspector for both. Its sidebar lists the live sessions
+of every project (`HomeSidebar`, the toolbar count's own list), which the next section kept to the
+toolbar. A new tab takes the columns of the tab it opens beside (`WindowColumns`).
+
 ## Why
 
 Phase 5 made a window a project, but the window opened without one still shows every

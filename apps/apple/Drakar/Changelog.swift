@@ -683,11 +683,28 @@ nonisolated enum Changelog {
     date: "",
     sections: [
       Section(
-        name: "Fixed",
+        name: "Changed",
         lead: [],
         entries: [
           Entry(
             ordinal: 0,
+            headline: "Home keeps the window around it.",
+            body: [
+              "The sidebar, the toolbar and the inspector stay where they are when you open a project tab, choose a project or close one; only the page changes. On Home, the sidebar lists the live sessions of every project, the ones that need you first, and Next Session Needing You works from there too.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: nil,
+            body: [
+              "A new project tab opens with the same columns as the tab you came from, as wide as you left them.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 2,
             headline: nil,
             body: [
               "Drakar no longer quits unexpectedly when you confirm closing a tab with an unsent message.",

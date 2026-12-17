@@ -3,8 +3,9 @@ import DrakarKit
 import SupportKit
 import SwiftUI
 
-/// A window: the session picker until a project is chosen, then the project's sessions
-/// over its files in the sidebar, the selected session, and the editor beside it.
+/// A window: Home until a project is chosen, then the project's sessions over its files in the
+/// sidebar, the selected session, and the editor beside it. The columns and the toolbar are the
+/// same ones for both, only what is in them changes: Home is a page, not a window of its own.
 struct ContentView: View {
   @Binding var route: WindowRoute?
   @State private var project: Project?
@@ -14,6 +15,11 @@ struct ContentView: View {
   @State private var terminalDragStart: CGFloat?
   /// Names this window to `OpenSessions`.
   @State private var windowID = UUID()
+  /// This window and its columns, which open as those of the tab it opens beside: read as the
+  /// window is made, inside `WindowTabs.open`, since only the first value is kept.
+  @State private var shell = WindowColumns(inheriting: WindowTabs.layoutToInherit)
+  /// What Next Session Needing You shows while the window is on Home.
+  @State private var homeAttention: AnyProjectAttention?
   @Environment(\.appearsActive) private var appearsActive
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openWindow) private var openWindow
@@ -40,111 +46,162 @@ struct ContentView: View {
   }
 
   var body: some View {
-    Group {
-      if let project {
-        projectView(project)
-      } else {
-        HomeView(pick: pick, enter: enter)
+    columns
+      .frame(minWidth: 680, minHeight: 440)
+      .toolbar { toolbar }
+      // Outside the toolbar, which reads it too: the account popover signs in from here.
+      .environment(\.signInToClaude, signInAction)
+      .background(WindowLevel(floats: keepsOnTop))
+      .background(
+        WindowReader {
+          shell.window = $0
+          WindowTabs.adopt($0, columns: shell)
+        }
+      )
+      .background(ProjectTabAccessory(project: project))
+      .onAppear {
+        WindowTabs.openWindow = openWindow
       }
-    }
-    .frame(minWidth: 680, minHeight: 440)
-    .toolbar { toolbar }
-    // Outside the toolbar, which reads it too: the account popover signs in from here.
-    .environment(\.signInToClaude, signInAction)
-    .background(WindowLevel(floats: keepsOnTop))
-    .background(WindowReader { WindowTabs.adopt($0) })
-    .background(ProjectTabAccessory(project: project))
-    .onAppear { WindowTabs.openWindow = openWindow }
-    // The folder's name over its path, as the Files pane writes it. The path is shortened
-    // because the title bar does not truncate: a long subtitle widened the detail column
-    // past the window and pushed the sidebar off its leading edge.
-    .navigationTitle(project?.folder.lastPathComponent ?? String(localized: "Projects"))
-    .navigationSubtitle(project.map(Self.subtitle) ?? "")
-    .onChange(of: route, initial: true) { open(route) }
-    .onDisappear {
-      // The window is gone: its sessions at work carry on in the session host, for the
-      // project's next window; the others stop.
-      terminal.stop()
-      project?.stopAll(handingOver: true)
-      OpenSessions.shared.unregister(window: windowID)
-    }
-    .task { windowAppeared() }
+      .onChange(of: [sidebarShown, inspectorShown], initial: true) {
+        shell.sidebarShown = sidebarShown
+        shell.inspectorShown = inspectorShown
+        keepOpeningColumns()
+      }
+      .onChange(of: project == nil, initial: true) { _, isHome in
+        homeAttention = isHome ? AnyProjectAttention(project: nil) : nil
+      }
+      // The folder's name over its path, as the Files pane writes it. The path is shortened
+      // because the title bar does not truncate: a long subtitle widened the detail column
+      // past the window and pushed the sidebar off its leading edge.
+      .navigationTitle(project?.folder.lastPathComponent ?? String(localized: "Projects"))
+      .navigationSubtitle(project.map(Self.subtitle) ?? "")
+      .onChange(of: route, initial: true) { open(route) }
+      .onDisappear {
+        // The window is gone: its sessions at work carry on in the session host, for the
+        // project's next window; the others stop.
+        terminal.stop()
+        project?.stopAll(handingOver: true)
+        OpenSessions.shared.unregister(window: windowID)
+      }
+      .task { windowAppeared() }
   }
 
   /// The split view's columns as `sidebarShown` says: the sidebar's own toolbar button and
   /// View › Hide Sidebar both go through it.
   private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
     Binding(
-      get: { sidebarShown ? .all : .detailOnly },
-      set: { sidebarShown = $0 != .detailOnly })
+      get: { shell.opening?.sidebar ?? sidebarShown ? .all : .detailOnly },
+      set: { if shell.opening == nil { sidebarShown = $0 != .detailOnly } })
   }
 
-  /// The project's sessions over its files, the selected session and the editor beside it.
-  private func projectView(_ project: Project) -> some View {
-    let workspace = project.workspace
-    return NavigationSplitView(columnVisibility: sidebarVisibility) {
-      ProjectSidebar(project: project)
-        // A ceiling, so the sidebar can never be dragged (or restored) over the whole
-        // window, where its divider sits on the window's edge and cannot be grabbed back.
-        .navigationSplitViewColumnWidth(min: 200, ideal: 280, max: 560)
-        // The split view's own edge is half a point to aim at.
-        .background(ColumnSash(edge: .trailing))
-    } detail: {
-      GeometryReader { geometry in
-        let mainMinimum: CGFloat = 240
-        let dividerHeight: CGFloat = 1
-        let maximum = max(0, geometry.size.height - mainMinimum - dividerHeight)
-        let minimum = min(120, maximum)
-        let height = min(max(terminalHeight, minimum), maximum)
-        VStack(spacing: 0) {
-          SplitPanes(
-            fraction: $editorFraction, showsSide: !workspace.tabs.isEmpty,
-            edge: editorLeads ? .leading : .trailing
-          ) {
-            EditorView(workspace: workspace)
-          } main: {
-            VStack(spacing: 0) {
-              SessionTabStrip(project: project)
-              SelectedSessionPane(project: project)
-            }
-          }
-          if terminalShown, project.runner == nil {
-            Divider()
-              .frame(height: dividerHeight)
-              .overlay {
-                ResizeHandle(axis: .vertical) { travel in
-                  guard let travel else {
-                    terminalDragStart = nil
-                    return
-                  }
-                  let start = terminalDragStart ?? height
-                  terminalDragStart = start
-                  terminalHeight = min(max(start - travel, minimum), maximum)
-                }
-              }
-              .zIndex(1)
-            ProjectTerminalPane(terminal: terminal, folder: project.folder) {
-              terminalShown = false
-            }
-            .frame(height: height)
-          }
+  private var inspectorPresented: Binding<Bool> {
+    Binding(
+      get: { shell.opening?.inspector ?? inspectorShown },
+      set: { if shell.opening == nil { inspectorShown = $0 } })
+  }
+
+  /// The columns the window opened with become its own, once the scene's storage reads back
+  /// what is written here, a pass later: read before, an inspector folded and opened again.
+  private func keepOpeningColumns() {
+    guard let opening = shell.opening else { return }
+    if opening == (sidebarShown, inspectorShown) {
+      shell.opened()
+    } else {
+      (sidebarShown, inspectorShown) = opening
+    }
+  }
+
+  /// The sidebar, the page and the inspector. One split view for Home and a project: two made
+  /// the window drop its columns and build them again on every way to Home and back.
+  private var columns: some View {
+    NavigationSplitView(columnVisibility: sidebarVisibility) {
+      Group {
+        if let project {
+          ProjectSidebar(project: project)
+        } else {
+          HomeSidebar()
         }
       }
+      // A ceiling, so the sidebar can never be dragged (or restored) over the whole
+      // window, where its divider sits on the window's edge and cannot be grabbed back.
+      .navigationSplitViewColumnWidth(min: 200, ideal: 280, max: 560)
+      // The split view's own edge is half a point to aim at.
+      .background(ColumnSash(edge: .trailing))
+      .background(ColumnMarker(columns: shell, edge: .leading))
+    } detail: {
+      if let project {
+        projectPage(project)
+      } else {
+        HomeView(pick: pick, enter: enter)
+          .focusedSceneValue(\.homeAttention, homeAttention)
+      }
     }
-    .inspector(isPresented: $inspectorShown) {
-      InspectorView(project: project, isShown: inspectorShown)
-        // Wide enough for the toolbar's three tabs beside its two toggles: at 280 the tab
-        // picker fell into the toolbar's overflow menu.
-        .inspectorColumnWidth(min: 220, ideal: 320, max: 420)
-        .background(ColumnSash(edge: .leading))
+    .inspector(isPresented: inspectorPresented) {
+      Group {
+        if let project {
+          InspectorView(project: project, isShown: inspectorPresented.wrappedValue)
+        } else {
+          HomeInspector(isShown: inspectorPresented.wrappedValue)
+        }
+      }
+      // Wide enough for the toolbar's three tabs beside its two toggles: at 280 the tab
+      // picker fell into the toolbar's overflow menu.
+      .inspectorColumnWidth(min: 220, ideal: 320, max: 420)
+      .background(ColumnSash(edge: .leading))
+      .background(ColumnMarker(columns: shell, edge: .trailing))
+    }
+    .focusedSceneValue(\.inspectorShown, $inspectorShown)
+    .focusedSceneValue(\.sidebarShown, $sidebarShown)
+  }
+
+  /// The selected session and the editor beside it, over the terminal.
+  private func projectPage(_ project: Project) -> some View {
+    let workspace = project.workspace
+    return GeometryReader { geometry in
+      let mainMinimum: CGFloat = 240
+      let dividerHeight: CGFloat = 1
+      let maximum = max(0, geometry.size.height - mainMinimum - dividerHeight)
+      let minimum = min(120, maximum)
+      let height = min(max(terminalHeight, minimum), maximum)
+      VStack(spacing: 0) {
+        SplitPanes(
+          fraction: $editorFraction, showsSide: !workspace.tabs.isEmpty,
+          edge: editorLeads ? .leading : .trailing
+        ) {
+          EditorView(workspace: workspace)
+        } main: {
+          VStack(spacing: 0) {
+            SessionTabStrip(project: project)
+            SelectedSessionPane(project: project)
+          }
+        }
+        if terminalShown, project.runner == nil {
+          Divider()
+            .frame(height: dividerHeight)
+            .overlay {
+              ResizeHandle(axis: .vertical) { travel in
+                guard let travel else {
+                  terminalDragStart = nil
+                  return
+                }
+                let start = terminalDragStart ?? height
+                terminalDragStart = start
+                terminalHeight = min(max(start - travel, minimum), maximum)
+              }
+            }
+            .zIndex(1)
+          ProjectTerminalPane(terminal: terminal, folder: project.folder) {
+            terminalShown = false
+          }
+          .frame(height: height)
+        }
+      }
     }
     // The first window on the folder reads its lists, shown or not, so a change shows on
     // the toolbar button. Never a runner's folder, which this Mac's `claude` cannot list.
     .task(id: ObjectIdentifier(project)) {
       if project.runner == nil { project.capabilities.loadIfNeeded() }
     }
-    .focusedSceneValue(\.inspectorShown, $inspectorShown)
-    .focusedSceneValue(\.sidebarShown, $sidebarShown)
     // Here rather than on the editor, which is not in the window until a file is open: a
     // file link that cannot open must say so with no tab open too.
     .alert(
@@ -217,9 +274,7 @@ struct ContentView: View {
   }
 
   @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-    if let project {
-      projectToolbar(project)
-    }
+    sharedToolbar
     // Beside Keep on Top, which stays the corner control. A runner's window opens the
     // Skills window on no project: its skills are the runner's, as Window › Skills does.
     ToolbarItem(placement: .primaryAction) {
@@ -239,17 +294,59 @@ struct ContentView: View {
     }
   }
 
-  @ToolbarContentBuilder private func projectToolbar(_ project: Project) -> some ToolbarContent {
+  /// What a project's window and Home both show, in one place on both. What needs a project is
+  /// greyed out on Home rather than missing; what belongs to the shown session is not there.
+  @ToolbarContentBuilder private var sharedToolbar: some ToolbarContent {
     ToolbarItem(placement: .navigation) {
       Button("Tab Overview", systemImage: "square.grid.2x2") {
-        project.workspace.window?.toggleTabOverview(nil)
+        shell.window?.toggleTabOverview(nil)
       }
       .help("Show or hide the tab overview")
       .accessibilityIdentifier("window.tabOverview")
     }
     ToolbarItem(placement: .primaryAction) {
-      NextNeedingYouToolbarItem(project: project)
+      NextNeedingYouToolbarItem(project: project, homeAttention: homeAttention)
     }
+    if let project { sessionToolbar(project) }
+    ToolbarItem(placement: .primaryAction) {
+      // A runner session runs under the runner shell's own account, which no picker here
+      // chooses (Ruling 11): the runner and its usage instead, as its sessions report it.
+      if let project, let name = project.runnerName {
+        RunnerToolbarItem(name: name, session: project.selected?.session)
+      } else {
+        AccountToolbarItem(folder: project?.folder ?? AccountToolbarItem.noFolder) { agent in
+          project?.switchUnstartedAgent(to: agent)
+        }
+        .disabled(project == nil)
+      }
+    }
+    if project?.runner == nil {
+      ToolbarItem(placement: .primaryAction) {
+        Button {
+          terminalShown.toggle()
+        } label: {
+          Label("Terminal", systemImage: "terminal")
+            .foregroundStyle(terminalTint)
+        }
+        .help(terminalShown ? "Hide Terminal" : "Show Terminal")
+        .accessibilityAddTraits(terminalShown ? .isSelected : [])
+        .accessibilityIdentifier("window.terminal")
+        .disabled(project == nil)
+      }
+    }
+    ToolbarItem(placement: .primaryAction) {
+      InspectorToggle(project: project, isShown: inspectorPresented)
+    }
+  }
+
+  /// Greyed out by hand on Home: a colour of its own does not dim with the button.
+  private var terminalTint: Color {
+    if project == nil { return Color(nsColor: .disabledControlTextColor) }
+    return terminalShown ? Theme.accent : .primary
+  }
+
+  /// What acts on the project's shown session.
+  @ToolbarContentBuilder private func sessionToolbar(_ project: Project) -> some ToolbarContent {
     ToolbarItem(placement: .primaryAction) {
       YesNoToolbarItem(project: project)
     }
@@ -266,33 +363,6 @@ struct ContentView: View {
       ToolbarItem(placement: .primaryAction) {
         FolderToolbarItem(folder: session.folder, label: label, runner: project.runnerName)
       }
-    }
-    ToolbarItem(placement: .primaryAction) {
-      // A runner session runs under the runner shell's own account, which no picker here
-      // chooses (Ruling 11): the runner and its usage instead, as its sessions report it.
-      if let name = project.runnerName {
-        RunnerToolbarItem(name: name, session: project.selected?.session)
-      } else {
-        AccountToolbarItem(folder: project.folder) { agent in
-          project.switchUnstartedAgent(to: agent)
-        }
-      }
-    }
-    if project.runner == nil {
-      ToolbarItem(placement: .primaryAction) {
-        Button {
-          terminalShown.toggle()
-        } label: {
-          Label("Terminal", systemImage: "terminal")
-            .foregroundStyle(terminalShown ? Theme.accent : Color.primary)
-        }
-        .help(terminalShown ? "Hide Terminal" : "Show Terminal")
-        .accessibilityAddTraits(terminalShown ? .isSelected : [])
-        .accessibilityIdentifier("window.terminal")
-      }
-    }
-    ToolbarItem(placement: .primaryAction) {
-      InspectorToggle(project: project, isShown: $inspectorShown)
     }
   }
 
@@ -740,6 +810,13 @@ private struct WindowLevel: NSViewRepresentable {
   /// Every project and picker window, as each appeared (`adopt`): what a new tab may join,
   /// unlike Settings or the Skills window.
   private static let drakarWindows = NSHashTable<NSWindow>.weakObjects()
+  /// The columns of each, for the tabs opened beside it.
+  private static let columns = NSMapTable<NSWindow, WindowColumns>.weakToWeakObjects()
+
+  /// While `open` makes a tab, the columns of the window it joins; nil otherwise.
+  static var layoutToInherit: WindowLayout? {
+    tabHost.flatMap { columns.object(forKey: $0)?.layout }
+  }
 
   /// A window for `route`, as a tab of the frontmost Drakar window when `asTab`. A project
   /// already open comes forward instead: one window per folder, a runner's apart.
@@ -759,10 +836,12 @@ private struct WindowLevel: NSViewRepresentable {
   }
 
   /// A Drakar window appeared: when `open` is building it as a tab, it is the one to join.
-  static func adopt(_ window: NSWindow) {
+  static func adopt(_ window: NSWindow, columns: WindowColumns? = nil) {
     drakarWindows.add(window)
-    guard tabHost != nil, tabHost !== window else { return }
+    if let columns { Self.columns.setObject(columns, forKey: window) }
+    guard let tabHost, tabHost !== window else { return }
     opened = window
+    window.setFrame(tabHost.frame, display: false)
   }
 
   /// The window a new tab joins: the frontmost of `ordered` that is a project or picker

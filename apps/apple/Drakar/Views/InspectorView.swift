@@ -43,16 +43,7 @@ struct InspectorView: View {
     .toolbar {
       // Declared inside the inspector, so it lands over the inspector's column.
       if isShown {
-        ToolbarItem {
-          Picker("Inspector", selection: $tab) {
-            Text("Session").tag(InspectorTab.session)
-            Text("Skills").tag(InspectorTab.skills)
-            Text("Connectors").tag(InspectorTab.connectors)
-          }
-          .pickerStyle(.segmented)
-          .labelsHidden()
-          .accessibilityIdentifier("inspector.tabs")
-        }
+        ToolbarItem { InspectorTabPicker(tab: $tab) }
       }
     }
     // SwiftUI keeps a hidden inspector's views, so each showing picks the tab, not only the
@@ -87,6 +78,22 @@ struct InspectorView: View {
     } else if !marks.servers.isEmpty {
       tab = .connectors
     }
+  }
+}
+
+/// The inspector's tabs, over its column in the toolbar; greyed out on Home.
+struct InspectorTabPicker: View {
+  @Binding var tab: InspectorTab
+
+  var body: some View {
+    Picker("Inspector", selection: $tab) {
+      Text("Session").tag(InspectorTab.session)
+      Text("Skills").tag(InspectorTab.skills)
+      Text("Connectors").tag(InspectorTab.connectors)
+    }
+    .pickerStyle(.segmented)
+    .labelsHidden()
+    .accessibilityIdentifier("inspector.tabs")
   }
 }
 
@@ -687,7 +694,8 @@ private struct PaneStatus: View {
 /// and the tooltip says what. It also follows the window's account, the one view always on
 /// screen in a project window that sees it change.
 struct InspectorToggle: View {
-  let project: Project
+  /// Nil on Home, whose inspector has nothing to mark.
+  let project: Project?
   @Binding var isShown: Bool
   /// Read only to notice a pick or the Settings default changing; the shell's account is
   /// watched too, which is `~/.claude` until the login shell has been read at launch.
@@ -695,7 +703,7 @@ struct InspectorToggle: View {
   @AppStorage(PreferenceKey.newSessionAccount) private var settingsAccount = ""
 
   var body: some View {
-    let marks = project.capabilityMarks
+    let marks = project?.capabilityMarks ?? CapabilityMarks()
     let showsDot = !isShown && !marks.isEmpty
     Toggle(isOn: $isShown) {
       Label("Inspector", systemImage: "sidebar.right")
@@ -709,15 +717,23 @@ struct InspectorToggle: View {
     }
     .help(help(marks, showsDot: showsDot))
     .accessibilityValue(
-      showsDot ? marks.summary(servers: project.capabilities.lists.mcpServers ?? []) : ""
+      showsDot ? summary(marks) : ""
     )
     .accessibilityIdentifier("window.inspector")
+    // The project too: the toggle stays while the window goes from Home to one.
     .onChange(
-      of: picks + "\n" + settingsAccount + "\n" + AccountStore.shared.shellAccount.key,
+      of: [
+        picks, settingsAccount, AccountStore.shared.shellAccount.key,
+        project.map { "\(ObjectIdentifier($0))" } ?? "",
+      ],
       initial: true
     ) {
-      project.accountMayHaveChanged()
+      project?.accountMayHaveChanged()
     }
+  }
+
+  private func summary(_ marks: CapabilityMarks) -> String {
+    marks.summary(servers: project?.capabilities.lists.mcpServers ?? [])
   }
 
   private func help(_ marks: CapabilityMarks, showsDot: Bool) -> String {
@@ -726,6 +742,6 @@ struct InspectorToggle: View {
       ? String(localized: "Hide the inspector (⌥⌘0)")
       : String(localized: "Show the session's context, skills and connectors (⌥⌘0)")
     guard showsDot else { return action }
-    return marks.summary(servers: project.capabilities.lists.mcpServers ?? []) + "\n" + action
+    return summary(marks) + "\n" + action
   }
 }

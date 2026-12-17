@@ -86,6 +86,22 @@ struct AttentionTests {
     #expect(b.selectedID == b2.id)
   }
 
+  /// Home shows no session: every window's are in its ring, a shown tab's too. Nothing waits
+  /// here, for the reason the next test gives.
+  @Test func homeGoesToAnyWindowsShownTab() throws {
+    let project = try project()
+    let shown = project.newSession()
+    project.select(shown)
+    let window = UUID()
+    OpenSessions.shared.register(project, window: window)
+    defer { OpenSessions.shared.unregister(window: window) }
+    shown.isUnread = true
+    #expect(project.nextNeedingAttentionInAnyProject() == nil)
+    let attention = AnyProjectAttention(project: nil)
+    #expect(attention.hasNext)
+    #expect(attention.next()?.stop.item?.id == shown.id)
+  }
+
   /// The toolbar's answer follows a change after the delay, from one read for the whole
   /// burst, without a view asking. Its window is not registered: the test waits, and a
   /// registered window's unread rows would show in the other tests' rings meanwhile.

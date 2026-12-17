@@ -89,21 +89,26 @@ extension Project {
   /// rest of this window's, then the other windows' in their order (`OpenSessions.ordered`)
   /// from the one after this, wrapping, then this window's before the shown tab, which is
   /// never in it. A session two windows list is met once, in the first.
-  func attentionRing(ownRowsOnly: Bool) -> [(project: Project, row: AttentionRow)] {
-    let mine = attentionRows(ownRowsOnly: ownRowsOnly)
+  ///
+  /// From Home (`origin` nil), which shows no session: every window's, in their order.
+  static func attentionRing(from origin: Project?, ownRowsOnly: Bool)
+    -> [(project: Project, row: AttentionRow)]
+  {
+    let mine = origin?.attentionRows(ownRowsOnly: ownRowsOnly) ?? []
     let start = mine.firstIndex { $0.isSelected } ?? -1
     let projects = OpenSessions.shared.ordered
     let others: [Project] =
-      if let index = projects.firstIndex(where: { $0 === self }) {
+      if let index = projects.firstIndex(where: { $0 === origin }) {
         Array(projects[(index + 1)...] + projects[..<index])
       } else {
         projects
       }
-    var ring = mine[(start + 1)...].map { (project: self, row: $0) }
+    var ring: [(project: Project, row: AttentionRow)] = []
+    if let origin { ring += mine[(start + 1)...].map { (project: origin, row: $0) } }
     for other in others {
       ring += other.attentionRows(ownRowsOnly: ownRowsOnly).map { (project: other, row: $0) }
     }
-    ring += mine[..<max(start, 0)].map { (project: self, row: $0) }
+    if let origin { ring += mine[..<max(start, 0)].map { (project: origin, row: $0) } }
     var seen: Set<String> = []
     return ring.filter { entry in
       guard let id = entry.row.sessionID else { return true }
@@ -114,20 +119,20 @@ extension Project {
   /// Next Session Needing You across every project window: the most urgent level that counts
   /// first, wherever it is, then unread, in `attentionRing`'s order.
   func nextNeedingAttentionInAnyProject(ownRowsOnly: Bool = false) -> Destination? {
-    Self.first(in: attentionRing(ownRowsOnly: ownRowsOnly), \.row).map {
+    Self.first(in: Self.attentionRing(from: self, ownRowsOnly: ownRowsOnly), \.row).map {
       Destination(project: $0.project, stop: $0.row.stop)
     }
   }
 
   /// The sessions besides the shown one, in any project window, at a level that counts.
-  var waitingInAnyProject: Int { attentionInAnyProject().waiting }
+  var waitingInAnyProject: Int { Self.attentionInAnyProject(from: self).waiting }
 
   /// `nextNeedingAttentionInAnyProject` and `waitingInAnyProject` from one reading of every
-  /// window, for `anyProjectAttention`.
-  func attentionInAnyProject() -> (next: Destination?, waiting: Int) {
-    let ring = attentionRing(ownRowsOnly: false)
+  /// window, for `anyProjectAttention`; `origin` nil for Home's.
+  static func attentionInAnyProject(from origin: Project?) -> (next: Destination?, waiting: Int) {
+    let ring = attentionRing(from: origin, ownRowsOnly: false)
     let counts = { AttentionChoice.isOn($0, .counts) }
-    let next = Self.first(in: ring, \.row).map {
+    let next = first(in: ring, \.row).map {
       Destination(project: $0.project, stop: $0.row.stop)
     }
     return (next, ring.count { $0.row.level.map(counts) ?? false })

@@ -2100,7 +2100,7 @@ final class Project {
     if focusingComposer, isShown { item.focusRequest += 1 }
   }
 
-  /// What the toolbar and the Session menu show of `attentionInAnyProject`, kept and read
+  /// What the toolbar and the Session menu show of `attentionInAnyProject(from:)`, kept and read
   /// again after changes rather than walked in their bodies on every line an agent writes.
   @ObservationIgnored private(set) lazy var anyProjectAttention = AnyProjectAttention(
     project: self)

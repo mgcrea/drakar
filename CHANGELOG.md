@@ -12,6 +12,11 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 
 ## [Unreleased]
 
+### Changed
+
+- **Home keeps the window around it.** The sidebar, the toolbar and the inspector stay where they are when you open a project tab, choose a project or close one; only the page changes. On Home, the sidebar lists the live sessions of every project, the ones that need you first, and Next Session Needing You works from there too.
+- A new project tab opens with the same columns as the tab you came from, as wide as you left them.
+
 ### Fixed
 
 - Drakar no longer quits unexpectedly when you confirm closing a tab with an unsent message.

@@ -30,6 +30,10 @@ extension AccountStore {
 /// switches between Claude Code accounts, Codex, and Antigravity for this folder's new
 /// sessions.
 struct AccountToolbarItem: View {
+  /// Home's, which is in no folder: nothing is ever picked for this one, so the item names
+  /// the agent and account Settings gives.
+  static let noFolder = URL(filePath: "/dev/null")
+
   let folder: URL
   /// Called after picking an agent, so a fresh unstarted tab in this window can switch in place.
   var onPickAgent: ((AgentKind) -> Void)? = nil

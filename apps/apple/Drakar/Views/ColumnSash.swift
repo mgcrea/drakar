@@ -35,20 +35,6 @@ struct ColumnSash: NSViewRepresentable {
       guard window != nil, let (split, column) = enclosingColumn else { return }
       sash = SashView(splitView: split, column: column, edge: edge)
     }
-
-    /// The nearest side-by-side split view around this view, and its column holding it.
-    private var enclosingColumn: (NSSplitView, NSView)? {
-      var view = superview
-      while let current = view {
-        if let split = current as? NSSplitView, split.isVertical,
-          let column = split.arrangedSubviews.first(where: isDescendant(of:))
-        {
-          return (split, column)
-        }
-        view = current.superview
-      }
-      return nil
-    }
   }
 }
 

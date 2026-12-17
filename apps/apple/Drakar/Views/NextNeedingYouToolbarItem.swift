@@ -6,7 +6,10 @@ import SwiftUI
 /// nothing does, unread included. Beside it, how many agents work and sleep everywhere
 /// (`Fleet`), and a click on those lists them all.
 struct NextNeedingYouToolbarItem: View {
-  let project: Project
+  /// Nil on Home.
+  let project: Project?
+  /// Home's own, nil in a project's window.
+  var homeAttention: AnyProjectAttention? = nil
 
   var body: some View {
     HStack(spacing: 2) {
@@ -16,10 +19,10 @@ struct NextNeedingYouToolbarItem: View {
   }
 
   private var next: some View {
-    let attention = project.anyProjectAttention
-    let waiting = attention.waiting
+    let attention = project?.anyProjectAttention ?? homeAttention
+    let waiting = attention?.waiting ?? 0
     return Button {
-      project.nextNeedingAttentionInAnyProject()?.show()
+      attention?.next()?.show()
     } label: {
       HStack(spacing: 3) {
         Image(systemName: "arrow.down.circle")
@@ -34,7 +37,7 @@ struct NextNeedingYouToolbarItem: View {
       }
       .fixedSize()
     }
-    .disabled(!attention.hasNext)
+    .disabled(attention?.hasNext != true)
     .help(Self.help(waiting: waiting))
     .accessibilityLabel("Next Session Needing You")
     .accessibilityValue(waiting == 0 ? "" : Self.help(waiting: waiting))
@@ -137,29 +140,40 @@ struct FleetList: View {
           .padding(20)
       } else {
         ScrollView {
-          VStack(alignment: .leading, spacing: 10) {
-            ForEach(Fleet.Bucket.allCases, id: \.self) { bucket in
-              let rows = entries.filter { $0.bucket == bucket }
-              if !rows.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                  Text("\(bucket.title) · \(rows.count)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                  ForEach(rows) { entry in
-                    FleetRow(entry: entry) { show(entry) }
-                  }
-                }
-              }
-            }
-          }
-          .padding(8)
+          FleetSections(entries: entries, show: show)
+            .padding(8)
         }
         .frame(height: min(Self.height(of: entries), 420))
       }
     }
     .frame(width: 360)
     .accessibilityIdentifier("window.fleet.popover")
+  }
+}
+
+/// Live sessions under what they want, the most first: the toolbar's popover and Home's
+/// sidebar.
+struct FleetSections: View {
+  let entries: [Fleet.Entry]
+  let show: (Fleet.Entry) -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      ForEach(Fleet.Bucket.allCases, id: \.self) { bucket in
+        let rows = entries.filter { $0.bucket == bucket }
+        if !rows.isEmpty {
+          VStack(alignment: .leading, spacing: 2) {
+            Text("\(bucket.title) · \(rows.count)")
+              .font(.caption.weight(.semibold))
+              .foregroundStyle(.secondary)
+              .padding(.horizontal, 8)
+            ForEach(rows) { entry in
+              FleetRow(entry: entry) { show(entry) }
+            }
+          }
+        }
+      }
+    }
   }
 }
 

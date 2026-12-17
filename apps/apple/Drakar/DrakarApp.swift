@@ -433,11 +433,13 @@ private struct SelectedSessionCommands: View {
 /// them, another window comes forward.
 private struct NextNeedingYouCommand: View {
   let project: Project?
+  @FocusedValue(\.homeAttention) private var homeAttention
 
   var body: some View {
-    Button("Next Session Needing You") { project?.nextNeedingAttentionInAnyProject()?.show() }
+    let attention = project?.anyProjectAttention ?? homeAttention
+    Button("Next Session Needing You") { attention?.next()?.show() }
       .keyboardShortcut("j")
-      .disabled(project?.anyProjectAttention.hasNext != true)
+      .disabled(attention?.hasNext != true)
   }
 }
 

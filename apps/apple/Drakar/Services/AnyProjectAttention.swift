@@ -3,7 +3,7 @@ import Observation
 
 /// What Next Session Needing You shows for one window, in its toolbar and the Session menu:
 /// whether there is a next session to go to, and how many besides the shown one want the
-/// person, in any project window.
+/// person, in any project window. With no project, Home's: every window's sessions.
 ///
 /// Read here rather than in the views' bodies: `Project.attentionInAnyProject` reads every
 /// row of every window, the transcripts and registries of the sessions listed elsewhere
@@ -18,22 +18,31 @@ final class AnyProjectAttention {
   /// `Project.attentionInAnyProject`'s count.
   private(set) var waiting = 0
 
+  /// Home's, which has no project; a window's whose `project` is gone stops reading.
+  @ObservationIgnored private let isHome: Bool
   @ObservationIgnored private weak var project: Project?
   @ObservationIgnored private var pending: Task<Void, Never>?
   /// How long a change waits for the others of its burst before the walk runs again.
   @ObservationIgnored private let delay: Duration
 
-  init(project: Project, delay: Duration = .milliseconds(250)) {
+  init(project: Project?, delay: Duration = .milliseconds(250)) {
+    isHome = project == nil
     self.project = project
     self.delay = delay
     follow()
   }
 
+  /// The session to go to, asked again at the click.
+  func next() -> Project.Destination? {
+    guard isHome || project != nil else { return nil }
+    return Project.attentionInAnyProject(from: project).next
+  }
+
   /// Reads the answer now and arms a read after the next change to anything it read.
   private func follow() {
-    guard let project else { return }
+    guard isHome || project != nil else { return }
     let (hasNext, waiting) = withObservationTracking {
-      let answer = project.attentionInAnyProject()
+      let answer = Project.attentionInAnyProject(from: project)
       return (answer.next != nil, answer.waiting)
     } onChange: { [weak self] in
       Task { @MainActor in self?.schedule() }

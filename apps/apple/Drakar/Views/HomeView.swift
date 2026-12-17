@@ -131,11 +131,18 @@ struct HomeView: View {
         .foregroundStyle(.secondary)
       VStack(alignment: .leading, spacing: 2) {
         Text("Projects").font(.title3.weight(.semibold))
-        Text("Click a project to open it, or open any folder.")
-          .font(.callout)
-          .foregroundStyle(.secondary)
+          .fixedSize()
+        // Beside the sidebar there may be no room for it: the field and the button keep theirs.
+        ViewThatFits(in: .horizontal) {
+          Text("Click a project to open it, or open any folder.")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+          Color.clear.frame(width: 0, height: 0)
+        }
       }
-      Spacer()
+      .layoutPriority(-1)
+      Spacer(minLength: 0)
       if !isEmpty { searchField }
       if !list.tracked.projects.isEmpty {
         Menu {
@@ -155,6 +162,7 @@ struct HomeView: View {
         .accessibilityIdentifier("home.sortProjects")
       }
       Button("Open Folder…") { choosingFolder = true }
+        .fixedSize()
         .buttonStyle(.borderedProminent)
         .accessibilityIdentifier("home.openFolder")
     }
@@ -204,7 +212,7 @@ struct HomeView: View {
     .font(.callout)
     .padding(.horizontal, 6)
     .padding(.vertical, 5)
-    .frame(width: 240)
+    .frame(minWidth: 120, maxWidth: 240)
     .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
     .help("Search projects and sessions (⌘F)")
     // ⌘F: no menu item claims it on home.

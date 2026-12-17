@@ -98,9 +98,12 @@ final class Fleet {
     var total: Int { needsYou + working + sleeping }
   }
 
-  /// Read only by the list, so a change in it redraws an open popover, not the toolbars.
+  /// Read only by the lists, so a change in it redraws an open popover and Home's sidebar,
+  /// not the toolbars.
   private(set) var entries: [Entry] = []
   private(set) var counts = Counts()
+  /// Whether the list was read once: before, no entry is not yet no session.
+  private(set) var hasRead = false
 
   /// How often what the hosts hold is asked again with nothing else changed.
   static let recheck = Duration.seconds(10)
@@ -148,6 +151,7 @@ final class Fleet {
       if read != entries { entries = read }
       let counted = Counts(read)
       if counted != counts { counts = counted }
+      if !hasRead { hasRead = true }
     } while again
   }
 
