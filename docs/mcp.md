@@ -142,10 +142,14 @@ duration, and never the arguments or anything a tool returns.
 
 ### Review panels
 
-In Settings → Teams, add alternates under Review. With **Prefer a review panel**
-on, the lead is instructed to ask for independent reviews. The lead can also ask
-for a specific reviewer on any team where Review is enabled. The ordinary
-`drakar_delegate` path still uses the first available choice.
+In Settings → Teams, choose **Parallel** under Review and use **Add Agent**
+to list the reviewers. The lead can request one or several with `drakar_review`.
+The panel must fit both the role’s remaining slots and the team’s remaining slots.
+
+For any Parallel role, `drakar_delegate` accepts an optional `choice` matching
+a configured `agent/model` exactly, such as `codex/default`. Call once per worker.
+Omitting it uses the first available choice. **Fallback** roles run one worker at
+a time and reject explicit choices and panels.
 
 For example, when both choices below are configured, call `drakar_review` with
 

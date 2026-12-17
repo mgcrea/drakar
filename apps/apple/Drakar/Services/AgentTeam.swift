@@ -4,13 +4,39 @@ import Observation
 import SupportKit
 
 enum RoleMode: String, Codable {
+  // Preserve the stored values of existing team presets.
   case disabled, optional, preferred
+
+  var label: String {
+    switch self {
+    case .disabled: "Off"
+    case .optional: "Auto"
+    case .preferred: "Always"
+    }
+  }
+}
+
+enum WorkerStrategy: String, Codable {
+  case fallback, parallel
 }
 
 struct TeamWorker: Codable, Equatable {
   var agent: AgentKind
   var mode: RoleMode = .optional
   var model = ""
+  var strategy = WorkerStrategy.fallback
+  var maxWorkers = 3
+  var concurrency: Int { strategy == .parallel ? maxWorkers : 1 }
+
+  func selection(_ choice: String?) throws -> TeamWorker {
+    guard let choice else { return self }
+    guard strategy == .parallel,
+      var selected = ([self] + fallbacks).first(where: { $0.reviewName == choice })
+    else { throw SessionError("Choose a listed agent/model for a Parallel role.") }
+    selected.fallbacks = []
+    return selected
+  }
+
   var fallbacks: [TeamWorker] = []
 
   init(
@@ -22,13 +48,15 @@ struct TeamWorker: Codable, Equatable {
     self.fallbacks = fallbacks
   }
 
-  private enum CodingKeys: CodingKey { case agent, model, fallbacks, mode }
+  private enum CodingKeys: CodingKey { case agent, model, fallbacks, mode, strategy, maxWorkers }
 
   init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     mode =
       values.contains(.mode)
       ? (try? values.decode(RoleMode.self, forKey: .mode)) ?? .disabled : .optional
+    strategy = try values.decodeIfPresent(WorkerStrategy.self, forKey: .strategy) ?? .fallback
+    maxWorkers = min(6, max(1, try values.decodeIfPresent(Int.self, forKey: .maxWorkers) ?? 3))
     agent = try values.decode(AgentKind.self, forKey: .agent)
     model = try values.decode(String.self, forKey: .model)
     fallbacks = try values.decodeIfPresent([TeamWorker].self, forKey: .fallbacks) ?? []
@@ -53,14 +81,14 @@ struct AgentTeam: Identifiable, Codable, Equatable {
   var proactive = false
   var research = TeamWorker(agent: .claude)
   var implementation = TeamWorker(agent: .claude)
-  var reviewPanel = false
+  private enum LegacyKeys: CodingKey { case reviewPanel }
   var review = TeamWorker(agent: .codex)
   var factResearch = TeamWorker(agent: .grok, mode: .disabled)
   var testing = TeamWorker(agent: .codex, mode: .disabled)
   var cleanup = WorkerCleanup.afterReview
 
   private enum CodingKeys: String, CodingKey {
-    case id, name, limit, proactive, reviewPanel, research, implementation, review, factResearch,
+    case id, name, limit, proactive, research, implementation, review, factResearch,
       testing,
       cleanup
   }
@@ -100,14 +128,24 @@ struct AgentTeam: Identifiable, Codable, Equatable {
           "Verify external facts using available sources, including X when accessible. Cite links and dates, flag uncertainty, and keep private project data out of searches."
         case .testing: "Reproduce issues, write and run tests. Limit edits to test files."
         }
+      let routing: String
+      if worker.strategy == .parallel {
+        let choices = ([worker] + worker.fallbacks).map {
+          Self.safe($0.reviewName, fallback: "", limit: 128)
+        }
+        routing =
+          "Parallel, max \(worker.concurrency), choices: \(choices.joined(separator: ", "))."
+      } else {
+        routing = "Fallback, one at a time. Omit choice."
+      }
       return
-        "\(role.rawValue) (\(worker.mode.rawValue), \(role.readOnly ? "read-only" : "may edit files")): \(task)"
+        "\(role.rawValue) (\(worker.mode.label), \(role.readOnly ? "read-only" : "may edit files")): \(task) \(routing)"
     }.joined(separator: "\n")
     let reviewInstructions =
       review.mode == .disabled
       ? ""
       : """
-      For a targeted review use drakar_review with the same lead ID, prompt and models (one exact agent/model from review). For independent parallel reviews pass multiple distinct choices in models, within the free worker slots. \(reviewPanel ? "Prefer a panel of the configured reviewers for review tasks." : "Use drakar_delegate for normal fallback.")
+      \(review.strategy == .parallel ? "Prefer a panel via drakar_review with the same lead ID, prompt and models (distinct review choices within both limits)." : "Use drakar_delegate for review.")
       Wait on returned workers' session IDs. Report launch errors. Verify findings against original sources. In your final reply include a Markdown table with one row per issue, a column per reviewer and your decision with reasons (accept, discuss, reject or investigate). Agreement alone is not proof.
       """
     let retryRoles = roles.filter { role, worker in
@@ -120,8 +158,8 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       : "Only for \(retryRoles.joined(separator: " and ")), if drakar_wait reports usageLimited, keep the worker tab open and delegate the same task once more."
     let approach =
       proactive
-      ? "Actively look for independent work to delegate in parallel."
-      : "Delegate only when a separate worker would improve the result."
+      ? "For Auto roles, actively look for independent work to delegate in parallel."
+      : "For Auto roles, delegate only when a separate worker would improve the result."
     let cleanupLine =
       switch cleanup {
       case .afterReview:
@@ -135,8 +173,9 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       [Drakar team for this turn]
       You are the lead. \(approach) Keep planning, integration and final verification yourself.
       Use drakar_delegate with lead "\(lead.uuidString)", role and a self-contained prompt.
-      Use only the roles below. Prioritize preferred roles when relevant. Use optional roles when useful.
+      Use only the roles below. You must delegate to each Always role whenever its task applies, even if you could do it yourself. If slots are full, wait for a free slot.
       \(descriptions)
+      For Parallel roles, call drakar_delegate once per worker with choice set to a listed agent/model. Favor different vendors. Launch independent investigations concurrently for broad research, then reconcile evidence and disagreements. Split implementation and testing into disjoint file assignments.
       \(reviewInstructions)
       Assign disjoint files and avoid concurrent edits to the same files. No more than \(limit) workers at once.
       Use drakar_wait with member "\(lead.uuidString)", after (last inbox cursor, initially 0), until "settled" and outstanding session IDs. Handle both inbox and moved. Remove only idle or ended IDs in moved. Keep reconnecting or unreachable workers outstanding and report persistent connection loss. Review each reply and diff.
@@ -230,8 +269,12 @@ extension AgentTeam {
     implementation =
       try values.decodeIfPresent(TeamWorker.self, forKey: .implementation)
       ?? defaults.implementation
-    reviewPanel = try values.decodeIfPresent(Bool.self, forKey: .reviewPanel) ?? false
     review = try values.decodeIfPresent(TeamWorker.self, forKey: .review) ?? defaults.review
+    let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+    if try legacy.decodeIfPresent(Bool.self, forKey: .reviewPanel) == true {
+      review.strategy = .parallel
+      review.maxWorkers = min(6, max(1, limit))
+    }
     factResearch =
       try values.decodeIfPresent(TeamWorker.self, forKey: .factResearch) ?? defaults.factResearch
     testing = try values.decodeIfPresent(TeamWorker.self, forKey: .testing) ?? defaults.testing
@@ -255,7 +298,7 @@ extension AgentTeam {
       enabledRoles
       .map { role, worker in
         ([role.rawValue + " " + describe(worker)] + worker.fallbacks.map(describe))
-          .joined(separator: " → ")
+          .joined(separator: worker.strategy == .parallel ? " + " : " → ")
       }
       .joined(separator: "; ")
   }

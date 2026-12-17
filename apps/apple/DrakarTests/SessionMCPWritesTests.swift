@@ -153,6 +153,54 @@ struct SessionMCPWritesTests {
     #expect(replay.isError)
   }
 
+  @Test func parallelResearchRespectsRoleLimit() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let teams = TeamStore(defaults: defaults)
+    var team = AgentTeam()
+    team.research = TeamWorker(
+      agent: .codex,
+      fallbacks: [
+        TeamWorker(agent: .claude, model: "opus"), TeamWorker(agent: .claude, model: "sonnet"),
+      ])
+    team.research.strategy = .parallel
+    team.research.maxWorkers = 2
+    teams.teams = [team]
+    let source = SessionMCPSource(
+      defaults: defaults, openSessions: open, monitor: SessionMonitor(),
+      accountStore: AccountStore(),
+      teamStore: teams)
+    let lead = project.newSession(agent: .claude, folder: try folder())
+    lead.teamID = team.id
+    let token = lead.id.uuidString
+    let choices = ["claude/opus", "claude/sonnet", "codex/default"]
+    let calls = choices.enumerated().map { index, choice in
+      #"{"type":"tool_use","id":"toolu_\#(index)","name":"mcp__drakar__drakar_delegate","input":{"lead":"\#(token)","role":"research","choice":"\#(choice)","prompt":"Explore"}}"#
+    }.joined(separator: ",")
+    let use = #"{"type":"assistant","message":{"id":"m1","content":[\#(calls)]}}"#
+    lead.session.executableOverride = try fake([Self.initLine("s-lead"), use])
+    lead.session.send("Investigate", teamInstructions: team.instructions(lead: lead.id))
+    func start(_ choice: String) async throws -> String {
+      try await source.delegate(
+        lead: token, role: "research", prompt: "Explore", readsUnasked: false, choice: choice)
+    }
+    for (index, choice) in choices.prefix(2).enumerated() {
+      project.executableOverride = try fake([Self.initLine("s-research-\(index)")])
+      let id = try await start(choice)
+      let child = try #require(project.sessions.first { $0.sessionID == id })
+      #expect(child.session.readsOnly)
+      #expect(child.workerRole == "research")
+      #expect(child.routingNote?.contains(String(choice.dropFirst(7))) == true)
+    }
+    await #expect(throws: SessionError("This role allows up to 2 active workers.")) {
+      try await start("codex/default")
+    }
+    #expect(project.sessions.count == 3)
+  }
+
   @Test func teamDelegationUsesLeadFolderAndReadOnlyWorker() async throws {
     let (project, open, window) = try window()
     defer {

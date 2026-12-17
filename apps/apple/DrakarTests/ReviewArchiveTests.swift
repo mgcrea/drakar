@@ -28,8 +28,11 @@ struct ReviewArchiveTests {
 
   @Test func oldPresetsKeepFallback() throws {
     var team = try JSONDecoder().decode(AgentTeam.self, from: Data("{}".utf8))
-    #expect(!team.reviewPanel)
-    team.reviewPanel = true
+    #expect(team.review.strategy == .fallback)
+    team = try JSONDecoder().decode(
+      AgentTeam.self, from: Data(#"{"reviewPanel":true,"limit":5}"#.utf8))
+    #expect(team.review.strategy == .parallel)
+    #expect(team.review.maxWorkers == 5)
     let restored = try JSONDecoder().decode(AgentTeam.self, from: JSONEncoder().encode(team))
     #expect(restored.instructions(lead: UUID()).contains("Prefer a panel"))
   }

@@ -167,7 +167,7 @@ extension Tools {
   }
 
   /// `drakar_delegate`'s arguments, all of them: any other is refused.
-  private static let delegateArguments: Set<String> = ["lead", "role", "prompt"]
+  private static let delegateArguments: Set<String> = ["lead", "role", "prompt", "choice"]
 
   private static func addDelegate(to table: inout ToolTable, source: some SessionSource) {
     table.add(
@@ -175,8 +175,8 @@ extension Tools {
         name: "drakar_delegate",
         description:
           "Hand a piece of work to a new session of your team, when you are the lead of a tab "
-          + "with one. The team the person set up picks its agent, model and account from "
-          + "role, and it works in your tab's project: none of them can be chosen here. "
+          + "with one. For Parallel roles, call once per worker with a configured choice. "
+          + "Omit choice for ordered fallback. Workers share your project. "
           + "Use only enabled roles. research, fact_research and review are read-only. Implementation and testing may "
           + "edit files. Returns once the session has an id, with its row as "
           + "drakar_list_sessions gives it. Then call drakar_wait with until settled on that "
@@ -190,6 +190,10 @@ extension Tools {
             "type": "string", "format": "uuid",
             "description":
               "Your own tab's id, the UUID Drakar gave you as the lead; not a session id.",
+          ],
+          "choice": [
+            "type": "string", "minLength": 1,
+            "description": "Exact agent/model from this Parallel role, e.g. claude/default.",
           ],
           "role": [
             "type": "string",
@@ -211,7 +215,7 @@ extension Tools {
         .filter { !delegateArguments.contains($0) }.sorted()
       guard extra.isEmpty else {
         throw SessionError(
-          "drakar_delegate takes lead, role and prompt only; the team settles the rest. Leave "
+          "drakar_delegate takes lead, role, prompt and optional choice. Leave "
             + "out: \(extra.joined(separator: ", ")).")
       }
       let given = try Arguments.requiredString(arguments["lead"], name: "lead")
@@ -226,9 +230,10 @@ extension Tools {
       let prompt = try Arguments.requiredString(arguments["prompt"], name: "prompt")
       if let refusal = await source.workRefusal() { throw SessionError(refusal) }
 
+      let choice = try Arguments.string(arguments["choice"], name: "choice")
       let id = try await source.delegate(
         lead: lead.uuidString, role: role.rawValue, prompt: prompt,
-        readsUnasked: await source.permissionsAllowed())
+        readsUnasked: await source.permissionsAllowed(), choice: choice)
       // The lede and `session` of drakar_start_session, which the agent map reads. Gone again
       // before it could be read, the session's folder is unknown: the id is still the answer.
       let row = await source.detail(of: id)?.row

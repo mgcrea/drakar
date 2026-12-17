@@ -94,6 +94,9 @@ struct StartedSessionTests {
       StartedSession.isDelegating(in: transcript, lead: "tab", role: role, prompt: "Inspect")
     }
     #expect(matches("review"))
+    #expect(
+      !StartedSession.isDelegating(
+        in: transcript, lead: "tab", role: "review", prompt: "Inspect", choice: "codex/default"))
     #expect(!matches("implementation"))
     #expect(!StartedSession.isCalling(in: transcript, prompt: "Inspect"))
     transcript.apply(.toolResult(callID: "c1", result(Self.claudeResult)))

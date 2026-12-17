@@ -17,7 +17,7 @@ extension Tools {
           "Have your work reviewed by the models you name, when you are the lead of a tab with "
           + "a team: one for a targeted review, or several that review at the same time, each "
           + "on its own and without seeing the others. Only models the person configured for "
-          + "your team's review role can be named. Every reviewer is read-only and works in "
+          + "your team's Parallel review role can be named. Every reviewer is read-only and works in "
           + "your tab's project. Returns JSON with the panel's id and its workers once they "
           + "have started, not their reviews: call drakar_wait with until settled on their "
           + "sessions, again while it answers timedOut. Refused when the panel would take the "

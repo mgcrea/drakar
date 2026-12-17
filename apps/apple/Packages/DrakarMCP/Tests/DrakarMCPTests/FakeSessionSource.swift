@@ -169,6 +169,7 @@ final class FakeSessionSource: SessionSource, TeamWaitSource, @unchecked Sendabl
   var started: StartRequest? { lock.withLock { _started } }
   /// What `delegate` was handed.
   struct Delegated: Equatable {
+    var choice: String? = nil
     var lead: String
     var role: String
     var prompt: String
@@ -234,11 +235,13 @@ final class FakeSessionSource: SessionSource, TeamWaitSource, @unchecked Sendabl
     }
   }
 
-  func delegate(lead: String, role: String, prompt: String, readsUnasked: Bool) async throws
+  func delegate(lead: String, role: String, prompt: String, readsUnasked: Bool, choice: String?)
+    async throws
     -> String
   {
     try record("delegate \(role) \(prompt)") {
-      _delegated = Delegated(lead: lead, role: role, prompt: prompt, readsUnasked: readsUnasked)
+      _delegated = Delegated(
+        choice: choice, lead: lead, role: role, prompt: prompt, readsUnasked: readsUnasked)
       return _startedID
     }
   }

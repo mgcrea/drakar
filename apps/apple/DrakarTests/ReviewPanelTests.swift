@@ -180,6 +180,13 @@ struct ReviewPanelTests {
 
     team.limit = 2
     teams.teams = [team]
+    await refused("Review the diff", Self.panel)
+    team.review.strategy = .parallel
+    team.review.maxWorkers = 1
+    teams.teams = [team]
+    await refused("Review the diff", Self.panel)
+    team.review.maxWorkers = 2
+    teams.teams = [team]
     let response = try await review("Review the diff", Self.panel, readsUnasked: true)
     let workers = try Self.workers(response)
     #expect(Set(workers.values) == Set(Self.panel))

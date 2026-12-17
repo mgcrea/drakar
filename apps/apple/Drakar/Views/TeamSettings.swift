@@ -165,24 +165,14 @@ private struct TeamEditor: View {
           worker: $team.implementation)
         WorkerRow(title: "Testing", access: "Edits files", role: "testing", worker: $team.testing)
         WorkerRow(title: "Review", access: "Reads only", role: "review", worker: $team.review)
-        if team.review.mode != .disabled {
-          Toggle("Prefer a review panel", isOn: $team.reviewPanel)
-            .accessibilityIdentifier("settings.team.review.panel")
-          Text(
-            team.reviewPanel
-              ? "Add alternates to review independently in parallel, up to the worker limit."
-              : "The lead can also request a specific reviewer or a panel from these choices."
-          )
-          .font(.caption).foregroundStyle(.secondary)
-        }
       } header: {
         Text("Workers")
       } footer: {
         Text(
           """
-          The lead prioritizes preferred roles when relevant and uses optional roles as needed. Disabled roles keep their settings.
+          Off keeps the role’s settings but skips it. Auto lets the lead decide. Always tells the lead to delegate whenever the role applies.
           Choose this team from Solo in the composer. The lead needs access to Drakar’s MCP server with Allow writes turned on.
-          When a worker’s agent has no capacity left, its alternates are tried in order before the worker is launched.
+          Fallback tries agents in order and runs one at a time. Parallel lets the lead choose multiple agents within the role and team limits.
           """
         )
       }
@@ -290,6 +280,8 @@ private struct WorkerRow: View {
       worker
     } set: { picked in
       var next = picked
+      next.strategy = worker.strategy
+      next.maxWorkers = worker.maxWorkers
       next.mode = worker.mode
       next.fallbacks = worker.fallbacks
       worker = next
@@ -321,19 +313,34 @@ private struct WorkerRow: View {
         Text(access).font(.caption).foregroundStyle(.secondary)
         Spacer()
         Picker(title, selection: $worker.mode) {
-          Text("Disabled").tag(RoleMode.disabled)
-          Text("Optional").tag(RoleMode.optional)
-          Text("Preferred").tag(RoleMode.preferred)
+          Text(RoleMode.disabled.label).tag(RoleMode.disabled)
+          Text(RoleMode.optional.label).tag(RoleMode.optional)
+          Text(RoleMode.preferred.label).tag(RoleMode.preferred)
         }
         .labelsHidden()
         .fixedSize()
         .accessibilityIdentifier("settings.team.\(role).mode")
       }
       if worker.mode != .disabled {
+        HStack {
+          Picker("Strategy", selection: $worker.strategy) {
+            Text("Fallback").tag(WorkerStrategy.fallback)
+            Text("Parallel").tag(WorkerStrategy.parallel)
+          }
+          .pickerStyle(.segmented)
+          .fixedSize()
+          .accessibilityIdentifier("settings.team.\(role).strategy")
+          Spacer()
+          if worker.strategy == .parallel {
+            Stepper("Max workers: \(worker.maxWorkers)", value: $worker.maxWorkers, in: 1...6)
+              .fixedSize()
+              .accessibilityIdentifier("settings.team.\(role).maxWorkers")
+          }
+        }
         WorkerPickers(worker: primary, identifier: "settings.team.\(role)")
         ForEach(Array(worker.fallbacks.indices), id: \.self) { index in
           HStack(spacing: 6) {
-            Text("then")
+            Text(worker.strategy == .parallel ? "or" : "then")
               .font(.caption)
               .foregroundStyle(.secondary)
               .frame(width: 30, alignment: .trailing)
@@ -342,12 +349,12 @@ private struct WorkerRow: View {
             fallbackControls(index)
           }
         }
-        Button("Add Alternate", systemImage: "plus") {
+        Button("Add Agent", systemImage: "plus") {
           worker.fallbacks.append(TeamWorker(agent: nextAgent))
         }
         .buttonStyle(.borderless)
         .font(.caption)
-        .help("Add an agent and model to try when \(worker.agent.name) has no capacity left")
+        .help("Add an agent and model for this role")
         .accessibilityIdentifier("settings.team.\(role).fallback.add")
       }
     }
@@ -369,10 +376,10 @@ private struct WorkerRow: View {
       .disabled(index == worker.fallbacks.count - 1)
       .help("Try later")
       .accessibilityIdentifier("settings.team.\(role).fallback\(index).down")
-      Button("Remove Alternate", systemImage: "minus.circle") {
+      Button("Remove Agent", systemImage: "minus.circle") {
         worker.fallbacks.remove(at: index)
       }
-      .help("Remove Alternate")
+      .help("Remove Agent")
       .accessibilityIdentifier("settings.team.\(role).fallback\(index).remove")
     }
     .buttonStyle(.borderless)

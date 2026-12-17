@@ -378,7 +378,8 @@ public protocol SessionSource: Sendable {
   /// `readsUnasked` (`StartRequest.readsUnasked`) is for those alone: the source ignores it for
   /// implementation or testing. Refuses a tab it does not hold, a role its team leaves out, and a start
   /// past the team's caps.
-  func delegate(lead: String, role: String, prompt: String, readsUnasked: Bool) async throws
+  func delegate(lead: String, role: String, prompt: String, readsUnasked: Bool, choice: String?)
+    async throws
     -> String
   /// Starts one read-only reviewer for each of `models` (agent/model), all at once and each on
   /// its own, for the tab `lead` (its UUID), and sends every one `prompt`. Returns JSON text
@@ -442,7 +443,9 @@ extension SessionSource {
   }
 
   /// No team to hand work to: a source with no tabs of its own.
-  public func delegate(lead: String, role: String, prompt: String, readsUnasked: Bool)
+  public func delegate(
+    lead: String, role: String, prompt: String, readsUnasked: Bool, choice: String?
+  )
     async throws -> String
   {
     throw SessionError("Drakar can't delegate work here.")

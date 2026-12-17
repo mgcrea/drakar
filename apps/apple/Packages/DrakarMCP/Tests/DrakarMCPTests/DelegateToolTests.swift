@@ -33,10 +33,10 @@ struct DelegateToolTests {
     ]
   }
 
-  @Test("It takes lead, role and prompt, all required, and nothing else")
+  @Test("It takes lead, role and prompt, and an optional choice")
   func schema() throws {
     let tool = try #require(Tools.table(source: source).tool(named: "drakar_delegate"))
-    #expect(Set(tool.properties.keys) == ["lead", "role", "prompt"])
+    #expect(Set(tool.properties.keys) == ["lead", "role", "prompt", "choice"])
     #expect(Set(tool.required) == ["lead", "role", "prompt"])
     #expect(
       tool.properties["role"]?["enum"] == [
@@ -66,6 +66,15 @@ struct DelegateToolTests {
         == .init(
           lead: Self.lead, role: role.rawValue, prompt: "Map the parser", readsUnasked: false))
     #expect(source.calls == ["delegate \(role.rawValue) Map the parser"])
+  }
+
+  @Test func parallelChoice() async {
+    startable()
+    let result = await call([
+      "lead": .string(Self.lead), "role": "research", "prompt": "Map", "choice": "codex/default",
+    ])
+    #expect(!result.isError)
+    #expect(source.delegated?.choice == "codex/default")
   }
 
   @Test("The lead and the role are handed on in one spelling, whatever their case")

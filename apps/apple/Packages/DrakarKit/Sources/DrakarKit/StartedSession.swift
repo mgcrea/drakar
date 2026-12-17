@@ -184,7 +184,7 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
 
   /// Match the pending call as well as the tab. A copied lead ID alone is insufficient.
   public static func isDelegating(
-    in transcript: Transcript, lead: String, role: String, prompt: String
+    in transcript: Transcript, lead: String, role: String, prompt: String, choice: String? = nil
   ) -> Bool {
     for entry in transcript.entries.reversed().prefix(callScan) {
       guard case .tool(let call) = entry.kind, call.result == nil,
@@ -196,6 +196,7 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
         == lead.lowercased(),
         input["role"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
           == role,
+        input["choice"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) == choice,
         input["prompt"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) == prompt
       {
         return true

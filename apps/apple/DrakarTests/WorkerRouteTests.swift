@@ -7,6 +7,23 @@ import Testing
 
 @MainActor
 struct WorkerRouteTests {
+  @Test func parallelResearch() throws {
+    var team = AgentTeam()
+    team.research.fallbacks = [TeamWorker(agent: .codex), TeamWorker(agent: .grok)]
+    #expect(team.research.concurrency == 1)
+    #expect(throws: SessionError.self) { try team.research.selection("grok/default") }
+    team.research.strategy = .parallel
+    team.research.maxWorkers = 4
+    let restored = try JSONDecoder().decode(AgentTeam.self, from: JSONEncoder().encode(team))
+    #expect(restored.research.concurrency == 4)
+    #expect(try restored.research.selection("grok/default").agent == .grok)
+    #expect(try restored.research.selection("claude/default").fallbacks.isEmpty)
+    #expect(throws: SessionError.self) { try restored.research.selection("codex/unlisted") }
+    #expect(
+      restored.instructions(lead: UUID()).contains(
+        "Parallel, max 4, choices: claude/default, codex/default, grok/default"))
+  }
+
   @Test func roleModesAndPermissions() throws {
     var team = try JSONDecoder().decode(AgentTeam.self, from: Data("{}".utf8))
     #expect(team.research.mode == .optional)
@@ -26,8 +43,12 @@ struct WorkerRouteTests {
     #expect(team.worker(for: "testing")?.agent == .codex)
     #expect(!team.roleSummary.contains("implementation"))
     let prompt = team.instructions(lead: UUID())
-    #expect(prompt.contains("fact_research (preferred, read-only)"))
-    #expect(prompt.contains("testing (optional, may edit files)"))
+    #expect(prompt.contains("fact_research (Always, read-only)"))
+    #expect(prompt.contains("testing (Auto, may edit files)"))
+    #expect(prompt.contains("must delegate to each Always role"))
+    #expect(prompt.contains("For Auto roles, delegate only when"))
+    team.proactive = true
+    #expect(team.instructions(lead: UUID()).contains("must delegate to each Always role"))
     #expect(prompt.contains("Only for fact_research,"))
     let saved = try JSONEncoder().encode(team)
     #expect(try JSONDecoder().decode(AgentTeam.self, from: saved) == team)

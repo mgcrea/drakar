@@ -210,11 +210,14 @@ extension SessionMCPSource {
 
   /// Only a live tool call from the selected tab can use its preset. In particular,
   /// a worker cannot delegate again by copying its lead's identifier.
-  @MainActor func delegate(lead: String, role: String, prompt: String, readsUnasked: Bool)
+  @MainActor func delegate(
+    lead: String, role: String, prompt: String, readsUnasked: Bool, choice: String? = nil
+  )
     async throws -> String
   {
     try await delegateRequest(
-      lead: lead, role: role, prompt: prompt, readsUnasked: readsUnasked, models: nil)
+      lead: lead, role: role, prompt: prompt, readsUnasked: readsUnasked, models: nil,
+      choice: choice)
   }
 
   @MainActor func review(lead: String, prompt: String, models: [String], readsUnasked: Bool)
@@ -228,7 +231,8 @@ extension SessionMCPSource {
   }
 
   @MainActor private func delegateRequest(
-    lead: String, role: String, prompt: String, readsUnasked: Bool, models: [String]?
+    lead: String, role: String, prompt: String, readsUnasked: Bool, models: [String]?,
+    choice: String? = nil
   ) async throws -> String {
     guard allowsWork() else { throw SessionError(LockedComposerCard.refusal) }
     guard let tab = UUID(uuidString: lead) else {
@@ -254,7 +258,7 @@ extension SessionMCPSource {
         let matches =
           panelCalls.map { !$0.isEmpty }
           ?? StartedSession.isDelegating(
-            in: parent.session.transcript, lead: lead, role: role, prompt: prompt)
+            in: parent.session.transcript, lead: lead, role: role, prompt: prompt, choice: choice)
         guard let id = parent.sessionID, matches else { continue }
         let active = openSessions.projects.values.flatMap(\.sessions).filter {
           $0.startedBy?.sessionID == id && ($0.session.isAtWork || $0.session.phase == .starting)
@@ -263,15 +267,14 @@ extension SessionMCPSource {
           throw SessionError(
             "The team is at its limit. Wait for a worker to finish before delegating again.")
         }
+        let running = active.filter { $0.workerRole == role }.count
+        guard running + (models?.count ?? 1) <= primary.concurrency else {
+          throw SessionError("This role allows up to \(primary.concurrency) active workers.")
+        }
         let folder = parent.session.folder.path(percentEncoded: false)
         if let models, let panelCalls {
           let routes = try models.map { name in
-            guard
-              var selected = ([primary] + primary.fallbacks).first(where: { $0.reviewName == name })
-            else {
-              throw SessionError("Choose only models configured for this team's review role.")
-            }
-            selected.fallbacks = []
+            let selected = try primary.selection(name)
             return try WorkerRoute.choose(
               selected, folder: parent.session.folder, store: accountStore,
               defaults: defaults, windows: openSessions, automatic: automatic)
@@ -284,7 +287,7 @@ extension SessionMCPSource {
             leadID: id, cleanup: team.cleanup)
         }
         let decision = try WorkerRoute.choose(
-          primary, folder: parent.session.folder,
+          primary.selection(choice), folder: parent.session.folder,
           store: accountStore, defaults: defaults, windows: openSessions, automatic: automatic)
         let worker = decision.worker
         let model = worker.model.trimmingCharacters(in: .whitespacesAndNewlines)
