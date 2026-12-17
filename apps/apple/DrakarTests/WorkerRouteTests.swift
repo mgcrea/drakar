@@ -44,6 +44,8 @@ struct WorkerRouteTests {
     #expect(!team.roleSummary.contains("implementation"))
     let prompt = team.instructions(lead: UUID())
     #expect(prompt.contains("fact_research (Always, read-only)"))
+    #expect(prompt.contains("timeout_seconds: 50"))
+    #expect(prompt.contains("If timedOut is true, check the inbox and wait again"))
     #expect(prompt.contains("testing (Auto, may edit files)"))
     #expect(prompt.contains("must delegate to each Always role"))
     #expect(prompt.contains("For Auto roles, delegate only when"))

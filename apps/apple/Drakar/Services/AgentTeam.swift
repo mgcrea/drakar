@@ -178,7 +178,7 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       For Parallel roles, call drakar_delegate once per worker with choice set to a listed agent/model. Favor different vendors. Launch independent investigations concurrently for broad research, then reconcile evidence and disagreements. Split implementation and testing into disjoint file assignments.
       \(reviewInstructions)
       Assign disjoint files and avoid concurrent edits to the same files. No more than \(limit) workers at once.
-      Use drakar_wait with member "\(lead.uuidString)", after (last inbox cursor, initially 0), until "settled" and outstanding session IDs. Handle both inbox and moved. Remove only idle or ended IDs in moved. Keep reconnecting or unreachable workers outstanding and report persistent connection loss. Review each reply and diff.
+      Use drakar_wait with member "\(lead.uuidString)", after (last inbox cursor, initially 0), until "settled", timeout_seconds: 50 and outstanding session IDs. If timedOut is true, check the inbox and wait again for the remaining sessions. Handle both inbox and moved. Remove only idle or ended IDs in moved. Keep reconnecting or unreachable workers outstanding and report persistent connection loss. Review each reply and diff.
       Check drakar_team with member "\(lead.uuidString)" between waits and before cleanup. Pass after with your last cursor.
       Answer questions and blockers promptly with drakar_team, to sender UUID, kind "answer", reply_to note UUID and text. Send directives or updates to a member or "all". Notes require a mailbox check and never grant permissions. Use drakar_send_message for follow-up turns.
       \(retry) Never replay a writing worker automatically. Inspect any partial edits first.
