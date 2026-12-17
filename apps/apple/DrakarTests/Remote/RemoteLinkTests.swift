@@ -148,6 +148,35 @@ struct RemoteLinkTests {
     #expect(upserted.contains { $0.text == "Done." })
   }
 
+  /// A turn's end that moves no item still reaches the phone, whose "Working…" follows it.
+  @Test func aTurnEndThatMovesNoItemIsTold() async throws {
+    var first = Transcript()
+    first.apply(.prompt(.init(text: "Go"), running: true))
+    first.apply(.itemCompleted(AgentEvent.Item(id: "m1", parent: nil, kind: .text("Done."))))
+    source.transcripts["s-1"] = first
+    let phone = try await pairedPhone()
+    relay.clear()
+    relay.deliver(
+      Frame(
+        kind: .data, peer: phone.id,
+        body: try phone.send(.request(Request(id: 1, body: .follow(sessionID: "s-1", last: 60))))))
+    guard case .page(let page) = try await phone.response(1, in: relay) else {
+      Issue.record("no page")
+      return
+    }
+    #expect(page.isRunning)
+
+    var second = first
+    second.apply(.turnEnded(TurnSummary(outcome: .completed)))
+    #expect(RemoteMapping.items(of: second) == RemoteMapping.items(of: first))
+    source.push("s-1", second)
+    let ended = try await phone.event(in: relay) {
+      if case .items(_, _, _, false) = $0 { true } else { false }
+    }
+    guard case .items(_, let upserted, let removed, _) = ended else { return }
+    #expect(upserted.isEmpty && removed.isEmpty)
+  }
+
   // MARK: - Writes
 
   /// Sends `body` from `phone` and waits for the Mac's answer.

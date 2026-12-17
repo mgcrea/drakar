@@ -30,7 +30,7 @@ extension SessionMCPSource {
       contextLimit: gauge?.window.limit, lastActivity: item.lastActivity, place: .window,
       followedOnly: session.isReadOnly || session.heldElsewhere != nil,
       readOnly: session.readsOnly, costUSD: session.status.costUSD,
-      lastLine: Self.lastLine(of: session.displayedTranscript))
+      lastLine: Self.lastLine(of: session.transcript))
     if session.heldElsewhere != nil {
       row.heldBy = session.belongsTo ?? "another Drakar window"
     } else if session.isReadOnly {

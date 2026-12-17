@@ -1259,6 +1259,46 @@ struct SessionMCPWritesTests {
     #expect(seen.count >= 2)
   }
 
+  /// A session whose pane is out of sight draws nothing (`displayedTranscript` stays as it
+  /// was), and is followed all the same: a phone reads it while nobody looks at the Mac.
+  @Test func followGivesATranscriptOutOfSight() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let item = project.newSession(agent: .claude)
+    item.session.setComposerOnScreen(false)
+    let fake = try folder().appending(path: "claude")
+    let script =
+      "#!/bin/sh\necho '\(Self.initLine("s-hidden"))'\nsleep 1\n"
+      + Self.done.map { "echo '\($0)'" }.joined(separator: "\n") + "\ncat > /dev/null\n"
+    try Data(script.utf8).write(to: fake)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+    item.session.executableOverride = fake
+    item.session.send("Build it")
+    for _ in 0..<100 where item.sessionID == nil { try await Task.sleep(for: .milliseconds(20)) }
+
+    // Bounded by the clock: a follow that stays on the drawn copy says nothing more.
+    let transcripts = source(open).follow("s-hidden")
+    let reading = Task<Bool, Error> {
+      for try await transcript in transcripts
+      where transcript.entries.contains(where: { $0.kind == .text("Done.") }) {
+        return true
+      }
+      return false
+    }
+    let limit = Task<Void, Never> {
+      try? await Task.sleep(for: .seconds(15))
+      reading.cancel()
+    }
+    let said = try await reading.value
+    limit.cancel()
+    #expect(said)
+    #expect(item.session.displayedTranscript.entries.isEmpty)
+    #expect(source(open).windowRow(item, in: project, summary: nil).lastLine == "Done.")
+  }
+
   /// `follow` refuses what `transcript(of:)` refuses.
   @Test func followAnUnknownSessionThrows() async throws {
     let (_, open, window) = try window()

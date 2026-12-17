@@ -448,6 +448,8 @@ import os
   private var events: Task<Void, Never>?
   private var follows: [String: Task<Void, Never>] = [:]
   private var followed: [String: [Item]] = [:]
+  /// Whether each followed session was running when the phone was last told.
+  private var followedRunning: [String: Bool] = [:]
   private var closed = false
 
   /// The most items one event carries, encoded: well under a frame's 1 MiB.
@@ -557,6 +559,7 @@ import os
     case .unfollow(let sessionID):
       follows.removeValue(forKey: sessionID)?.cancel()
       followed[sessionID] = nil
+      followedRunning[sessionID] = nil
       respond(.ok)
     case .unpair:
       respond(.ok)
@@ -707,9 +710,11 @@ import os
             respond(.page(Page.ending(count: count, of: items, isRunning: transcript.isRunning)))
           } else {
             self.sendChanges(
-              id, from: self.followed[id] ?? [], to: items, running: transcript.isRunning)
+              id, from: self.followed[id] ?? [], to: items, running: transcript.isRunning,
+              wasRunning: self.followedRunning[id])
           }
           self.followed[id] = items
+          self.followedRunning[id] = transcript.isRunning
         }
       } catch {
         if !answered { respond(.refused(error.localizedDescription)) }
@@ -718,9 +723,13 @@ import os
   }
 
   /// The items that moved, in events each under `eventBudget`.
-  private func sendChanges(_ id: String, from old: [Item], to new: [Item], running: Bool) {
+  /// A turn that starts or ends is told even when no item moved with it: the phone's
+  /// "Working…" and its Stop follow `isRunning` alone.
+  private func sendChanges(
+    _ id: String, from old: [Item], to new: [Item], running: Bool, wasRunning: Bool?
+  ) {
     let (upserted, removed) = RemoteMapping.changes(from: old, to: new)
-    guard !upserted.isEmpty || !removed.isEmpty else { return }
+    guard !upserted.isEmpty || !removed.isEmpty || running != wasRunning else { return }
     var batch: [Item] = []
     var weight = 0
     for item in upserted {

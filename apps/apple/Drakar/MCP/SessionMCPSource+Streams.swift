@@ -127,8 +127,10 @@ nonisolated enum TranscriptFollow {
     if case .window(_, let item, _) = await source.find(id) {
       let session = await MainActor.run { item.session }
       if await !session.hasLoadedHistory { await session.loadHistory() }
+      // Not `displayedTranscript`: a session out of sight draws nothing until shown, and a
+      // phone mostly follows one while nobody looks at the Mac.
       let live = Observed.stream(coalescing: SessionMCPSource.followCoalescing) {
-        session.displayedTranscript
+        session.transcript
       }
       for await transcript in live { out.yield(transcript) }
       return
