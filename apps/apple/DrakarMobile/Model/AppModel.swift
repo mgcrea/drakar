@@ -42,8 +42,9 @@ import UIKit
   var tab = Tab.inbox
   var inboxPath: [String] = []
   var sessionsPath: [String] = []
-  /// A session a notification's tap asked for, until a list says whether it still runs.
-  @ObservationIgnored private var routed: String?
+  /// A session a notification's tap asked for, until a list says whether it still runs, and
+  /// when that stops mattering: a tap over a list held waits 10 s for the next one.
+  @ObservationIgnored private var routed: (id: String, until: ContinuousClock.Instant?)?
 
   @ObservationIgnored private var connection: MacConnection?
   @ObservationIgnored private var followed: Set<String> = []
@@ -263,17 +264,24 @@ import UIKit
   // MARK: - Routing
 
   /// A notification tapped: its session, over the Inbox, or the Inbox alone once the list
-  /// shows the session gone. Until the Mac answers with a list, the Inbox.
+  /// shows the session gone. Until the Mac answers with a list, the Inbox. A session the
+  /// list held does not show yet (newer than it) waits for the next list, for a while.
   func open(sessionID: String?) {
     tab = .inbox
     inboxPath = []
-    routed = sessionID
-    if updated != nil { openRouted() }
+    routed = nil
+    guard let sessionID else { return }
+    if sessions.contains(where: { $0.id == sessionID }) {
+      inboxPath = [sessionID]
+    } else {
+      routed = (sessionID, updated == nil ? nil : .now + .seconds(10))
+    }
   }
 
   private func openRouted() {
-    guard let id = routed else { return }
+    guard let (id, until) = routed else { return }
     routed = nil
+    if let until, ContinuousClock.now >= until { return }
     if sessions.contains(where: { $0.id == id }) { inboxPath = [id] }
   }
 
@@ -287,7 +295,8 @@ import UIKit
       guard isCurrent(connection) else { return }
       switch result {
       case .page(let page):
-        transcripts[id] = Transcript(list: ItemList(page: page), loaded: true)
+        transcripts[id] = Transcript(
+          list: Self.list(page, after: transcripts[id]?.list), loaded: true)
       case .refused(let sentence):
         transcripts[id] = Transcript(error: sentence, loaded: true)
       default:
@@ -300,6 +309,20 @@ import UIKit
       transcript.loaded = true
       transcripts[id] = transcript
     }
+  }
+
+  /// A follow's page over the list held: the earlier items Load Earlier brought stay above
+  /// it when the two meet, else the page alone (it may have moved past what was held).
+  private static func list(_ page: Page, after held: ItemList?) -> ItemList {
+    // Queued prompts stay last, so they say nothing of where the page starts.
+    let shared = Set(page.items.lazy.filter { $0.kind != .queued }.map(\.id))
+    guard let held, held.items.contains(where: { shared.contains($0.id) }) else {
+      return ItemList(page: page)
+    }
+    let earlier = held.items.prefix { !shared.contains($0.id) }
+    guard !earlier.isEmpty else { return ItemList(page: page) }
+    return ItemList(
+      items: earlier + page.items, hasEarlier: held.hasEarlier, isRunning: page.isRunning)
   }
 
   func unfollow(_ id: String) {
