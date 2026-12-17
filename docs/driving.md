@@ -117,6 +117,9 @@ take the large one (`kCGWindowIsOnscreen`, or the biggest bounds), or the captur
   opens nothing. So a check holds one ended session open at a time, beside the new-session tab.
 - **Menu shortcuts and SwiftUI commands** are disabled in an app that is never active; reach the
   same thing by a button.
+- **An app-modal alert comes to the front, over the person's work** (2026-12-17). `runModal()`
+  activates even a driven copy. Don't drive a path that reaches one while they are working: ask
+  first. An alert shown with `NSAlert.ask(over:then:)` is a sheet of the driven window instead.
 - **A send opens a permission sheet.** The fixture's scripted reply asks for a permission
   (`permission.deny`, `permission.allow`), and while that sheet is up, typed keys go to it
   (`responder: SheetPresentationWindow`) and Quit Drakar does nothing. Press

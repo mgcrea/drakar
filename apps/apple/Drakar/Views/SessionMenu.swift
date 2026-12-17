@@ -33,7 +33,7 @@ struct SessionMenu: View {
         item.isChildPinned.toggle()
       }
     }
-    Button("Rename…") { RenameSessionPrompt.run(for: item) }
+    Button("Rename…") { RenameSessionPrompt.run(for: item, over: project.workspace.window) }
       .disabled(!project.canRename(item))
     if project.parent(of: item) != nil {
       Button("Show Parent Session") { project.showParent(of: item) }
@@ -46,7 +46,9 @@ struct SessionMenu: View {
     }
     Divider()
     if item.session.isProcessRunning {
-      Button("End Session") { Self.confirmEnding([item]) { project.end(item) } }
+      Button("End Session") {
+        Self.confirmEnding([item], over: project.workspace.window) { project.end(item) }
+      }
     }
     Button("Close Tab") { TabClosing.request(item, in: project) }
     let visible = project.visibleTabs
@@ -113,7 +115,7 @@ struct SessionMenu: View {
     let marked = project.markedSessions
     if marked.contains(where: \.session.isProcessRunning) {
       Button("End \(marked.count) Sessions") {
-        Self.confirmEnding(marked) { project.stopMarked() }
+        Self.confirmEnding(marked, over: project.workspace.window) { project.stopMarked() }
       }
     }
     // As Close Other Tabs: a tab that would ask stays open, marked.
@@ -124,19 +126,23 @@ struct SessionMenu: View {
 
   /// End Session: a runner's sessions are asked about every time, nothing resuming them
   /// once ended; this Mac's only mid-turn, as any stop is.
-  static func confirmEnding(_ items: [ProjectSession], then action: @escaping () -> Void) {
+  static func confirmEnding(
+    _ items: [ProjectSession], over window: NSWindow?, then action: @escaping () -> Void
+  ) {
     let onRunner = items.filter { $0.session.isOnRunner && $0.session.isProcessRunning }
     guard !onRunner.isEmpty else {
-      if items.count == 1 { return confirmIfRunning(items[0], then: action) }
-      return confirmIfRunning(items, then: action)
+      if items.count == 1 { return confirmIfRunning(items[0], over: window, then: action) }
+      return confirmIfRunning(items, over: window, then: action)
     }
     let alert = EndingOnRunner.alert(titles: onRunner.map(\.displayTitle))
-    if alert.runModal() == .alertFirstButtonReturn { action() }
+    alert.ask(over: window) { if $0 { action() } }
   }
 
   /// As for one tab, once for the marked tabs still working. A runner's is let go, not
   /// stopped, by any stop but End Session's, so it does not count.
-  static func confirmIfRunning(_ items: [ProjectSession], then action: @escaping () -> Void) {
+  static func confirmIfRunning(
+    _ items: [ProjectSession], over window: NSWindow?, then action: @escaping () -> Void
+  ) {
     let working = items.filter { $0.session.status.isWorking && !$0.session.isOnRunner }
       .count
     guard working > 0 else { return action() }
@@ -148,13 +154,15 @@ struct SessionMenu: View {
     alert.informativeText = String(localized: "Stopping them now ends their turns part-way.")
     alert.addButton(withTitle: String(localized: "Stop"))
     alert.addButton(withTitle: String(localized: "Cancel"))
-    if alert.runModal() == .alertFirstButtonReturn { action() }
+    alert.ask(over: window) { if $0 { action() } }
   }
 
   /// Mid-turn, stopping loses the turn: ask first. A runner's is let go instead, as above.
-  static func confirmIfRunning(_ item: ProjectSession, then action: @escaping () -> Void) {
+  static func confirmIfRunning(
+    _ item: ProjectSession, over window: NSWindow?, then action: @escaping () -> Void
+  ) {
     guard item.session.status.isWorking, !item.session.isOnRunner else { return action() }
-    if stopsTurnAlert(for: item).runModal() == .alertFirstButtonReturn { action() }
+    stopsTurnAlert(for: item).ask(over: window) { if $0 { action() } }
   }
 
   /// "Still working": stopping `item` now would end its turn part-way.
@@ -176,22 +184,30 @@ struct SessionMenu: View {
 /// turn, and a tab with both asks both.
 @MainActor enum TabClosing {
   static func request(_ item: ProjectSession, in project: Project) {
-    var ask = project.closeAsk(for: item)
-    if ask == .unsentDraft {
+    switch project.closeAsk(for: item) {
+    case .unsentDraft:
       let alert = NSAlert()
       alert.messageText = String(
         localized: "Close “\(item.displayTitle)”? Its unsent message will be lost.")
       alert.addButton(withTitle: String(localized: "Close"))
       alert.addButton(withTitle: String(localized: "Cancel"))
-      guard alert.runModal() == .alertFirstButtonReturn else { return }
-      ask = project.closeAsk(for: item, draftConfirmed: true)
-    }
-    if ask == .stopsTurn {
-      guard SessionMenu.stopsTurnAlert(for: item).runModal() == .alertFirstButtonReturn else {
-        return
+      alert.ask(over: project.workspace.window) { closes in
+        guard closes else { return }
+        // Asked again once answered: the turn may have ended, or started, meanwhile.
+        guard project.closeAsk(for: item, draftConfirmed: true) == .stopsTurn else {
+          return project.closeTab(item)
+        }
+        stopTurn(item, in: project)
       }
+    case .stopsTurn: stopTurn(item, in: project)
+    case nil: project.closeTab(item)
     }
-    project.closeTab(item)
+  }
+
+  private static func stopTurn(_ item: ProjectSession, in project: Project) {
+    SessionMenu.stopsTurnAlert(for: item).ask(over: project.workspace.window) {
+      if $0 { project.closeTab(item) }
+    }
   }
 }
 

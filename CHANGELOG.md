@@ -10,6 +10,12 @@ from this file, which is the curated summary. `### Internal` sections are left o
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
+## [Unreleased]
+
+### Fixed
+
+- Drakar no longer quits unexpectedly when you confirm closing a tab with an unsent message.
+
 ## [1.24.0] - 2026-12-16
 
 **Ask several reviewers at once.** The lead can send the same work to one reviewer or a panel of them in parallel, and the team inbox keeps their findings side by side after the reviewers' tabs close.

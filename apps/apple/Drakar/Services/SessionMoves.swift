@@ -264,12 +264,15 @@ extension SessionMoves {
       move.keyEquivalent = ""
       notNow.keyEquivalent = "\r"
     }
-    guard alert.runModal() == .alertFirstButtonReturn else { return }
-    Task {
-      let reports = await runInApp(all, to: target)
-      let summary = NSAlert()
-      summary.messageText = Self.summary(reports, to: to)
-      summary.runModal()
+    let window = NSApp.keyWindow
+    alert.ask(over: window) { moves in
+      guard moves else { return }
+      Task {
+        let reports = await runInApp(all, to: target)
+        let summary = NSAlert()
+        summary.messageText = Self.summary(reports, to: to)
+        summary.ask(over: window) { _ in }
+      }
     }
   }
 
