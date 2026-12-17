@@ -98,6 +98,8 @@ struct AttentionTests {
     shown.isUnread = true
     #expect(project.nextNeedingAttentionInAnyProject() == nil)
     let attention = AnyProjectAttention(project: nil)
+    let toolbar = AnyProjectAttention(project: project)
+    #expect(!toolbar.hasNext)
     #expect(attention.hasNext)
     #expect(attention.next()?.stop.item?.id == shown.id)
   }
