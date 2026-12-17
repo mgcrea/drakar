@@ -4,11 +4,27 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.25.1` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.25.2` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
+
+## [1.25.2] - 2026-12-17
+
+**Your iPhone keeps up with your Mac.** The phone follows every session in full, even one whose tab is hidden on the Mac, stops showing Working… once a turn ends, and gets its connection back on its own after a drop.
+
+### Fixed
+
+- **Drakar for iPhone sees every session in full.** A session whose tab was not on screen on the Mac reached the phone cut short, or empty, and stopped moving there. The phone now gets its whole transcript and follows it live.
+- **The phone's Working… and Stop clear when a turn ends**, even a turn that ended without new output.
+- **The phone link recovers on its own.** A phone connection that fails starts again instead of going silent, and your Mac notices within seconds that its connection to Drakar's relay has died, after a wake or a network change, rather than minutes later.
+- **Drakar's relay no longer leaves the phone on "Connecting to your Mac…"** after a network change. The relay is fixed on Drakar's side, whichever version you run.
+- **Changes stay where they belong on the phone.** An update to an older message no longer shows up again at the bottom of the phone's transcript.
+- On the phone, a shortened text ends in "…", and a command waiting for your approval shows up to 500 characters instead of 200.
+- **Drakar for iPhone, with its own next update**, notices a dead connection and a stalled first handshake sooner, opens a new session from its notification, keeps the earlier messages you loaded when it reconnects, counts App Lock's grace period across sleep, and clears its badge when you unpair it.
+- **Team calls hold up when your Mac is busy.** A lead's or worker's call to Drakar no longer fails because the app was busy for a moment, a delegation call starts its worker only once, and a lead waits for its workers in 50-second turns, so its own client's timeout does not end the wait.
+- With several project windows open, Drakar reads each project's sessions once per refresh instead of once per window.
 
 ## [1.25.1] - 2026-12-17
 
