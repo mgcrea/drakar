@@ -571,3 +571,105 @@ describe("storage", () => {
     expect(dump).toContain("ab".repeat(32));
   });
 });
+
+// After a network change the peer opens a new socket and the relay closes the old one; a peer
+// that is gone never answers that close, so the old socket stays listed, CLOSING, ahead of the
+// new one. A socket whose client never calls accept() is that peer: it never reads the close.
+/** A new socket for the Mac whose client is gone, then the Mac's real reconnect. */
+const macBehindDeadSocket = async (macID: string, macToken: string) => {
+  const dead = await connect(`/v1/mac/${macID}`, macToken);
+  expect(dead.status).toBe(101);
+  await settle();
+  const mac = peer(await connect(`/v1/mac/${macID}`, macToken));
+  await settle();
+  return mac;
+};
+
+const macStates = (macID: string) =>
+  runInDurableObject(env.RELAY.get(env.RELAY.idFromName(macID)), (_, state) =>
+    state.getWebSockets("mac").map((socket) => socket.readyState),
+  );
+
+describe("a replaced socket that never answered the close", () => {
+  it("is still listed, closing, ahead of the new one", async () => {
+    const { macID, macToken } = await pairedMac();
+    await macBehindDeadSocket(macID, macToken);
+    expect(await macStates(macID)).toEqual([WebSocket.CLOSING, WebSocket.OPEN]);
+  });
+
+  it("does not take a phone's frame meant for the Mac's new socket", async () => {
+    const { macID, macToken, phone, deviceBytes } = await pairedMac();
+    const mac = await macBehindDeadSocket(macID, macToken);
+    mac.frames.length = 0;
+    phone.ws.send(encodeFrame({ kind: Kind.data, peer: MAC, body: new Uint8Array([4, 2]) }));
+    const atMac = decodeFrame((await mac.next()).buffer as ArrayBuffer)!;
+    expect(atMac.kind).toBe(Kind.data);
+    expect([...atMac.peer]).toEqual([...deviceBytes]);
+    expect([...atMac.body]).toEqual([4, 2]);
+  });
+
+  it("lets a phone reconnect and the Mac's new socket hear it", async () => {
+    const { macID, macToken, device, deviceToken } = await pairedMac();
+    const mac = await macBehindDeadSocket(macID, macToken);
+    mac.frames.length = 0;
+    const response = await connect(`/v1/device/${macID}/${device}`, deviceToken);
+    expect(response.status).toBe(101);
+    const back = peer(response);
+    expect(controlBody(await mac.next())).toEqual({ type: "online", peer: device });
+    await settle();
+    expect(back.frames.map(controlBody)).not.toContainEqual(
+      expect.objectContaining({ type: "offline" }),
+    );
+  });
+
+  it("lets the Mac reconnect again past it", async () => {
+    const { macID, macToken, device } = await pairedMac();
+    await macBehindDeadSocket(macID, macToken);
+    const again = await connect(`/v1/mac/${macID}`, macToken);
+    expect(again.status).toBe(101);
+    expect(controlBody(await peer(again).next())).toEqual({ type: "online", peer: device });
+  });
+
+  it("does not take the Mac's frame meant for a phone's new socket, nor fail the Mac's reconnect", async () => {
+    const { macID, macToken, mac, device, deviceBytes, deviceToken } = await pairedMac();
+    expect((await connect(`/v1/device/${macID}/${device}`, deviceToken)).status).toBe(101);
+    await settle();
+    const phone = peer(await connect(`/v1/device/${macID}/${device}`, deviceToken));
+    await settle();
+    mac.ws.send(encodeFrame({ kind: Kind.data, peer: deviceBytes, body: new Uint8Array([7]) }));
+    const atPhone = decodeFrame((await phone.next()).buffer as ArrayBuffer)!;
+    expect([...atPhone.body]).toEqual([7]);
+
+    // The Mac's own reconnect walks every phone socket, the dead one too.
+    phone.frames.length = 0;
+    const again = await connect(`/v1/mac/${macID}`, macToken);
+    expect(again.status).toBe(101);
+    expect(controlBody(await peer(again).next())).toEqual({ type: "online", peer: device });
+    expect(controlBody(await phone.next())).toEqual({ type: "online", peer: toBase64URL(MAC) });
+  });
+
+  it("does not hide that the Mac's new socket went", async () => {
+    const { macID, macToken, phone } = await pairedMac();
+    const mac = await macBehindDeadSocket(macID, macToken);
+    phone.frames.length = 0;
+    mac.ws.close(1000, "sleep");
+    const told = controlBody(await phone.next());
+    expect(told.type).toBe("offline");
+    expect(told.peer).toBe(toBase64URL(MAC));
+  });
+
+  it("does not announce the Mac offline when it finally goes, a newer Mac socket open", async () => {
+    const { macID, macToken, phone } = await pairedMac();
+    await macBehindDeadSocket(macID, macToken);
+    phone.frames.length = 0;
+    // The dead socket's end arrives at last, as an abnormal close rather than the 4002 echo.
+    await runInDurableObject(env.RELAY.get(env.RELAY.idFromName(macID)), async (relay, state) => {
+      const dead = state.getWebSockets("mac").find((s) => s.readyState !== WebSocket.OPEN)!;
+      await (relay as MacRelay).webSocketClose(dead, 1006);
+    });
+    await settle();
+    expect(phone.frames.map(controlBody)).not.toContainEqual(
+      expect.objectContaining({ type: "offline" }),
+    );
+  });
+});
