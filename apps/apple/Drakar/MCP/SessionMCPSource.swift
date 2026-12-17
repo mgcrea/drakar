@@ -2,6 +2,9 @@ import DrakarKit
 import DrakarMCP
 import Foundation
 import SupportKit
+import os
+
+private nonisolated let callerLog = Logger(subsystem: "io.mgcrea.Drakar", category: "MCP")
 
 /// The MCP tools' `SessionSource`, answered from what the app already holds: its windows'
 /// sessions (`OpenSessions`), the processes its session hosts keep with no window (this Mac's
@@ -12,6 +15,9 @@ import SupportKit
 /// id, in the first place it is found: a window, then a host, then the monitor (spec §2).
 /// One with no id yet is listed nowhere.
 nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
+  #if DEBUG
+    @MainActor var onCallerMiss: (() throws -> Void)?
+  #endif
   @MainActor var reviewDirectory: ((String) -> URL)?
   @MainActor let teamStore: TeamStore
   @MainActor let accountStore: AccountStore
@@ -240,26 +246,26 @@ extension SessionMCPSource {
     }
     let automatic = routesDelegates && defaults.bool(forKey: "drakar.routing.delegates")
     if automatic { await accountStore.start() }
-    var poll = CallerPoll()
+    var poll = CallerPoll(models == nil ? "delegate" : "review")
     repeat {
       try Task.checkCancellation()
       for project in openSessions.projects.values where project.runner == nil {
         guard let index = project.sessions.firstIndex(where: { $0.id == tab }) else { continue }
+        poll.sawTab = true
         let parent = project.sessions[index]
         guard parent.startedBy == nil, parent.reviewOf == nil, !parent.session.readsOnly,
           !parent.session.isReadOnly, !parent.session.isMoving,
           let team = teamStore.teams.first(where: { $0.id == parent.teamID }),
           let primary = team.worker(for: role)
         else { throw SessionError("This tab cannot delegate that role. Check its selected team.") }
-        let panelCalls = models.map {
-          StartedSession.pendingReviews(
-            in: parent.session.transcript, lead: lead, prompt: prompt, models: $0)
-        }
-        let matches =
-          panelCalls.map { !$0.isEmpty }
-          ?? StartedSession.isDelegating(
+        let calls =
+          models.map {
+            StartedSession.pendingReviews(
+              in: parent.session.transcript, lead: lead, prompt: prompt, models: $0)
+          }
+          ?? StartedSession.pendingDelegations(
             in: parent.session.transcript, lead: lead, role: role, prompt: prompt, choice: choice)
-        guard let id = parent.sessionID, matches else { continue }
+        guard let id = parent.sessionID, !calls.isEmpty else { continue }
         let active = openSessions.projects.values.flatMap(\.sessions).filter {
           $0.startedBy?.sessionID == id && ($0.session.isAtWork || $0.session.phase == .starting)
         }
@@ -272,16 +278,18 @@ extension SessionMCPSource {
           throw SessionError("This role allows up to \(primary.concurrency) active workers.")
         }
         let folder = parent.session.folder.path(percentEncoded: false)
-        if let models, let panelCalls {
+        if let models {
           let routes = try models.map { name in
             let selected = try primary.selection(name)
             return try WorkerRoute.choose(
               selected, folder: parent.session.folder, store: accountStore,
               defaults: defaults, windows: openSessions, automatic: automatic)
           }
-          guard parent.teamInbox.claim(panelCalls) else {
+          guard parent.teamInbox.claim(calls) else {
+            poll.report(.duplicate)
             throw SessionError("That review call has already been handled.")
           }
+          poll.report(.claimed)
           return try await startPanel(
             routes, prompt: prompt, readsUnasked: readsUnasked, caller: (project, index, parent),
             leadID: id, cleanup: team.cleanup)
@@ -298,12 +306,22 @@ extension SessionMCPSource {
         let request = StartRequest(
           folder: folder, prompt: prompt, agent: agent, model: model.isEmpty ? nil : model,
           readOnly: readOnly, readsUnasked: readOnly && readsUnasked)
+        let route = try localRoute(folder)
+        guard parent.teamInbox.claim(calls) else {
+          poll.report(.duplicate)
+          throw SessionError("That delegation call has already been handled.")
+        }
+        poll.report(.claimed)
         return try await launch(
-          request, route: localRoute(folder), project: project,
+          request, route: route, project: project,
           caller: (project, index, parent), wasOpen: true, automatic: false, decision: decision,
           role: role, cleanup: team.cleanup)
       }
+      #if DEBUG
+        try onCallerMiss?()
+      #endif
     } while try await poll.retry()
+    poll.report(poll.sawTab ? .noMatchingCall : .noEligibleTab)
     throw SessionError("Could not confirm the delegation call yet. Check the lead ID and retry.")
   }
 
@@ -516,8 +534,27 @@ extension SessionMCPSource {
     let deadline: ContinuousClock.Instant
     private var retries = 0
 
-    init(deadline: ContinuousClock.Instant = .now + SessionMCPSource.callerLimit) {
+    private let started = ContinuousClock.now
+    private let operation: String
+    var sawTab = false
+
+    init(
+      _ operation: String = "team",
+      deadline: ContinuousClock.Instant = .now + SessionMCPSource.callerLimit
+    ) {
+      self.operation = operation
       self.deadline = deadline
+    }
+
+    // Log only timing and fixed labels. Arguments may contain private prompts.
+    enum Outcome: String { case claimed, duplicate, noMatchingCall, noEligibleTab }
+
+    func report(_ outcome: Outcome) {
+      guard outcome != .claimed || retries > 0 else { return }
+      let elapsed = started.duration(to: .now)
+      callerLog.notice(
+        "Caller \(operation, privacy: .public): \(outcome.rawValue, privacy: .public), retries=\(retries), elapsed=\(elapsed.description, privacy: .public)"
+      )
     }
 
     mutating func retry() async throws -> Bool {
