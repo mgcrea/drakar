@@ -4,22 +4,33 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.24.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.25.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
-## [Unreleased]
+## [1.25.0] - 2026-12-17
+
+**Put several agents on one job.** A team's lead can now run up to six workers of a role at once, and choose which of your agents gets each task. Home is now a page of the project window, so the sidebar and toolbar stay put.
+
+### Added
+
+- **Parallel workers for every role.** In Settings › Teams, each role is either Fallback, one worker at a time trying your agents in order, or Parallel, where the lead runs several at once and picks an agent for each from the ones you list. Max workers sets how many, from 1 to 6, within the team's own limit. A team that preferred a review panel now has Review on Parallel.
+- **Keys to change agent.** ⌃⌘1 to ⌃⌘4 move the selected session to Claude Code, Codex, Antigravity or Grok, also in the Session menu under Move to Provider.
 
 ### Changed
 
 - **Home keeps the window around it.** The sidebar, the toolbar and the inspector stay where they are when you open a project tab, choose a project or close one; only the page changes. On Home, the sidebar lists the live sessions of every project, the ones that need you first, and Next Session Needing You works from there too.
 - A new project tab opens with the same columns as the tab you came from, as wide as you left them.
+- **The sidebar panes' keys are now ⌥⌘1 to ⌥⌘5**, instead of ⌃⌘1 to ⌃⌘5, which now change agent.
+- **A team's roles are Off, Auto or Always**, instead of Disabled, Optional and Preferred. Always is firmer than Preferred was: the lead is told to delegate whenever the role applies, even if it could do the work itself.
+- The lead can ask for a specific reviewer only when Review is on Parallel. On Fallback, it gets the first one with usage left.
 
 ### Fixed
 
-- Drakar no longer quits unexpectedly when you confirm closing a tab with an unsent message.
+- Drakar no longer quits unexpectedly when you confirm closing a tab that has an unsent message or is still working.
+- **A session keeps its team when Drakar reopens it.** Restored tabs used to go back to Solo.
 
 ## [1.24.0] - 2026-12-16
 

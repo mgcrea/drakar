@@ -213,7 +213,83 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_24_0, v1_23_0, v1_22_0, v1_21_0, v1_20_0]
+  static let releases: [Release] = [v1_25_0, v1_24_0, v1_23_0, v1_22_0, v1_21_0]
+
+  // swift-format-ignore
+  private static let v1_25_0: Release = Release(
+    version: "1.25.0",
+    date: "2026-12-17",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Parallel workers for every role.",
+            body: [
+              "In Settings › Teams, each role is either Fallback, one worker at a time trying your agents in order, or Parallel, where the lead runs several at once and picks an agent for each from the ones you list. Max workers sets how many, from 1 to 6, within the team's own limit. A team that preferred a review panel now has Review on Parallel.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "Keys to change agent.",
+            body: [
+              "⌃⌘1 to ⌃⌘4 move the selected session to Claude Code, Codex, Antigravity or Grok, also in the Session menu under Move to Provider.",
+            ]),
+        ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 2,
+            headline: "Home keeps the window around it.",
+            body: [
+              "The sidebar, the toolbar and the inspector stay where they are when you open a project tab, choose a project or close one; only the page changes. On Home, the sidebar lists the live sessions of every project, the ones that need you first, and Next Session Needing You works from there too.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: nil,
+            body: [
+              "A new project tab opens with the same columns as the tab you came from, as wide as you left them.",
+            ]),
+          Entry(
+            ordinal: 4,
+            headline: "The sidebar panes' keys are now ⌥⌘1 to ⌥⌘5",
+            body: [
+              ", instead of ⌃⌘1 to ⌃⌘5, which now change agent.",
+            ]),
+          Entry(
+            ordinal: 5,
+            headline: "A team's roles are Off, Auto or Always",
+            body: [
+              ", instead of Disabled, Optional and Preferred. Always is firmer than Preferred was: the lead is told to delegate whenever the role applies, even if it could do the work itself.",
+            ]),
+          Entry(
+            ordinal: 6,
+            headline: nil,
+            body: [
+              "The lead can ask for a specific reviewer only when Review is on Parallel. On Fallback, it gets the first one with usage left.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 7,
+            headline: nil,
+            body: [
+              "Drakar no longer quits unexpectedly when you confirm closing a tab that has an unsent message or is still working.",
+            ]),
+          Entry(
+            ordinal: 8,
+            headline: "A session keeps its team when Drakar reopens it.",
+            body: [
+              "Restored tabs used to go back to Solo.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_24_0: Release = Release(
@@ -584,135 +660,11 @@ nonisolated enum Changelog {
         ]),
     ])
 
-  // swift-format-ignore
-  private static let v1_20_0: Release = Release(
-    version: "1.20.0",
-    date: "2026-12-13",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Claude Code sessions get a title.",
-            body: [
-              "After your first prompt, Drakar asks Claude Code for a short title, as the VS Code extension does, and shows it in the tab, the sidebar and Home; Claude Code's own resume list shows it too. A name you give with Rename still wins. Turn it off in Settings › Agents › Claude Code › Title sessions.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Codex sessions can be titled on this Mac.",
-            body: [
-              "The Codex session title model has a new choice, On this Mac: Apple Intelligence writes the title, with no Codex request.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "Messages held from other sessions ask you.",
-            body: [
-              "When one session sends another a message and only one of them bypasses permission prompts, Claude Code holds the message back. Drakar now shows it as a card above the composer, with its sender, the reason and a preview: Deny, Deliver, or Always Deliver in This Session, which a strip lets you turn off again. Before, the message was dropped unseen after five minutes.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "Codex and Antigravity usage limits show their card.",
-            body: [
-              "A Codex turn refused for its usage limit, or Antigravity's \"Individual quota reached\" warning, now shows the usage-limit card with its reset, marks the session Limited, and offers Continue When It Resets, as Claude Code's limits do.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 4,
-            headline: "The floating cards and the find bar are on glass",
-            body: [
-              ", as the rest of macOS's floating controls are.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 5,
-            headline: "Project windows come back after a quit or a crash.",
-            body: [
-              "Every project window is saved at quit, a quit while windows are still reopening keeps the ones not open yet, and a window shows only its own project's sessions after a crash, never another's.",
-            ]),
-          Entry(
-            ordinal: 6,
-            headline: "Grok Build background tasks hold the session.",
-            body: [
-              "A turn that left a monitor or a background command running no longer reads as done, so a shortcut's close-after-turn waits for it instead of closing the tab and killing it, and the turn Grok starts by itself to read a finished task's report is shown as one.",
-            ]),
-          Entry(
-            ordinal: 7,
-            headline: "The context gauge of a Codex or Antigravity session uses its own window",
-            body: [
-              ", the one the agent reports, rather than Claude Code's 200k.",
-            ]),
-          Entry(
-            ordinal: 8,
-            headline: "Clicking beside a rendered Markdown file's text gives the file the keys",
-            body: [
-              ", which the composer used to keep, so ⌘F and scrolling keys reach the file.",
-            ]),
-          Entry(
-            ordinal: 9,
-            headline: "Committing no longer risks a crash in the Changes and Branches panes",
-            body: [
-              ", which keep one list under their status messages.",
-            ]),
-          Entry(
-            ordinal: 10,
-            headline: "A working session's transcript costs less.",
-            body: [
-              "Its spinner and streaming code blocks take a fraction of the CPU they did.",
-            ]),
-        ]),
-    ])
-
   /// Work that is written down but not shipped.
   ///
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  // swift-format-ignore
-  private static let unreleasedRelease: Release = Release(
-    version: "Unreleased",
-    date: "",
-    sections: [
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Home keeps the window around it.",
-            body: [
-              "The sidebar, the toolbar and the inspector stay where they are when you open a project tab, choose a project or close one; only the page changes. On Home, the sidebar lists the live sessions of every project, the ones that need you first, and Next Session Needing You works from there too.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: nil,
-            body: [
-              "A new project tab opens with the same columns as the tab you came from, as wide as you left them.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 2,
-            headline: nil,
-            body: [
-              "Drakar no longer quits unexpectedly when you confirm closing a tab with an unsent message.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  static let unreleased: Release? = unreleasedRelease
+  static let unreleased: Release? = nil
   // </generated:changelog>
 }
