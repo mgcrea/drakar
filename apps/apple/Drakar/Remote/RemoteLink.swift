@@ -567,7 +567,9 @@ import os
         return respond(.refused(String(localized: "Open that session first.")))
       }
       let page = Page.ending(before: before, count: count, of: items)
-      if let first = page.items.first, let held = oldestHeld[sessionID] {
+      if let first = page.items.first(where: { $0.kind != .queued }),
+        let held = oldestHeld[sessionID]
+      {
         let heldAt = items.firstIndex { $0.id == held }
         if let firstAt = items.firstIndex(where: { $0.id == first.id }),
           firstAt < heldAt ?? items.endIndex
@@ -729,7 +731,8 @@ import os
           if !answered {
             answered = true
             let page = Page.ending(count: count, of: items, isRunning: transcript.isRunning)
-            self.oldestHeld[id] = page.items.first?.id
+            // Not a queued prompt: new entries go in before those, and are the phone's.
+            self.oldestHeld[id] = page.items.first { $0.kind != .queued }?.id
             respond(.page(page))
           } else {
             self.sendChanges(

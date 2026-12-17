@@ -166,6 +166,10 @@ import os
     socketUp = false
     resetChannel()
     status = .connecting
+    // The relay tells a phone nothing when its Mac is online: the Mac's hello is the next
+    // word, and one lost on the way must not leave this connecting. Past the socket's own
+    // 20 s to open.
+    armHandshakeDeadline(after: .seconds(35))
     task.resume()
     loops.append(
       Task<Void, Never> { [weak self] in
@@ -264,13 +268,13 @@ import os
     handshake = Handshake(role: .device, hello: Hello(appVersion: Self.appVersion))
   }
 
-  /// Restarts the connection if the channel is not open in 15 s: a hello lost on the way
+  /// Restarts the connection if the channel is not open in `limit`: a hello lost on the way
   /// would leave it connecting for ever, and `wake` leaves a connecting one alone.
-  private func armHandshakeDeadline() {
+  private func armHandshakeDeadline(after limit: Duration = .seconds(15)) {
     cancelHandshakeDeadline()
     let generation = generation
     handshakeDeadline = Task<Void, Never> { [weak self] in
-      try? await Task.sleep(for: .seconds(15))
+      try? await Task.sleep(for: limit)
       guard let self, !Task.isCancelled, self.running, generation == self.generation,
         self.status == .connecting
       else { return }

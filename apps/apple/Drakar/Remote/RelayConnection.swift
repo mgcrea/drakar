@@ -45,8 +45,13 @@ enum RelayStatus: Equatable, Sendable {
 
   static let maximumBackoff = Duration.seconds(60)
   static let pingInterval = Duration.seconds(30)
-  /// How long a ping may go unanswered before the socket counts as lost.
-  static let pingDeadline = Duration.seconds(5)
+  /// How long a ping may go unanswered before the socket counts as lost: the one sent on a
+  /// wake or a network change, when a dead socket is likely, and the one sent every
+  /// `pingInterval`, which may wait behind a page still going up a slow link.
+  static let wakePingDeadline = Duration.seconds(5)
+  static let pingDeadline = Duration.seconds(15)
+  /// How long the first ping, the connection's proof, may take with the socket's opening.
+  static let openDeadline = Duration.seconds(30)
 
   init(host: String, macID: RemoteID, token: String) {
     guard let url = URL(string: "wss://\(host)/v1/mac/\(macID)") else {
@@ -113,8 +118,14 @@ enum RelayStatus: Equatable, Sendable {
     self.task = task
     task.resume()
     // The first ping's answer is the connection's proof.
+    let deadline = Task<Void, Never> { [weak self] in
+      try? await Task.sleep(for: Self.openDeadline)
+      guard !Task.isCancelled else { return }
+      self?.lost(generation, String(localized: "The relay stopped answering."))
+    }
     task.sendPing { [weak self] error in
       Task { @MainActor in
+        deadline.cancel()
         guard let self, generation == self.generation else { return }
         if let error { return self.lost(generation, error.localizedDescription) }
         self.backoff = .seconds(1)
@@ -149,17 +160,17 @@ enum RelayStatus: Equatable, Sendable {
       while !Task.isCancelled {
         try? await Task.sleep(for: Self.pingInterval)
         guard let self, generation == self.generation else { return }
-        self.ping(generation)
+        self.ping(generation, within: Self.pingDeadline)
       }
     }
   }
 
-  /// Pings the socket; no answer within `pingDeadline` counts as an error. A socket that died
+  /// Pings the socket; no answer within `limit` counts as an error. A socket that died
   /// quietly, as after a sleep or a network change, may not fail for minutes otherwise.
-  private func ping(_ generation: Int) {
+  private func ping(_ generation: Int, within limit: Duration) {
     guard let task else { return }
     let deadline = Task<Void, Never> { [weak self] in
-      try? await Task.sleep(for: Self.pingDeadline)
+      try? await Task.sleep(for: limit)
       guard !Task.isCancelled else { return }
       self?.lost(generation, String(localized: "The relay stopped answering."))
     }
@@ -197,7 +208,7 @@ enum RelayStatus: Equatable, Sendable {
       backoff = .seconds(1)
       connect()
     } else if isOpen {
-      ping(generation)
+      ping(generation, within: Self.wakePingDeadline)
     }
   }
 }

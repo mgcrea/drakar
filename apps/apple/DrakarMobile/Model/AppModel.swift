@@ -280,9 +280,14 @@ import UIKit
 
   private func openRouted() {
     guard let (id, until) = routed else { return }
-    routed = nil
-    if let until, ContinuousClock.now >= until { return }
-    if sessions.contains(where: { $0.id == id }) { inboxPath = [id] }
+    if sessions.contains(where: { $0.id == id }) {
+      routed = nil
+      inboxPath = [id]
+    } else if let until, ContinuousClock.now < until {
+      // A list sent before the session started can come first: the next may have it.
+    } else {
+      routed = nil
+    }
   }
 
   // MARK: - Transcripts
@@ -291,12 +296,15 @@ import UIKit
     followed.insert(id)
     guard let connection else { return }
     do {
-      let result = try await connection.request(.follow(sessionID: id, last: 60))
+      // As far back as Load Earlier went: the Mac sends changes from the page's first item
+      // on, so what was held above a shorter page would stay as it was.
+      let held = transcripts[id]?.items.count { $0.kind != .queued } ?? 0
+      let result = try await connection.request(
+        .follow(sessionID: id, last: min(max(held, 60), 500)))
       guard isCurrent(connection) else { return }
       switch result {
       case .page(let page):
-        transcripts[id] = Transcript(
-          list: Self.list(page, after: transcripts[id]?.list), loaded: true)
+        transcripts[id] = Transcript(list: ItemList(page: page), loaded: true)
       case .refused(let sentence):
         transcripts[id] = Transcript(error: sentence, loaded: true)
       default:
@@ -309,20 +317,6 @@ import UIKit
       transcript.loaded = true
       transcripts[id] = transcript
     }
-  }
-
-  /// A follow's page over the list held: the earlier items Load Earlier brought stay above
-  /// it when the two meet, else the page alone (it may have moved past what was held).
-  private static func list(_ page: Page, after held: ItemList?) -> ItemList {
-    // Queued prompts stay last, so they say nothing of where the page starts.
-    let shared = Set(page.items.lazy.filter { $0.kind != .queued }.map(\.id))
-    guard let held, held.items.contains(where: { shared.contains($0.id) }) else {
-      return ItemList(page: page)
-    }
-    let earlier = held.items.prefix { !shared.contains($0.id) }
-    guard !earlier.isEmpty else { return ItemList(page: page) }
-    return ItemList(
-      items: earlier + page.items, hasEarlier: held.hasEarlier, isRunning: page.isRunning)
   }
 
   func unfollow(_ id: String) {
