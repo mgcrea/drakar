@@ -142,6 +142,74 @@ struct ProjectTests {
     #expect(project.forkRefusal(for: attached) == "Fork once this turn ends (⇧⌘D)")
   }
 
+  @Test func restoresTeamsWithFreshLeadIDsAndIndependentForks() throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let store = TeamStore(defaults: UserDefaults(suiteName: suite)!)
+    var alpha = AgentTeam()
+    alpha.research = TeamWorker(agent: .codex)
+    let beta = AgentTeam()
+    store.teams = [alpha, beta]
+    let project = Project(folder: folder)
+    let lead = project.attach(target("a"))
+    lead.teamID = alpha.id
+    project.forkSelected()
+    project.selected?.teamID = beta.id
+    project.attach(target("b")).teamID = nil
+    let data = try JSONEncoder().encode(project.stored)
+    let saved = try JSONDecoder().decode(StoredProject.self, from: data)
+    let restored = Project(folder: folder, restoring: saved, teamStore: store)
+    let tab = try #require(restored.sessions.first)
+    #expect(tab.teamID == alpha.id)
+    #expect(restored.sessions.last?.teamID == beta.id)
+    #expect(restored.selected?.teamID == nil)
+    let prompt = try #require(tab.teamInstructions(for: "Work", store: store))
+    #expect(prompt.contains(tab.id.uuidString))
+    #expect(!prompt.contains(lead.id.uuidString))
+    store.teams = [beta]
+    let deleted = Project(folder: folder, restoring: saved, teamStore: store)
+    let solo = try #require(deleted.sessions.first)
+    #expect(solo.teamID == nil)
+    #expect(solo.teamInstructions(for: "/help", store: store) == nil)
+    #expect(solo.teamInstructions(for: "Work", store: store)?.contains("Solo") == true)
+    #expect(solo.teamInstructions(for: "More", store: store) == nil)
+    #expect(deleted.stored.teamSelections == nil)
+  }
+
+  @Test func restoredWorkersAndRunnerTabsCannotInheritTeams() throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let store = TeamStore(defaults: UserDefaults(suiteName: suite)!)
+    let team = AgentTeam()
+    store.teams = [team]
+    var saved = StoredProject(sessions: [target("a")], selected: "a")
+    saved.teamSelections = ["a": StoredTeamSelection(teamID: team.id)]
+    let remote = Project(folder: folder, runner: "remote", restoring: saved, teamStore: store)
+    #expect(try #require(remote.selected).teamID == nil)
+    saved.startedBy = ["a": StartedBy(sessionID: "parent")]
+    let local = Project(folder: folder, restoring: saved, teamStore: store)
+    #expect(try #require(local.selected).teamID == nil)
+    #expect(local.stored.teamSelections == nil)
+  }
+
+  @Test func keepsPendingSoloNoticeAcrossRestart() throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let store = TeamStore(defaults: UserDefaults(suiteName: suite)!)
+    let team = AgentTeam()
+    store.teams = [team]
+    let project = Project(folder: folder)
+    let tab = project.attach(target("a"))
+    tab.teamID = team.id
+    _ = tab.teamInstructions(for: "Work", store: store)
+    tab.teamID = nil
+    let restored = Project(folder: folder, restoring: project.stored, teamStore: store)
+    let solo = try #require(restored.selected)
+    #expect(solo.teamID == nil)
+    #expect(solo.teamInstructions(for: "Work", store: store)?.contains("Solo") == true)
+    #expect(restored.stored.teamSelections == nil)
+  }
+
   @Test func forkingTheSelectedSessionShowsTheCopy() {
     let project = Project(folder: folder)
     let original = project.attach(target("a"))
@@ -580,7 +648,7 @@ struct ProjectTests {
       #"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","display_name":"Bash","input":{"command":"make test"},"tool_use_id":"toolu_1"}}"#
     let project = Project(folder: folder)
     _ = project.newSession()
-    let item = project.newSession()
+    let item = project.newSession(agent: .claude)
     item.session.executableOverride = try standIn("claude", "echo '\(request)'\ncat > /dev/null")
     #expect(project.waitingCount == 0)
     item.session.send("go")

@@ -76,8 +76,9 @@ settings sync needs, on the app alone; the hardened runtime).
    research, implementation and review. For example, assign Claude Code with Opus to
    implementation and keep Codex as the lead by using a Codex tab.
 3. In the local tab’s composer, open **Solo** and choose your team. Send a normal
-   prompt. The selected team applies to that open tab until you change it. Reopened
-   tabs start solo. Slash commands and broadcasts skip team instructions.
+   prompt. Drakar remembers the team when it restores the tab and uses the
+   current preset. Deleted teams fall back to Solo. Workers start solo.
+   Slash commands and broadcasts skip team instructions.
 
 The lead decides when to use `drakar_delegate`. Drakar checks the pending call in
 the lead tab, selects the configured worker, and opens it beside the lead. Workers

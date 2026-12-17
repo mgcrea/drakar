@@ -134,7 +134,10 @@ final class Project {
   /// The sidebar's list had the keys at the last quit, until it takes them back.
   @ObservationIgnored private var restoresSidebarFocus = false
 
-  init(folder: URL, runner: String? = nil, restoring stored: StoredProject? = nil) {
+  init(
+    folder: URL, runner: String? = nil, restoring stored: StoredProject? = nil,
+    teamStore: TeamStore = .shared
+  ) {
     self.folder = folder
     self.runner = runner
     // A runner's folder is none of this Mac's: no tree, watcher or editor read it here, and no
@@ -164,6 +167,7 @@ final class Project {
       if let name = fork.name { session.rename(to: name) }
       let item = make(session)
       item.isStarred = fork.isStarred == true
+      if runner == nil { item.restoreTeam(fork.teamSelection, store: teamStore) }
       item.draft = fork.draft
       if fork.name == nil { item.restoredTitle = stored?.titles?[fork.target.sessionID] }
       sessions.append(item)
@@ -179,6 +183,12 @@ final class Project {
     if let selected { load(selected) }
     for item in sessions { readPreview(item) }
     restoreReviews(stored?.reviews ?? [])
+    if runner == nil, let selections = stored?.teamSelections {
+      for item in sessions {
+        guard let id = item.session.savedTarget?.sessionID else { continue }
+        item.restoreTeam(selections[id], store: teamStore)
+      }
+    }
     let sidebarHasKeys = stored?.sidebarHasKeys == true
     workspace.restore(
       stored?.documents ?? [], active: stored?.activeDocument, focus: stored?.focusedPane,
@@ -2769,11 +2779,16 @@ final class Project {
       else { return nil }
       return StoredFork(
         target: target, name: session.name, draft: item.draft, movedFrom: session.movedFrom,
-        isStarred: item.isStarred ? true : nil)
+        isStarred: item.isStarred ? true : nil, teamSelection: item.storedTeamSelection)
     }
     let starred = Set(held.compactMap { $0.isStarred ? $0.session.savedTarget?.sessionID : nil })
     let reviews = storedReviews
     let startedBy = storedStartedBy
+    var selections: [String: StoredTeamSelection] = [:]
+    for item in held {
+      guard let id = item.session.savedTarget?.sessionID else { continue }
+      selections[id] = item.storedTeamSelection
+    }
     let titles = held.compactMap { item -> (String, String)? in
       guard let id = item.session.savedTarget?.sessionID, let title = item.knownTitle else {
         return nil
@@ -2797,7 +2812,8 @@ final class Project {
       pendingForks: forks.isEmpty ? nil : forks,
       titles: titles.isEmpty ? nil : Dictionary(titles, uniquingKeysWith: { first, _ in first }),
       reviews: reviews.isEmpty ? nil : reviews,
-      startedBy: startedBy.isEmpty ? nil : startedBy)
+      startedBy: startedBy.isEmpty ? nil : startedBy,
+      teamSelections: selections.isEmpty ? nil : selections)
   }
 
   /// Closes `item`'s tab once the turn a shortcut with Auto-close sent finishes cleanly,
