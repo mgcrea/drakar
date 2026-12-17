@@ -213,7 +213,73 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_25_1, v1_25_0, v1_24_0, v1_23_0, v1_22_0]
+  static let releases: [Release] = [v1_25_2, v1_25_1, v1_25_0, v1_24_0, v1_23_0]
+
+  // swift-format-ignore
+  private static let v1_25_2: Release = Release(
+    version: "1.25.2",
+    date: "2026-12-17",
+    sections: [
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Drakar for iPhone sees every session in full.",
+            body: [
+              "A session whose tab was not on screen on the Mac reached the phone cut short, or empty, and stopped moving there. The phone now gets its whole transcript and follows it live.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "The phone's Working… and Stop clear when a turn ends",
+            body: [
+              ", even a turn that ended without new output.",
+            ]),
+          Entry(
+            ordinal: 2,
+            headline: "The phone link recovers on its own.",
+            body: [
+              "A phone connection that fails starts again instead of going silent, and your Mac notices within seconds that its connection to Drakar's relay has died, after a wake or a network change, rather than minutes later.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: "Drakar's relay no longer leaves the phone on \"Connecting to your Mac…\"",
+            body: [
+              "after a network change. The relay is fixed on Drakar's side, whichever version you run.",
+            ]),
+          Entry(
+            ordinal: 4,
+            headline: "Changes stay where they belong on the phone.",
+            body: [
+              "An update to an older message no longer shows up again at the bottom of the phone's transcript.",
+            ]),
+          Entry(
+            ordinal: 5,
+            headline: nil,
+            body: [
+              "On the phone, a shortened text ends in \"…\", and a command waiting for your approval shows up to 500 characters instead of 200.",
+            ]),
+          Entry(
+            ordinal: 6,
+            headline: "Drakar for iPhone, with its own next update",
+            body: [
+              ", notices a dead connection and a stalled first handshake sooner, opens a new session from its notification, keeps the earlier messages you loaded when it reconnects, counts App Lock's grace period across sleep, and clears its badge when you unpair it.",
+            ]),
+          Entry(
+            ordinal: 7,
+            headline: "Team calls hold up when your Mac is busy.",
+            body: [
+              "A lead's or worker's call to Drakar no longer fails because the app was busy for a moment, a delegation call starts its worker only once, and a lead waits for its workers in 50-second turns, so its own client's timeout does not end the wait.",
+            ]),
+          Entry(
+            ordinal: 8,
+            headline: nil,
+            body: [
+              "With several project windows open, Drakar reads each project's sessions once per refresh instead of once per window.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_25_1: Release = Release(
@@ -410,154 +476,6 @@ nonisolated enum Changelog {
             headline: "The composer's team picker shrinks to its icon",
             body: [
               "when the row is too narrow, instead of pushing the context usage onto a second line.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  private static let v1_22_0: Release = Release(
-    version: "1.22.0",
-    date: "2026-12-15",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Search finds old prompts.",
-            body: [
-              "The Sessions pane's search now also reads every prompt you sent in this project's sessions, ended ones included, and lists the sessions that hold a match; a small spinner shows while older prompts are still being read.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Edit a queued message.",
-            body: [
-              "A Claude Code message waiting for the turn to end has an Edit button beside Send Now and Cancel: it goes back to the composer with its attachments, ahead of what you were typing. Sent again, it joins the end of the queue.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "Quote in Reply.",
-            body: [
-              "Select text in a reply, right-click, Quote in Reply: it lands in the composer as a quote, under the line you were on, with the caret ready for your answer.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "Previous Prompt and Next Prompt",
-            body: [
-              ", ⇧⌥⌘↑ and ⇧⌥⌘↓, jump through the transcript from one of your prompts to the next.",
-            ]),
-          Entry(
-            ordinal: 4,
-            headline: "Export a session as Markdown.",
-            body: [
-              "The session menu has Copy Session as Markdown and Export Session…, its earlier parts included.",
-            ]),
-          Entry(
-            ordinal: 5,
-            headline: "Archive ended sessions automatically.",
-            body: [
-              "Settings › General can archive ended sessions after 24 hours, 3 days, a week or 30 days without activity. Archived sessions stay searchable and can be resumed.",
-            ]),
-          Entry(
-            ordinal: 6,
-            headline: "Star a session",
-            body: [
-              "from its right-click menu to keep it at the top of the sidebar, in the order you chose. Stars come back with the window.",
-            ]),
-          Entry(
-            ordinal: 7,
-            headline: "Team workers have alternates.",
-            body: [
-              "In Settings › Teams, Add Alternate under a role gives it other agents and models to try, in the order the arrows set. Before starting a worker, Drakar skips the choices whose usage is full, and tells the lead why when none is left. A research or review worker that hits its limit mid-turn is retried once on the next choice.",
-            ]),
-          Entry(
-            ordinal: 8,
-            headline: "Workers close themselves.",
-            body: [
-              "Settings › Teams › Close workers: after the lead reviews a worker's work (the default), when the lead's turn ends, or manually. Workers that failed, hit a limit or asked a question stay open.",
-            ]),
-          Entry(
-            ordinal: 9,
-            headline: "Fork Codex and Antigravity sessions.",
-            body: [
-              "The composer's Fork, and Fork conversation from here or Fork entire session on a prompt, now work for Codex and Antigravity sessions too. Grok Build cannot fork yet.",
-            ]),
-          Entry(
-            ordinal: 10,
-            headline: "Codex speed.",
-            body: [
-              "For a Codex model that offers faster tiers, a pill in the composer picks the speed of the next turn.",
-            ]),
-          Entry(
-            ordinal: 11,
-            headline: "Two more team roles: fact research and testing.",
-            body: [
-              "Fact research checks outside facts and cites its sources; testing reproduces issues and writes and runs tests, editing only test files. Each role in Settings › Teams is now Disabled, Optional or Preferred, and the new two start disabled.",
-            ]),
-          Entry(
-            ordinal: 12,
-            headline: "The lead knows its team.",
-            body: [
-              "When you pick, swap or edit a team, or go back to Solo, the lead is told with your next prompt, and Drakar's MCP server lists each worker's role and model.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 13,
-            headline: "Sessions another session started are grouped.",
-            body: [
-              "In the sidebar, a session's agents and child sessions sit under it, behind a disclosure saying how many there are and how many are working. In the tab bar, its read-only children (reviewers, research) sit behind a badge on its tab, which lists them with a preview; Pin Child Tab keeps one in the strip.",
-            ]),
-          Entry(
-            ordinal: 14,
-            headline: "Settings' panes are grouped",
-            body: [
-              "under Sessions and Connections headings.",
-            ]),
-          Entry(
-            ordinal: 15,
-            headline: "Prompts sent by another agent are marked.",
-            body: [
-              "A message a session received through Drakar's MCP server shows \"Agent via MCP\" with the sending session's name, which a click opens, so it is not mistaken for one you wrote.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 16,
-            headline: "Sort Project Tabs by Name moves the tabs too.",
-            body: [
-              "It reordered the windows and left the tab bar as it was, so clicking a project's tab showed another project's sessions, and adding a tab afterwards could crash Drakar.",
-            ]),
-          Entry(
-            ordinal: 17,
-            headline: "A composer shortcut no longer types its key too",
-            body: [
-              ", once it has run.",
-            ]),
-          Entry(
-            ordinal: 18,
-            headline: "Typing a team's name no longer lags.",
-            body: [
-              "Each letter used to redraw every open project window.",
-            ]),
-          Entry(
-            ordinal: 19,
-            headline: "VoiceOver names the agent",
-            body: [
-              "of a session tab and, on iPhone, of a session row.",
-            ]),
-          Entry(
-            ordinal: 20,
-            headline: "Drakar for iPhone",
-            body: [
-              ": a question's answer scrolls above the keyboard, answers that need the Mac are disabled while it is offline (plans, forms and drafts are kept), and pairing another Mac clears what the previous one showed.",
             ]),
         ]),
     ])
