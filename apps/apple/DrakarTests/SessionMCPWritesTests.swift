@@ -261,6 +261,10 @@ struct SessionMCPWritesTests {
     #expect(child.routingNote?.contains("Codex") == true)
     #expect(child.routingNote?.contains("opus") == true)
     #expect(child.workerRole == "review")
+    // Its lead's call has no result yet: the worker is grouped from the start, no tab shown.
+    #expect(lead.session.isAtWork)
+    #expect(lead.session.status.startedSessions.isEmpty)
+    #expect(!project.visibleTabs.contains { $0 === child })
     let question = try TeamRequest([
       "member": .string(child.id.uuidString), "to": "lead", "kind": "question",
       "text": "Which API?",

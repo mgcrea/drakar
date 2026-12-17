@@ -1492,12 +1492,23 @@ final class Project {
       }
       reviews.formUnion(current.map(\.id))
     }
-    guard !grouped.isEmpty || !reviews.isEmpty else { return sessions }
+    // A team worker is grouped from its first frame: its lead's started list names it only
+    // once the delegate call answers, a moment after its tab is made. Only while that lead
+    // is mid-turn, so a call that never answers leaves the worker on the strip.
+    var pending = Set<UUID>()
+    for tab in sessions where tab.workerRole != nil {
+      guard let leadID = tab.teamLeadTab,
+        sessions.contains(where: { $0.id == leadID && $0.session.isAtWork })
+      else { continue }
+      pending.insert(tab.id)
+    }
+    guard !grouped.isEmpty || !reviews.isEmpty || !pending.isEmpty else { return sessions }
     return sessions.filter { tab in
       if tab.id == selectedID || tab.isChildPinned || tab.isWatching || parents.contains(tab.id) {
         return true
       }
-      return !reviews.contains(tab.id) && tab.sessionID.map(grouped.contains) != true
+      return !reviews.contains(tab.id) && !pending.contains(tab.id)
+        && tab.sessionID.map(grouped.contains) != true
     }
   }
 
