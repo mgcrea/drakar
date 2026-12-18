@@ -113,6 +113,8 @@ public enum VoiceEngineError: Error, Sendable, Equatable {
   case modelUnavailable(String)
   /// Anything the recognizer reported, its text surfaced rather than turned into silence.
   case recognition(String)
+  /// The start was ended before the microphone opened (`cancelPendingStart`).
+  case cancelled
 
   public var message: String {
     switch self {
@@ -121,6 +123,7 @@ public enum VoiceEngineError: Error, Sendable, Equatable {
       "Drakar may not use the microphone. Allow it in System Settings › Privacy & Security › Microphone."
     case .modelUnavailable(let reason): reason
     case .recognition(let reason): reason
+    case .cancelled: "Dictation stopped before the microphone opened."
     }
   }
 }
@@ -160,8 +163,9 @@ public protocol DictationHandle: AnyObject, Sendable {
   /// Parakeet's engine is loading (its first compile takes about 13 s), as Settings says.
   var isPreparingParakeet: Bool { get }
 
-  /// Keeps `engine` ready while dictation is on, so the key does not wait on a model compile or
-  /// Apple's assets; nil lets a loaded engine go. `language` is Apple's (BCP 47), nil for the
+  /// Keeps `engine` ready while dictation is on, so the key does not wait on a model compile;
+  /// Apple's recognizer only when its assets are already on this Mac, never downloading them
+  /// before a dictation asks. Nil lets a loaded engine go. `language` is Apple's (BCP 47), nil for the
   /// system's.
   func keepWarm(_ engine: VoiceEngineKind?, language: String?)
 

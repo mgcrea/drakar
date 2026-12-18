@@ -32,6 +32,11 @@ struct SpeechKitProviderTests {
     #expect(error.message.contains("System Settings › Privacy & Security › Microphone"))
   }
 
+  @Test func aStartEndedBeforeTheMicrophoneOpenedIsACancelNotAnUnavailableModel() {
+    // `.modelUnavailable` is what the controller answers with Apple's microphone.
+    #expect(SpeechKitProvider.engineError(.cancelled) == .cancelled)
+  }
+
   @Test func aParakeetThatCannotLoadLetsAppleStandIn() {
     #expect(
       SpeechKitProvider.engineError(.parakeetUnavailable("gone")) == .modelUnavailable("gone"))
@@ -40,7 +45,7 @@ struct SpeechKitProviderTests {
 
   @Test func theOtherMicrophoneFailuresAreSaidInDrakarsWords() {
     for failure in [
-      VoiceKitError.noMicrophone, .microphoneBusy, .unsupportedMicrophone("8000 Hz"), .cancelled,
+      VoiceKitError.noMicrophone, .microphoneBusy, .unsupportedMicrophone("8000 Hz"),
     ] {
       guard case .recognition(let message) = SpeechKitProvider.engineError(failure) else {
         Issue.record("\(failure) should read as a sentence")

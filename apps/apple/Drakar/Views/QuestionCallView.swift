@@ -49,7 +49,8 @@ struct QuestionCallView: View {
       // Not collapsible: folded away, an unanswered question would stall the turn unseen.
       QuestionPanel(
         questions: questions, answer: asked.answer, skip: asked.skip,
-        focusRequest: asked.focusRequest, agentName: agentName, isEarlier: asked.requestID == nil
+        focusRequest: asked.focusRequest, agentName: agentName, isEarlier: asked.requestID == nil,
+        voiceCard: VoiceCardID(requestID: asked.requestID, callID: asked.callID)
       )
       .id(call.id)
       .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))

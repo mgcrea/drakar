@@ -4,8 +4,9 @@ import Observation
 /// Where one dictation's words go, fixed when talking begins (docs/voice.md, "In Drakar").
 public struct DictationTarget: Sendable, Equatable {
   public enum Destination: Sendable, Equatable {
-    /// The session's composer draft, at this caret (UTF-16; nil for the end).
-    case composer(caret: Int?)
+    /// The session's composer draft, at this caret (UTF-16; nil for the end), replacing the
+    /// `selected` UTF-16 units after it, as typing replaces a selection.
+    case composer(caret: Int?, selected: Int = 0)
     /// A question card: the request waiting (nil for an earlier question, whose process is
     /// gone) and the tool call it is drawn for.
     case question(requestID: String?, callID: String?)
@@ -42,6 +43,8 @@ public enum DictationCancelReason: Sendable, Equatable {
   case targetGone
   case windowClosed
   case sheetOpened
+  /// The window the push-to-talk key went down in stopped being key: its key-up goes elsewhere.
+  case keyWindowResigned
   /// The draft changed under the live words: the person typed, or another quote went in.
   case draftEdited
   case voiceTurnedOff
@@ -74,6 +77,13 @@ public enum DictationEnd: Sendable, Equatable {
   func fillCard(_ target: DictationTarget, words: String) -> Bool
   /// Denies the prompt when it is still the one bound; whether it did.
   func deny(_ target: DictationTarget) -> Bool
+  /// The final words are in the draft: `original` was the draft when talking began, `placed`
+  /// is it now. One change for Undo to take back.
+  func didPlace(_ placed: String, replacing original: String, of session: UUID)
+}
+
+extension DictationSink {
+  public func didPlace(_ placed: String, replacing original: String, of session: UUID) {}
 }
 
 /// The settings a dictation reads as it starts.
@@ -119,9 +129,10 @@ public struct DictationContext: Sendable, Equatable {
 ///   prompt, a model loading) starts nothing: the handle that comes back is cancelled.
 /// - A composer dictation writes each partial over the last one's range in the draft; a cancel
 ///   puts the draft back as it was. A card or a prompt sees only the final words.
-/// - A menu-started dictation ends at a pause, on the menu item again, or at `menuLimit`.
+/// - A menu-started dictation ends at the first pause after speech, on the menu item again, or
+///   at `menuLimit`.
 /// - Parakeet when it is installed, Apple otherwise or when preferred; Parakeet failing to load
-///   falls back to Apple for that dictation.
+///   falls back to Apple for that dictation, unless the start was ended while it loaded.
 @MainActor @Observable
 public final class DictationController {
   public enum Phase: Sendable, Equatable {
@@ -163,7 +174,11 @@ public final class DictationController {
   @ObservationIgnored private var releasedEarly = false
   @ObservationIgnored private var started = ContinuousClock.now
   @ObservationIgnored private var watchers: [Task<Void, Never>] = []
-  @ObservationIgnored private var cleanup: [Task<Void, Never>] = []
+  /// Microphones being closed in the background, each gone from here once closed.
+  @ObservationIgnored private var cleanup: [Int: Task<Void, Never>] = [:]
+  @ObservationIgnored private var cleanupSerial = 0
+  /// Told each time a dictation ends, however it ends.
+  @ObservationIgnored public var onEnd: ((DictationEnd) -> Void)?
 
   public init(
     provider: any VoiceEngineProvider, sink: (any DictationSink)? = nil,
@@ -201,34 +216,63 @@ public final class DictationController {
   public func start(
     _ target: DictationTarget, origin: DictationOrigin, context: DictationContext = .init()
   ) async -> Bool {
+    guard let entry = enter(target, origin: origin, context: context) else { return false }
+    return await open(entry, context: context)
+  }
+
+  /// `start` for a key or a menu item: `.starting` before it returns, so a key-up, a cancel or
+  /// the app resigning that arrives before the microphone opens finds the dictation there to
+  /// end. Nil when it did not start; else the opening, true once the microphone is open.
+  @discardableResult
+  public func begin(
+    _ target: DictationTarget, origin: DictationOrigin, context: DictationContext = .init()
+  ) -> Task<Bool, Never>? {
+    guard let entry = enter(target, origin: origin, context: context) else { return nil }
+    return Task { await self.open(entry, context: context) }
+  }
+
+  /// The start's synchronous half: the checks, and `.starting` with the target bound.
+  private func enter(
+    _ target: DictationTarget, origin: DictationOrigin, context: DictationContext
+  ) -> (generation: Int, preferences: VoicePreferences)? {
     let preferences = preferences()
-    guard preferences.isEnabled, !isActive else { return false }
+    guard preferences.isEnabled, !isActive else { return nil }
     if let reason = provider.availability.reason {
       lastError = reason
       lastEnd = .failed(reason)
-      return false
+      return nil
     }
-    guard let sink, sink.isAlive(target) else { return false }
+    guard let sink, sink.isAlive(target) else { return nil }
 
     generation += 1
-    let current = generation
     phase = .starting
     self.target = target
     self.origin = origin
+    engine = nil
     heard = ""
     sendsOnRelease = false
     releasedEarly = false
     lastError = nil
     lastEnd = nil
     fixUp = SpokenFixUp(knownCommands: context.knownCommands, languages: preferences.languages)
-    if case .composer(let caret) = target.destination, let draft = sink.draft(of: target.session) {
-      insertion = LiveInsertion(draft: draft, caret: caret)
+    if case .composer(let caret, let selected) = target.destination,
+      let draft = sink.draft(of: target.session)
+    {
+      insertion = LiveInsertion(draft: draft, caret: caret, selected: selected)
       lastWritten = draft
     } else {
       insertion = nil
       lastWritten = nil
     }
+    return (generation, preferences)
+  }
 
+  /// The start's asynchronous half: the models read again, the recognizer chosen, the
+  /// microphone opened, unless the start was ended meanwhile.
+  private func open(
+    _ entry: (generation: Int, preferences: VoicePreferences), context: DictationContext
+  ) async -> Bool {
+    let (current, preferences) = entry
     await provider.refresh()
     guard current == generation else { return false }
     guard
@@ -241,7 +285,8 @@ public final class DictationController {
 
     let opened: any DictationHandle
     do {
-      opened = try await open(chosen, context: context, language: preferences.appleLanguage)
+      opened = try await open(
+        chosen, context: context, language: preferences.appleLanguage, generation: current)
     } catch {
       guard current == generation else { return false }
       fail((error as? VoiceEngineError)?.message ?? error.localizedDescription)
@@ -249,26 +294,29 @@ public final class DictationController {
     }
     // Cancelled while the microphone was opening: nothing starts.
     guard current == generation, phase == .starting else {
-      cleanup.append(Task { await opened.cancel() })
+      closeInBackground(opened)
       return false
     }
     handle = opened
     phase = .listening
-    started = .now
+    self.started = .now
     watch(opened, generation: current)
     if releasedEarly { await finish(send: sendsOnRelease) }
     return true
   }
 
-  /// Opens `engine`, Apple standing in for a Parakeet that cannot load.
-  private func open(_ engine: VoiceEngineKind, context: DictationContext, language: String?)
-    async throws -> any DictationHandle
-  {
+  /// Opens `engine`, Apple standing in for a Parakeet that cannot load, but only for the start
+  /// that asked: one ended while Parakeet loaded (cancelled, or a newer one begun) opens no
+  /// microphone, and its stand-in would.
+  private func open(
+    _ engine: VoiceEngineKind, context: DictationContext, language: String?, generation current: Int
+  ) async throws -> any DictationHandle {
     do {
       self.engine = engine
       return try await provider.startDictation(
         DictationRequest(engine: engine, hints: context.hints, language: language))
     } catch VoiceEngineError.modelUnavailable(let reason) where engine == .parakeet {
+      guard current == generation else { throw VoiceEngineError.cancelled }
       guard provider.apple.isAvailable else { throw VoiceEngineError.modelUnavailable(reason) }
       self.engine = .apple
       return try await provider.startDictation(
@@ -284,16 +332,26 @@ public final class DictationController {
     sendsOnRelease = true
   }
 
-  /// The push-to-talk key released.
+  /// The push-to-talk key released. Before the microphone opened, the start finishes once it
+  /// has: marked here, at once, not from a task that could run after the start.
   public func release() {
     guard isActive, origin == .pushToTalk else { return }
     let send = sendsOnRelease
+    if phase == .starting {
+      releasedEarly = true
+      return
+    }
     Task { await finish(send: send) }
   }
 
   /// The menu item chosen again while its dictation runs.
   public func stopFromMenu() {
     guard isActive, origin == .menu else { return }
+    if phase == .starting {
+      releasedEarly = true
+      sendsOnRelease = false
+      return
+    }
     Task { await finish(send: false) }
   }
 
@@ -341,14 +399,28 @@ public final class DictationController {
     let dropped = handle
     stopWatching()
     end(.cancelled(reason))
-    if let dropped { cleanup.append(Task { await dropped.cancel() }) }
+    if let dropped { closeInBackground(dropped) }
   }
+
+  /// Closes `handle` off the caller's path; the task leaves `cleanup` once it has.
+  private func closeInBackground(_ handle: any DictationHandle) {
+    cleanupSerial += 1
+    let key = cleanupSerial
+    cleanup[key] = Task { [weak self] in
+      await handle.cancel()
+      self?.cleanup[key] = nil
+    }
+  }
+
+  /// How many microphones are still being closed in the background.
+  public var closingInBackground: Int { cleanup.count }
 
   /// Waits for the microphones being closed in the background, for tests.
   public func settle() async {
-    let pending = cleanup
-    cleanup = []
-    for task in pending { await task.value }
+    while let (key, task) = cleanup.first {
+      await task.value
+      cleanup[key] = nil
+    }
   }
 
   // MARK: - Placing
@@ -369,6 +441,7 @@ public final class DictationController {
       let placed = insertion.applying(words)
       sink.setDraft(placed.text, caret: placed.caret, of: target.session)
       lastWritten = placed.text
+      sink.didPlace(placed.text, replacing: insertion.original, of: target.session)
       if send { sink.submit(target.session) }
       return .placed
     case .question:
@@ -417,6 +490,7 @@ public final class DictationController {
     lastWritten = nil
     releasedEarly = false
     sendsOnRelease = false
+    onEnd?(outcome)
   }
 
   // MARK: - Watching
@@ -432,13 +506,14 @@ public final class DictationController {
     if origin == .menu {
       watchers.append(
         Task { [weak self] in
+          // The kit yields a pause once per stretch of speech, and the recognizer can be a
+          // half-second pass behind it: words not yet heard as a partial are still in the
+          // audio, so the pause ends it and the final recognition decides what was said.
           for await _ in handle.pauses {
             guard let self, current == self.generation else { return }
-            if !self.heard.isEmpty {
-              // Apart: finishing cancels this watcher.
-              Task { await self.finish() }
-              return
-            }
+            // Apart: finishing cancels this watcher.
+            Task { await self.finish() }
+            return
           }
         })
     }

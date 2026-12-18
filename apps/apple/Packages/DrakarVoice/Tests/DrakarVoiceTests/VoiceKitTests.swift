@@ -67,4 +67,31 @@ struct VoiceKitTests {
       Issue.record("Any other error is the recognizer's")
     }
   }
+
+  // MARK: - Apple's locale, for the installed-assets check before a warm-up
+
+  private let offered = ["en-US", "en-GB", "fr-FR", "fr-CA", "de-DE"].map(Locale.init(identifier:))
+
+  @Test func theMacsOwnLocaleWhenItSpeaksTheLanguage() {
+    let current = Locale(identifier: "en_GB")
+    #expect(
+      VoiceKit.appleLocale(for: nil, current: current, among: offered)?.identifier == "en-GB")
+    #expect(
+      VoiceKit.appleLocale(for: "en", current: current, among: offered)?.identifier == "en-GB")
+  }
+
+  @Test func anotherLanguageGoesToItsHomeRegion() {
+    let current = Locale(identifier: "en_US")
+    #expect(
+      VoiceKit.appleLocale(for: "fr", current: current, among: offered)?.identifier == "fr-FR")
+    #expect(
+      VoiceKit.appleLocale(for: "fr-CA", current: current, among: offered)?.identifier == "fr-CA")
+  }
+
+  @Test func aLanguageNotOfferedFallsToEnglish() {
+    let current = Locale(identifier: "fr_FR")
+    #expect(
+      VoiceKit.appleLocale(for: "ja", current: current, among: offered)?.identifier == "en-US")
+    #expect(VoiceKit.appleLocale(for: "ja", current: current, among: []) == nil)
+  }
 }

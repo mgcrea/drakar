@@ -7,14 +7,17 @@ extension EnvironmentValues {
   @Entry var voiceSessionID: UUID?
 }
 
-/// The composer's side of dictation: tells `VoiceCoordinator` where the caret is, how to put
-/// it after the words, and how to send, for as long as the composer is on screen.
+/// The composer's side of dictation: tells `VoiceCoordinator` where the selection is, how to
+/// put the caret after the words, how to send, and how Undo takes the words back, for as long
+/// as the composer is on screen.
 struct VoiceComposerAnchor: ViewModifier {
   let session: UUID?
   let isFocused: Bool
-  let caret: () -> Int?
+  let selection: () -> NSRange?
   let place: (Int, String) -> Void
   let submit: () -> Void
+  /// Sets the draft to the second text when it is the first; whether it did.
+  let undo: (_ from: String, _ to: String) -> Bool
   @State private var window: NSWindow?
 
   func body(content: Content) -> some View {
@@ -38,18 +41,49 @@ struct VoiceComposerAnchor: ViewModifier {
     guard let session else { return }
     VoiceCoordinator.shared.register(
       session,
-      .init(window: window, isFocused: isFocused, caret: caret, place: place, submit: submit))
+      .init(
+        window: window, isFocused: isFocused, selection: selection, place: place, submit: submit,
+        registerUndo: { [weak window] placed, original in
+          Self.registerUndo(placed: placed, original: original, in: window, set: undo)
+        }))
+  }
+
+  /// One Undo for the dictated words: the draft back as it was when talking began, if it is
+  /// still as the words left it; Redo puts them back. The window's undo manager, the one ⌘Z
+  /// reaches from the composer's field and from the window alike.
+  static func registerUndo(
+    placed: String, original: String, in window: NSWindow?,
+    set: @escaping (_ from: String, _ to: String) -> Bool
+  ) {
+    guard let manager = window?.undoManager, placed != original else { return }
+    registerSwap(from: placed, to: original, in: manager, set: set)
+  }
+
+  /// Registers going from `from` to `to`, and when that is done, back again.
+  private static func registerSwap(
+    from: String, to: String, in manager: UndoManager,
+    set: @escaping (_ from: String, _ to: String) -> Bool
+  ) {
+    manager.registerUndo(withTarget: manager) { manager in
+      MainActor.assumeIsolated {
+        guard set(from, to) else { return }
+        registerSwap(from: to, to: from, in: manager, set: set)
+      }
+    }
+    manager.setActionName(String(localized: "Dictation"))
   }
 }
 
 extension View {
   func voiceComposer(
-    session: UUID?, isFocused: Bool, caret: @escaping () -> Int?,
-    place: @escaping (Int, String) -> Void, submit: @escaping () -> Void
+    session: UUID?, isFocused: Bool, selection: @escaping () -> NSRange?,
+    place: @escaping (Int, String) -> Void, submit: @escaping () -> Void,
+    undo: @escaping (_ from: String, _ to: String) -> Bool
   ) -> some View {
     modifier(
       VoiceComposerAnchor(
-        session: session, isFocused: isFocused, caret: caret, place: place, submit: submit))
+        session: session, isFocused: isFocused, selection: selection, place: place,
+        submit: submit, undo: undo))
   }
 }
 

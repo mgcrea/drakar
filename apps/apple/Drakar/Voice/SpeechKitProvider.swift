@@ -116,7 +116,9 @@ final class SpeechKitProvider: VoiceEngineProvider {
     case .recognition(let reason):
       .recognition(reason)
     case .cancelled:
-      .recognition(String(localized: "Dictation stopped before the microphone opened."))
+      // Not a failure to show: the controller drops a start it ended, and never answers this
+      // one with Apple's microphone.
+      .cancelled
     }
   }
 }

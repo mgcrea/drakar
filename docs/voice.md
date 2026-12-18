@@ -148,6 +148,9 @@ group's container, which is why Drakar touches it only when the profile grants i
   `SIGNED_ENTITLEMENTS` and the post-sign check assert the whole signed set, now five.
   `scripts/audit-network.sh` holds the file's values exact, and `Drakar-Debug.entitlements`
   (the microphone alone) as the one file the project names for the Mac, on Debug.
+  The shared store is used only when the embedded profile, decoded (CMS), grants the group
+  (patterns read as `profile-check.sh` reads them) and has not expired; anything else keeps
+  Drakar's own folder (`VoiceSigning`).
   `NSMicrophoneUsageDescription` in `Drakar-Info.plist`: "Drakar listens only while you dictate
   to a session, and transcribes on this Mac."
 - **A build with no profile has no voice.** Without a Developer ID certificate `make sign` signs
@@ -205,34 +208,54 @@ group's container, which is why Drakar touches it only when the profile grants i
 
 - **Settings › Voice:** on/off, the engine, Parakeet's state (found in FluidAudio's folder,
   installed, or Download with progress, and Remove), the language for Apple, and the key.
-- **Push-to-talk** in the composer: hold to talk, release to insert at the caret
-  (`ReplyQuote.insert` is the template); a second key sends. The live words show in the
-  composer as they are heard, Esc cancels.
+- **Push-to-talk** in the composer: hold to talk, release to insert at the caret, or in place
+  of the selection as typing would (`ReplyQuote.insert` is the template); a second key sends.
+  The live words show in the composer as they are heard, Esc cancels. The placed words are one
+  change for Undo (the window's undo manager, "Undo Dictation"). While voice is on, every press
+  of the key is voice's, even one that starts nothing (a dictation already running): typed
+  into the composer it would edit the draft under the live words.
 - **Talk to the one that needs you:** the same key with nothing focused, or a menu item, goes
-  to ⌘J's pick.
+  to ⌘J's pick, when it is a tab of a window; a session listed elsewhere starts nothing. A key
+  pressed in a sheet goes to the sheet's window's project; under a sheet only that window's own
+  permission prompt takes voice, and nothing goes on to another project's session.
 - **The microphone's lifetime.** It runs only while a dictation does, and the orange dot says
   so. A dictation is cancelled, and the microphone stopped, when Drakar stops being the active
-  app, when its target session or window goes away, and when a sheet opens over it. Capture
+  app, when its target session or window goes away, when a sheet opens over it, when the
+  window the key went down in stops being key (its key-up goes elsewhere), and when voice is
+  turned off. A start is `.starting` before the key's handler returns, so a key-up or a cancel
+  that comes before the microphone opens still ends it. Parakeet failing to load falls back to
+  Apple only for a start nobody ended meanwhile. Capture
   stops before the final recognition is awaited, never after. Cadence's start generation is
   kept (`DictationCapture.swift:49-53`): a microphone permission answered after the start was
-  cancelled starts nothing. A dictation started from the menu, with no key held, ends at a
-  pause, on the same item again, or at a 60-second limit.
+  cancelled starts nothing. A dictation started from the menu, with no key held, ends at the
+  first pause after speech (the kit says it once, and the recognizer can be a pass behind it,
+  so the final recognition decides what was said), on the same item again, or at a 60-second
+  limit.
+- **Keeping a recognizer ready** while voice is on: Parakeet is loaded in the background; Apple's
+  only when `AssetInventory` already reports its assets installed for the language, read
+  without asking for them, so no asset is downloaded before a dictation asks for one.
 - **Question cards:** voice fills the card, it never answers it. The words are matched to the
   options ("option two", or an option's label), and otherwise go in Other's field when the
   question offers one (`allowsOther`); with no Other, unmatched words change nothing. Sending
   stays the card's own button or key, after the person has seen the pick, and the card's checks
   for several questions and multi-select apply as typed. A secret question (`isSecret`) takes no
   voice at all. The words are bound to the session, request and question shown when talking
-  began, and dropped if that card was answered or replaced; an earlier question, which
+  began (the request, the call, and the question's place and text in the panel), and dropped
+  if that card was answered or replaced or another of its questions is shown; the dictation
+  says it placed them only once a panel took them. An earlier question, which
   takes the session over to answer (`project.takeOver`), is filled the same way and never sent
   by voice.
 - **Permission prompts take "deny" only.** A decision is allow or deny (`PermissionDecision`),
   `AgentSession.answer(_:_:)` sends it at once, and Return already presses Allow on the sheet
   (`PermissionSheet.swift:98-101`), so any voice path to Allow would let a late recognition or a
   Return meant for the composer run a tool. Voice can say "deny", which runs nothing, bound to
-  the request shown when talking began; anything else leaves the prompt as it is. Allow,
-  always allow, Trust and plan approval stay clicks or keys, as today. While a dictation runs
-  and until its words are placed, a permission sheet that appears does not take Return.
+  the request shown when talking began; anything else leaves the prompt as it is. The whole
+  utterance must be "deny", "deny it", "refuse" or "refuser" (case and punctuation aside), so
+  "cancel", "stop" or "no" said to abandon the dictation deny nothing. Allow, always allow,
+  Trust and plan approval stay clicks or keys, as today. While a dictation runs, while its key
+  is held, and for 1.5 s after either ends, Return presses no default button: the permission
+  sheet's Allow, Review's Accept, or a card's Answer. Only the prompt's own sheet, already up
+  or the one ⌘J brings up, leaves a permission dictation running; any other sheet cancels it.
 
 ## Speech out, next
 

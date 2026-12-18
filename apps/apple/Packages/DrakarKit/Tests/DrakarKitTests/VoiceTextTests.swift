@@ -88,4 +88,22 @@ struct VoiceTextTests {
     #expect(insertion.caret == 3)
     #expect(insertion.applying("x").text == "a👍 x b")
   }
+
+  @Test func wordsReplaceASelectionAsTypingDoes() {
+    // "the" selected in "Fix the bug".
+    let insertion = LiveInsertion(draft: "Fix the bug", caret: 4, selected: 3)
+    #expect(insertion.applying("this").text == "Fix this bug")
+    #expect(insertion.applying("this").caret == 8)
+    // Nothing heard leaves the selection's text as it was.
+    #expect(insertion.applying("").text == "Fix the bug")
+    // A whole-draft selection is replaced whole.
+    #expect(
+      LiveInsertion(draft: "old words", caret: 0, selected: 9).applying("new").text == "new")
+  }
+
+  @Test func aSelectionEndingInsideACharacterTakesAllOfIt() {
+    let insertion = LiveInsertion(draft: "a👍b", caret: 1, selected: 1)
+    #expect(insertion.selected == 2)
+    #expect(insertion.applying("x").text == "a x b")
+  }
 }

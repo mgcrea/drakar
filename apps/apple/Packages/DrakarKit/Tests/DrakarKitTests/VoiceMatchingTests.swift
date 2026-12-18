@@ -87,16 +87,18 @@ struct VoiceMatchingTests {
   }
 
   @Test(arguments: [
-    "deny", "Deny.", "deny it please", "No.", "nope", "refuse", "reject it", "don't allow",
-    "Don't.", "non", "Non merci", "refuser", "Refusé", "uh, deny",
+    "deny", "Deny.", "DENY!", "deny it", "Deny it.", "refuse", "Refuse.", "refuser", "Refusé",
   ])
-  func deniesOnADenyPhrase(spoken: String) {
+  func deniesOnlyOnADenyPhraseSaidAlone(spoken: String) {
     #expect(VoiceDeny.isDeny(spoken))
   }
 
   @Test(arguments: [
     "allow", "yes", "allow it", "don't deny it", "no, allow it", "deny and then allow",
     "oui", "always allow", "I don't know", "",
+    // Said to abandon the dictation, not to refuse the tool.
+    "cancel", "Cancel.", "stop", "no", "No.", "denied", "don't do that", "no deny", "nope",
+    "deny it please", "uh, deny", "non", "annuler",
   ])
   func leavesThePromptOnAnythingElse(spoken: String) {
     #expect(!VoiceDeny.isDeny(spoken))

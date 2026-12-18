@@ -161,25 +161,13 @@ public enum VoiceCardMatch {
 /// "Permission prompts take "deny" only"). Allow, always allow, Trust and plan approval stay
 /// clicks or keys, so no late recognition or stray Return runs a tool.
 public enum VoiceDeny {
-  /// The whole utterance must be one of these, politeness and filler aside: "no, deny it" is,
-  /// "don't deny it" is not, and neither is anything with "allow" in it but "don't allow".
-  static let phrases: Set<String> = [
-    "deny", "deny it", "deny that", "deny this", "deny the request", "denied",
-    "no", "nope", "no way", "no thanks", "no deny", "no deny it",
-    "refuse", "refuse it", "refuse that", "reject", "reject it", "reject that", "decline",
-    "dont", "dont allow", "dont allow it", "do not allow", "do not allow it", "dont do it",
-    "do not", "stop", "cancel",
-    "non", "refuser", "refuse ca", "rejeter", "rejette", "non merci", "non refuse",
-    "ne pas autoriser", "pas autorise", "interdire", "annuler", "non non",
-  ]
+  /// The whole utterance, its case, accents and punctuation aside, must be one of these and
+  /// nothing more. Kept this narrow on purpose: "cancel", "stop" or "no" said to abandon the
+  /// dictation itself must not deny the tool, and padding words around a phrase are not
+  /// stripped, so "no, deny" is no denial either.
+  static let phrases: Set<String> = ["deny", "deny it", "refuse", "refuser"]
 
   public static func isDeny(_ words: String) -> Bool {
-    var spoken = SpokenWords.words(words)
-    let padding: Set<String> = [
-      "please", "thanks", "thank", "you", "uh", "um", "euh", "svp", "stp", "merci", "ok", "okay",
-    ]
-    while let first = spoken.first, padding.contains(first) { spoken.removeFirst() }
-    while let last = spoken.last, padding.contains(last) { spoken.removeLast() }
-    return phrases.contains(spoken.joined(separator: " "))
+    phrases.contains(SpokenWords.words(words).joined(separator: " "))
   }
 }

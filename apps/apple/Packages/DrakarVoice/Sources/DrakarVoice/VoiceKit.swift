@@ -4,6 +4,7 @@ internal import AudioModels
 internal import FluidAudioEngines
 import Foundation
 import Observation
+internal import Speech
 internal import SpeechTranscription
 internal import VoiceIO
 
@@ -96,7 +97,9 @@ public final class VoiceKit {
   /// broken copy costs one failed compile rather than one per dictation.
   @ObservationIgnored private var failedLoad: (root: URL, reason: String)?
   @ObservationIgnored private var warm: VoiceRecognizer?
-  @ObservationIgnored private var warmLanguage: String?
+  /// The language Apple's recognizer was warmed for ("" for the system's), so becoming active
+  /// again does not warm it twice; cleared when its assets turned out not to be installed.
+  @ObservationIgnored private var appleWarmedFor: String?
   @ObservationIgnored private var startGeneration = 0
   @ObservationIgnored private var pendingCapture: DictationCapture?
 
@@ -179,23 +182,88 @@ public final class VoiceKit {
   }
 
   /// Keeps `recognizer` ready while dictation is on: Parakeet loaded in the background when it
-  /// is usable, or Apple's assets for `language`. Nil lets the engine go.
+  /// is usable; Apple's recognizer only when its assets for `language` are already on this Mac.
+  /// Warming Apple's asks for its assets, and macOS downloads missing ones, which the network
+  /// claim allows only when the person dictates with it: so a language whose assets are not
+  /// installed waits for the first dictation. Nil lets the engine go.
   public func keepWarm(_ recognizer: VoiceRecognizer?, language: String? = nil) {
-    let unchanged = recognizer == warm && language == warmLanguage
     warm = recognizer
-    warmLanguage = language
     switch recognizer {
     case .parakeet?:
+      appleWarmedFor = nil
       if parakeetRoot != nil { _ = try? loadedEngine() }
     case .apple?:
       dropEngine()
       // Once per language: called again each time Drakar becomes active.
-      guard !unchanged else { return }
-      let warmer = AppleDictationRecognizer(language: language.map { LanguageCode($0) })
-      Task { try? await warmer.warmUp() }
+      let key = language ?? ""
+      guard appleWarmedFor != key else { return }
+      appleWarmedFor = key
+      Task { [weak self] in
+        guard await Self.appleAssetsInstalled(language: language) else {
+          // Asked again next time Drakar becomes active: a dictation may have installed them.
+          if self?.appleWarmedFor == key { self?.appleWarmedFor = nil }
+          return
+        }
+        try? await AppleDictationRecognizer(language: language.map { LanguageCode($0) }).warmUp()
+      }
     case nil:
+      appleWarmedFor = nil
       dropEngine()
     }
+  }
+
+  /// Whether Apple's dictation assets for `language` (nil for the Mac's) are installed, asked
+  /// of `AssetInventory` without requesting anything. The locale is the one
+  /// `AppleDictationRecognizer` would dictate in, found the same way (`AppleSpeechEngine`'s
+  /// `requestedLocale` and `resolve`, internal to the kit), and the transcriber made with the
+  /// same options, so "installed" here means its warm-up downloads nothing. Any doubt answers
+  /// false: the cost is a slower first dictation, never a download nobody asked for.
+  nonisolated static func appleAssetsInstalled(language: String?) async -> Bool {
+    let supported = await DictationTranscriber.supportedLocales
+    guard let locale = appleLocale(for: language, current: .current, among: supported) else {
+      return false
+    }
+    let transcriber = DictationTranscriber(
+      locale: locale,
+      contentHints: [.shortForm],
+      transcriptionOptions: [.punctuation],
+      reportingOptions: [.volatileResults, .frequentFinalization],
+      attributeOptions: []
+    )
+    return await AssetInventory.status(forModules: [transcriber]) == .installed
+  }
+
+  /// The locale Apple's dictation runs in for `language`: the Mac's own when it speaks that
+  /// language (or none is given), else the language bare; then the offered locale of the same
+  /// variety, else the language in its home region or any of it, else English the same way.
+  nonisolated static func appleLocale(
+    for language: String?, current: Locale, among supported: [Locale]
+  ) -> Locale? {
+    let requested: Locale
+    if let language, current.language.languageCode?.identifier != language {
+      requested = Locale(identifier: language)
+    } else {
+      requested = current
+    }
+    func script(_ language: Locale.Language) -> Locale.Script? {
+      language.script ?? Locale.Language(identifier: language.maximalIdentifier).script
+    }
+    if let exact = supported.first(where: {
+      $0.language.languageCode == requested.language.languageCode
+        && $0.language.region == requested.language.region
+        && script($0.language) == script(requested.language)
+    }) {
+      return exact
+    }
+    func closest(to language: Locale.Language) -> Locale? {
+      guard let code = language.languageCode else { return nil }
+      let same = supported.filter { $0.language.languageCode == code }
+      let home = Locale.Language(
+        identifier: Locale.Language(identifier: code.identifier).maximalIdentifier
+      ).region
+      return same.first { $0.region == home } ?? same.first
+    }
+    return closest(to: requested.language) ?? closest(to: Locale.Language(identifier: "en"))
   }
 
   // MARK: - Dictation
@@ -216,8 +284,12 @@ public final class VoiceKit {
       do {
         try await loading.value
       } catch {
+        // A start cancelled while Parakeet loaded says so, rather than "unavailable", which
+        // the caller would answer by opening Apple's microphone for nobody.
+        guard generation == startGeneration else { throw VoiceKitError.cancelled }
         throw VoiceKitError.parakeetUnavailable(Self.describe(error))
       }
+      guard generation == startGeneration else { throw VoiceKitError.cancelled }
       dictationRecognizer = ParakeetDictationRecognizer(engine: engine)
     case .apple:
       if DictationCapture.microphoneStatus.isRefused { throw VoiceKitError.microphoneDenied }
@@ -228,6 +300,7 @@ public final class VoiceKit {
     do {
       live = try await dictationRecognizer.start()
     } catch {
+      guard generation == startGeneration else { throw VoiceKitError.cancelled }
       throw Self.reported(error, recognizer: recognizer)
     }
     guard generation == startGeneration else {

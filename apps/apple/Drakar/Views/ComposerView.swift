@@ -253,14 +253,21 @@ struct ComposerView: View {
     // Dictation aimed at this session writes the draft at the caret, and may send it.
     .voiceComposer(
       session: voiceSessionID, isFocused: isFocused,
-      caret: {
-        selection.map(NSMaxRange) ?? lastCaret.flatMap { $0.draft == text ? $0.offset : nil }
+      // The selection, which the words replace as typing would; else the caret it last had.
+      selection: {
+        selection
+          ?? lastCaret.flatMap { $0.draft == text ? NSRange(location: $0.offset, length: 0) : nil }
       },
       place: { offset, placed in
         lastCaret = (offset, placed)
         if isFocused { caretMonitor.place(at: offset, in: placed) }
       },
-      submit: { submit(writesIn: false) }
+      submit: { submit(writesIn: false) },
+      undo: { from, to in
+        guard text == from else { return false }
+        text = to
+        return true
+      }
     )
     .onAppear {
       pasteMonitor.install(attach)

@@ -22,6 +22,8 @@ struct QuestionPanel: View {
   var focusRequest: Int?
   var agentName: String = "Claude"
   var isEarlier: Bool = false
+  /// The card's request and call, for the words dictated to it; nil takes no voice.
+  var voiceCard: VoiceCardID?
 
   @State private var current = 0
   @State private var picked: [String: Set<String>] = [:]
@@ -32,8 +34,10 @@ struct QuestionPanel: View {
   @State private var highlighted: Int?
   @State private var advance: Task<Void, Never>?
   @FocusState private var focus: Focus?
-  /// The tab, for the words dictated to this card (`VoiceCoordinator.cardFill`).
+  /// The tab, for the words dictated to this card (`VoiceCoordinator.registerCard`).
   @Environment(\.voiceSessionID) private var voiceSessionID
+  /// This panel, as the coordinator knows it.
+  @State private var voicePanel = UUID()
 
   private enum Focus: Hashable { case panel, other }
 
@@ -148,8 +152,11 @@ struct QuestionPanel: View {
       pick(row, answering: answering)
       return .handled
     }
-    .onDisappear { advance?.cancel() }
-    .onChange(of: VoiceCoordinator.shared.cardFill?.serial, initial: true) { takeVoiceFill() }
+    .onAppear(perform: registerVoice)
+    .onDisappear {
+      advance?.cancel()
+      VoiceCoordinator.shared.unregisterCard(voicePanel)
+    }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("\(agentName) is asking you a question")
     .accessibilityIdentifier("question.panel")
@@ -299,7 +306,9 @@ struct QuestionPanel: View {
       Button(
         answers == nil ? String(localized: "Next") : String(localized: "Answer"), action: primary
       )
-      .keyboardShortcut(.defaultAction)
+      // Not while a dictation runs or just ended: a Return meant for the composer, or pressed
+      // to send on release, never answers a card.
+      .keyboardShortcut(VoiceCoordinator.shared.holdsReturn ? nil : .defaultAction)
       .disabled(answers == nil && !(question.map(isAnswered) ?? false))
       .accessibilityIdentifier("question.answer")
     }
@@ -376,15 +385,40 @@ struct QuestionPanel: View {
     return .handled
   }
 
-  /// Words dictated to this card, filled into the question shown as typing would fill it:
-  /// an option picked, or Other's field. Never answered: sending stays Answer's.
-  private func takeVoiceFill() {
-    let voice = VoiceCoordinator.shared
-    guard let fill = voice.cardFill, fill.session == voiceSessionID,
-      fill.questions == questions.map(\.question)
-    else { return }
-    voice.consume(fill)
-    guard let question else { return }
+  /// Whether a panel for `card` in `session`, showing question `current` of `questions`, takes
+  /// `fill`: only when it is the same tab, request, call, question place and question text as
+  /// when talking began. Anything else (another tab of the card shown since, the card answered
+  /// and replaced by one asking the same) drops the words.
+  static func takes(
+    _ fill: VoiceCardFillRequest, session: UUID?, card: VoiceCardID?, current: Int,
+    questions: [UserQuestion]
+  ) -> Bool {
+    fill.session == session && fill.card == card && fill.questionIndex == current
+      && questions.indices.contains(current) && questions[current].question == fill.question
+  }
+
+  /// Offers this card to dictation: the question it shows, and a way in for the words.
+  private func registerVoice() {
+    guard let voiceSessionID, let voiceCard else { return }
+    VoiceCoordinator.shared.registerCard(
+      voicePanel,
+      .init(
+        session: voiceSessionID, card: voiceCard,
+        shown: {
+          questions.indices.contains(current) ? (current, questions[current].question) : nil
+        },
+        take: takeVoiceFill))
+  }
+
+  /// Words dictated to this card, filled into the question shown as typing would fill it: an
+  /// option picked, or Other's field. Never answered: sending stays Answer's. Taken only while
+  /// the panel still shows the question talking began on; whether it changed anything.
+  private func takeVoiceFill(_ fill: VoiceCardFillRequest) -> Bool {
+    guard
+      Self.takes(
+        fill, session: voiceSessionID, card: voiceCard, current: current, questions: questions),
+      let question
+    else { return false }
     let key = question.question
     switch VoiceCardMatch.fill(fill.words, question: question) {
     case .pick(let indices):
@@ -395,6 +429,7 @@ struct QuestionPanel: View {
       } else if let index = indices.first {
         pick(index)
       }
+      return true
     case .other(let words):
       let typed = other[key] ?? ""
       other[key] = typed.trimmingCharacters(in: .whitespaces).isEmpty ? words : typed + " " + words
@@ -403,8 +438,9 @@ struct QuestionPanel: View {
         if !question.multiSelect { picked[key] = [] }
         highlighted = question.options.count
       }
+      return true
     case .nothing:
-      break
+      return false
     }
   }
 

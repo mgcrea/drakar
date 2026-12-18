@@ -98,14 +98,19 @@ struct PermissionSheet: View {
           .keyboardShortcut(.cancelAction)
           .accessibilityIdentifier("permission.deny")
         Button(isEdit ? "Accept" : "Allow") { answer(.allow(updatedInput: request.input)) }
-          // Not while a dictation runs or its key is held: a Return meant for the composer,
-          // or pressed to send on release, never allows a tool.
+          // Not while a dictation runs or its key is held, nor for a moment after either
+          // ends: a Return meant for the composer, or pressed to send on release, never allows
+          // a tool.
           .keyboardShortcut(VoiceCoordinator.shared.holdsReturn ? nil : .defaultAction)
           .accessibilityIdentifier("permission.allow")
       }
     }
     .padding(20)
     .frame(width: isEdit ? 680 : 460)
+    // Dictation that may say "deny" here is bound to this very sheet (`VoiceCoordinator`).
+    .background(
+      WindowReader { VoiceCoordinator.shared.permissionSheetShown(pending.requestID, in: $0) }
+    )
     .interactiveDismissDisabled()
     .task(id: pending.requestID) { changes = Self.changes(for: request, onRunner: runner != nil) }
   }

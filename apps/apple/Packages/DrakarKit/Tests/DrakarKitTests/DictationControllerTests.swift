@@ -13,6 +13,8 @@ private final class FakeSink: DictationSink {
   var filled: [(DictationTarget, String)] = []
   var denied: [DictationTarget] = []
   var submitted: [UUID] = []
+  /// The final placements, as (placed, original), one Undo each.
+  var placements: [(String, String)] = []
 
   func isAlive(_ target: DictationTarget) -> Bool {
     guard drafts[target.session] != nil else { return false }
@@ -42,6 +44,10 @@ private final class FakeSink: DictationSink {
     guard isAlive(target) else { return false }
     denied.append(target)
     return true
+  }
+
+  func didPlace(_ placed: String, replacing original: String, of session: UUID) {
+    placements.append((placed, original))
   }
 }
 
@@ -89,6 +95,19 @@ struct DictationControllerTests {
     #expect(controller.lastEnd == .placed)
     #expect(controller.phase == .idle)
     #expect(sink.submitted.isEmpty)
+    // One change for Undo: from the draft as it was to the placed words.
+    #expect(sink.placements.map(\.0) == ["Fix all of the bug"])
+    #expect(sink.placements.map(\.1) == ["Fix the bug"])
+  }
+
+  @Test func wordsReplaceTheSelection() async {
+    provider.script.final = "this"
+    await controller.start(
+      DictationTarget(session: session, destination: .composer(caret: 4, selected: 3)),
+      origin: .pushToTalk)
+    await controller.finish()
+    #expect(sink.drafts[session] == "Fix this bug")
+    #expect(sink.carets[session] == 8)
   }
 
   @Test func theMicrophoneStopsBeforeTheFinalRecognition() async {
@@ -167,6 +186,93 @@ struct DictationControllerTests {
     #expect(sink.drafts[session] == "quick")
   }
 
+  // MARK: - A start ended while Parakeet loads
+
+  @Test func aCancelledParakeetStartThatFailsOpensNoAppleMicrophone() async {
+    provider.holdsNextParakeetStart = true
+    let starting = Task { await controller.start(composer(), origin: .pushToTalk) }
+    await eventually { provider.isHoldingStart }
+    #expect(controller.engine == .parakeet)
+    controller.cancel(.escape)
+    provider.releaseHeldStart(failing: true)
+    #expect(await starting.value == false)
+    await controller.settle()
+    #expect(!provider.events.contains { if case .started = $0 { true } else { false } })
+    #expect(provider.handles.isEmpty)
+    #expect(controller.phase == .idle)
+    #expect(controller.lastEnd == .cancelled(.escape))
+    #expect(controller.lastError == nil)
+  }
+
+  @Test func aStaleParakeetStartLeavesTheNewerDictationAlone() async {
+    provider.holdsNextParakeetStart = true
+    let stale = Task { await controller.start(composer(), origin: .pushToTalk) }
+    await eventually { provider.isHoldingStart }
+    controller.cancel(.escape)
+    // A newer dictation, started while the first one's Parakeet still loads.
+    #expect(await controller.start(composer(), origin: .pushToTalk))
+    #expect(controller.phase == .listening)
+    provider.releaseHeldStart(failing: true)
+    #expect(await stale.value == false)
+    #expect(controller.phase == .listening)
+    #expect(controller.engine == .parakeet)
+    #expect(provider.events.filter { if case .started = $0 { true } else { false } }.count == 1)
+    #expect(provider.handles.count == 1)
+    #expect(!handle.isCaptureStopped)
+  }
+
+  // MARK: - Begun from a key: starting at once
+
+  @Test func aBegunDictationIsStartingBeforeBeginReturns() async {
+    let opening = controller.begin(composer(), origin: .pushToTalk)
+    #expect(opening != nil)
+    #expect(controller.phase == .starting)
+    #expect(controller.target == composer())
+    #expect(await opening?.value == true)
+    #expect(controller.phase == .listening)
+  }
+
+  @Test func aKeyUpBeforeTheOpeningRunsStillFinishesIt() async {
+    provider.script.final = "quick"
+    sink.drafts[session] = ""
+    let opening = controller.begin(composer(), origin: .pushToTalk)
+    // The key-up arrives before the task opening the microphone has run at all.
+    controller.release()
+    _ = await opening?.value
+    await eventually { controller.phase == .idle }
+    #expect(controller.phase == .idle)
+    #expect(handle.isCaptureStopped)
+    #expect(sink.drafts[session] == "quick")
+  }
+
+  @Test func aCancelBeforeTheOpeningRunsOpensNothing() async {
+    let opening = controller.begin(composer(), origin: .pushToTalk)
+    controller.cancel(.appResignedActive)
+    #expect(await opening?.value == false)
+    await controller.settle()
+    #expect(provider.handles.allSatisfy { $0.isCaptureStopped })
+    #expect(controller.phase == .idle)
+    #expect(controller.lastEnd == .cancelled(.appResignedActive))
+  }
+
+  @Test func theEndIsToldHoweverItEnds() async {
+    var ends: [DictationEnd] = []
+    controller.onEnd = { ends.append($0) }
+    await controller.start(composer(), origin: .pushToTalk)
+    controller.cancel(.voiceTurnedOff)
+    #expect(ends == [.cancelled(.voiceTurnedOff)])
+  }
+
+  @Test func microphonesClosedInTheBackgroundAreNotKept() async {
+    for _ in 0..<3 {
+      await controller.start(composer(), origin: .pushToTalk)
+      controller.cancel(.escape)
+    }
+    await eventually { controller.closingInBackground == 0 }
+    #expect(controller.closingInBackground == 0)
+    #expect(provider.handles.allSatisfy { $0.isEnded })
+  }
+
   @Test func oneDictationAtATime() async {
     #expect(await controller.start(composer(), origin: .pushToTalk))
     #expect(await controller.start(composer(), origin: .menu) == false)
@@ -177,6 +283,7 @@ struct DictationControllerTests {
     await controller.start(composer(caret: 0), origin: .pushToTalk)
     sink.drafts[session] = nil
     await eventually { controller.phase == .idle }
+    await controller.settle()
     #expect(controller.lastEnd == .cancelled(.targetGone))
     #expect(handle.isCaptureStopped)
   }
@@ -256,11 +363,25 @@ struct DictationControllerTests {
     #expect(sink.drafts[session] == "go on")
   }
 
-  @Test func aPauseBeforeAnyWordsDoesNotEndIt() async {
+  @Test func aPauseBeforeTheFirstPartialStillEndsIt() async {
+    // The kit hears the pause before the recognizer's next pass has turned the words into a
+    // partial; it yields that pause once, so waiting for a second one would run to the limit.
+    provider.script.final = "go on"
+    sink.drafts[session] = ""
     await controller.start(composer(), origin: .menu)
     handle.pause()
-    try? await Task.sleep(for: .milliseconds(50))
-    #expect(controller.phase == .listening)
+    await eventually { controller.phase == .idle }
+    #expect(controller.lastEnd == .placed)
+    #expect(sink.drafts[session] == "go on")
+  }
+
+  @Test func aPauseOverNothingSaidEndsWithNothingHeard() async {
+    provider.script.final = ""
+    await controller.start(composer(), origin: .menu)
+    handle.pause()
+    await eventually { controller.phase == .idle }
+    #expect(controller.lastEnd == .nothingHeard)
+    #expect(sink.drafts[session] == "Fix the bug")
   }
 
   @Test func aMenuDictationEndsAtItsLimit() async {
@@ -339,7 +460,7 @@ struct DictationControllerTests {
   @Test func anythingButDenyLeavesThePrompt() async {
     sink.shown[session] = "perm-1"
     let prompt = DictationTarget(session: session, destination: .permission(requestID: "perm-1"))
-    for words in ["allow", "yes go ahead", "always allow"] {
+    for words in ["allow", "yes go ahead", "always allow", "cancel", "stop", "no"] {
       provider.script.final = words
       await controller.start(prompt, origin: .pushToTalk)
       await controller.finish()

@@ -50,6 +50,12 @@ public final class FakeVoiceEngineProvider: VoiceEngineProvider {
   public var sharesModels = true
   /// How long `startDictation` takes, as a microphone permission prompt or a model load does.
   public var startDelay: Duration = .zero
+  /// The next Parakeet start waits, as a model still compiling does, until
+  /// `releaseHeldStart(failing:)`. A cancel does not end the wait: the kit's load runs on.
+  public var holdsNextParakeetStart = false
+  /// A Parakeet start is waiting on `releaseHeldStart`.
+  public var isHoldingStart: Bool { held != nil }
+  @ObservationIgnored private var held: CheckedContinuation<Bool, Never>?
   /// The name of another app that claims Parakeet, for the removal warning.
   public var otherClaimants: [String] = []
   /// What happened, in order, written as it happens from any thread.
@@ -84,6 +90,11 @@ public final class FakeVoiceEngineProvider: VoiceEngineProvider {
   public func startDictation(_ request: DictationRequest) async throws -> any DictationHandle {
     if case .unavailable(let reason) = availability { throw VoiceEngineError.unavailable(reason) }
     if startDelay > .zero { try? await Task.sleep(for: startDelay) }
+    if request.engine == .parakeet, holdsNextParakeetStart {
+      holdsNextParakeetStart = false
+      let fails = await withCheckedContinuation { held = $0 }
+      if fails { throw VoiceEngineError.modelUnavailable("Parakeet's model could not be loaded.") }
+    }
     if request.engine == .parakeet, parakeetFailsToLoad || !parakeet.isUsable {
       throw VoiceEngineError.modelUnavailable("Parakeet's model could not be loaded.")
     }
@@ -92,6 +103,13 @@ public final class FakeVoiceEngineProvider: VoiceEngineProvider {
     let handle = FakeDictationHandle(script: script) { log.append($0) }
     handles.append(handle)
     return handle
+  }
+
+  /// Ends the held Parakeet start: loaded, or failing as a broken model does.
+  public func releaseHeldStart(failing: Bool) {
+    let waiting = held
+    held = nil
+    waiting?.resume(returning: failing)
   }
 
   public func downloadParakeet() async throws {

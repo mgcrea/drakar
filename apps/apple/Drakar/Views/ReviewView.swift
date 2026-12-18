@@ -65,7 +65,12 @@ private struct PendingDiffCard: View {
           .accessibilityIdentifier("review.reject")
         Button("Accept") { bridge.accept(pendingDiff) }
           .buttonStyle(.borderedProminent)
-          .keyboardShortcut(pendingDiff.id == bridge.pending.first?.id ? .defaultAction : nil)
+          // Not while a dictation runs or just ended: a Return meant for the composer never
+          // accepts a change.
+          .keyboardShortcut(
+            pendingDiff.id == bridge.pending.first?.id && !VoiceCoordinator.shared.holdsReturn
+              ? .defaultAction : nil
+          )
           .accessibilityIdentifier("review.accept")
       }
       if isEditing {

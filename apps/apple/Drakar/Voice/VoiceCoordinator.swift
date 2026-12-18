@@ -4,14 +4,23 @@ import DrakarKit
 import Observation
 import SwiftUI
 
-/// Words heard for a question card, waiting for its panel to take them: matched there against
-/// the question it shows (`VoiceCardMatch`), so the card's own checks apply as if typed.
+/// A card's identity for dictation: the request waiting (nil for an earlier question, whose
+/// process is gone) and the tool call it is drawn for, as `DictationTarget.question` binds it.
+struct VoiceCardID: Equatable {
+  let requestID: String?
+  let callID: String?
+}
+
+/// Words heard for a question card, bound to the exact question shown when talking began: the
+/// tab, the request and call, and the question's place and text. A panel takes them only when
+/// all of these still match what it shows; otherwise they are dropped.
 struct VoiceCardFillRequest: Equatable {
-  let serial: Int
   /// The tab (`ProjectSession.id`).
   let session: UUID
-  /// The card's questions, by their text: the panel showing these takes the words.
-  let questions: [String]
+  let card: VoiceCardID
+  /// The question shown when talking began: its index among the card's and its text.
+  let questionIndex: Int
+  let question: String
   let words: String
 }
 
@@ -33,27 +42,55 @@ final class VoiceCoordinator {
   let controller: DictationController
   /// The push-to-talk key is down.
   private(set) var isKeyHeld = false
-  /// Words for a card, until its panel takes them.
-  private(set) var cardFill: VoiceCardFillRequest?
+  /// A dictation ended, or the key was let go, less than `returnGrace` ago.
+  private(set) var isInReturnGrace = false
 
-  /// A permission sheet's Return presses Allow; while a dictation runs or its key is held, it
-  /// does not (docs/voice.md, "Permission prompts take "deny" only").
-  var holdsReturn: Bool { controller.isActive || isKeyHeld }
+  /// A default button's Return (a permission sheet's Allow, Review's Accept, a card's Answer)
+  /// is not taken while a dictation runs, its key is held, or for `returnGrace` after either
+  /// ends: a Return meant for the composer, pressed to send on release or just after a sheet
+  /// cancelled the dictation, never allows a tool or answers a card (docs/voice.md,
+  /// "Permission prompts take "deny" only").
+  var holdsReturn: Bool { controller.isActive || isKeyHeld || isInReturnGrace }
 
+  @ObservationIgnored private let preferences: () -> VoicePreferences
+  @ObservationIgnored private let pushToTalkKey: () -> ComposerKeyChord
+  @ObservationIgnored private let returnGrace: Duration
   @ObservationIgnored private let sink = Sink()
   @ObservationIgnored private var composers: [UUID: ComposerHandle] = [:]
+  /// The question panels on screen, by panel.
+  @ObservationIgnored private var cards: [UUID: CardAnchor] = [:]
+  /// The permission sheets on screen, by request.
+  @ObservationIgnored private var permissionSheets: [String: WeakWindow] = [:]
   @ObservationIgnored private var monitor: Any?
   @ObservationIgnored private var observers: [NSObjectProtocol] = []
   @ObservationIgnored private var heldKeyCode: UInt16?
   @ObservationIgnored private var heldModifiers: NSEvent.ModifierFlags = []
+  /// The window that was key when the key went down: its resigning loses the key-up.
+  @ObservationIgnored private weak var heldKeyWindow: NSWindow?
   @ObservationIgnored private weak var targetWindow: NSWindow?
-  @ObservationIgnored private var fillSerial = 0
+  /// A permission dictation begun before its sheet was up (⌘J bringing its session forward):
+  /// the one sheet that may open over the target without cancelling it, checked to be that
+  /// prompt's own once it is up.
+  @ObservationIgnored private var expectedPermissionSheet: String?
+  /// The question shown when a card dictation began.
+  @ObservationIgnored private var boundCard:
+    (target: DictationTarget, index: Int, question: String)?
+  @ObservationIgnored private var graceSerial = 0
 
-  init(provider: any VoiceEngineProvider) {
+  init(
+    provider: any VoiceEngineProvider,
+    preferences: @escaping () -> VoicePreferences = { VoiceSettings.preferences },
+    pushToTalkKey: @escaping () -> ComposerKeyChord = { VoiceSettings.pushToTalkKey },
+    returnGrace: Duration = .milliseconds(1500)
+  ) {
     self.provider = provider
-    controller = DictationController(provider: provider, preferences: { VoiceSettings.preferences })
+    self.preferences = preferences
+    self.pushToTalkKey = pushToTalkKey
+    self.returnGrace = returnGrace
+    controller = DictationController(provider: provider, preferences: preferences)
     controller.sink = sink
     sink.coordinator = self
+    controller.onEnd = { [weak self] _ in self?.armReturnGrace() }
   }
 
   // MARK: - The composers
@@ -62,10 +99,12 @@ final class VoiceCoordinator {
   struct ComposerHandle {
     weak var window: NSWindow?
     var isFocused: Bool
-    /// The caret (UTF-16) as the field last had it; nil for the end.
-    var caret: () -> Int?
+    /// The selection (UTF-16) as the field last had it, a caret when empty; nil for the end.
+    var selection: () -> NSRange?
     var place: (Int, String) -> Void
     var submit: () -> Void
+    /// Registers the final words as one change Undo takes back: (placed, original).
+    var registerUndo: (String, String) -> Void = { _, _ in }
   }
 
   func register(_ session: UUID, _ handle: ComposerHandle) { composers[session] = handle }
@@ -76,15 +115,44 @@ final class VoiceCoordinator {
     composers[session]?.isFocused = focused
   }
 
-  /// Taken by the panel that showed it.
-  func consume(_ fill: VoiceCardFillRequest) {
-    if cardFill?.serial == fill.serial { cardFill = nil }
+  // MARK: - The cards and the prompts
+
+  /// What a question panel on screen offers the dictation aimed at its card.
+  struct CardAnchor {
+    let session: UUID
+    let card: VoiceCardID
+    /// The question it shows now: its index and text.
+    var shown: () -> (index: Int, question: String)?
+    /// Fills the card with `fill` when it still shows the bound question; whether it did.
+    var take: (VoiceCardFillRequest) -> Bool
+  }
+
+  func registerCard(_ panel: UUID, _ anchor: CardAnchor) { cards[panel] = anchor }
+
+  func unregisterCard(_ panel: UUID) { cards[panel] = nil }
+
+  /// The permission sheet for `requestID` is up in `window`.
+  func permissionSheetShown(_ requestID: String, in window: NSWindow) {
+    permissionSheets = permissionSheets.filter { $0.value.window != nil }
+    permissionSheets[requestID] = WeakWindow(window: window)
+  }
+
+  private func permissionSheet(_ requestID: String) -> NSWindow? {
+    permissionSheets[requestID]?.window
+  }
+
+  /// Hands `fill` to the panel showing its card; whether one took it.
+  func deliver(_ fill: VoiceCardFillRequest) -> Bool {
+    for anchor in cards.values where anchor.session == fill.session && anchor.card == fill.card {
+      if anchor.take(fill) { return true }
+    }
+    return false
   }
 
   // MARK: - Starting
 
   /// Whether a dictation can start now: voice on and available.
-  var canDictate: Bool { VoiceSettings.isEnabled && provider.availability.isAvailable }
+  var canDictate: Bool { preferences().isEnabled && provider.availability.isAvailable }
 
   /// The menu item: to ⌘J's pick, else the shown session; or, while its dictation runs, stop.
   func toggleFromMenu(project: Project?, attention: AnyProjectAttention?) {
@@ -92,41 +160,100 @@ final class VoiceCoordinator {
       if controller.origin == .menu {
         controller.stopFromMenu()
       } else {
-        controller.cancel(.escape)
+        cancel(.escape)
       }
       return
     }
     guard canDictate else { return }
-    let picked = attention?.next()
-    picked?.show()
-    guard let project = picked?.project ?? project, let item = project.selected else { return }
+    if let picked = attention?.next() {
+      // A session listed elsewhere opens in a tab of its own later: nothing to bind now.
+      guard case .row(let item) = picked.stop else { return }
+      picked.show()
+      return begin(item, in: picked.project, origin: .menu)
+    }
+    guard let project, let item = project.selected else { return }
     begin(item, in: project, origin: .menu)
   }
 
-  /// The key went down in `window`: the focused composer's session, else what the shown
-  /// session waits on (a card or a prompt), else ⌘J's pick, else the shown session.
-  private func beginPushToTalk(in window: NSWindow?) {
-    let project = OpenSessions.shared.projects.values.first { $0.workspace.window === window }
-    if let project, let item = project.selected {
-      if composers[item.id]?.isFocused == true || Self.waitsOnPerson(item) {
-        return begin(item, in: project, origin: .pushToTalk)
-      }
+  /// The key went down in `eventWindow`: the focused composer's session, else what the shown
+  /// session waits on (a card or a prompt), else ⌘J's pick, else the shown session. A sheet's
+  /// key goes to its parent window's project; under a sheet only its own permission prompt
+  /// takes voice, and a sheet over no project window starts nothing anywhere.
+  private func beginPushToTalk(in eventWindow: NSWindow?) {
+    let window = eventWindow.map { $0.sheetParent ?? $0 }
+    let project = window.flatMap { window in
+      OpenSessions.shared.projects.values.first { $0.workspace.window === window }
+    }
+    if eventWindow?.sheetParent != nil || window?.attachedSheet != nil {
+      // Never on to the other projects' sessions from under a sheet: `begin` starts only its
+      // own permission prompt.
+      guard let project, let item = project.selected else { return }
+      return begin(item, in: project, origin: .pushToTalk)
+    }
+    if let project, let item = project.selected,
+      composers[item.id]?.isFocused == true || Self.waitsOnPerson(item)
+    {
+      return begin(item, in: project, origin: .pushToTalk)
     }
     if let picked = Project.attentionInAnyProject(from: project).next {
+      // The stop's own row, not whatever its project shows: a session listed elsewhere opens
+      // in a tab of its own later, so nothing is bound to it now.
+      guard case .row(let item) = picked.stop else { return }
       picked.show()
-      if let item = picked.project.selected {
-        return begin(item, in: picked.project, origin: .pushToTalk)
-      }
+      return begin(item, in: picked.project, origin: .pushToTalk)
     }
     if let project, let item = project.selected { begin(item, in: project, origin: .pushToTalk) }
   }
 
+  /// Binds a dictation to `item` and starts it: `.starting` before this returns.
   private func begin(_ item: ProjectSession, in project: Project, origin: DictationOrigin) {
     guard let destination = destination(for: item) else { return }
+    let window = project.workspace.window
+    var expectedSheet: String?
+    if case .permission(let requestID) = destination {
+      if let attached = window?.attachedSheet {
+        // Under a sheet, only the prompt's own takes voice.
+        guard attached === permissionSheet(requestID) else { return }
+      } else {
+        expectedSheet = requestID
+      }
+    } else if window?.attachedSheet != nil {
+      // Whatever the sheet is, it is not this dictation's target.
+      return
+    }
     let target = DictationTarget(session: item.id, destination: destination)
-    targetWindow = project.workspace.window
-    let context = Self.context(for: item, in: project)
-    Task { await controller.start(target, origin: origin, context: context) }
+    boundCard = cardBinding(for: target, item: item)
+    targetWindow = window
+    expectedPermissionSheet = expectedSheet
+    controller.begin(target, origin: origin, context: Self.context(for: item, in: project))
+  }
+
+  /// The question a card target's words are bound to: the one its panel shows now, else the
+  /// card's first, which a panel shows first.
+  func cardBinding(for target: DictationTarget, item: ProjectSession)
+    -> (target: DictationTarget, index: Int, question: String)?
+  {
+    guard case .question(let requestID, let callID) = target.destination else { return nil }
+    let card = VoiceCardID(requestID: requestID, callID: callID)
+    if let anchor = cards.values.first(where: { $0.session == item.id && $0.card == card }),
+      let shown = anchor.shown()
+    {
+      return (target, shown.index, shown.question)
+    }
+    guard let first = questions(for: target, item: item).first else { return nil }
+    return (target, 0, first.question)
+  }
+
+  private func questions(for target: DictationTarget, item: ProjectSession) -> [UserQuestion] {
+    switch target.destination {
+    case .question(let requestID?, _):
+      let choice = item.session.status.pendingPermissions.first { $0.requestID == requestID }
+      return choice.map { UserQuestion.list($0.request.input) } ?? []
+    case .question(nil, _):
+      return item.session.earlierQuestion.map { UserQuestion.list($0.input) } ?? []
+    case .composer, .permission:
+      return []
+    }
   }
 
   /// Where words for `item` go: its prompt, its card, else its composer. Nil when it takes no
@@ -149,7 +276,8 @@ final class VoiceCoordinator {
       guard !UserQuestion.list(earlier.input).contains(where: \.isSecret) else { return nil }
       return .question(requestID: nil, callID: earlier.id)
     }
-    return .composer(caret: composers[item.id]?.caret())
+    let selection = composers[item.id]?.selection()
+    return .composer(caret: selection?.location, selected: selection?.length ?? 0)
   }
 
   private static func waitsOnPerson(_ item: ProjectSession) -> Bool {
@@ -174,22 +302,47 @@ final class VoiceCoordinator {
   /// Reads the models again and keeps the recognizer a dictation would start with ready, or
   /// lets it go with voice off: at launch, and when Settings › Voice changes or Parakeet is
   /// downloaded or removed. Parakeet's first compile takes about 13 s; this is what keeps it off
-  /// the key.
+  /// the key. Turning voice off ends a dictation running or starting, and forgets a held key,
+  /// before the engine goes.
   func voiceSettingsChanged() {
-    let preferences = VoiceSettings.preferences
+    let preferences = preferences()
     guard preferences.isEnabled, provider.availability.isAvailable else {
+      cancel(.voiceTurnedOff)
       provider.keepWarm(nil, language: nil)
       return
     }
     let provider = provider
     Task {
       await provider.refresh()
-      guard VoiceSettings.isEnabled else { return }
+      guard self.preferences().isEnabled else { return }
       let engine =
         DictationController.engine(
           parakeet: provider.parakeet, apple: provider.apple,
           prefersApple: preferences.prefersApple) ?? .parakeet
       provider.keepWarm(engine, language: preferences.appleLanguage)
+    }
+  }
+
+  // MARK: - Ending
+
+  /// Drops the dictation and forgets the key: every cancel goes through here, so no held key
+  /// outlives its dictation and keeps Return, or reads the next press as a repeat.
+  func cancel(_ reason: DictationCancelReason) {
+    releaseKey(finishing: false)
+    expectedPermissionSheet = nil
+    controller.cancel(reason)
+  }
+
+  /// Keeps `holdsReturn` true for `returnGrace` from now.
+  private func armReturnGrace() {
+    graceSerial += 1
+    let serial = graceSerial
+    isInReturnGrace = true
+    let grace = returnGrace
+    Task { [weak self] in
+      try? await Task.sleep(for: grace)
+      guard let self, self.graceSerial == serial else { return }
+      self.isInReturnGrace = false
     }
   }
 
@@ -209,11 +362,7 @@ final class VoiceCoordinator {
       center.addObserver(
         forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
       ) { _ in
-        MainActor.assumeIsolated {
-          let voice = VoiceCoordinator.shared
-          voice.releaseKey(finishing: false)
-          voice.controller.cancel(.appResignedActive)
-        }
+        MainActor.assumeIsolated { VoiceCoordinator.shared.cancel(.appResignedActive) }
       },
       center.addObserver(
         forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
@@ -223,6 +372,11 @@ final class VoiceCoordinator {
           guard VoiceSettings.isEnabled else { return }
           VoiceCoordinator.shared.voiceSettingsChanged()
         }
+      },
+      center.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) {
+        note in
+        let window = note.object as? NSWindow
+        MainActor.assumeIsolated { VoiceCoordinator.shared.windowResignedKey(window) }
       },
       center.addObserver(forName: NSWindow.willBeginSheetNotification, object: nil, queue: .main) {
         note in
@@ -237,44 +391,104 @@ final class VoiceCoordinator {
     ]
   }
 
-  private func windowChanged(_ window: NSWindow?, _ reason: DictationCancelReason) {
-    guard controller.isActive, let window, window === targetWindow else { return }
-    // A prompt's own sheet, shown as ⌘J brings its session forward, is the target itself;
-    // a prompt answered or replaced since is caught by `Sink.isAlive`.
-    if reason == .sheetOpened, case .permission = controller.target?.destination { return }
-    controller.cancel(reason)
+  /// The window holding the key stopped being key. Into its own sheet or back to its parent
+  /// (a permission prompt coming up) the key-up still comes here; anywhere else it may not, so
+  /// the key is forgotten and its dictation, which nothing else would end, cancelled. Looked
+  /// at once the new key window is set.
+  func windowResignedKey(_ window: NSWindow?) {
+    guard let window, heldKeyCode != nil, window === heldKeyWindow else { return }
+    Task { [weak self, weak window] in self?.keyMoved(from: window) }
   }
 
-  /// Whether the event was the dictation's: the push-to-talk key, Return or Esc while it is
-  /// held, Esc while a dictation runs.
-  private func handle(_ event: NSEvent) -> Bool {
+  private func keyMoved(from resigned: NSWindow?) {
+    guard heldKeyCode != nil, let resigned, heldKeyWindow === resigned else { return }
+    if let key = NSApp.keyWindow,
+      key === resigned || key === resigned.attachedSheet || key === resigned.sheetParent
+    {
+      heldKeyWindow = key
+      return
+    }
+    cancel(.keyWindowResigned)
+  }
+
+  /// A sheet opening over, or the closing of, the target's window or the one holding the key.
+  func windowChanged(_ window: NSWindow?, _ reason: DictationCancelReason) {
+    guard let window, window === targetWindow || window === heldKeyWindow else { return }
+    if reason == .sheetOpened, window === targetWindow, let expected = expectedPermissionSheet,
+      controller.isActive
+    {
+      // The one sheet a permission dictation begun before its prompt was up may see open: that
+      // prompt's own, as ⌘J brings its session forward. Checked once it is attached.
+      expectedPermissionSheet = nil
+      // Run after `beginSheet` returns, once the sheet is attached.
+      Task { [weak self, weak window] in self?.confirmPermissionSheet(expected, on: window) }
+      return
+    }
+    guard controller.isActive || heldKeyCode != nil else { return }
+    cancel(reason)
+  }
+
+  private func confirmPermissionSheet(_ requestID: String, on window: NSWindow?) {
+    guard controller.isActive, controller.target?.destination == .permission(requestID: requestID)
+    else { return }
+    guard let window, let sheet = window.attachedSheet, sheet === permissionSheet(requestID)
+    else { return cancel(.sheetOpened) }
+  }
+
+  /// Whether the event was the dictation's: the push-to-talk key (every press of it while voice
+  /// is on, so it never types into the composer), Return or Esc while it is held, Esc while a
+  /// dictation runs.
+  func handle(_ event: NSEvent) -> Bool {
     if ComposerShortcutCapture.isRecording || VoiceKeyCapture.isRecording { return false }
     switch event.type {
     case .keyDown:
       if let held = heldKeyCode {
-        if event.keyCode == held { return true }  // its repeats
-        if Self.isReturn(event) {
+        if event.keyCode == held {
+          if event.isARepeat { return true }
+          // A fresh press with no key-up between: the key-up was lost. The dictation it held
+          // ends as a release would; with none running, this press starts one.
+          if controller.isActive {
+            releaseKey(finishing: true)
+            return true
+          }
+          releaseKey(finishing: false)
+        } else if Self.isReturn(event) {
           controller.markSendOnRelease()
           return true
-        }
-        if event.keyCode == UInt16(kVK_Escape) {
-          releaseKey(finishing: false)
-          controller.cancel(.escape)
+        } else if event.keyCode == UInt16(kVK_Escape) {
+          cancel(.escape)
           return true
+        } else {
+          return false
         }
-        return false
       }
       if controller.isActive, event.keyCode == UInt16(kVK_Escape) {
-        controller.cancel(.escape)
+        cancel(.escape)
         return true
       }
-      guard canDictate, !controller.isActive, !event.isARepeat,
-        VoiceSettings.pushToTalkKey.matches(event)
-      else { return false }
+      guard preferences().isEnabled, pushToTalkKey().matches(event) else { return false }
+      // The key is voice's while voice is on, whether or not this press starts anything: a
+      // no-break space typed into the draft would cancel a running dictation as an edit.
+      guard provider.availability.isAvailable, !controller.isActive, !event.isARepeat else {
+        return true
+      }
       heldKeyCode = event.keyCode
       heldModifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
       isKeyHeld = true
+      // Set after the start: ⌘J's pick brings another window forward, and this one resigning
+      // key for it is no lost key-up. The target's window, or its sheet, holds the key then.
+      heldKeyWindow = nil
       beginPushToTalk(in: event.window ?? NSApp.keyWindow)
+      if heldKeyCode != nil {
+        let key = NSApp.keyWindow
+        if controller.isActive, let target = targetWindow, key !== target,
+          key?.sheetParent !== target
+        {
+          heldKeyWindow = target
+        } else {
+          heldKeyWindow = key
+        }
+      }
       return true
     case .keyUp:
       guard event.keyCode == heldKeyCode else { return false }
@@ -295,10 +509,12 @@ final class VoiceCoordinator {
   }
 
   private func releaseKey(finishing: Bool) {
-    guard heldKeyCode != nil else { return }
+    guard heldKeyCode != nil || isKeyHeld else { return }
     heldKeyCode = nil
     heldModifiers = []
+    heldKeyWindow = nil
     isKeyHeld = false
+    armReturnGrace()
     if finishing { controller.release() }
   }
 
@@ -315,26 +531,16 @@ final class VoiceCoordinator {
     return nil
   }
 
-  fileprivate func publishFill(_ target: DictationTarget, item: ProjectSession, words: String) {
-    let questions: [UserQuestion]
-    switch target.destination {
-    case .question(let requestID?, _):
-      let choice = item.session.status.pendingPermissions.first { $0.requestID == requestID }
-      questions = choice.map { UserQuestion.list($0.request.input) } ?? []
-    case .question(nil, _):
-      questions = item.session.earlierQuestion.map { UserQuestion.list($0.input) } ?? []
-    case .composer, .permission:
-      return
-    }
-    fillSerial += 1
-    let fill = VoiceCardFillRequest(
-      serial: fillSerial, session: item.id, questions: questions.map(\.question), words: words)
-    cardFill = fill
-    // A card not on screen to take them (its tab hidden since) must not take them much later.
-    Task { [weak self] in
-      try? await Task.sleep(for: .seconds(5))
-      self?.consume(fill)
-    }
+  /// Fills the card `target` names with `words`, bound to the question shown when talking
+  /// began; whether a panel took them. Nothing waits for a panel to appear later.
+  fileprivate func fill(_ target: DictationTarget, words: String) -> Bool {
+    guard case .question(let requestID, let callID) = target.destination,
+      let bound = boundCard, bound.target == target
+    else { return false }
+    return deliver(
+      VoiceCardFillRequest(
+        session: target.session, card: VoiceCardID(requestID: requestID, callID: callID),
+        questionIndex: bound.index, question: bound.question, words: words))
   }
 
   fileprivate func composer(_ session: UUID) -> ComposerHandle? { composers[session] }
@@ -371,12 +577,15 @@ final class VoiceCoordinator {
       coordinator?.composer(session)?.place(caret, text)
     }
 
+    func didPlace(_ placed: String, replacing original: String, of session: UUID) {
+      coordinator?.composer(session)?.registerUndo(placed, original)
+    }
+
     func submit(_ session: UUID) { coordinator?.composer(session)?.submit() }
 
     func fillCard(_ target: DictationTarget, words: String) -> Bool {
-      guard isAlive(target), let item = coordinator?.item(target.session)?.1 else { return false }
-      coordinator?.publishFill(target, item: item, words: words)
-      return true
+      guard isAlive(target) else { return false }
+      return coordinator?.fill(target, words: words) ?? false
     }
 
     func deny(_ target: DictationTarget) -> Bool {
@@ -388,6 +597,11 @@ final class VoiceCoordinator {
       return true
     }
   }
+}
+
+/// A window held without keeping it.
+struct WeakWindow {
+  weak var window: NSWindow?
 }
 
 /// Set while Settings › Voice records the key, so the key being saved does not dictate.
