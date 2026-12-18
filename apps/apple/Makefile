@@ -7,6 +7,9 @@ BUNDLE_ID = io.mgcrea.Drakar
 KIT = Packages/DrakarKit
 MCP = Packages/DrakarMCP
 REMOTE = Packages/DrakarRemote
+# Not in `test` yet: it reaches swift-audio-models by a local path until 0.12.0 is tagged,
+# and resolves mlx-swift, FluidAudio and WhisperKit. `swift test --package-path $(VOICE)`.
+VOICE = Packages/DrakarVoice
 
 # Mac only: a Developer ID app, never on the store, so there is no iOS destination and no
 # `build-ios` (fleet-direct-conventions). DESTINATION stays a variable for an arm64/x86_64 pin.
@@ -283,7 +286,10 @@ SWIFT_SRC := \
 	$(MCP)/Tests \
 	$(REMOTE)/Package.swift \
 	$(REMOTE)/Sources \
-	$(REMOTE)/Tests
+	$(REMOTE)/Tests \
+	$(VOICE)/Package.swift \
+	$(VOICE)/Sources \
+	$(VOICE)/Tests
 
 # swift-format's version follows whichever Xcode is selected, so a toolchain bump can
 # reformat the whole tree with no change to `.swift-format` and turn the gate red on code

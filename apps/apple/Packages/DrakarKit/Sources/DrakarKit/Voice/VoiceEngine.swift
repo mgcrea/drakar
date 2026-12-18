@@ -1,8 +1,9 @@
 import Foundation
 
 // The speech kit as Drakar sees it (docs/voice.md, "In Drakar"). Drakar talks to these
-// protocols only; the shared kit in swift-audio-models plugs in behind them later, and a fake
-// stands in until then and in tests. Each piece maps onto one of the kit's:
+// protocols only: the app implements them on its DrakarVoice framework, a façade over the
+// shared kit in swift-audio-models (Drakar/Voice/SpeechKitProvider.swift), and a fake stands in
+// for tests. Each piece maps onto one of the kit's:
 //
 // - `VoiceEngineProvider.startDictation` → `DictationCapture` (its start generation kept) fed
 //   into `AppleDictationRecognizer(language:contextualStrings:)` or
@@ -152,9 +153,25 @@ public protocol DictationHandle: AnyObject, Sendable {
   /// Drakar becomes active and before each dictation.
   func refresh() async
 
+  /// Whether a downloaded model goes to the store other apps share (Cadence's), rather than a
+  /// folder of Drakar's own: a build whose signature lacks the app group keeps its own.
+  var sharesModels: Bool { get }
+
+  /// Parakeet's engine is loading (its first compile takes about 13 s), as Settings says.
+  var isPreparingParakeet: Bool { get }
+
+  /// Keeps `engine` ready while dictation is on, so the key does not wait on a model compile or
+  /// Apple's assets; nil lets a loaded engine go. `language` is Apple's (BCP 47), nil for the
+  /// system's.
+  func keepWarm(_ engine: VoiceEngineKind?, language: String?)
+
   /// Opens the microphone and starts recognizing. Throws `VoiceEngineError.modelUnavailable`
   /// when Parakeet cannot load, which the caller answers by trying Apple.
   func startDictation(_ request: DictationRequest) async throws -> any DictationHandle
+
+  /// A `startDictation` still under way (a permission prompt up, a model loading) opens no
+  /// microphone and throws, rather than opening one only for the caller to close it.
+  func cancelPendingStart()
 
   /// Downloads the pinned Parakeet into the managed store; `parakeet` reports the progress.
   func downloadParakeet() async throws

@@ -335,6 +335,8 @@ public final class DictationController {
   /// call at any phase, and again.
   public func cancel(_ reason: DictationCancelReason) {
     guard isActive else { return }
+    // A microphone still opening opens nothing.
+    if phase == .starting { provider.cancelPendingStart() }
     if reason != .draftEdited { restoreDraft() }
     let dropped = handle
     stopWatching()

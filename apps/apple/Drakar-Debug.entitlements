@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	Debug only (CODE_SIGN_ENTITLEMENTS of the Drakar target's Debug configuration). Debug runs
+	with the hardened runtime, which hands an app without this key silence from the microphone,
+	so voice dictation could not be tried. Release leaves CODE_SIGN_ENTITLEMENTS unset: the
+	root Makefile signs it with Drakar.entitlements.
+	-->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+</dict>
+</plist>

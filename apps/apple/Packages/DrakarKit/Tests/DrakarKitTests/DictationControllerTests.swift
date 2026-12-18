@@ -146,6 +146,7 @@ struct DictationControllerTests {
     let starting = Task { await controller.start(composer(), origin: .pushToTalk) }
     await eventually { controller.phase == .starting }
     controller.cancel(.appResignedActive)
+    #expect(provider.events.contains(.pendingStartCancelled))
     #expect(await starting.value == false)
     await controller.settle()
     #expect(controller.phase == .idle)

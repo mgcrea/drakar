@@ -71,7 +71,13 @@ struct DictatingIndicator: View {
   }
 
   private func help(_ controller: DictationController) -> String {
-    switch controller.origin {
+    if controller.phase == .starting, controller.engine == .parakeet,
+      VoiceCoordinator.shared.provider.isPreparingParakeet
+    {
+      return String(
+        localized: "Preparing Parakeet… The first time on this Mac takes about 15 seconds.")
+    }
+    return switch controller.origin {
     case .menu: String(localized: "Dictating. Stops at a pause; Esc cancels.")
     case .pushToTalk, nil:
       String(

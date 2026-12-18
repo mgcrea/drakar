@@ -20,14 +20,14 @@ public struct FakeDictationScript: Sendable, Equatable {
     self.pausesAfterSpeech = pausesAfterSpeech
   }
 
-  /// What the app's fake says until the real kit is plugged in.
+  /// A few words, for tests that need some.
   public static let sample = FakeDictationScript(
     partials: ["This", "This is", "This is a fake", "This is a fake dictation"])
 }
 
-/// The speech kit's stand-in: no microphone, no model, a script for what is heard. Used by
-/// default until swift-audio-models is linked, and by the tests, which read `events` to check
-/// the order things happened in (the microphone stopped before the final recognition).
+/// The speech kit's stand-in for tests: no microphone, no model, a script for what is heard.
+/// The tests read `events` to check the order things happened in (the microphone stopped
+/// before the final recognition).
 @MainActor @Observable
 public final class FakeVoiceEngineProvider: VoiceEngineProvider {
   public enum Event: Sendable, Equatable {
@@ -36,6 +36,8 @@ public final class FakeVoiceEngineProvider: VoiceEngineProvider {
     case captureStopped
     case finished
     case cancelled
+    case warm(VoiceEngineKind?)
+    case pendingStartCancelled
   }
 
   public var availability: VoiceAvailability
@@ -44,6 +46,8 @@ public final class FakeVoiceEngineProvider: VoiceEngineProvider {
   public var script: FakeDictationScript
   /// Parakeet throws `modelUnavailable` on start, as a folder gone since the last refresh does.
   public var parakeetFailsToLoad = false
+  public var isPreparingParakeet = false
+  public var sharesModels = true
   /// How long `startDictation` takes, as a microphone permission prompt or a model load does.
   public var startDelay: Duration = .zero
   /// The name of another app that claims Parakeet, for the removal warning.
@@ -70,6 +74,12 @@ public final class FakeVoiceEngineProvider: VoiceEngineProvider {
   }
 
   public func refresh() async { log.append(.refreshed) }
+
+  public func keepWarm(_ engine: VoiceEngineKind?, language: String?) {
+    log.append(.warm(engine))
+  }
+
+  public func cancelPendingStart() { log.append(.pendingStartCancelled) }
 
   public func startDictation(_ request: DictationRequest) async throws -> any DictationHandle {
     if case .unavailable(let reason) = availability { throw VoiceEngineError.unavailable(reason) }

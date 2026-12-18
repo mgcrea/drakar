@@ -29,13 +29,6 @@ struct VoiceSettingsPane: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("settings.voiceUnavailable")
-        } else if voice.isStandIn {
-          Text(
-            "This build has no recognizer yet: a stand-in types sample words, so the keys and the cards can be tried."
-          )
-          .font(.callout)
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
         }
       } footer: {
         Text(
@@ -84,10 +77,18 @@ struct VoiceSettingsPane: View {
     }
     .formStyle(.grouped)
     .task { await provider.refresh() }
+    .onChange(of: isEnabled) { voice.voiceSettingsChanged() }
+    .onChange(of: prefersApple) { voice.voiceSettingsChanged() }
+    .onChange(of: appleLanguage) { voice.voiceSettingsChanged() }
     .confirmationDialog(
       "Remove Parakeet?", isPresented: $confirmsRemoval, titleVisibility: .visible
     ) {
-      Button("Remove", role: .destructive) { run { try await provider.removeParakeet() } }
+      Button("Remove", role: .destructive) {
+        run {
+          try await provider.removeParakeet()
+          voice.voiceSettingsChanged()
+        }
+      }
     } message: {
       Text(
         provider.parakeetRemovalWarning()
@@ -108,8 +109,13 @@ struct VoiceSettingsPane: View {
       HStack(spacing: 8) {
         switch provider.parakeet {
         case .notInstalled, .failed:
-          Button("Download") { run { try await provider.downloadParakeet() } }
-            .accessibilityIdentifier("settings.voiceDownload")
+          Button("Download") {
+            run {
+              try await provider.downloadParakeet()
+              voice.voiceSettingsChanged()
+            }
+          }
+          .accessibilityIdentifier("settings.voiceDownload")
         case .downloading(let progress):
           ProgressView(value: progress).frame(width: 120)
           Button("Cancel") { provider.cancelParakeetDownload() }
@@ -138,15 +144,25 @@ struct VoiceSettingsPane: View {
 
   private var parakeetStatus: String {
     switch provider.parakeet {
-    case .notInstalled:
+    case .notInstalled where provider.sharesModels:
       String(
         localized:
           "Not installed. 483 MB from Hugging Face, shared with Cadence once downloaded. Better than Apple's, 25 languages."
       )
+    case .notInstalled:
+      String(
+        localized:
+          "Not installed. 483 MB from Hugging Face, kept in Drakar's own folder: this build can't share models with Cadence. Better than Apple's, 25 languages."
+      )
+    case .foundInFluidAudioFolder where provider.isPreparingParakeet,
+      .installed where provider.isPreparingParakeet:
+      String(localized: "Preparing Parakeet… The first time on this Mac takes about 15 seconds.")
     case .foundInFluidAudioFolder:
       String(localized: "Found in FluidAudio's folder, where another app put it. Used as it is.")
-    case .installed:
+    case .installed where provider.sharesModels:
       String(localized: "Installed, shared with Cadence and the other apps that use it.")
+    case .installed:
+      String(localized: "Installed in Drakar's own folder.")
     case .downloading(let progress):
       String(localized: "Downloading… \(Int(progress * 100))%")
     case .failed(let message): message

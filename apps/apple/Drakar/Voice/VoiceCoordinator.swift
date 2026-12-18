@@ -23,21 +23,18 @@ struct VoiceCardFillRequest: Equatable {
 final class VoiceCoordinator {
   /// The app's, which alone watches the keys and the windows.
   static let shared: VoiceCoordinator = {
-    let coordinator = VoiceCoordinator()
+    let coordinator = VoiceCoordinator(provider: SpeechKitProvider())
     coordinator.install()
     return coordinator
   }()
 
-  /// The speech kit. A stand-in until swift-audio-models is linked.
+  /// The speech kit: the DrakarVoice framework, or a fake in tests.
   @ObservationIgnored let provider: any VoiceEngineProvider
   let controller: DictationController
   /// The push-to-talk key is down.
   private(set) var isKeyHeld = false
   /// Words for a card, until its panel takes them.
   private(set) var cardFill: VoiceCardFillRequest?
-
-  /// Whether the provider is the stand-in, which Settings says.
-  var isStandIn: Bool { provider is FakeVoiceEngineProvider }
 
   /// A permission sheet's Return presses Allow; while a dictation runs or its key is held, it
   /// does not (docs/voice.md, "Permission prompts take "deny" only").
@@ -52,7 +49,7 @@ final class VoiceCoordinator {
   @ObservationIgnored private weak var targetWindow: NSWindow?
   @ObservationIgnored private var fillSerial = 0
 
-  init(provider: any VoiceEngineProvider = FakeVoiceEngineProvider()) {
+  init(provider: any VoiceEngineProvider) {
     self.provider = provider
     controller = DictationController(provider: provider, preferences: { VoiceSettings.preferences })
     controller.sink = sink
@@ -172,9 +169,37 @@ final class VoiceCoordinator {
       knownCommands: commands)
   }
 
+  // MARK: - The engine kept ready
+
+  /// Reads the models again and keeps the recognizer a dictation would start with ready, or
+  /// lets it go with voice off: at launch, and when Settings › Voice changes or Parakeet is
+  /// downloaded or removed. Parakeet's first compile takes about 13 s; this is what keeps it off
+  /// the key.
+  func voiceSettingsChanged() {
+    let preferences = VoiceSettings.preferences
+    guard preferences.isEnabled, provider.availability.isAvailable else {
+      provider.keepWarm(nil, language: nil)
+      return
+    }
+    let provider = provider
+    Task {
+      await provider.refresh()
+      guard VoiceSettings.isEnabled else { return }
+      let engine =
+        DictationController.engine(
+          parakeet: provider.parakeet, apple: provider.apple,
+          prefersApple: preferences.prefersApple) ?? .parakeet
+      provider.keepWarm(engine, language: preferences.appleLanguage)
+    }
+  }
+
   // MARK: - Keys and lifetime
 
   private func install() {
+    // Hosted tests run in the app: no model is loaded there.
+    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+      voiceSettingsChanged()
+    }
     monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) {
       event in
       VoiceCoordinator.shared.handle(event) ? nil : event
@@ -194,8 +219,9 @@ final class VoiceCoordinator {
         forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
       ) { _ in
         MainActor.assumeIsolated {
-          let provider = VoiceCoordinator.shared.provider
-          Task { await provider.refresh() }
+          // Another app may have downloaded or removed Parakeet meanwhile.
+          guard VoiceSettings.isEnabled else { return }
+          VoiceCoordinator.shared.voiceSettingsChanged()
         }
       },
       center.addObserver(forName: NSWindow.willBeginSheetNotification, object: nil, queue: .main) {
