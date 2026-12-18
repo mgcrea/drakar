@@ -129,5 +129,6 @@ struct LockCover: View {
       }
     }
     .ignoresSafeArea()
+    .appearance()
   }
 }

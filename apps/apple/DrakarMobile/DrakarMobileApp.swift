@@ -24,6 +24,7 @@ struct DrakarMobileApp: App {
         }
         // A link from outside pairs only once the person says so: anyone can make one.
         .onOpenURL { url in delegate.model.offer(url) }
+        .appearance()
     }
   }
 }

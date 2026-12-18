@@ -52,14 +52,53 @@ extension WireAgent {
     }
   }
 
+  /// As on the Mac: the company's own colour where it has one. xAI's mark is black and white,
+  /// so Grok takes the text colour.
   var color: Color {
     switch self {
-    case .claude: Color(red: 0.85, green: 0.47, blue: 0.34)
-    case .codex: .primary
-    case .agy: .blue
-    case .grok: .gray
-    case .unknown: .secondary
+    case .claude: Color(red: 0xD9 / 255, green: 0x77 / 255, blue: 0x57 / 255)
+    case .codex: Color(red: 0x10 / 255, green: 0xA3 / 255, blue: 0x7F / 255)
+    case .agy: Color(red: 0x42 / 255, green: 0x85 / 255, blue: 0xF4 / 255)
+    case .grok: .primary
+    case .unknown: .accentColor
     }
+  }
+
+  /// What reads on `color`: white, or the background on Grok's text colour.
+  var glyph: Color {
+    switch self {
+    case .grok: Color(.systemBackground)
+    default: .white
+    }
+  }
+
+  /// The agent's mark in the asset catalogue; nil for one this build does not know.
+  var mark: String? {
+    switch self {
+    case .claude: "agent-claude"
+    case .codex: "agent-codex"
+    case .agy: "agent-agy"
+    case .grok: "agent-grok"
+    case .unknown: nil
+    }
+  }
+}
+
+/// The agent's own mark, in the colour around it; a dot for an agent without one.
+struct AgentMark: View {
+  let agent: WireAgent
+  @ScaledMetric(relativeTo: .caption) private var size = 16.0
+
+  var body: some View {
+    Group {
+      if let mark = agent.mark {
+        Image(mark).renderingMode(.template).resizable().scaledToFit()
+      } else {
+        Circle().padding(4)
+      }
+    }
+    .frame(width: size, height: size)
+    .accessibilityLabel(agent.name)
   }
 }
 
@@ -96,8 +135,7 @@ struct SessionRowView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       HStack(spacing: 6) {
-        Circle().fill(session.agent.color).frame(width: 8, height: 8)
-          .accessibilityLabel(session.agent.name)
+        AgentMark(agent: session.agent).foregroundStyle(session.agent.color)
         Text(session.shownTitle).font(.headline).lineLimit(1)
         Spacer()
         if let activity = session.lastActivity {

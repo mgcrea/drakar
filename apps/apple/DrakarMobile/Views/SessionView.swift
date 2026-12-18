@@ -21,67 +21,69 @@ struct SessionView: View {
   private var asks: [WireAttention] { model.attention(for: sessionID) }
 
   var body: some View {
-    VStack(spacing: 0) {
-      ScrollViewReader { proxy in
-        ScrollView {
-          // Not lazy: a page holds 60 items at most, and a lazy stack blanks when an item it
-          // holds grows while scrolled to the end (seen on iOS 26 with a streaming text).
-          VStack(alignment: .leading, spacing: 12) {
-            ConnectionBanner()
-            if transcript?.hasEarlier == true {
-              Button("Load Earlier") { Task { await model.loadEarlier(sessionID) } }
-                .frame(maxWidth: .infinity)
-            }
-            if let error = transcript?.error {
-              Text(error).foregroundStyle(.secondary)
-            } else if transcript?.loaded != true {
-              ProgressView().frame(maxWidth: .infinity)
-            }
-            ForEach(transcript?.items ?? []) { item in
-              ItemView(item: item).id(item.id)
-            }
-            if transcript?.isRunning == true {
-              HStack {
-                ProgressView()
-                Text("Working…").foregroundStyle(.secondary)
-              }
-            }
-            // With large text or a keyboard the cards can be taller than the screen.
-            ForEach(asks, id: \.key) { item in
-              PendingCard(item: item)
-                .environment(\.sessionFocus, $focus)
-            }
-            Color.clear.frame(height: 1).id("end")
+    ScrollViewReader { proxy in
+      ScrollView {
+        // Not lazy: a page holds 60 items at most, and a lazy stack blanks when an item it
+        // holds grows while scrolled to the end (seen on iOS 26 with a streaming text).
+        VStack(alignment: .leading, spacing: 12) {
+          ConnectionBanner()
+          if transcript?.hasEarlier == true {
+            Button("Load Earlier") { Task { await model.loadEarlier(sessionID) } }
+              .frame(maxWidth: .infinity)
           }
-          .padding()
+          if let error = transcript?.error {
+            Text(error).foregroundStyle(.secondary)
+          } else if transcript?.loaded != true {
+            ProgressView().frame(maxWidth: .infinity)
+          }
+          ForEach(transcript?.items ?? []) { item in
+            ItemView(item: item).id(item.id)
+          }
+          if transcript?.isRunning == true {
+            HStack {
+              ProgressView()
+              Text("Working…").foregroundStyle(.secondary)
+            }
+          }
+          // With large text or a keyboard the cards can be taller than the screen.
+          ForEach(asks, id: \.key) { item in
+            PendingCard(item: item)
+              .environment(\.sessionFocus, $focus)
+          }
+          Color.clear.frame(height: 1).id("end")
         }
-        .defaultScrollAnchor(.bottom)
-        .defaultScrollAnchor(.top, for: .alignment)
-        .onChange(of: transcript?.items.last) { _, _ in
-          withAnimation { followTail(proxy) }
-        }
-        .task(id: transcript?.loaded) {
-          guard transcript?.loaded == true else { return }
-          await Task.yield()
-          guard !Task.isCancelled else { return }
-          followTail(proxy)
-        }
-        .onChange(of: asks.map(\.key)) { old, new in
-          // Something new to answer; one answered or dropped moves nothing.
-          guard !Set(new).isSubset(of: old) else { return }
-          withAnimation { followTail(proxy) }
-        }
-        .onChange(of: focus) { _, _ in withAnimation { revealFocus(proxy) } }
-        // The keyboard comes up after the focus moves, and the composer grows as it is typed in.
-        .onScrollGeometryChange(for: CGFloat.self) { geometry in
-          geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
-        } action: { old, new in
-          guard new < old else { return }
-          withAnimation { revealFocus(proxy) }
-        }
+        .padding()
       }
-      SessionFooter(
-        sessionID: sessionID, session: session, transcript: transcript, focus: $focus)
+      .defaultScrollAnchor(.bottom)
+      .defaultScrollAnchor(.top, for: .alignment)
+      .onChange(of: transcript?.items.last) { _, _ in
+        withAnimation { followTail(proxy) }
+      }
+      .task(id: transcript?.loaded) {
+        guard transcript?.loaded == true else { return }
+        await Task.yield()
+        guard !Task.isCancelled else { return }
+        followTail(proxy)
+      }
+      .onChange(of: asks.map(\.key)) { old, new in
+        // Something new to answer; one answered or dropped moves nothing.
+        guard !Set(new).isSubset(of: old) else { return }
+        withAnimation { followTail(proxy) }
+      }
+      .onChange(of: focus) { _, _ in withAnimation { revealFocus(proxy) } }
+      // The keyboard comes up after the focus moves, and the composer grows as it is typed in.
+      .onScrollGeometryChange(for: CGFloat.self) { geometry in
+        geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
+      } action: { old, new in
+        guard new < old else { return }
+        withAnimation { revealFocus(proxy) }
+      }
+      // Over the transcript's end, as the Mac's composer: what scrolls under the card stays
+      // in sight through its glass.
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        SessionFooter(
+          sessionID: sessionID, session: session, transcript: transcript, focus: $focus)
+      }
     }
     .navigationTitle(session?.shownTitle ?? "")
     .navigationBarTitleDisplayMode(.inline)
@@ -142,23 +144,34 @@ struct ItemView: View {
   var body: some View {
     Group {
       switch item.kind {
-      case .prompt, .queued:
+      case .prompt:
+        // As the Mac's bubble: grey, as wide as what it says.
         Text(item.text ?? "")
-          .padding(10)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .background(
-            .tint.opacity(item.kind == .queued ? 0.06 : 0.12), in: .rect(cornerRadius: 12)
-          )
-          .overlay(alignment: .topTrailing) {
-            if item.kind == .queued {
-              Text("Queued").font(.caption2).foregroundStyle(.secondary).padding(6)
+          .textSelection(.enabled)
+          .padding(.horizontal, 12)
+          .padding(.vertical, 8)
+          .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 10))
+      case .queued:
+        VStack(alignment: .leading, spacing: 4) {
+          Label("Queued", systemImage: "clock").font(.caption).foregroundStyle(.secondary)
+          Text(item.text ?? "")
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 10))
+            .overlay {
+              RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4]))
+                .foregroundStyle(.separator)
             }
-          }
+        }
       case .text:
         MarkdownText(markdown: item.text ?? "")
       case .thinking:
         DisclosureGroup {
           Text(item.text ?? "").font(.callout).foregroundStyle(.secondary)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
         } label: {
           Label("Thinking", systemImage: "brain").font(.callout).foregroundStyle(.secondary)
         }
@@ -177,7 +190,8 @@ struct ItemView: View {
   }
 }
 
-/// A tool call, closed: what it did and how it went; open, its output or its diff.
+/// A tool call as a card, as on the Mac: how it went, its name and what it acts on; open, its
+/// output or its diff.
 struct ToolView: View {
   let tool: Tool
 
@@ -190,10 +204,11 @@ struct ToolView: View {
         if let output = tool.output {
           Text(output + (tool.outputTruncated ? "\n…" : ""))
             .font(.caption.monospaced())
+            .foregroundStyle(tool.status == .failed ? .red : .primary)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(8)
-            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+            .background(Color(.tertiarySystemBackground), in: .rect(cornerRadius: 6))
         }
         if tool.diff == nil, tool.output == nil {
           Text("Nothing to show.").font(.caption).foregroundStyle(.secondary)
@@ -201,27 +216,44 @@ struct ToolView: View {
       }
     } label: {
       HStack(spacing: 8) {
-        Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 18)
+        statusMark.frame(width: 18)
         VStack(alignment: .leading, spacing: 2) {
-          Text(tool.name).font(.callout.bold())
+          Text(tool.name).font(.callout.weight(.semibold)).lineLimit(1)
           if let target = tool.target {
-            Text(target).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2)
+            Text(target)
+              .font(.caption.monospaced())
+              .foregroundStyle(.secondary)
+              .lineLimit(2)
+              .truncationMode(.middle)
           }
         }
-        Spacer()
-        statusMark
+        Spacer(minLength: 8)
+        if let counts { DiffCounts(added: counts.added, removed: counts.removed) }
       }
     }
     .disclosureGroupStyle(.transcriptRow)
+    .padding(10)
+    .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 10))
+    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator) }
   }
 
+  /// The lines a change added and removed, when the Mac sent the whole diff.
+  private var counts: (added: Int, removed: Int)? {
+    guard let diff = tool.diff, tool.moreLines == 0 else { return nil }
+    let added = diff.count { $0.kind == .added }
+    let removed = diff.count { $0.kind == .removed }
+    return added + removed > 0 ? (added, removed) : nil
+  }
+
+  /// How the call went, where the Mac's card says it; what kind of call it is while that is
+  /// not known.
   @ViewBuilder private var statusMark: some View {
     switch tool.status {
     case .running: ProgressView().controlSize(.small)
-    case .done: Image(systemName: "checkmark").foregroundStyle(.green)
-    case .failed: Image(systemName: "xmark").foregroundStyle(.red)
-    case .denied: Image(systemName: "hand.raised").foregroundStyle(.orange)
-    case .unknown: EmptyView()
+    case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+    case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+    case .denied: Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
+    case .unknown: Image(systemName: symbol).foregroundStyle(.secondary)
     }
   }
 
@@ -239,6 +271,23 @@ struct ToolView: View {
     case .mcp: "point.3.connected.trianglepath.dotted"
     case .other: "wrench.and.screwdriver"
     }
+  }
+}
+
+/// "+12 −3" at the end of a closed change's header.
+private struct DiffCounts: View {
+  let added: Int
+  let removed: Int
+
+  var body: some View {
+    HStack(spacing: 4) {
+      if added > 0 { Text(verbatim: "+\(added)").foregroundStyle(.green) }
+      if removed > 0 { Text(verbatim: "−\(removed)").foregroundStyle(.red) }
+    }
+    .font(.caption.monospacedDigit())
+    .fixedSize()
+    .accessibilityElement()
+    .accessibilityLabel("\(added) added, \(removed) removed")
   }
 }
 
@@ -292,7 +341,7 @@ struct DiffView: View {
       }
     }
     .padding(6)
-    .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 8))
+    .background(Color(.tertiarySystemBackground), in: .rect(cornerRadius: 6))
   }
 
   private func prefix(_ line: DrakarRemote.DiffLine) -> String {
@@ -335,7 +384,7 @@ struct MarkdownText: View {
       ScrollView(.horizontal) {
         Text(text).font(.caption.monospaced()).textSelection(.enabled).padding(8)
       }
-      .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+      .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 6))
     case .listItem(let marker, let indent, let text):
       HStack(alignment: .firstTextBaseline, spacing: 6) {
         Text(marker ?? "•").foregroundStyle(.secondary)
@@ -348,11 +397,14 @@ struct MarkdownText: View {
         .padding(.leading, 10)
         .overlay(alignment: .leading) { Rectangle().fill(.secondary).frame(width: 2) }
     case .table(let header, _, let rows):
-      VStack(alignment: .leading, spacing: 4) {
-        Text(header.joined(separator: " · ")).font(.caption.bold())
-        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-          Text(row.joined(separator: " · ")).font(.caption)
-        }
+      // In columns, as the Mac draws it. Up to three share the width; more keep a width each
+      // and scroll sideways, where a column squeezed to a few letters would not read.
+      if header.count <= 3 {
+        tableGrid(header: header, rows: rows, column: nil)
+          .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.separator) }
+      } else {
+        ScrollView(.horizontal) { tableGrid(header: header, rows: rows, column: 150) }
+          .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.separator) }
       }
     case .rule:
       Divider()
@@ -364,6 +416,33 @@ struct MarkdownText: View {
     @unknown default:
       EmptyView()
     }
+  }
+
+  private func tableGrid(header: [String], rows: [[String]], column: CGFloat?) -> some View {
+    Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 6) {
+      GridRow {
+        ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
+          tableCell(cell, width: column).fontWeight(.semibold)
+        }
+      }
+      Divider().gridCellUnsizedAxes(.horizontal)
+      ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+        GridRow {
+          ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+            tableCell(cell, width: column)
+          }
+        }
+      }
+    }
+    .padding(8)
+    .frame(maxWidth: column == nil ? .infinity : nil, alignment: .leading)
+  }
+
+  private func tableCell(_ text: String, width: CGFloat?) -> some View {
+    Text(inline(text))
+      .font(.caption)
+      .frame(width: width, alignment: .leading)
+      .fixedSize(horizontal: false, vertical: true)
   }
 
   private func inline(_ text: String) -> AttributedString {
@@ -410,13 +489,17 @@ struct SessionFooter: View {
             .disabled(model.writeRefusal != nil)
           }
         } else {
-          Composer(sessionID: sessionID, transcript: transcript, focus: focus)
+          Composer(session: session, transcript: transcript, focus: focus)
         }
       }
     }
-    .padding(.horizontal)
+    .padding(.horizontal, 12)
     .padding(.vertical, 8)
-    .background(.bar)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    // The composer is a card of its own; a sentence needs a bar under it to read.
+    .background {
+      if let session, Self.noComposer(session) != nil { Rectangle().fill(.bar).ignoresSafeArea() }
+    }
   }
 
   /// Why `session` takes no message from here, as the Mac would say it; nil when it does.
@@ -428,65 +511,6 @@ struct SessionFooter: View {
       return String(localized: "In the background on your Mac: open it in its window to write.")
     }
     return nil
-  }
-}
-
-/// The composer (spec §6.1): Send, which queues behind a running turn; Stop while it runs;
-/// Send Now when a prompt is queued. The text clears only once the Mac has it.
-struct Composer: View {
-  let sessionID: String
-  let transcript: AppModel.Transcript?
-  let focus: FocusState<SessionFocus?>.Binding
-  @Environment(AppModel.self) private var model
-  @State private var text = ""
-
-  private var key: String { "\(sessionID)/composer" }
-  private var running: Bool { transcript?.isRunning == true }
-  private var queued: [Item] { transcript?.list.queued ?? [] }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      if let refusal = model.workRefusal {
-        Text(refusal).font(.footnote).foregroundStyle(.secondary)
-      }
-      if let refusal = model.refusals[key] {
-        Text(refusal).font(.footnote).foregroundStyle(.red)
-      }
-      HStack(alignment: .bottom, spacing: 8) {
-        TextField(running ? "Queue a message" : "Message", text: $text, axis: .vertical)
-          .textFieldStyle(.roundedBorder)
-          .lineLimit(1...6)
-          .focused(focus, equals: SessionFocus.composer)
-        if running {
-          Button("Stop", systemImage: "stop.circle.fill") {
-            Task { await model.perform(.stop(sessionID: sessionID), key: key) }
-          }
-          .labelStyle(.iconOnly)
-          .font(.title2)
-          .tint(.red)
-        }
-        Button("Send", systemImage: "arrow.up.circle.fill") { send() }
-          .labelStyle(.iconOnly)
-          .font(.title2)
-          .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-      }
-      if running, !queued.isEmpty {
-        Button("Send Now", systemImage: "forward.end") {
-          Task { await model.perform(.sendNow(sessionID: sessionID), key: key) }
-        }
-        .font(.footnote)
-      }
-    }
-    .disabled(model.workRefusal != nil || model.inFlight.contains(key))
-  }
-
-  private func send() {
-    let sent = text
-    Task {
-      if case .sent? = await model.perform(.send(sessionID: sessionID, text: sent), key: key) {
-        if text == sent { text = "" }
-      }
-    }
   }
 }
 

@@ -136,12 +136,14 @@ import Foundation
       id: "demo-build", title: "Fix the flaky upload test", agent: .claude,
       folder: "/Users/demo/Projects/atlas",
       state: .waiting, waitingFor: "Permission to run make test", model: "claude-opus-5-5",
+      contextUsed: 84_000, contextLimit: 200_000,
       lastActivity: .now.addingTimeInterval(-90), place: .window, costUSD: 1.84,
       lastLine: "I'll run the suite again with the fix."),
     WireSession(
       id: "demo-docs", title: "Write the migration guide", agent: .codex,
       folder: "/Users/demo/Projects/atlas",
-      state: .working, lastActivity: .now.addingTimeInterval(-20), place: .window, costUSD: 0.62,
+      state: .working, contextUsed: 251_000, contextLimit: 272_000,
+      lastActivity: .now.addingTimeInterval(-20), place: .window, costUSD: 0.62,
       lastLine: "Drafting the section on breaking changes."),
     WireSession(
       id: "demo-review", title: "Review the API branch", agent: .claude,

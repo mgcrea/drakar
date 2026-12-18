@@ -6,6 +6,7 @@ struct MobileSettingsView: View {
   @Environment(AppLock.self) private var lock
   @State private var confirmingUnpair = false
   @Environment(\.scenePhase) private var phase
+  @AppStorage(Appearance.key) private var appearance = Appearance.auto
   private var notifications: Notifications { .shared }
 
   var body: some View {
@@ -19,6 +20,13 @@ struct MobileSettingsView: View {
           }
         }
         if !model.isDemo { notificationsSection }
+        Section {
+          Picker("Appearance", selection: $appearance) {
+            ForEach(Appearance.allCases) { Text($0.label).tag($0) }
+          }
+        } footer: {
+          Text("Automatic follows your phone.")
+        }
         Section {
           Toggle(
             "App Lock",
