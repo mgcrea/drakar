@@ -8,8 +8,14 @@
 #   connections Drakar opens of its own are Sparkle's, to check for and fetch updates, and
 #   only once you said yes to update checks, and, when you open Settings › Agents, one
 #   request each to where Claude Code, Codex and Antigravity publish their newest version
-#   number. Everything else that reaches the network is the `claude`, `codex`, `agy`,
-#   `grok` or, once you name a runner, `ssh` you installed.
+#   number, and, when you press Download in Settings › Voice, the Parakeet speech model
+#   from Hugging Face (huggingface.co and its download hosts under hf.co), at a pinned
+#   commit, with every file checked, and, once you pair an iPhone in Settings › iPhone, one
+#   connection to Drakar's relay, or the one you name there, which carries what Drakar for
+#   iPhone shows end to end encrypted: the relay cannot read it. Everything else that
+#   reaches the network is the `claude`, `codex`, `agy`, `grok` or, once you name a runner,
+#   `ssh` you installed, and, when you dictate with Apple's recognizer, macOS downloading
+#   Apple's speech model if this Mac lacks it.
 #
 # (The MCP server's sentence is the one drafted for README and SECURITY.md, pending the
 # person's review there; if theirs changes, this one follows.)
@@ -31,12 +37,19 @@
 #                                       # lock files, the token, the session host's socket
 #   scripts/audit-network.sh --app path/to/Drakar.app
 #                                       # and the built bundle: every Mach-O swept for URL
-#                                       # loading, DNS and TLS, with two exact allowances
+#                                       # loading, DNS and TLS, with three exact allowances
 #                                       # (Sparkle's URL loading, Drakar's Network.framework
-#                                       # link and the CLI version check's URL loading);
-#                                       # Sparkle's defaults; exactly the three
-#                                       # entitlements settings sync needs on the app
-#                                       # and none elsewhere; the hardened runtime
+#                                       # link and the CLI version check's and relay's URL
+#                                       # loading, the voice framework's Parakeet download);
+#                                       # Sparkle's defaults; exactly the five entitlements
+#                                       # settings sync and voice need on the app and none
+#                                       # elsewhere; the hardened runtime
+#
+# The Parakeet download's hosts and headers are held by swift-audio-models'
+# HardenedFetcher (huggingface.co exactly, any subdomain of hf.co, HTTPS only, every redirect
+# checked, no cookies, credentials, proxy or Authorization header), which is a dependency
+# and outside these sources: its own tests check them. What this script holds is that the
+# URL loading sits in the DrakarVoice framework alone, with exact symbols.
 #
 # Since Sparkle landed, the sources no longer hold all the code that ships: one binary
 # dependency does networking on purpose, and a symbol table is the only place that shows.
@@ -76,7 +89,11 @@ cd "$(dirname "$0")/.."
 # (apps/apple/DrakarNotifications) are left out by name: their sockets are the phone's, which
 # the privacy page's iPhone section covers, not this Mac's claim.
 # DrakarRemote is in: the Mac links it, and it must open no socket of its own.
-SOURCES="apps/apple/Packages/AgentKit/Sources apps/apple/Drakar apps/apple/DrakarHost apps/apple/Packages/DrakarKit/Sources apps/apple/Packages/DrakarMCP/Sources apps/apple/Packages/DrakarRemote/Sources"
+# DrakarVoice is in: the façade over the speech kit, which must load no URL of its own. The
+# kit's downloader (swift-audio-models' AudioModels) is a dependency and is not listed, as
+# swift-mcp-kit is not; the Bundle section holds the framework that carries it to exact
+# symbols.
+SOURCES="apps/apple/Packages/AgentKit/Sources apps/apple/Drakar apps/apple/DrakarHost apps/apple/Packages/DrakarKit/Sources apps/apple/Packages/DrakarMCP/Sources apps/apple/Packages/DrakarRemote/Sources apps/apple/Packages/DrakarVoice/Sources"
 failures=0
 checked=0
 
@@ -310,56 +327,74 @@ done
   && pass "one web view, the HTML preview, with its four locks: own scheme, content blocker, dead proxy, no WebRTC" \
   || fail "WebKit used in: $(echo ${web_views:-nothing}) (expected $HTML_VIEW only); locks in its configuration $locks/17; rules and policy $rules_ok/10"
 
-# Exactly three entitlements, from one file `make sign` applies to the app alone: its
-# identity, its team and the iCloud key-value store settings sync needs (docs/icloud-sync.md;
-# Bastion's precedent). No sandbox, no keychain group, no iCloud Drive, nothing that opens a
-# connection: the store is synced by macOS, not by Drakar. The project names no file for the
-# Mac, so Xcode's own builds of it carry none. A file that cannot be read has not been
+# Exactly five entitlements, from one file `make sign` applies to the app alone. Three for
+# settings sync: its identity, its team and the iCloud key-value store (docs/icloud-sync.md;
+# Bastion's precedent). Two for voice (docs/voice.md): the microphone, and the app group of
+# the speech models' folder shared with the person's other apps. No sandbox, no keychain
+# group, no iCloud Drive, nothing that opens a connection: the store is synced by macOS, not
+# by Drakar, and the shared folder is a folder. A file that cannot be read has not been
 # checked, so it fails.
+#
+# The project names one file for the Mac, on the Drakar target's Debug configuration alone:
+# Drakar-Debug.entitlements, the microphone and nothing else, so a Debug build can dictate
+# (Debug runs with the hardened runtime, which hands an app without the key silence). It
+# never reaches a release: `make sign` applies Drakar.entitlements. Xcode's Release builds of
+# the Mac app name none.
 #
 # Drakar for iPhone's targets name their own files, which never reach the Mac bundle: the
 # app's holds its push environment and the Keychain group it shares with its notification
 # extension, the extension's that group alone. Only those targets' configurations may name
 # them.
-SIGNED_ENTITLEMENTS='com.apple.application-identifier=75QE9PRT3V.io.mgcrea.Drakar com.apple.developer.team-identifier=75QE9PRT3V com.apple.developer.ubiquity-kvstore-identifier=75QE9PRT3V.io.mgcrea.Drakar'
+SIGNED_ENTITLEMENTS="com.apple.application-identifier=75QE9PRT3V.io.mgcrea.Drakar com.apple.developer.team-identifier=75QE9PRT3V com.apple.developer.ubiquity-kvstore-identifier=75QE9PRT3V.io.mgcrea.Drakar com.apple.security.application-groups=['group.io.mgcrea.audio-models'] com.apple.security.device.audio-input=True"
+DEBUG_ENTITLEMENTS_HELD='com.apple.security.device.audio-input=True'
 NOTIFICATIONS_ENTITLEMENTS_HELD="keychain-access-groups=['\$(AppIdentifierPrefix)io.mgcrea.Drakar.mobile.shared']"
 MOBILE_ENTITLEMENTS_HELD="aps-environment=development $NOTIFICATIONS_ENTITLEMENTS_HELD"
-MOBILE_NAMED='DrakarMobile/DrakarMobile.entitlements io.mgcrea.Drakar.mobile iphoneos
-DrakarNotifications/DrakarNotifications.entitlements io.mgcrea.Drakar.mobile.notifications iphoneos'
+# Each configuration naming a file: the file, the bundle id, the SDK, the configuration.
+EXPECTED_NAMED='Drakar-Debug.entitlements io.mgcrea.Drakar macosx Debug
+DrakarMobile/DrakarMobile.entitlements io.mgcrea.Drakar.mobile iphoneos Debug
+DrakarMobile/DrakarMobile.entitlements io.mgcrea.Drakar.mobile iphoneos Release
+DrakarNotifications/DrakarNotifications.entitlements io.mgcrea.Drakar.mobile.notifications iphoneos Debug
+DrakarNotifications/DrakarNotifications.entitlements io.mgcrea.Drakar.mobile.notifications iphoneos Release'
 # The keys alone, as codesign shows them on the signed executable (read in Bundle below).
-SIGNED_KEYS='com.apple.application-identifier com.apple.developer.team-identifier com.apple.developer.ubiquity-kvstore-identifier'
+SIGNED_KEYS='com.apple.application-identifier com.apple.developer.team-identifier com.apple.developer.ubiquity-kvstore-identifier com.apple.security.application-groups com.apple.security.device.audio-input'
 project=apps/apple/Drakar.xcodeproj/project.pbxproj
 entitlements=apps/apple/Drakar.entitlements
+debug_entitlements=apps/apple/Drakar-Debug.entitlements
 mobile_entitlements=apps/apple/DrakarMobile/DrakarMobile.entitlements
 notifications_entitlements=apps/apple/DrakarNotifications/DrakarNotifications.entitlements
-others=$(find apps/apple \( -name .build -o -name Vendor \) -prune -o -name '*.entitlements' -print | grep -vx -e "$entitlements" -e "$mobile_entitlements" -e "$notifications_entitlements")
-# Every configuration naming an entitlements file: the file, the bundle id and the SDK.
+others=$(find apps/apple \( -name .build -o -name Vendor \) -prune -o -name '*.entitlements' -print | grep -vx -e "$entitlements" -e "$debug_entitlements" -e "$mobile_entitlements" -e "$notifications_entitlements")
+# Every configuration naming an entitlements file: the file (unquoted), the bundle id, the
+# SDK and the configuration's name.
 named=$(python3 -c 'import re,sys
 text=open(sys.argv[1]).read()
-for block in re.findall(r"isa = XCBuildConfiguration;\s*buildSettings = \{(.*?)\n\t\t\t\};", text, re.S):
+for block, name in re.findall(r"isa = XCBuildConfiguration;\s*buildSettings = \{(.*?)\n\t\t\t\};\s*name = ([^;]+);", text, re.S):
     m=re.search(r"CODE_SIGN_ENTITLEMENTS = ([^;]+);", block)
     if not m: continue
     bid=re.search(r"PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);", block)
     sdk=re.search(r"SDKROOT = ([^;]+);", block)
-    print(m.group(1), bid.group(1) if bid else "-", sdk.group(1) if sdk else "-")' "$project" 2>/dev/null | LC_ALL=C sort -u)
+    print(m.group(1).strip("\""), bid.group(1) if bid else "-", sdk.group(1) if sdk else "-", name.strip("\""))' "$project" 2>/dev/null | LC_ALL=C sort -u)
 if [ ! -f "$project" ]; then
   fail "no $project to read"
-elif [ -n "$others" ] || [ "$named" != "$MOBILE_NAMED" ]; then
-  fail "entitlements beyond the Mac's file and the iPhone app's and extension's: named '$(echo ${named:-none})' (expected only $(echo $MOBILE_NAMED)) $others"
+elif [ -n "$others" ] || [ "$named" != "$EXPECTED_NAMED" ]; then
+  fail "entitlements beyond the Mac's file, its Debug one and the iPhone app's and extension's: named '$(echo ${named:-none})' (expected only $(echo $EXPECTED_NAMED)) $others"
 else
   held=$(python3 -c 'import plistlib,sys
 d=plistlib.load(open(sys.argv[1],"rb"))
 print(" ".join(f"{k}={d[k]}" for k in sorted(d)))' "$entitlements" 2>/dev/null)
+  debug_held=$(python3 -c 'import plistlib,sys
+d=plistlib.load(open(sys.argv[1],"rb"))
+print(" ".join(f"{k}={d[k]}" for k in sorted(d)))' "$debug_entitlements" 2>/dev/null)
   mobile_held=$(python3 -c 'import plistlib,sys
 d=plistlib.load(open(sys.argv[1],"rb"))
 print(" ".join(f"{k}={d[k]}" for k in sorted(d)))' "$mobile_entitlements" 2>/dev/null)
   notifications_held=$(python3 -c 'import plistlib,sys
 d=plistlib.load(open(sys.argv[1],"rb"))
 print(" ".join(f"{k}={d[k]}" for k in sorted(d)))' "$notifications_entitlements" 2>/dev/null)
-  [ "$held" = "$SIGNED_ENTITLEMENTS" ] && [ "$mobile_held" = "$MOBILE_ENTITLEMENTS_HELD" ] \
+  [ "$held" = "$SIGNED_ENTITLEMENTS" ] && [ "$debug_held" = "$DEBUG_ENTITLEMENTS_HELD" ] \
+    && [ "$mobile_held" = "$MOBILE_ENTITLEMENTS_HELD" ] \
     && [ "$notifications_held" = "$NOTIFICATIONS_ENTITLEMENTS_HELD" ] \
-    && pass "the Mac's three entitlements, none named for it in the project; the iPhone app's push environment and Keychain group; its extension's Keychain group alone" \
-    || fail "$entitlements holds '${held:-nothing readable}', $mobile_entitlements '${mobile_held:-nothing readable}', $notifications_entitlements '${notifications_held:-nothing readable}'"
+    && pass "the Mac's five entitlements (three for sync, two for voice); its Debug build's microphone alone, the only file the project names for it; the iPhone app's push environment and Keychain group; its extension's Keychain group alone" \
+    || fail "$entitlements holds '${held:-nothing readable}', $debug_entitlements '${debug_held:-nothing readable}', $mobile_entitlements '${mobile_held:-nothing readable}', $notifications_entitlements '${notifications_held:-nothing readable}'"
 fi
 
 # ─── Bundle ──────────────────────────────────────────────────────────────────
@@ -411,9 +446,10 @@ DENY="$DENY"'|^_\$s7Network12NWConnectionC[0-9]+[a-z][A-Za-z0-9_]*cf[Cc]$|^_\$s7
 # Autoupdate and Updater.app, and DrakarHost, have none, so they have no row and are swept
 # like any other binary: a network symbol in one of them fails.
 
-# Sparkle is the update checker: one of the two things in this bundle that open a
-# connection to the internet, the other being the CLI version check in Drakar's own
-# executable (its row, below). Sparkle is not even constructed until you say yes to update checks or press
+# Sparkle is the update checker: one of the things in this bundle that open a connection to
+# the internet, the others being the CLI version check and the iPhone relay in Drakar's own
+# executable (its row, below) and the Parakeet download in the voice framework (its row,
+# after). Sparkle is not even constructed until you say yes to update checks or press
 # Check Now (Services/Updates.swift, UpdateController), and the claim above admits it.
 SPARKLE_BIN='Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle'
 
@@ -488,6 +524,30 @@ _OBJC_CLASS_$_NSURLSessionConfiguration
 SYMBOLS
 )
 
+# The third row: voice, one dynamic framework (apps/apple/Packages/DrakarVoice) so the speech
+# kit's URL loading sits in a Mach-O of its own and Drakar's row above stays as it was.
+# It downloads Parakeet when the person presses Download in Settings › Voice, and only then:
+# swift-audio-models' fetcher, an ephemeral session (no cookies, no cache, no credentials,
+# no proxy from the environment, no Authorization header), HTTPS only, each redirect checked
+# against huggingface.co and the hosts under hf.co, every file at a pinned commit and checked
+# on arrival. FluidAudio is linked in too, and carries a downloader of its own that the
+# framework never asks to download. `_getaddrinfo` is not the fetcher's: Armada's ArmadaSpeech,
+# which links the same FluidAudio, traced it to FluidAudio's Rust text normalizer. Apple's speech model is downloaded by
+# macOS itself, through a system service, not from this process.
+#
+# Measured 2026-12-18 with the recipe above on an unsigned `make -C apps/apple build-release`
+# (swift-audio-models 532eac4). Exact both ways, like the others: a framework that starts
+# loading URLs some other way, or links Network.framework, fails here.
+VOICE_BIN='Contents/Frameworks/DrakarVoice.framework/Versions/A/DrakarVoice'
+VOICE_ALLOWED=$(
+  cat <<'SYMBOLS'
+/System/Library/Frameworks/CFNetwork.framework/Versions/A/CFNetwork
+_OBJC_CLASS_$_NSURLSession
+_OBJC_CLASS_$_NSURLSessionConfiguration
+_getaddrinfo
+SYMBOLS
+)
+
 FEED_URL='https://drakar.mgcrea.io/appcast.xml'
 
 # Every Mach-O in the bundle, FOUND rather than listed: a framework or helper that nobody
@@ -535,8 +595,10 @@ if [ -n "$app" ]; then
     binaries=$(printf '%s\n' "$paths" | grep -c .)
     saw_sparkle=0
     saw_drakar=0
+    saw_voice=0
     printf '%s\n' "$paths" | grep -xF "$SPARKLE_BIN" >/dev/null && saw_sparkle=1
     printf '%s\n' "$paths" | grep -xF "$DRAKAR_BIN" >/dev/null && saw_drakar=1
+    printf '%s\n' "$paths" | grep -xF "$VOICE_BIN" >/dev/null && saw_voice=1
 
     # A gate that passed having swept nothing is not a gate: no Mach-O means no build.
     [ "$binaries" -gt 0 ] || fail "no Mach-O found under $app"
@@ -549,6 +611,9 @@ if [ -n "$app" ]; then
       fail "$SPARKLE_BIN: the allowance names a binary this bundle does not contain"
     fi
     [ "$saw_drakar" -eq 1 ] || fail "$DRAKAR_BIN: not in this bundle"
+    # No switch for voice either: a bundle without its framework is not this Drakar, and its
+    # allowance would wait for whatever lands at that path next.
+    [ "$saw_voice" -eq 1 ] || fail "$VOICE_BIN: the allowance names a binary this bundle does not contain"
 
     # The tools, tried once on a binary every Mac has, before anything is read with them.
     # On a Mac without the Command Line Tools, `nm` and `otool` are shims that print
@@ -577,6 +642,9 @@ if [ -n "$app" ]; then
         "$DRAKAR_BIN")
           allowed=$DRAKAR_ALLOWED
           what="links Network.framework for the loopback listener, and loads URLs only for the CLI version check" ;;
+        "$VOICE_BIN")
+          allowed=$VOICE_ALLOWED
+          what="downloads Parakeet on explicit request" ;;
         *)
           allowed=""
           what="" ;;
@@ -629,8 +697,8 @@ EOF
     fi
 
     # DIVERGES from armada, whose one entitlement is the microphone: Drakar's executable
-    # carries exactly the three settings sync needs, with the profile that validates them
-    # embedded, and every other Mach-O none (Bastion's precedent; `make sign` applies the
+    # carries exactly the five settings sync and voice need, with the profile that validates
+    # them embedded, and every other Mach-O none, the voice framework included (Bastion's precedent; `make sign` applies the
     # one file to the app alone). A build signed without the profile (Apple Development)
     # carries none. Read off every Mach-O found, not just the app, since a helper's
     # signature grants its own. An unsigned binary has none to show, which reads as none

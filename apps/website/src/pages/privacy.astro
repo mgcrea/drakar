@@ -59,7 +59,7 @@ import {
 import Layout from "../layouts/Layout.astro";
 
 /** Set by hand when the page changes, never `new Date()`, which shows the deploy date. */
-const updated = "30 November 2026";
+const updated = "19 December 2026";
 
 const h2 = "m-0 font-display text-[22px] font-semibold tracking-[-0.03em]";
 const lead = "mt-5 mb-0 max-w-[62ch] text-[15px] leading-[1.65] text-pretty text-fg-dim";
@@ -89,12 +89,16 @@ const code = "[&_code]:font-mono [&_code]:text-[0.9em] [&_code]:break-words [&_c
         on one Unix socket, which only your own Drakar can reach. The only connections Drakar
         opens of its own are Sparkle's, to check for and fetch updates, and only once you said yes
         to update checks, and, when you open Settings › Agents, one request each to where Claude
-        Code, Codex and Antigravity publish their newest version number, and, once you pair an
-        iPhone in Settings › iPhone, one connection to Drakar's relay, or the one you name there,
-        which carries what Drakar for iPhone shows end to end encrypted: the relay cannot read it.
-        Everything else that
+        Code, Codex and Antigravity publish their newest version number, and, when you press
+        Download in Settings › Voice, the Parakeet speech model from Hugging Face (huggingface.co
+        and its download hosts under hf.co), at a pinned commit, with every file checked, and,
+        once you pair an iPhone in Settings › iPhone, one connection to Drakar's relay, or the one
+        you name there, which carries what Drakar for iPhone shows end to end encrypted: the relay
+        cannot read it. Everything else that
         reaches the network is the <code>claude</code>, <code>codex</code>, <code>agy</code>,
-        <code>grok</code> or, once you name a runner, <code>ssh</code> you installed.
+        <code>grok</code> or, once you name a runner, <code>ssh</code> you installed, and, when
+        you dictate with Apple's recognizer, macOS downloading Apple's speech model if this Mac
+        lacks it.
       </p>
       <p class={prose}>
         There is no analytics, no telemetry, no crash reporter and no first-run ping.
@@ -165,6 +169,22 @@ const code = "[&_code]:font-mono [&_code]:text-[0.9em] [&_code]:break-words [&_c
         the standard headers macOS adds to any app's request. Grok's version is asked of the
         <code>grok</code> you installed, and the Update button runs the CLI's own
         <code>update</code>, so the download is the CLI's, not Drakar's.
+      </p>
+    </section>
+
+    <section class="mt-14">
+      <h2 class={h2}>Dictation</h2>
+      <p class={lead}>
+        The microphone opens only while you dictate to a session, and what you say is transcribed
+        on this Mac, by Parakeet or by Apple's recognizer. The audio and the words go nowhere else.
+      </p>
+      <p class={prose}>
+        Parakeet's model is downloaded only when you press Download in Settings › Voice: every file
+        at one pinned commit, from Hugging Face (<code>huggingface.co</code>, which sends the large
+        files from its download hosts under <code>hf.co</code>), over HTTPS, with no cookies, no
+        credentials, no licence key and no machine id, and each file checked before it is used.
+        Apple's speech model is downloaded by macOS itself when this Mac lacks it, as it is for any
+        app.
       </p>
     </section>
 

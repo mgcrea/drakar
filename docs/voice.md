@@ -1,10 +1,46 @@
 # Voice
 
-A plan, not yet code. Drakar gains dictation into a session first and speech out later, on
-the same shared kit Cadence and Armada move onto. Decided 2026-12-18: offer both Parakeet and
-Apple's dictation, share installed models with Cadence, and let Drakar download Parakeet
-itself. This replaces the "skip: macOS Dictation works in any text view" rows for
-`start_speech_to_text` / `stop_speech_to_text` in [extension-parity.md](extension-parity.md).
+The design of Drakar's voice, built on branch `voice` (2026-12-18/19): dictation into a
+session, with speech out to come, on the same shared kit Cadence and Armada move onto. Decided
+2026-12-18: offer both Parakeet and Apple's dictation, share installed models with Cadence, and
+let Drakar download Parakeet itself. This replaces the "skip: macOS Dictation works in any text
+view" rows for `start_speech_to_text` / `stop_speech_to_text` in
+[extension-parity.md](extension-parity.md).
+
+Where it lives: `apps/apple/Drakar/Voice/` (the coordinator, Settings › Voice, the signing
+check, `SpeechKitProvider`), DrakarKit's `Voice/` (the engine protocol and
+`DictationController`, testable with a stand-in engine), and
+`apps/apple/Packages/DrakarVoice`, the dynamic framework over swift-audio-models.
+
+## Decisions
+
+- **Push-to-talk is ⌥⇧Space by default**, changeable in Settings › Voice. Taken: Cadence's
+  global ⌥Space, Armada's ⌃⌥Space, and macOS's own ⌃⌥Space (next input source).
+- **The live words are the composer's draft, at the caret,** not an overlay: each partial is
+  written over the last one's range in the draft, where the caret was, and the final words
+  over the last partial. A cancel (Esc, Drakar losing focus, the session going away) puts the
+  draft back as it was. A question card or a permission prompt sees only the final words.
+- **Hosts, measured 2026-12-18 on a real Parakeet download:** `huggingface.co` answers a file
+  Git keeps itself with a relative 307 (to `/api/resolve-cache/…`, same host), and an LFS file
+  (the weights) with a 302 to a signed URL on `us.aws.cdn.hf.co`. The fetcher
+  (swift-audio-models' `HardenedFetcher`, `HostAllowlist.huggingFace`) allows `huggingface.co`
+  exactly and any subdomain of `hf.co`, HTTPS only, every redirect checked before it is asked,
+  an ephemeral session with no cookies, cache, credentials or proxy, and no `Authorization`,
+  `Proxy-Authorization` or `Cookie` header (`HF_TOKEN` is never read). Every file of the entry
+  is checked by size and SHA-256 before use.
+- **Debug gets the microphone and nothing else.** `apps/apple/Drakar-Debug.entitlements`
+  (`com.apple.security.device.audio-input` alone) is the Drakar target's Debug
+  `CODE_SIGN_ENTITLEMENTS`, so a Debug build can dictate under the hardened runtime. Without
+  the release profile it cannot be authorized for the app group, and on macOS 15 and later
+  touching a group container the app is not authorized for prompts the person, so Debug (and
+  any build without the group in its signature and an embedded profile, `VoiceSigning`) keeps
+  its models in a folder of Drakar's own in Application Support and never asks for the group's
+  container.
+- **The release profile must be regenerated with the app group before the next release.** The
+  committed `apps/apple/Drakar.provisionprofile` grants the sync keys but not
+  `group.io.mgcrea.audio-models` (checked 2026-12-18), so `scripts/profile-check.sh` refuses a
+  Developer ID signature until the App ID has the group and the profile is made again
+  ([icloud-sync.md](icloud-sync.md), "The provisioning profile").
 
 ## Why Drakar, when Cadence already dictates into any app
 
@@ -71,7 +107,11 @@ and is tested on both, Kokoro's lexicon download included.
 Two layouts, and Drakar uses both, the way each is safe to:
 
 - **Installs go to the managed store** in the `group.io.mgcrea.audio-models` app group, which
-  Cadence, Pochette and Pupitre already share (`ModelLocations.appGroup`). A Parakeet either
+  Cadence, Pochette and Pupitre already share (`ModelLocations.appGroup`), on a build signed
+  with the group and an embedded profile that grants it. Any other build (Debug, a build
+  signed without the Developer ID profile) installs into a store of Drakar's own in
+  Application Support instead, and says so in Settings › Voice ("this build can't share models
+  with Cadence"). A Parakeet either
   app downloaded is the other's once the store reads the disk again: `ModelStore.state(of:)`
   answers from memory, so Drakar calls `refresh()` when it becomes active and before each
   dictation. Refresh is not enough on its own (it skips an install in progress, and another
@@ -92,25 +132,31 @@ Two layouts, and Drakar uses both, the way each is safe to:
   Settings offers Download. It loads through `ParakeetEngine`'s local-only path, which never
   downloads.
 
-The app group is a restricted entitlement for a Developer ID app, so it goes through the
-provisioning profile, like the iCloud key-value store did.
+The app group goes through the provisioning profile, like the iCloud key-value store did. It
+is validated rather than restricted: a Developer ID app signed with a `group.` id its profile
+does not grant still launches, but macOS 15 and later ask the person before every use of the
+group's container, which is why Drakar touches it only when the profile grants it.
 
 ## What it costs in signing and the network claim
 
-- **Entitlements go from three to five,** of two kinds. `com.apple.security.application-groups`
-  is restricted: the profile must grant it, and `scripts/profile-check.sh` checks that.
-  `com.apple.security.device.audio-input` is a hardened-runtime capability no profile grants, so
-  `profile-check.sh` must stop requiring every signed key in the profile and check only the
-  restricted ones, while `SIGNED_ENTITLEMENTS` and the post-sign "exactly the three" check keep
-  asserting the whole signed set, now five. `scripts/audit-network.sh` and
-  `docs/icloud-sync.md` change with them. `NSMicrophoneUsageDescription` goes in
-  `Drakar-Info.plist`.
+- **Entitlements went from three to five,** of two kinds. `com.apple.security.application-groups`
+  is validated against the profile, and `scripts/profile-check.sh` checks the profile grants
+  it. `com.apple.security.device.audio-input` is a hardened-runtime capability no profile
+  grants, so `profile-check.sh` no longer requires every signed key in the profile: it sorts
+  each key into profile-backed (the three sync keys and the app group, which the profile must
+  grant) or runtime (the microphone, skipped), and refuses a key in neither list.
+  `SIGNED_ENTITLEMENTS` and the post-sign check assert the whole signed set, now five.
+  `scripts/audit-network.sh` holds the file's values exact, and `Drakar-Debug.entitlements`
+  (the microphone alone) as the one file the project names for the Mac, on Debug.
+  `NSMicrophoneUsageDescription` in `Drakar-Info.plist`: "Drakar listens only while you dictate
+  to a session, and transcribes on this Mac."
 - **A build with no profile has no voice.** Without a Developer ID certificate `make sign` signs
-  with Apple Development and strips every entitlement (`Makefile:255-264`), so the hardened
-  runtime would refuse the microphone. Settings › Voice says so and turns the switch off, rather
-  than offering a microphone that never opens. The release profile is regenerated with the app
-  group and CI's copy replaced; both signing paths are tried, and `make audit-release` runs on
-  the notarized, stapled build.
+  with Apple Development and strips every entitlement, so the hardened runtime would hand it
+  silence. Settings › Voice says so ("This build of Drakar isn't signed for the microphone.")
+  rather than offering a microphone that never opens, and `make sign`'s warning names it. The
+  release profile has to be regenerated with the app group and the committed copy replaced
+  before the next release (see Decisions); then both signing paths are tried, and
+  `make audit-release` runs on the notarized, stapled build.
 - **A new connection, started only by a button:** Settings › Voice › Download Parakeet, to
   Hugging Face at the pinned commit. FluidAudio's own downloader cannot be kept to that:
   it takes its host from `REGISTRY_URL` / `MODEL_REGISTRY_URL`, sends `HF_TOKEN` (and two other
@@ -125,21 +171,31 @@ provisioning profile, like the iCloud key-value store did.
   `URLSessionFetcher(configuration:)`): Parakeet's entry lists every file at the pinned commit,
   not only the weights, and the kit fetches them with an ephemeral session (no cookies, no
   cache, no credentials, no proxy taken from the environment), HTTPS only, every redirect
-  checked against a short list of Hugging Face hosts measured on a real download, and the
+  checked against the Hugging Face hosts measured on a real download (Decisions), and the
   result written in FluidAudio's layout so `ParakeetEngine` loads it as before. There is no
   process-wide switch left to restore. Tests in swift-audio-models serve the files from memory
   and check the hosts, the headers and a refused redirect. Cadence gets the same downloader.
-  The claim gains a clause in README.md, SECURITY.md, PLAN.md and the website's privacy page in
-  one commit, naming the hosts, and the Trust heading changes. Apple's models are downloaded by
-  macOS, which takes a sentence but no connection, as iCloud sync did.
-- **The bundle audit:** link the voice kit as one dynamic framework, a façade in Drakar's tree
-  over every product it needs (`SpeechTranscription`, `AppleSpeech`, `FluidAudioEngines`,
-  `AudioModels`, `VoiceIO`), as Armada does for its `make audit`, so `audit-network.sh`
-  allowlists the kit's URL loading (and FluidAudio's, linked though never asked to download) in
-  that Mach-O alone, and the Drakar executable's exact symbol list stays as it is. `make sign` signs inside out,
-  so the framework is signed after Sparkle and before the app, with the hardened runtime and a
-  timestamp, and the post-sign checks assert its team as they do Sparkle's: library validation
-  refuses a framework signed by another team at launch, not at build.
+  The claim gained one clause, in README.md, SECURITY.md, PLAN.md, the audit script's header
+  and the website's privacy page alike: "and, when you press Download in Settings › Voice, the
+  Parakeet speech model from Hugging Face (huggingface.co and its download hosts under
+  hf.co), at a pinned commit, with every file checked". Apple's model is downloaded by macOS,
+  which takes a sentence but no connection, as iCloud sync did: "and, when you dictate with
+  Apple's recognizer, macOS downloading Apple's speech model if this Mac lacks it". The
+  website's Trust section gained a card and a heading clause ("and a speech model you
+  download"), and the privacy page a Dictation section.
+- **The bundle audit:** the voice kit is one dynamic framework, `DrakarVoice`, a façade in
+  Drakar's tree over every product it needs (`SpeechTranscription`, `AppleSpeech`,
+  `FluidAudioEngines`, `AudioModels`, `VoiceIO`), as Armada's ArmadaSpeech is, so
+  `audit-network.sh` allowlists the kit's URL loading (and FluidAudio's, linked though never
+  asked to download) in that Mach-O alone, and the Drakar executable's exact symbol list
+  stayed as it was. The row, `Contents/Frameworks/DrakarVoice.framework/Versions/A/DrakarVoice`,
+  measured 2026-12-18 on an unsigned Release build, exact both ways: `_OBJC_CLASS_$_NSURLSession`,
+  `_OBJC_CLASS_$_NSURLSessionConfiguration`, `_getaddrinfo` (FluidAudio's, as in Armada) and
+  the CFNetwork link. A bundle without the framework fails rather than keeping the pardon.
+  `make sign` signs inside out, so the framework is signed after Sparkle and before the
+  session host and the app, with the hardened runtime and a timestamp and no entitlements, and
+  the post-sign checks assert it carries none and its team, as they do Sparkle's: library
+  validation refuses a framework signed by another team at launch, not at build.
 - **Package weight:** swift-audio-models makes SwiftPM fetch mlx-swift, FluidAudio and WhisperKit
   even though Drakar links none of them. That is checkout time on CI (30-minute limit, about ten
   minutes green today), not app size; the framework's own size and its audit rows are measured
@@ -187,12 +243,18 @@ skipped on macOS 26.4–26.5 for a BNNS crash; the system voice covers the rest.
 
 ## Open
 
-- Which hosts a Parakeet download really reaches (Hugging Face's own, and the storage hosts it
-  redirects to): measure on a real download before writing the allow list and the claim.
+- **Before the next release:** regenerate the Developer ID profile with the app group (App ID
+  › App Groups › `group.io.mgcrea.audio-models`, then a new profile over
+  `apps/apple/Drakar.provisionprofile`); until then `make sign` refuses a Developer ID
+  signature. And DrakarVoice still takes swift-audio-models by local path, until 0.12.0 is
+  tagged: CI cannot build it so.
+- Does the app group's Group Containers prompt stay away for a Developer ID app whose profile
+  grants the group? Check on the first signed build, with Cadence's store already present.
+- `make audit-release` on a signed, notarized build: the DrakarVoice row was measured on an
+  unsigned Release build, and CI's Swift could mangle or link differently.
 - Listing every file of the Parakeet repository at the pinned commit in its entry: generated
   once when the pin moves, by a script in swift-audio-models.
-
-- Should the composer's live words be the draft itself, or an overlay until release?
-- Does the app group's Group Containers prompt appear for a Developer ID app with the profile?
-  Check on a signed build before committing to the managed store.
 - The size of Apple's asset per language is unpublished.
+
+Resolved 2026-12-18: the hosts a Parakeet download reaches (measured, see Decisions), and the
+composer's live words (the draft itself).

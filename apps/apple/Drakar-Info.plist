@@ -31,6 +31,12 @@
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.developer-tools</string>
 
+	<!-- What macOS shows when Drakar first opens the microphone, for dictation. Without
+	     it the system ends the app at that moment. The microphone stays closed until the
+	     person dictates, and the audio never leaves the Mac. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Drakar listens only while you dictate to a session, and transcribes on this Mac.</string>
+
 	<!-- The feed, on our own site, which 302s to the latest GitHub release. Never
 	     the release asset's own URL: this string is baked into every binary ever
 	     shipped, which is exactly why it must be one we can repoint without asking

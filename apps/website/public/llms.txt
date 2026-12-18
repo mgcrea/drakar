@@ -82,11 +82,17 @@ Not affiliated with Anthropic or OpenAI.
   placeholder, and the phone decrypts the real text. Agent requests run through the installed
   CLIs, and a configured runner uses SSH. With Sync settings with iCloud on, macOS carries
   Drakar's settings to iCloud's key-value store; Drakar opens no connection for it.
+- Dictation runs on your Mac: the microphone opens only while you dictate, and Parakeet or
+  Apple's recognizer transcribes locally. Only when you press Download in Settings › Voice does
+  Drakar fetch the Parakeet speech model from Hugging Face (huggingface.co and its download hosts
+  under hf.co), at a pinned commit, with every file checked. Apple's speech model is downloaded
+  by macOS itself.
 - The licence key is checked on your Mac, never by a server. No analytics, no telemetry, no crash
   reporter.
-- No sandbox, by design: it spawns agents that work on your files. The app carries exactly three
-  entitlements, all for iCloud settings sync (its identifier, its team and its iCloud key-value
-  store); the session host and every other helper carry none. Hardened runtime on every binary. `make audit`, `make audit-running` and `make audit-release` check the
+- No sandbox, by design: it spawns agents that work on your files. The app carries exactly five
+  entitlements: three for iCloud settings sync (its identifier, its team and its iCloud key-value
+  store) and two for voice (the microphone, and the folder of speech models shared with your
+  other apps); the session host, the voice framework and every other helper carry none. Hardened runtime on every binary. `make audit`, `make audit-running` and `make audit-release` check the
   claim against the sources, the running app and the built bundle.
 
 ## Price

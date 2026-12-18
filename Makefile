@@ -136,6 +136,9 @@ RELEASE_APP ?= $(RELEASE_DIR)/Build/Products/Release/Drakar.app
 # Deferred, so they follow RELEASE_APP if a caller overrides that.
 RELEASE_SPARKLE = $(RELEASE_APP)/Contents/Frameworks/Sparkle.framework
 RELEASE_HOST = $(RELEASE_APP)/Contents/Helpers/DrakarHost
+# The voice kit, one dynamic framework so the network audit holds its URL loading apart from
+# the app's (docs/voice.md).
+RELEASE_VOICE = $(RELEASE_APP)/Contents/Frameworks/DrakarVoice.framework
 RELEASE_ZIP := $(RELEASE_DIR)/Drakar.zip
 APPCAST     := $(RELEASE_DIR)/appcast.xml
 SPARKLE_TOOLS := apps/apple/Vendor/bin
@@ -144,16 +147,19 @@ INSTALLED   := /Applications/Drakar.app
 INFO_PLIST  := apps/apple/Drakar-Info.plist
 LICENSE_SWIFT := apps/apple/Drakar/Licence/License.swift
 # The Release app's entitlements and the Developer ID profile that validates them
-# (docs/icloud-sync.md). The three keys are listed again in SIGNED_ENTITLEMENTS, sorted, for
-# the assertions after signing and in scripts/audit-network.sh.
+# (docs/icloud-sync.md, docs/voice.md). The five keys are listed again in SIGNED_ENTITLEMENTS,
+# sorted, for the assertions after signing and in scripts/audit-network.sh.
 ENTITLEMENTS    := apps/apple/Drakar.entitlements
+# The Debug configuration's, which Xcode applies to Debug builds alone and `make sign` never
+# does: the microphone and nothing else. scripts/audit-network.sh holds its content exact.
+DEBUG_ENTITLEMENTS := apps/apple/Drakar-Debug.entitlements
 # Drakar for iPhone's, which never reaches the Mac bundle; scripts/audit-network.sh holds its
 # keys exact.
 MOBILE_ENTITLEMENTS := apps/apple/DrakarMobile/DrakarMobile.entitlements
 # Its notification extension's, embedded in the iPhone app alone.
 NOTIFICATIONS_ENTITLEMENTS := apps/apple/DrakarNotifications/DrakarNotifications.entitlements
 SIGNING_PROFILE := apps/apple/Drakar.provisionprofile
-SIGNED_ENTITLEMENTS := com.apple.application-identifier com.apple.developer.team-identifier com.apple.developer.ubiquity-kvstore-identifier
+SIGNED_ENTITLEMENTS := com.apple.application-identifier com.apple.developer.team-identifier com.apple.developer.ubiquity-kvstore-identifier com.apple.security.application-groups com.apple.security.device.audio-input
 
 # Both public keys shipped as this literal until the real ones replaced it on 2026-10-29,
 # and `sign` still refuses a bundle that carries it, should it ever come back.
@@ -174,26 +180,31 @@ bundle: ## Build an unsigned Release Drakar.app, then sign it
 		XCARGS="$(XCARGS) CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO"
 	@$(MAKE) --no-print-directory sign
 
-# Inside out: Sparkle's Updater.app, then Autoupdate, then the framework, then the session
-# host in Contents/Helpers, then the app. A signature over a bundle is a signature over its
+# Inside out: Sparkle's Updater.app, then Autoupdate, then the framework, then the voice
+# framework, then the session host in Contents/Helpers, then the app. A signature over a bundle is a signature over its
 # contents, so anything signed after the wrapper invalidates it.
 #
 # Never `--deep`. It re-signs nested code with the OUTER identity and options and drops
 # nested designated requirements; Apple documents it as unsuitable for signing.
 # `codesign --verify --deep` below is a different verb.
 #
-# DIVERGES from armada: exactly three entitlements, on the app alone, and none on the
-# session host. Drakar carried none until settings sync, and traded that, as Bastion did, for
-# its identity, its team and its iCloud key-value store (docs/icloud-sync.md). A set that is
-# exact by construction is still checkable: `sign` refuses while any .entitlements file but
-# $(ENTITLEMENTS) exists, or while that one holds other keys, and asserts after that the app
-# carries exactly those and the host none.
+# DIVERGES from armada: exactly five entitlements, on the app alone, and none on the session
+# host or the voice framework. Drakar carried none until settings sync, and traded that, as
+# Bastion did, for its identity, its team and its iCloud key-value store
+# (docs/icloud-sync.md); voice added the microphone and the app group of the speech models
+# shared with the person's other apps (docs/voice.md). A set that is exact by construction is
+# still checkable: `sign` refuses while any .entitlements file but $(ENTITLEMENTS), the Debug
+# one and the iPhone's exists, or while $(ENTITLEMENTS) holds other keys, and asserts after
+# that the app carries exactly those and the host and the voice framework none.
 #
-# All three are restricted: without the embedded Developer ID profile to validate them, the
-# system kills the app at launch, on a user's Mac, long after notarization passed. So a
-# Developer ID signature refuses to go ahead unless scripts/profile-check.sh says the profile
-# covers this certificate and these entitlements, and the Apple Development fallback, which
-# cannot use the profile, signs with no entitlements at all (that build cannot reach iCloud).
+# The three sync keys are restricted: without the embedded Developer ID profile to validate
+# them, the system kills the app at launch, on a user's Mac, long after notarization passed.
+# The app group is validated by the same profile, and one it does not grant makes macOS 15
+# and later ask the person before every use of the models' folder. So a Developer ID
+# signature refuses to go ahead unless scripts/profile-check.sh says the profile covers this
+# certificate and those four (the microphone is a hardened-runtime capability no profile
+# grants). The Apple Development fallback, which cannot use the profile, signs with no
+# entitlements at all: that build has no iCloud sync and no voice.
 #
 # DIVERGES from armada: DrakarHost is signed with an explicit `--identifier`. It is a bare
 # executable, so codesign infers its identifier: from the Info.plist section Xcode embeds
@@ -213,7 +224,8 @@ sign: ## Sign the Release bundle inside out (Developer ID if present, else Apple
 	@test -d "$(RELEASE_APP)" || { echo "  no $(RELEASE_APP) — run 'make bundle'" >&2; exit 1; }
 	@test -d "$(RELEASE_SPARKLE)" || { echo "  no Sparkle.framework in $(RELEASE_APP) — the updater is missing" >&2; exit 1; }
 	@test -f "$(RELEASE_HOST)" || { echo "  no Contents/Helpers/DrakarHost in $(RELEASE_APP) — the session host is missing" >&2; exit 1; }
-	@found=$$(find apps/apple \( -name .build -o -name Vendor \) -prune -o -name '*.entitlements' -print | grep -vx -e '$(ENTITLEMENTS)' -e '$(MOBILE_ENTITLEMENTS)' -e '$(NOTIFICATIONS_ENTITLEMENTS)'); \
+	@test -d "$(RELEASE_VOICE)" || { echo "  no DrakarVoice.framework in $(RELEASE_APP) — voice is missing" >&2; exit 1; }
+	@found=$$(find apps/apple \( -name .build -o -name Vendor \) -prune -o -name '*.entitlements' -print | grep -vx -e '$(ENTITLEMENTS)' -e '$(DEBUG_ENTITLEMENTS)' -e '$(MOBILE_ENTITLEMENTS)' -e '$(NOTIFICATIONS_ENTITLEMENTS)'); \
 	[ -z "$$found" ] || { echo "  refusing to sign: Drakar ships $(ENTITLEMENTS) alone, but these exist:" >&2; \
 		printf '    %s\n' $$found >&2; exit 1; }
 	@keys=$$(plutil -convert json -o - "$(ENTITLEMENTS)" | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))'); \
@@ -260,7 +272,7 @@ sign: ## Sign the Release bundle inside out (Developer ID if present, else Apple
 		id=$$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $$2; exit}'); \
 		echo "  !! $$why — signing with Apple Development."; \
 		echo "     This build will NOT notarize and will not run on another Mac,"; \
-		echo "     and carries no entitlements, so it cannot reach iCloud."; \
+		echo "     and carries no entitlements: no iCloud sync and no voice (no microphone, no shared models)."; \
 		rm -f "$(RELEASE_APP)/Contents/embedded.provisionprofile"; \
 	fi; \
 	test -n "$$id" || { echo "  no codesigning identity at all" >&2; exit 1; }; \
@@ -271,12 +283,16 @@ sign: ## Sign the Release bundle inside out (Developer ID if present, else Apple
 	codesign --force --options runtime --timestamp --sign "$$id" \
 		"$(RELEASE_SPARKLE)" && \
 	codesign --force --options runtime --timestamp --sign "$$id" \
+		"$(RELEASE_VOICE)" && \
+	codesign --force --options runtime --timestamp --sign "$$id" \
 		--identifier $(BUNDLE_ID).DrakarHost "$(RELEASE_HOST)" && \
 	codesign --force --options runtime --timestamp --sign "$$id" $$ent "$(RELEASE_APP)"
 	@codesign --verify --deep --strict --verbose=1 "$(RELEASE_APP)"
 	@codesign -d --entitlements - --xml "$(RELEASE_HOST)" 2>/dev/null | grep -q '<key>' \
 		&& { echo "  $(RELEASE_HOST) carries entitlements — the session host ships none" >&2; exit 1; }; \
-	echo "  no entitlements on the host"
+	codesign -d --entitlements - --xml "$(RELEASE_VOICE)" 2>/dev/null | grep -q '<key>' \
+		&& { echo "  $(RELEASE_VOICE) carries entitlements — the voice framework ships none" >&2; exit 1; }; \
+	echo "  no entitlements on the host or the voice framework"
 	@if [ -f "$(RELEASE_APP)/Contents/embedded.provisionprofile" ]; then \
 		want="$(SIGNED_ENTITLEMENTS)"; \
 	else want=""; fi; \
@@ -284,19 +300,22 @@ sign: ## Sign the Release bundle inside out (Developer ID if present, else Apple
 		| python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))' 2>/dev/null || true); \
 	[ "$$got" = "$$want" ] \
 		|| { echo "  the app carries '$$got', not exactly '$$want'" >&2; exit 1; }; \
-	if [ -n "$$want" ]; then echo "  the app carries exactly the three entitlements sync needs, with the profile embedded"; \
+	if [ -n "$$want" ]; then echo "  the app carries exactly the five entitlements sync and voice need, with the profile embedded"; \
 	else echo "  no entitlements on the app (no Developer ID profile in this build)"; fi
 	@codesign -dv "$(RELEASE_APP)" 2>&1 | grep -qx 'Identifier=$(BUNDLE_ID)' \
 		|| { echo "  the app is not signed as $(BUNDLE_ID)" >&2; exit 1; }
 	@codesign -dv "$(RELEASE_HOST)" 2>&1 | grep -qx 'Identifier=$(BUNDLE_ID).DrakarHost' \
 		|| { echo "  DrakarHost is not signed as $(BUNDLE_ID).DrakarHost — it would let no session in" >&2; exit 1; }
 	@echo "  signed as $(BUNDLE_ID), host as $(BUNDLE_ID).DrakarHost"
-	@# The hardened runtime is on and nothing disables library validation, so a Sparkle
-	@# signed by another team fails at dlopen — at launch, on a user's Mac, long after this.
+	@# The hardened runtime is on and nothing disables library validation, so a Sparkle or a
+	@# DrakarVoice signed by another team fails at dlopen — at launch, on a user's Mac, long after this.
 	@# Assert the team here, where the message is readable.
 	@codesign -dv --verbose=2 "$(RELEASE_SPARKLE)" 2>&1 | grep -q 'TeamIdentifier=$(TEAM_ID)' \
 		|| { echo "  Sparkle is not signed by $(TEAM_ID) — library validation will reject it" >&2; exit 1; }
 	@echo "  Sparkle signed by $(TEAM_ID)"
+	@codesign -dv --verbose=2 "$(RELEASE_VOICE)" 2>&1 | grep -q 'TeamIdentifier=$(TEAM_ID)' \
+		|| { echo "  DrakarVoice.framework is not signed by $(TEAM_ID) — library validation will reject it" >&2; exit 1; }
+	@echo "  DrakarVoice.framework signed by $(TEAM_ID)"
 	@# A bundle whose public key is not a real one can verify no appcast, so it can never be
 	@# updated, and the only moment anyone would notice is the release that needed to ship.
 	@# The placeholder already stopped above unless ALLOW_PLACEHOLDER_KEYS=1 let it through.

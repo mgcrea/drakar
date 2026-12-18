@@ -21,13 +21,16 @@ which answers only a client holding the token in your Keychain. Its session host
 on one Unix socket, which only your own Drakar can reach. The only connections Drakar
 opens of its own are Sparkle's, to check for and fetch updates, and only once you said yes
 to update checks, and, when you open Settings › Agents, one request each to where Claude
-Code, Codex and Antigravity publish their newest version number, and, once you pair an
-iPhone in Settings › iPhone, one connection to Drakar's relay, or the one you name there,
-which carries what Drakar for iPhone shows end to end encrypted: the relay cannot read it.
-Everything else that
+Code, Codex and Antigravity publish their newest version number, and, when you press
+Download in Settings › Voice, the Parakeet speech model from Hugging Face (huggingface.co
+and its download hosts under hf.co), at a pinned commit, with every file checked, and,
+once you pair an iPhone in Settings › iPhone, one connection to Drakar's relay, or the one
+you name there, which carries what Drakar for iPhone shows end to end encrypted: the relay
+cannot read it. Everything else that
 reaches the network is the `claude`, `codex`, `agy`, `grok` or, once you name a runner,
-`ssh` you installed, and, once you turn on Sync settings with iCloud, macOS carrying your
-settings to iCloud. An HTML file opened in the editor shows as a web page, which loads
+`ssh` you installed, and, when you dictate with Apple's recognizer, macOS downloading
+Apple's speech model if this Mac lacks it, and, once you turn on Sync settings with iCloud,
+macOS carrying your settings to iCloud. An HTML file opened in the editor shows as a web page, which loads
 nothing from the network.
 
 In detail:
@@ -81,6 +84,21 @@ In detail:
   no connection for it. What stays on each Mac: your projects, folders and sessions, account
   folders, the `claude` path, Bypass, the MCP server's switches and token, keep-awake, the
   runner, and the licence ([docs/icloud-sync.md](docs/icloud-sync.md)).
+- **The Parakeet download is Settings › Voice's**, and it does not happen until you press
+  Download there: dictation works with Apple's recognizer until then, and Drakar first
+  looks for a copy another app on this Mac already has. It fetches every file of the model
+  at one pinned Hugging Face commit, from `huggingface.co`, which redirects the large files
+  to its download hosts under `hf.co` (measured on 2026-12-18: `us.aws.cdn.hf.co`), and no
+  other host: HTTPS only, every redirect checked against those, through a session that
+  keeps no cookies and no cache, sends no credentials and no `Authorization` header, uses
+  no proxy, and reads no token from the environment (`HF_TOKEN` included). Every file is checked against the size and
+  SHA-256 pinned in the app before it is used. It sends no identifier: not your licence key,
+  not a machine id. The fetcher is swift-audio-models', in the `DrakarVoice` framework.
+- **Dictation stays on this Mac.** The microphone opens only while you dictate, macOS shows
+  its orange dot, and the audio goes to Parakeet or to Apple's recognizer, both running
+  here, and to nothing else. Apple's speech model is downloaded by macOS itself when this
+  Mac lacks it, as it does for any app: Drakar opens no connection for it
+  ([docs/voice.md](docs/voice.md)).
 - **A runner is reached through your own `ssh`.** Once you name a runner in Settings ›
   Runner, Drakar spawns `/usr/bin/ssh` as it spawns `claude`, to run
   `<path>/Contents/MacOS/Drakar --relay` on the runner: the connection is ssh's, on your
@@ -103,13 +121,16 @@ In detail:
   not that.
 - **No licence call.** A licence key is checked on this Mac, against a public key built
   into the app, and the trial is counted on this Mac too.
-- **Three entitlements, no sandbox.** Drakar spawns `claude` and `codex`, which work on your
+- **Five entitlements, no sandbox.** Drakar spawns `claude` and `codex`, which work on your
   files and read their own settings in your home folder, and App Sandbox would hand every
   child its container. So it ships with the hardened runtime and no sandbox. The app carries
-  exactly three entitlements, all for settings sync: its application identifier, its team,
-  and its iCloud key-value store, validated at launch by the Developer ID provisioning
-  profile embedded beside them. The session host and every other helper carry none. Before
-  settings sync the app carried none either; sync is what that was traded for.
+  exactly five entitlements: three for settings sync, its application identifier, its team,
+  and its iCloud key-value store; and two for voice, the microphone, and the folder of
+  speech models shared with your other apps (the `group.io.mgcrea.audio-models` app group).
+  All but the microphone are validated at launch by the Developer ID provisioning profile
+  embedded beside them. The session host, the voice framework and every other helper carry
+  none. Before settings sync the app carried none either; sync and voice are what that was
+  traded for.
 
 ## The HTML preview
 
@@ -164,22 +185,25 @@ scripts/audit-network.sh --running                # and the Drakar running now
   (`URLSession`, `NWConnection` to a host, `NWBrowser`, `getaddrinfo`) in one file only,
   the CLI version check's, as one GET reading only the three addresses `CLIRelease` names,
   asked for only by Settings › Agents; one web view, the HTML preview, with all four of
-  its locks (above) in its configuration and its policy; one entitlements file, holding
-  exactly the three keys above, and none named in the Xcode project.
+  its locks (above) in its configuration and its policy; one entitlements file for the
+  release, holding exactly the five keys above, and one named in the Xcode project, on the
+  Debug configuration alone, holding the microphone and nothing else.
 - **The bundle** (`make audit-release` on the release build): every Mach-O in it, found
   rather than listed, swept with `nm -u` and `otool -L` for URL loading, name lookup and
   TLS, and for Network.framework's outgoing API. A binary the tools could not read fails,
-  and so does a Mac without the Command Line Tools, rather than reading as clean. The two
+  and so does a Mac without the Command Line Tools, rather than reading as clean. The three
   exceptions are named in the script, each matched exactly both ways against the symbols
   it was measured to use: Sparkle's framework, the three URL-loading classes it needs to
-  fetch the appcast and the update; and Drakar's own executable, its link to
+  fetch the appcast and the update; Drakar's own executable, its link to
   Network.framework for the listener, the URL-loading symbols of the CLI version check and
   the relay connection, and the two with which the HTML preview reads a request's address,
-  and no outgoing Network.framework API, name lookup or TLS. A bundle that has lost Sparkle
-  or Drakar's executable fails rather than keeping the pardon. Then Sparkle's defaults in
+  and no outgoing Network.framework API, name lookup or TLS; and the voice framework, the
+  URL session and CFNetwork link of the Parakeet download, and the name lookup FluidAudio
+  links. A bundle that has lost Sparkle, Drakar's executable or the voice framework fails
+  rather than keeping the pardon. Then Sparkle's defaults in
   the shipped Info.plist (no automatic checks, no automatic installs and no option to turn
   them on, no profile, that one feed), its sandbox-only XPC services stripped, exactly the
-  three entitlements on Drakar's executable and none in any other signature, and the
+  five entitlements on Drakar's executable and none in any other signature, and the
   hardened runtime on every binary.
 - **The running app** (`make audit-running`): it listens only on `127.0.0.1`, and beyond
   the IDE bridge's port only on the MCP server's; its lock files are 0600 in a folder no

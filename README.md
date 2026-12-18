@@ -25,12 +25,15 @@ which answers only a client holding the token in your Keychain. Its session host
 on one Unix socket, which only your own Drakar can reach. The only connections Drakar
 opens of its own are Sparkle's, to check for and fetch updates, and only once you said yes
 to update checks, and, when you open Settings › Agents, one request each to where Claude
-Code, Codex and Antigravity publish their newest version number, and, once you pair an
-iPhone in Settings › iPhone, one connection to Drakar's relay, or the one you name there,
-which carries what Drakar for iPhone shows end to end encrypted: the relay cannot read it.
-Everything else that
+Code, Codex and Antigravity publish their newest version number, and, when you press
+Download in Settings › Voice, the Parakeet speech model from Hugging Face (huggingface.co
+and its download hosts under hf.co), at a pinned commit, with every file checked, and,
+once you pair an iPhone in Settings › iPhone, one connection to Drakar's relay, or the one
+you name there, which carries what Drakar for iPhone shows end to end encrypted: the relay
+cannot read it. Everything else that
 reaches the network is the `claude`, `codex`, `agy`, `grok` or, once you name a runner,
-`ssh` you installed.
+`ssh` you installed, and, when you dictate with Apple's recognizer, macOS downloading
+Apple's speech model if this Mac lacks it.
 [SECURITY.md](SECURITY.md) says how to check that yourself, and how to report a hole.
 
 Settings › Agents picks which `claude` runs when more than one is installed, and the
@@ -63,9 +66,10 @@ session host, that only your own Drakar can reach; nothing outgoing but Settings
 version check, to three named addresses; one web view, the HTML preview, locked offline
 four ways), `make audit-running` against the running app,
 and `make audit-release` against the built bundle (every Mach-O swept for URL loading, DNS
-and TLS, with two exact allowances, Sparkle's URL loading, and Drakar's Network.framework
-link for the listener with the version check's URL loading; exactly the three entitlements
-settings sync needs, on the app alone; the hardened runtime).
+and TLS, with three exact allowances, Sparkle's URL loading, Drakar's Network.framework
+link for the listener with the version check's URL loading, and the voice framework's
+Parakeet download; exactly the five entitlements settings sync and voice need, on the app
+alone; the hardened runtime).
 
 ## Leading a team
 

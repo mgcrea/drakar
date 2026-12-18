@@ -5,8 +5,9 @@
  * same commit, as the privacy page does.
  *
  * The sockets are drawn as the audit would list them: the IDE bridge's listener,
- * the MCP server's (only once you turn it on), the one Unix socket, and the one
- * outgoing callers, with what guards each.
+ * the MCP server's (only once you turn it on), the one Unix socket, and the
+ * outgoing callers (the update check, the CLI version check, the Parakeet
+ * download), with what guards each.
  */
 import { DOCS, DOWNLOAD, REPO_URL } from "../config";
 import SectionHeader from "./SectionHeader.astro";
@@ -47,6 +48,13 @@ const SOCKETS = [
     guard:
       "Only when you open Settings › Agents, at most every 15 minutes: one GET each to where Claude Code, Codex and Antigravity publish it, with no identifier. Updating runs the CLI's own update.",
   },
+  {
+    label: "connects",
+    where: "huggingface.co, hf.co",
+    what: "The Parakeet speech model",
+    guard:
+      "Only when you press Download in Settings › Voice: every file at a pinned commit, checked before use, over HTTPS with no cookies, credentials or identifier. Dictation itself stays on your Mac; Apple's model is macOS's to download.",
+  },
 ] as const;
 
 const AUDITS = [
@@ -60,7 +68,7 @@ const AUDITS = [
   <div class="wrap flex flex-col gap-12">
     <SectionHeader
       eyebrow="What it connects to"
-      heading="One loopback port, two with the MCP server on, one private socket, the updater you allowed, and a version check you open."
+      heading="One loopback port, two with the MCP server on, one private socket, the updater you allowed, a version check you open, and a speech model you download."
       class="mb-0!"
     >
       Everything else that reaches the network is the agent CLI you installed (<code class="font-mono text-[0.9em] text-fg">claude</code>,
@@ -110,7 +118,7 @@ const AUDITS = [
         <p class="m-0 text-[13.5px] leading-[1.65] text-pretty text-fg-dim">
           The audit script exists to falsify the claim above, and CI runs it on every release: one
           loopback listener, two with the MCP server on, one Unix socket, nothing outgoing but
-          Sparkle, the version check to its three addresses and, once you pair an iPhone, the relay; exactly three entitlements on the app, all for iCloud settings sync, and none on any helper; the hardened runtime on every binary.
+          Sparkle, the version check to its three addresses, the speech model download and, once you pair an iPhone, the relay; exactly five entitlements on the app, three for iCloud settings sync and two for voice (the microphone and the models' folder shared with your other apps), and none on any helper; the hardened runtime on every binary.
           The source is MIT, so you can run it yourself, or build Drakar from it.
         </p>
         <p class="m-0 flex flex-wrap gap-x-5 gap-y-1 text-[13.5px]">

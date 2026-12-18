@@ -67,24 +67,38 @@ Drakar shipped with no entitlements at all, and said so in SECURITY.md, `make si
 `scripts/audit-network.sh`. The key-value store needs
 `com.apple.developer.ubiquity-kvstore-identifier`, which is restricted: the system validates
 it at every launch against a provisioning profile embedded in the app, and kills an app that
-carries it without one. So the Release app now carries exactly three, from
+carries it without one. So settings sync added exactly three to the Release app, in
 [`apps/apple/Drakar.entitlements`](../apps/apple/Drakar.entitlements):
 
 - `com.apple.application-identifier` `75QE9PRT3V.io.mgcrea.Drakar`
 - `com.apple.developer.team-identifier` `75QE9PRT3V`
 - `com.apple.developer.ubiquity-kvstore-identifier` `75QE9PRT3V.io.mgcrea.Drakar`
 
-No sandbox, no keychain group, no iCloud Drive. The session host carries none. The project
-names no entitlements file, so Xcode's own builds (Debug, tests) carry none and cannot reach the
-store; `make sign` applies the file to the app alone.
+Voice added two more to the same file on 2026-12-18 ([voice.md](voice.md)), so the app now
+carries five:
 
-Still checkable, as an exact set: `make sign` refuses while any other `.entitlements` file exists
-or this one holds other keys, runs [`scripts/profile-check.sh`](../scripts/profile-check.sh)
-(Bastion's) to refuse a profile that is expired, does not list the signing certificate or does
-not grant these values, embeds the profile, and asserts after that the app carries exactly
-these three and the host none. `scripts/audit-network.sh` asserts the file's keys and values
-from the sources, and on a built bundle that Drakar's executable carries exactly these three
-(none when no profile is embedded) and every other Mach-O none.
+- `com.apple.security.application-groups` `[group.io.mgcrea.audio-models]`, the folder of
+  speech models shared with the person's other apps. Validated against the same profile; one
+  the profile does not grant leaves the app running but makes macOS 15 and later ask before
+  every use of the folder.
+- `com.apple.security.device.audio-input` `true`, the microphone: a hardened-runtime
+  capability, which no profile grants.
+
+No sandbox, no keychain group, no iCloud Drive. The session host and the voice framework carry
+none. The project names one entitlements file for the Mac, `Drakar-Debug.entitlements`, on the
+Debug configuration alone, holding the microphone and nothing else: Xcode's own builds (Debug,
+tests) carry none of the sync keys and cannot reach the store. `make sign` applies
+`Drakar.entitlements` to the app alone.
+
+Still checkable, as an exact set: `make sign` refuses while any `.entitlements` file but this
+one, the Debug one and the iPhone's exists, or this one holds other keys, runs
+[`scripts/profile-check.sh`](../scripts/profile-check.sh) (Bastion's) to refuse a profile that
+is expired, does not list the signing certificate or does not grant the four profile-backed
+values (the three above and the app group; the microphone is not looked for in a profile),
+embeds the profile, and asserts after that the app carries exactly these five and the host and
+the voice framework none. `scripts/audit-network.sh` asserts the file's keys and values from
+the sources, and on a built bundle that Drakar's executable carries exactly these five (none
+when no profile is embedded) and every other Mach-O none.
 
 The network claim gains one sentence, not a connection: Drakar writes into the store and macOS's
 own daemon does the syncing. `NSUbiquitousKeyValueStore` is not touched until sync is switched
@@ -93,7 +107,10 @@ on.
 ### The provisioning profile
 
 `apps/apple/Drakar.provisionprofile`, "Drakar Developer ID", is a Developer ID profile for the
-App ID `io.mgcrea.Drakar` with iCloud (key-value storage) enabled. It is committed, as Bastion's
+App ID `io.mgcrea.Drakar` with iCloud (key-value storage) enabled, and, from the first release
+with voice, App Groups with `group.io.mgcrea.audio-models`. The committed profile, made for
+sync, predates voice and does not grant the group (checked 2026-12-18), so `profile-check.sh`
+refuses a Developer ID signature until it is regenerated with it. It is committed, as Bastion's
 is: CI's release job signs with it. A profile is evaluated at install and at every launch, and
 an app whose profile has expired no longer launches, so its expiry is a deadline for shipping a
 build with a renewed one. Profiles made since 2017 last 18 years. A renewed Developer ID
@@ -102,7 +119,11 @@ certificate needs a regenerated profile too: the profile lists the certificates 
 
 To make or renew it: developer.apple.com › Certificates, Identifiers & Profiles › Profiles › +,
 Distribution › Developer ID, App ID `io.mgcrea.Drakar`, the Developer ID Application
-certificate, named "Drakar Developer ID". Download it over `apps/apple/Drakar.provisionprofile`.
+certificate, named "Drakar Developer ID". The App ID needs the iCloud and App Groups
+capabilities, the group `group.io.mgcrea.audio-models` assigned to it (Identifiers › the App
+ID › App Groups › Configure), before the profile is generated, or the profile will not list
+the group. Download it over `apps/apple/Drakar.provisionprofile`; CI takes it from the
+checkout.
 
 ## Checking it
 

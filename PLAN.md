@@ -54,8 +54,9 @@ Core promises, in priority order:
    server, a second one on 127.0.0.1 answers only a client holding the token in your
    Keychain. The only connections it opens of its own are Sparkle's, once you said yes to
    update checks, Settings › Agents' check of the agent CLIs' newest versions, when you
-   open it, and, once you pair an iPhone, one end to end encrypted connection to Drakar's
-   relay (§5, the checkable claim).
+   open it, the Parakeet speech model from Hugging Face, when you press Download in
+   Settings › Voice, and, once you pair an iPhone, one end to end encrypted connection to
+   Drakar's relay (§5, the checkable claim).
 
 ## 2. How it drives Claude
 
@@ -213,14 +214,16 @@ The fourth Developer ID app in the fleet, after armada, bastion and cupertino. I
   windowed app with a Dock icon, menus and a real `Settings` scene. So the agent-app
   shape (`HostedWindow`, `DockPresence`, the popover) does not apply, and
   `survey.sh drakar` will say so; that is a difference, not drift.
-- **Not sandboxed, three entitlements.** It spawns your `claude`, which runs your tools
+- **Not sandboxed, five entitlements.** It spawns your `claude`, which runs your tools
   over your files and reads your `~/.claude`; under App Sandbox every child inherits the
   container and none of that works. Drakar shipped with none until settings sync
   (2026-11-28); the app now carries exactly its identifier, its team and its iCloud
-  key-value store, from `apps/apple/Drakar.entitlements` applied by `make sign` alone, with
-  an embedded Developer ID profile; no `CODE_SIGN_ENTITLEMENTS` in the project, and the
-  session host carries none. The audit asserts that exact set (docs/icloud-sync.md).
-  Hardened runtime on.
+  key-value store for sync, and the microphone and the `group.io.mgcrea.audio-models` app
+  group for voice (2026-12-18), from `apps/apple/Drakar.entitlements` applied by `make sign`
+  alone, with an embedded Developer ID profile; the project's one `CODE_SIGN_ENTITLEMENTS`
+  is the Debug configuration's, the microphone alone, and the session host and the voice
+  framework carry none. The audit asserts those exact sets (docs/icloud-sync.md,
+  docs/voice.md). Hardened runtime on.
 - **Out of the store for good.** Guideline 2.5.2 (executing code the app does not ship)
   and the sandbox both rule the Mac App Store out, which is why Zed, Cursor, VS Code and
   Nova are all distributed directly.
@@ -252,18 +255,24 @@ Keychain. Its session host listens on one Unix socket, which only your own Draka
 reach. The only connections Drakar opens of its own are Sparkle's, to check for and fetch
 updates, and only once you said yes to update checks, and, when you open Settings › Agents,
 one request each to where Claude Code, Codex and Antigravity publish their newest version
-number, and, once you pair an iPhone in Settings › iPhone, one connection to Drakar's relay,
-or the one you name there, which carries what Drakar for iPhone shows end to end encrypted:
-the relay cannot read it. Everything else that reaches the network is the `claude`, `codex`, `agy`, `grok`
-or, once you name a runner, `ssh` you installed._ `make audit` asserts the sources, `make audit-running` the live process since
+number, and, when you press Download in Settings › Voice, the Parakeet speech model from
+Hugging Face (huggingface.co and its download hosts under hf.co), at a pinned commit, with
+every file checked, and, once you pair an iPhone in Settings › iPhone, one connection to
+Drakar's relay, or the one you name there, which carries what Drakar for iPhone shows end to
+end encrypted: the relay cannot read it. Everything else that reaches the network is the
+`claude`, `codex`, `agy`, `grok` or, once you name a runner, `ssh` you installed, and, when
+you dictate with Apple's recognizer, macOS downloading Apple's speech model if this Mac
+lacks it._ `make audit` asserts the sources, `make audit-running` the live process since
 phase 3, and `make audit-release` the built bundle since Sparkle landed. The last is
 cupertino's `audit-network.sh` model, by way of armada's: an `nm -u`/`otool -L` sweep over
-every Mach-O in the bundle, failing on any binary it could not read, with two named
+every Mach-O in the bundle, failing on any binary it could not read, with three named
 allowances, each exact both ways: Sparkle's framework, the three URL-loading classes it
-was measured to use, and Drakar's own executable, its Network.framework link for the
-listener and the URL loading of Settings › Agents' version check, and no outgoing
-Network.framework API. Then Sparkle's defaults read off the shipped Info.plist, no
-entitlements in any signature, and the hardened runtime on every binary. [SECURITY.md](SECURITY.md)
+was measured to use; Drakar's own executable, its Network.framework link for the
+listener and the URL loading of Settings › Agents' version check and the relay, and no
+outgoing Network.framework API; and the DrakarVoice framework, the URL session of the
+Parakeet download. Then Sparkle's defaults read off the shipped Info.plist, exactly the
+five entitlements on the app and none in any other signature, and the hardened runtime on
+every binary. [SECURITY.md](SECURITY.md)
 says how to run it on the bundle you downloaded. Phase 3's WebSocket is a listening
 socket on loopback, and lands with its own Loopback check in the same commit, as
 armada's did.
