@@ -49,6 +49,8 @@ struct PairingView: View {
         .multilineTextAlignment(.center)
     }
     .padding(32)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(Color.ground)
     .sheet(isPresented: $scanning) {
       CodeScanner { url in
         scanning = false

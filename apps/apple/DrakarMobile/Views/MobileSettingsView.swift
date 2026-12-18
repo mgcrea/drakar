@@ -12,42 +12,46 @@ struct MobileSettingsView: View {
   var body: some View {
     NavigationStack {
       Form {
-        Section("Mac") {
-          LabeledContent("Name", value: model.macName)
-          LabeledContent("Status", value: status)
-          if let pairing = model.pairing {
-            LabeledContent("Relay", value: pairing.relayHost)
+        Group {
+          Section("Mac") {
+            LabeledContent("Name", value: model.macName)
+            LabeledContent("Status", value: status)
+            if let pairing = model.pairing {
+              LabeledContent("Relay", value: pairing.relayHost)
+            }
+          }
+          if !model.isDemo { notificationsSection }
+          Section {
+            Picker("Appearance", selection: $appearance) {
+              ForEach(Appearance.allCases) { Text($0.label).tag($0) }
+            }
+          } footer: {
+            Text("Automatic follows your phone.")
+          }
+          Section {
+            Toggle(
+              "App Lock",
+              isOn: Binding(get: { lock.isEnabled }, set: { lock.isEnabled = $0 }))
+          } footer: {
+            Text(
+              "Asks for Face ID or your passcode when Drakar opens, and when it comes back after 5 minutes away."
+            )
+          }
+          Section {
+            if model.isDemo {
+              Button("Leave the Sample") { model.stopDemo() }
+            } else {
+              Button("Unpair This Phone", role: .destructive) { confirmingUnpair = true }
+            }
+          } footer: {
+            Text(
+              "Your Mac and this phone talk through Drakar's relay, end to end encrypted: the relay carries what it cannot read."
+            )
           }
         }
-        if !model.isDemo { notificationsSection }
-        Section {
-          Picker("Appearance", selection: $appearance) {
-            ForEach(Appearance.allCases) { Text($0.label).tag($0) }
-          }
-        } footer: {
-          Text("Automatic follows your phone.")
-        }
-        Section {
-          Toggle(
-            "App Lock",
-            isOn: Binding(get: { lock.isEnabled }, set: { lock.isEnabled = $0 }))
-        } footer: {
-          Text(
-            "Asks for Face ID or your passcode when Drakar opens, and when it comes back after 5 minutes away."
-          )
-        }
-        Section {
-          if model.isDemo {
-            Button("Leave the Sample") { model.stopDemo() }
-          } else {
-            Button("Unpair This Phone", role: .destructive) { confirmingUnpair = true }
-          }
-        } footer: {
-          Text(
-            "Your Mac and this phone talk through Drakar's relay, end to end encrypted: the relay carries what it cannot read."
-          )
-        }
+        .listRowBackground(Color.row)
       }
+      .grounded()
       .navigationTitle("Settings")
       // Back from the system's Settings, where they may have been turned on or off.
       .task(id: phase) { if phase == .active { await notifications.refresh() } }

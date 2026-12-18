@@ -22,20 +22,24 @@ struct SessionsView: View {
     @Bindable var model = model
     NavigationStack(path: $model.sessionsPath) {
       List {
-        ConnectionBanner()
-        if model.sessions.isEmpty, model.status == .open {
-          ContentUnavailableView(
-            "No sessions", systemImage: "rectangle.stack",
-            description: Text("Sessions open in Drakar on \(model.macName) appear here."))
-        }
-        ForEach(groups, id: \.key) { group in
-          Section(group.key) {
-            ForEach(group.sessions) { session in
-              NavigationLink(value: session.id) { SessionRowView(session: session) }
+        Group {
+          ConnectionBanner()
+          if model.sessions.isEmpty, model.status == .open {
+            ContentUnavailableView(
+              "No sessions", systemImage: "rectangle.stack",
+              description: Text("Sessions open in Drakar on \(model.macName) appear here."))
+          }
+          ForEach(groups, id: \.key) { group in
+            Section(group.key) {
+              ForEach(group.sessions) { session in
+                NavigationLink(value: session.id) { SessionRowView(session: session) }
+              }
             }
           }
         }
+        .listRowBackground(Color.row)
       }
+      .grounded()
       .navigationTitle("Sessions")
       .navigationDestination(for: String.self) { id in SessionView(sessionID: id) }
       .refreshable { await model.refresh() }

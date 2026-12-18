@@ -54,6 +54,7 @@ struct SessionView: View {
         }
         .padding()
       }
+      .background(Color.ground)
       .defaultScrollAnchor(.bottom)
       .defaultScrollAnchor(.top, for: .alignment)
       .onChange(of: transcript?.items.last) { _, _ in
@@ -223,7 +224,7 @@ struct ToolView: View {
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(8)
-            .background(Color(.tertiarySystemBackground), in: .rect(cornerRadius: 6))
+            .background(Color.inset, in: .rect(cornerRadius: 6))
         }
         if tool.diff == nil, tool.output == nil {
           Text("Nothing to show.").font(.caption).foregroundStyle(.secondary)
@@ -248,7 +249,7 @@ struct ToolView: View {
     }
     .disclosureGroupStyle(.transcriptRow)
     .padding(10)
-    .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 10))
+    .background(Color.card, in: .rect(cornerRadius: 10))
     .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator) }
   }
 
@@ -356,7 +357,7 @@ struct DiffView: View {
       }
     }
     .padding(6)
-    .background(Color(.tertiarySystemBackground), in: .rect(cornerRadius: 6))
+    .background(Color.inset, in: .rect(cornerRadius: 6))
   }
 
   private func prefix(_ line: DrakarRemote.DiffLine) -> String {
@@ -399,7 +400,7 @@ struct MarkdownText: View {
       ScrollView(.horizontal) {
         Text(text).font(.caption.monospaced()).textSelection(.enabled).padding(8)
       }
-      .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 6))
+      .background(Color.card, in: .rect(cornerRadius: 6))
     case .listItem(let marker, let indent, let text):
       HStack(alignment: .firstTextBaseline, spacing: 6) {
         Text(marker ?? "•").foregroundStyle(.secondary)

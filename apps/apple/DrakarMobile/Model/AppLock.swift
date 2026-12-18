@@ -118,7 +118,7 @@ struct LockCover: View {
 
   var body: some View {
     ZStack {
-      Rectangle().fill(.background)
+      Rectangle().fill(Color.ground)
       VStack(spacing: 16) {
         Image(systemName: "lock.fill").font(.largeTitle).foregroundStyle(.secondary)
         Text("Drakar").font(.title2.bold())

@@ -9,23 +9,27 @@ struct InboxView: View {
     @Bindable var model = model
     NavigationStack(path: $model.inboxPath) {
       List {
-        ConnectionBanner()
-        if model.attention.isEmpty, model.status == .open {
-          ContentUnavailableView(
-            "Nothing needs you", systemImage: "checkmark.circle",
-            description: Text("Sessions that ask you something appear here."))
-        }
-        ForEach(model.attention, id: \.key) { item in
-          Section {
-            NavigationLink(value: item.session.id) {
-              AttentionRow(item: item)
-            }
-            if item.answerable || item.session.place == .background {
-              AnswerControls(item: item)
+        Group {
+          ConnectionBanner()
+          if model.attention.isEmpty, model.status == .open {
+            ContentUnavailableView(
+              "Nothing needs you", systemImage: "checkmark.circle",
+              description: Text("Sessions that ask you something appear here."))
+          }
+          ForEach(model.attention, id: \.key) { item in
+            Section {
+              NavigationLink(value: item.session.id) {
+                AttentionRow(item: item)
+              }
+              if item.answerable || item.session.place == .background {
+                AnswerControls(item: item)
+              }
             }
           }
         }
+        .listRowBackground(Color.row)
       }
+      .grounded()
       .navigationTitle("Inbox")
       .navigationDestination(for: String.self) { id in SessionView(sessionID: id) }
       .refreshable { await model.refresh() }

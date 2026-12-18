@@ -139,6 +139,7 @@ struct PlanSheet: View {
       ScrollView {
         MarkdownText(markdown: plan).padding()
       }
+      .background(Color.ground)
       .navigationTitle(item.session.shownTitle)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -148,7 +149,7 @@ struct PlanSheet: View {
         VStack(spacing: 8) {
           RefusalNote(key: key)
           TextField("What to change", text: $feedback, axis: .vertical)
-            .textFieldStyle(.roundedBorder)
+            .textFieldStyle(.inset)
             .lineLimit(1...4)
           HStack {
             Button("Keep Planning") { answer(.deny, message: feedback) }
@@ -244,7 +245,7 @@ struct QuestionControls: View {
               get: { draft.other[question.question] ?? "" },
               set: { draft.write($0, for: question) })
           )
-          .textFieldStyle(.roundedBorder)
+          .textFieldStyle(.inset)
           if let sessionFocus {
             let target = SessionFocus.answer(item.key, question.id)
             field.focused(sessionFocus, equals: target).id(target)
@@ -314,49 +315,53 @@ struct FormSheet: View {
   var body: some View {
     NavigationStack {
       Form {
-        Section {
-          Text(form.message)
-          if let link = form.link {
-            Text(link).font(.footnote.monospaced()).textSelection(.enabled)
-            Text("Open this link on your Mac to go on.").font(.footnote).foregroundStyle(
-              .secondary)
-          } else if form.unsupported {
-            Text("Drakar can't show this form. Decline it, or answer it on your Mac.")
-              .font(.footnote).foregroundStyle(.secondary)
-          }
-        } header: {
-          Text(form.server)
-        }
-        if form.canAccept {
-          ForEach(form.fields) { field in
-            Section {
-              FieldControl(field: field, value: $draft.values[field.key])
-            } header: {
-              // A switch and a picker carry the title already; a field needs it above.
-              if field.kind != .flag, field.kind != .choice {
-                Text(field.isRequired ? "\(field.title) *" : field.title)
-              }
-            } footer: {
-              if let description = field.description { Text(description) }
-            }
-          }
-        }
-        RefusalNote(key: key)
-        Section {
-          if form.canAccept {
-            Button("Submit") { answer(.accept) }
-              .disabled(draft.problem != nil)
-            if let problem = draft.problem {
-              Text("\(problem.field.title): \(problem.sentence)")
+        Group {
+          Section {
+            Text(form.message)
+            if let link = form.link {
+              Text(link).font(.footnote.monospaced()).textSelection(.enabled)
+              Text("Open this link on your Mac to go on.").font(.footnote).foregroundStyle(
+                .secondary)
+            } else if form.unsupported {
+              Text("Drakar can't show this form. Decline it, or answer it on your Mac.")
                 .font(.footnote).foregroundStyle(.secondary)
             }
+          } header: {
+            Text(form.server)
           }
-          Button("Decline", role: .destructive) { answer(.decline) }
-          Button("Dismiss Without Answering") { answer(.cancel) }
+          if form.canAccept {
+            ForEach(form.fields) { field in
+              Section {
+                FieldControl(field: field, value: $draft.values[field.key])
+              } header: {
+                // A switch and a picker carry the title already; a field needs it above.
+                if field.kind != .flag, field.kind != .choice {
+                  Text(field.isRequired ? "\(field.title) *" : field.title)
+                }
+              } footer: {
+                if let description = field.description { Text(description) }
+              }
+            }
+          }
+          RefusalNote(key: key)
+          Section {
+            if form.canAccept {
+              Button("Submit") { answer(.accept) }
+                .disabled(draft.problem != nil)
+              if let problem = draft.problem {
+                Text("\(problem.field.title): \(problem.sentence)")
+                  .font(.footnote).foregroundStyle(.secondary)
+              }
+            }
+            Button("Decline", role: .destructive) { answer(.decline) }
+            Button("Dismiss Without Answering") { answer(.cancel) }
+          }
+          // Offline, the fields stay editable and Close dismisses; only the answers wait.
+          .disabled(model.writeRefusal != nil)
         }
-        // Offline, the fields stay editable and Close dismisses; only the answers wait.
-        .disabled(model.writeRefusal != nil)
+        .listRowBackground(Color.row)
       }
+      .grounded()
       .disabled(model.inFlight.contains(key))
       .navigationTitle("Form")
       .navigationBarTitleDisplayMode(.inline)
@@ -454,7 +459,7 @@ struct ReplyField: View {
   var body: some View {
     HStack(alignment: .bottom) {
       TextField("Reply", text: $text, axis: .vertical)
-        .textFieldStyle(.roundedBorder)
+        .textFieldStyle(.inset)
         .lineLimit(1...5)
       Button("Send", systemImage: "arrow.up.circle.fill") {
         let sent = text

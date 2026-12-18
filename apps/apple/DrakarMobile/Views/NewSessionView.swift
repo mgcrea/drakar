@@ -26,57 +26,61 @@ struct NewSessionView: View {
   var body: some View {
     NavigationStack {
       Form {
-        if let refusal = model.workRefusal {
-          Text(refusal).foregroundStyle(.secondary)
-        }
-        Section("Project") {
-          if !loaded {
-            ProgressView()
-          } else if projects.isEmpty {
-            Text("Open a project in Drakar on your Mac first.").foregroundStyle(.secondary)
-          } else {
-            Picker("Project", selection: $folder) {
-              ForEach(projects, id: \.choiceID) { project in
-                Text(label(project)).tag(id(project))
+        Group {
+          if let refusal = model.workRefusal {
+            Text(refusal).foregroundStyle(.secondary)
+          }
+          Section("Project") {
+            if !loaded {
+              ProgressView()
+            } else if projects.isEmpty {
+              Text("Open a project in Drakar on your Mac first.").foregroundStyle(.secondary)
+            } else {
+              Picker("Project", selection: $folder) {
+                ForEach(projects, id: \.choiceID) { project in
+                  Text(label(project)).tag(id(project))
+                }
+              }
+              .pickerStyle(.navigationLink)
+            }
+          }
+          Section {
+            // The runner runs Claude Code only.
+            if chosen?.runner == nil {
+              Picker("Agent", selection: $agent) {
+                Text("Default").tag(WireAgent?.none)
+                Text("Claude Code").tag(WireAgent?.some(.claude))
+                Text("Codex").tag(WireAgent?.some(.codex))
+                Text("Grok").tag(WireAgent?.some(.grok))
+                Text("Antigravity").tag(WireAgent?.some(.agy))
               }
             }
-            .pickerStyle(.navigationLink)
-          }
-        }
-        Section {
-          // The runner runs Claude Code only.
-          if chosen?.runner == nil {
-            Picker("Agent", selection: $agent) {
-              Text("Default").tag(WireAgent?.none)
-              Text("Claude Code").tag(WireAgent?.some(.claude))
-              Text("Codex").tag(WireAgent?.some(.codex))
-              Text("Grok").tag(WireAgent?.some(.grok))
-              Text("Antigravity").tag(WireAgent?.some(.agy))
+            Picker("Mode", selection: $mode) {
+              Text("The project's").tag(WireStart.Mode?.none)
+              Text("Ask before edits").tag(WireStart.Mode?.some(.ask))
+              Text("Plan").tag(WireStart.Mode?.some(.plan))
+              Text("Accept edits").tag(WireStart.Mode?.some(.acceptEdits))
+              Text("Auto").tag(WireStart.Mode?.some(.auto))
+              Text("Bypass permissions").tag(WireStart.Mode?.some(.bypass))
+            }
+          } header: {
+            Text("Agent")
+          } footer: {
+            if mode?.decidesForThePerson == true {
+              Text("In this mode the session does without asking what it would otherwise ask you.")
             }
           }
-          Picker("Mode", selection: $mode) {
-            Text("The project's").tag(WireStart.Mode?.none)
-            Text("Ask before edits").tag(WireStart.Mode?.some(.ask))
-            Text("Plan").tag(WireStart.Mode?.some(.plan))
-            Text("Accept edits").tag(WireStart.Mode?.some(.acceptEdits))
-            Text("Auto").tag(WireStart.Mode?.some(.auto))
-            Text("Bypass permissions").tag(WireStart.Mode?.some(.bypass))
+          Section("Prompt") {
+            TextField("What should it do?", text: $prompt, axis: .vertical)
+              .lineLimit(3...10)
           }
-        } header: {
-          Text("Agent")
-        } footer: {
-          if mode?.decidesForThePerson == true {
-            Text("In this mode the session does without asking what it would otherwise ask you.")
+          if let refusal = model.refusals[Self.key] {
+            Text(refusal).foregroundStyle(.red)
           }
         }
-        Section("Prompt") {
-          TextField("What should it do?", text: $prompt, axis: .vertical)
-            .lineLimit(3...10)
-        }
-        if let refusal = model.refusals[Self.key] {
-          Text(refusal).foregroundStyle(.red)
-        }
+        .listRowBackground(Color.row)
       }
+      .grounded()
       .disabled(model.inFlight.contains(Self.key))
       .navigationTitle("New Session")
       .navigationBarTitleDisplayMode(.inline)
