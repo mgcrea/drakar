@@ -63,6 +63,8 @@ public struct ModelOption: Sendable, Hashable, Identifiable {
   }
   public var serviceTiers: [ServiceTier] = []
   public var defaultServiceTier: String?
+  /// The CLI lists it below the current ones (`overflow`): an older model.
+  public var isOverflow = false
 
   public var id: String { value }
 
@@ -87,6 +89,7 @@ public struct ModelOption: Sendable, Hashable, Identifiable {
       supportsAutoMode: json["supportsAutoMode"]?.boolValue ?? false,
       effortLevels: json["supportsEffort"]?.boolValue == true
         ? json["supportedEffortLevels"]?.arrayValue?.compactMap(\.stringValue) ?? [] : [])
+    isOverflow = json["overflow"]?.boolValue ?? false
   }
 
   /// The models an `initialize` reply lists, in its order; nil when it has no `models`.
@@ -97,16 +100,19 @@ public struct ModelOption: Sendable, Hashable, Identifiable {
   /// `models` without the older ones: a pinned id (`claude-opus-4-8`) that none of the list's
   /// aliases stands for today. `kept` stays whatever it is. A list with no alias but
   /// `default`, as a cloud provider's may be, is kept whole: nothing in it says which is
-  /// current.
+  /// current. Where the CLI marks the older ones (`overflow`), a pinned id it does not mark
+  /// is current: a resumed session lists Fable as `claude-fable-5-2`, with no `fable` alias.
   public static func withoutLegacy(_ models: [ModelOption], keeping kept: String? = nil)
     -> [ModelOption]
   {
     let aliases = models.filter { !$0.isPinned && $0.value != "default" }
     guard !aliases.isEmpty else { return models }
     let current = Set(aliases.compactMap(\.resolvedModel))
+    let marksOlder = models.contains(where: \.isOverflow)
     return models.filter { option in
       !option.isPinned || option.value == kept
         || option.resolvedModel.map(current.contains) == true
+        || (marksOlder && !option.isOverflow)
     }
   }
 

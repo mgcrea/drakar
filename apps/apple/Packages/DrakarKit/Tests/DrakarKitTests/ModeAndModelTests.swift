@@ -46,6 +46,36 @@ struct ModeAndModelTests {
     #expect(ModelOption.withoutLegacy(models + [pinned]).map(\.value) == current + [pinned.value])
   }
 
+  /// A resumed session's `initialize` lists Fable by its pinned id, with no `fable` alias
+  /// (CLI 2.1.352); the CLI marks the older models `overflow`, and only those go.
+  @Test func keepsACurrentModelListedByItsPinnedId() throws {
+    func entry(_ value: String, _ resolved: String, _ name: String, overflow: Bool = false)
+      -> JSONValue
+    {
+      var fields: [String: JSONValue] = [
+        "value": .string(value), "resolvedModel": .string(resolved),
+        "displayName": .string(name),
+      ]
+      if overflow { fields["overflow"] = .bool(true) }
+      return .object(fields)
+    }
+    let reply: JSONValue = .object([
+      "models": .array([
+        entry("default", "claude-opus-5-5", "Default"),
+        entry("opus", "claude-opus-5-5", "Opus 5.5"),
+        entry("claude-fable-5-2", "claude-fable-5-2", "Fable 5.2"),
+        entry("sonnet", "claude-sonnet-5-5", "Sonnet 5.5"),
+        entry("claude-fable-5-1", "claude-fable-5-1", "Fable 5.1", overflow: true),
+        entry("claude-opus-4-8", "claude-opus-4-8", "Opus 4.8", overflow: true),
+      ])
+    ])
+    let models = try #require(ModelOption.list(fromInitialize: reply))
+    #expect(models.map(\.isOverflow) == [false, false, false, false, true, true])
+    #expect(
+      ModelOption.withoutLegacy(models).map(\.value)
+        == ["default", "opus", "claude-fable-5-2", "sonnet"])
+  }
+
   /// A list of pinned ids only, as a cloud provider's may be, has nothing to tell apart.
   @Test func keepsAListWithoutAliases() {
     let models = [
