@@ -333,50 +333,98 @@ public enum Tools {
         ],
         annotations: .readOnly)
     ) { arguments in
-      let watched = try await Arguments.sessions(arguments["sessions"], in: source)
       let until =
         try Arguments.choice(arguments["until"], name: "until", as: WaitUntil.self) ?? .attention
-      if until == .settled, watched == nil {
-        throw SessionError("Give sessions: until settled needs at least one session id.")
-      }
       let timeout = try Arguments.clampedInt(
         arguments["timeout_seconds"], name: "timeout_seconds", in: 1...waitMaximum,
         default: waitDefault)
-
-      let inbox = try await inboxReader(arguments, source: source)
-      let inboxOnly = inbox != nil && watched == nil
-      let clock = ContinuousClock()
-      let deadline = clock.now.advanced(by: .seconds(timeout))
-      // Taken before the first look, so a change between that look and the wait is kept.
-      let changes = source.changes()
-      var before =
-        inboxOnly ? (rows: [SessionRow](), attention: Set<String>()) : await snapshot(of: source)
-      var ready: [SessionRow] = []
-      if until == .settled, let watched {
-        before.rows += try await unlisted(watched, in: before.rows, from: source)
-        ready = Waiting.moved(
-          from: [], attention: [], to: before.rows, attention: before.attention, until: until,
-          watched: watched)
+      let trace = WaitTrace()
+      // Everything that can wait on the app is inside the limit: naming the sessions, the
+      // caller check and every look. Past it the wait answers timedOut whatever is still
+      // under way, as a client waits for no more than it asked.
+      let answer = try await WaitDeadline.answer(
+        within: .seconds(timeout) + WaitDeadline.grace,
+        {
+          try await waitAnswer(
+            arguments, until: until, timeout: timeout, trace: trace, source: source,
+            recheckInterval: recheckInterval)
+        },
+        late: {
+          trace.report("answered at its limit", timeout: timeout)
+          return timedOut(until: until, timeout: timeout)
+        },
+        abandoned: { trace.report("finished after its limit", timeout: timeout) })
+      // Late, but by less than the grace: answered by the wait itself, which the log above
+      // did not cover.
+      let elapsed = trace.started.duration(to: .now)
+      if elapsed > .seconds(timeout) + WaitDeadline.lateAfter,
+        elapsed < .seconds(timeout) + WaitDeadline.grace
+      {
+        trace.report("answered late", timeout: timeout)
       }
-      if let notes = try await inbox?() {
-        return await movedAnswer(ready, until: until, from: source, notes: notes)
-      }
-      if !ready.isEmpty { return await movedAnswer(ready, until: until, from: source) }
-      for await _ in ticks(on: changes, every: recheckInterval, until: deadline) {
-        let now = inboxOnly ? before : await snapshot(of: source)
-        let moved = Waiting.moved(
-          from: before.rows, attention: before.attention, to: now.rows, attention: now.attention,
-          until: until, watched: watched)
-        let notes = try await inbox?()
-        if notes != nil || !moved.isEmpty {
-          return await movedAnswer(moved, until: until, from: source, notes: notes)
-        }
-        before = now
-      }
-      try Task.checkCancellation()
-      let verb = until == .settled ? "settled" : "moved"
-      return .answer("Nothing \(verb) in \(timeout) s.", ["moved": [], "timedOut": true])
+      return answer
     }
+  }
+
+  private static func timedOut(until: WaitUntil, timeout: Int) -> ToolResult {
+    let verb = until == .settled ? "settled" : "moved"
+    return .answer("Nothing \(verb) in \(timeout) s.", ["moved": [], "timedOut": true])
+  }
+
+  /// `drakar_wait`'s work, `trace` kept up to date with the step under way.
+  private static func waitAnswer(
+    _ arguments: MCPKit.JSONValue, until: WaitUntil, timeout: Int, trace: WaitTrace,
+    source: some SessionSource, recheckInterval: Duration
+  ) async throws -> ToolResult {
+    let deadline = trace.started.advanced(by: .seconds(timeout))
+    trace.enter(.naming)
+    let watched = try await Arguments.sessions(arguments["sessions"], in: source)
+    if until == .settled, watched == nil {
+      throw SessionError("Give sessions: until settled needs at least one session id.")
+    }
+    trace.enter(.caller)
+    let inbox = try await inboxReader(arguments, source: source)
+    let inboxOnly = inbox != nil && watched == nil
+    // Taken before the first look, so a change between that look and the wait is kept.
+    let changes = source.changes()
+    trace.enter(.firstLook)
+    var before =
+      inboxOnly ? (rows: [SessionRow](), attention: Set<String>()) : await snapshot(of: source)
+    var ready: [SessionRow] = []
+    if until == .settled, let watched {
+      trace.enter(.unlisted)
+      before.rows += try await unlisted(watched, in: before.rows, from: source)
+      ready = Waiting.moved(
+        from: [], attention: [], to: before.rows, attention: before.attention, until: until,
+        watched: watched)
+    }
+    trace.enter(.inbox)
+    if let notes = try await inbox?() {
+      trace.enter(.answer)
+      return await movedAnswer(ready, until: until, from: source, notes: notes)
+    }
+    if !ready.isEmpty {
+      trace.enter(.answer)
+      return await movedAnswer(ready, until: until, from: source)
+    }
+    trace.enter(.waiting)
+    for await _ in ticks(on: changes, every: recheckInterval, until: deadline) {
+      trace.enter(.look)
+      let now = inboxOnly ? before : await snapshot(of: source)
+      let moved = Waiting.moved(
+        from: before.rows, attention: before.attention, to: now.rows, attention: now.attention,
+        until: until, watched: watched)
+      trace.enter(.inbox)
+      let notes = try await inbox?()
+      if notes != nil || !moved.isEmpty {
+        trace.enter(.answer)
+        return await movedAnswer(moved, until: until, from: source, notes: notes)
+      }
+      before = now
+      trace.enter(.waiting)
+    }
+    try Task.checkCancellation()
+    return timedOut(until: until, timeout: timeout)
   }
 
   /// `drakar_wait`'s answer when `moved` did, or had already settled.
