@@ -72,11 +72,20 @@ struct SessionView: View {
       }
       .onChange(of: focus) { _, _ in withAnimation { revealFocus(proxy) } }
       // The keyboard comes up after the focus moves, and the composer grows as it is typed in.
-      .onScrollGeometryChange(for: CGFloat.self) { geometry in
-        geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
+      // Both only move the scroll view's inset, the composer being drawn over it: read at the
+      // end, the transcript stays at its end.
+      .onScrollGeometryChange(for: Viewport.self) { geometry in
+        Viewport(
+          height: geometry.containerSize.height - geometry.contentInsets.top
+            - geometry.contentInsets.bottom,
+          toEnd: geometry.contentSize.height + geometry.contentInsets.bottom
+            - geometry.contentOffset.y - geometry.containerSize.height)
       } action: { old, new in
-        guard new < old else { return }
-        withAnimation { revealFocus(proxy) }
+        guard new.height < old.height else { return }
+        withAnimation {
+          if old.toEnd < 40 { followTail(proxy) }
+          revealFocus(proxy)
+        }
       }
       // Over the transcript's end, as the Mac's composer: what scrolls under the card stays
       // in sight through its glass.
@@ -92,6 +101,12 @@ struct SessionView: View {
     }
     .task { await model.follow(sessionID) }
     .onDisappear { model.unfollow(sessionID) }
+  }
+
+  /// What the transcript has to show itself in, and how far its end is below that.
+  private struct Viewport: Equatable {
+    var height: CGFloat
+    var toEnd: CGFloat
   }
 
   /// To the end, unless an answer is being typed in a card: what streams in meanwhile must not
@@ -497,9 +512,13 @@ struct SessionFooter: View {
     .padding(.vertical, 8)
     .frame(maxWidth: .infinity, alignment: .leading)
     // The composer is a card of its own; a sentence needs a bar under it to read.
-    .background {
-      if let session, Self.noComposer(session) != nil { Rectangle().fill(.bar).ignoresSafeArea() }
-    }
+    .background { if hasSentence { Rectangle().fill(.bar).ignoresSafeArea() } }
+  }
+
+  /// Something is written here outside the composer's card.
+  private var hasSentence: Bool {
+    model.inFlight.contains("\(sessionID)/open") || model.refusals["\(sessionID)/open"] != nil
+      || session.map { Self.noComposer($0) != nil } == true
   }
 
   /// Why `session` takes no message from here, as the Mac would say it; nil when it does.

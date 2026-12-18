@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The composer (spec §6.1), a card as the Mac's: the text over a toolbar naming the agent and
 /// its model, how full its context is, and Send in the agent's colour. Send queues behind a
-/// running turn; Stop while it runs; Send Now when a prompt is queued. The text clears only
+/// running turn; Stop, in red, while it runs; Send Now when a prompt is queued. The text clears only
 /// once the Mac has it.
 struct Composer: View {
   let session: WireSession
@@ -24,14 +24,20 @@ struct Composer: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      if let refusal = model.workRefusal {
-        Text(refusal).font(.footnote).foregroundStyle(.secondary)
+    VStack(alignment: .leading, spacing: 0) {
+      // Inside the card: the transcript scrolls under it, and would under a line above it.
+      Group {
+        if let refusal = model.workRefusal {
+          Text(refusal).foregroundStyle(.secondary)
+        }
+        if let refusal = model.refusals[key] {
+          Text(refusal).foregroundStyle(.red)
+        }
       }
-      if let refusal = model.refusals[key] {
-        Text(refusal).font(.footnote).foregroundStyle(.red)
-      }
-      VStack(spacing: 0) {
+      .font(.footnote)
+      .padding(.horizontal, 14)
+      .padding(.top, 10)
+      Group {
         TextField(running ? "Queue a message" : "Message", text: $text, axis: .vertical)
           .lineLimit(1...6)
           .focused(focus, equals: SessionFocus.composer)
@@ -44,16 +50,16 @@ struct Composer: View {
         Divider().padding(.horizontal, 1)
         toolbar
       }
-      .glassEffect(.regular, in: .rect(cornerRadius: Self.radius))
-      .overlay {
-        RoundedRectangle(cornerRadius: Self.radius)
-          .strokeBorder(isFocused ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator))
-      }
-      .animation(.easeOut(duration: 0.12), value: isFocused)
-      // The card's outline and its Send and Stop take the agent's colour, as the Mac's do.
-      .tint(session.agent.color)
+      .disabled(model.workRefusal != nil || model.inFlight.contains(key))
     }
-    .disabled(model.workRefusal != nil || model.inFlight.contains(key))
+    .glassEffect(.regular, in: .rect(cornerRadius: Self.radius))
+    .overlay {
+      RoundedRectangle(cornerRadius: Self.radius)
+        .strokeBorder(isFocused ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator))
+    }
+    .animation(.easeOut(duration: 0.12), value: isFocused)
+    // The card's outline and its Send and Stop take the agent's colour, as the Mac's do.
+    .tint(session.agent.color)
   }
 
   private var toolbar: some View {
@@ -62,34 +68,47 @@ struct Composer: View {
       if let used = session.contextUsed, let limit = session.contextLimit, limit > 0 {
         ContextGauge(used: used, limit: limit)
       }
-      Spacer(minLength: 8)
+      Spacer(minLength: 0)
       if running, !queued.isEmpty {
-        Button("Send Now", systemImage: "forward.end.fill") {
+        Button {
           Task { await model.perform(.sendNow(sessionID: sessionID), key: key) }
+        } label: {
+          Label("Send Now", systemImage: "forward.end.fill")
+            .font(.caption)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 9)
+            .frame(minHeight: 30)
+            .background(.quaternary.opacity(0.8), in: .capsule)
+            // The pill is shorter than a finger: the touch takes the toolbar's height.
+            .frame(minHeight: Self.touch)
+            .contentShape(.rect)
         }
-        .font(.caption)
         .buttonStyle(.plain)
-        .padding(.horizontal, 9)
-        .frame(height: 30)
-        .background(.quaternary.opacity(0.8), in: .capsule)
       }
-      if running {
-        Button("Stop", systemImage: "stop.fill") {
-          Task { await model.perform(.stop(sessionID: sessionID), key: key) }
+      // Side by side, each with its own touch area: none reaches over the other's.
+      // Send keeps its place while a turn runs, so Stop never appears under a finger that
+      // came for Send; and Stop is red, where the Mac's pointer can tell two squares apart.
+      HStack(spacing: 0) {
+        if running {
+          Button("Stop", systemImage: "stop.fill") {
+            Task { await model.perform(.stop(sessionID: sessionID), key: key) }
+          }
+          .buttonStyle(SendButtonStyle(glyph: .white))
+          .tint(.red)
         }
-        .buttonStyle(SendButtonStyle(glyph: session.agent.glyph))
-      }
-      // While a turn runs, only once something is typed: it is queued behind the turn.
-      if !running || hasContent {
         Button("Send", systemImage: "arrow.up") { send() }
           .buttonStyle(SendButtonStyle(glyph: session.agent.glyph))
           .disabled(!hasContent)
       }
+      .labelStyle(.iconOnly)
     }
-    .labelStyle(.iconOnly)
-    .padding(.horizontal, 8)
-    .padding(.vertical, 7)
+    .padding(.leading, 8)
+    .padding(.trailing, 4)
   }
+
+  /// The height a finger needs, and the toolbar's.
+  fileprivate static let touch: CGFloat = 44
 
   private func send() {
     let sent = text
@@ -113,8 +132,10 @@ private struct AgentPill: View {
     .font(.caption)
     .foregroundStyle(.secondary)
     .padding(.horizontal, 9)
-    .frame(height: 30)
+    .frame(minHeight: 30)
     .background(.quaternary.opacity(0.8), in: .capsule)
+    // The first to give way when Send Now needs the room.
+    .layoutPriority(-1)
     .accessibilityElement(children: .combine)
     .accessibilityLabel(
       session.model.map { "\(session.agent.name), \($0)" } ?? session.agent.name)
@@ -173,16 +194,17 @@ private struct SendButtonStyle: ButtonStyle {
 
     var body: some View {
       configuration.label
-        .font(.system(size: 14, weight: .bold))
+        .font(.subheadline.weight(.bold))
         .foregroundStyle(isEnabled ? AnyShapeStyle(glyph) : AnyShapeStyle(.tertiary))
-        .frame(width: 34, height: 30)
+        .frame(minWidth: 34, minHeight: 30)
         .background(
           isEnabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary),
           in: .rect(cornerRadius: 9)
         )
         .opacity(configuration.isPressed ? 0.75 : 1)
-        // The square is smaller than a finger: the touch reaches past it.
-        .contentShape(.rect.inset(by: -6))
+        // The square is smaller than a finger: the touch takes the frame around it.
+        .frame(minWidth: 42, minHeight: Composer.touch)
+        .contentShape(.rect)
     }
   }
 }

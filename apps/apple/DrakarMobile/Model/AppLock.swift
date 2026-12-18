@@ -105,6 +105,9 @@ import UIKit
       window.rootViewController = host
       self.window = window
     }
+    // Its own window, which the app's root does not speak for; set each time, since Settings
+    // may have changed while it was hidden.
+    window?.overrideUserInterfaceStyle = Appearance.stored.style
     window?.isHidden = !shows
   }
 }
@@ -129,6 +132,5 @@ struct LockCover: View {
       }
     }
     .ignoresSafeArea()
-    .appearance()
   }
 }

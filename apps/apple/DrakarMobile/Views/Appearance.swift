@@ -16,6 +16,19 @@ enum Appearance: String, CaseIterable, Identifiable {
     }
   }
 
+  /// For a window made by hand, which no SwiftUI root colours.
+  var style: UIUserInterfaceStyle {
+    switch self {
+    case .auto: .unspecified
+    case .light: .light
+    case .dark: .dark
+    }
+  }
+
+  static var stored: Appearance {
+    UserDefaults.standard.string(forKey: key).flatMap(Appearance.init(rawValue:)) ?? .auto
+  }
+
   var label: LocalizedStringKey {
     switch self {
     case .auto: "Automatic"
@@ -26,8 +39,8 @@ enum Appearance: String, CaseIterable, Identifiable {
 }
 
 extension View {
-  /// Draws this root as Settings › Appearance says. Each window's root carries it: the lock
-  /// cover has a window of its own, which the app's does not speak for.
+  /// Draws the app's root as Settings › Appearance says. The lock cover's window takes it
+  /// from `Appearance.stored` (`AppLock.updateWindow`).
   func appearance() -> some View { modifier(AppearanceRoot()) }
 }
 
