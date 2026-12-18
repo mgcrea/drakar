@@ -32,6 +32,8 @@ struct QuestionPanel: View {
   @State private var highlighted: Int?
   @State private var advance: Task<Void, Never>?
   @FocusState private var focus: Focus?
+  /// The tab, for the words dictated to this card (`VoiceCoordinator.cardFill`).
+  @Environment(\.voiceSessionID) private var voiceSessionID
 
   private enum Focus: Hashable { case panel, other }
 
@@ -147,6 +149,7 @@ struct QuestionPanel: View {
       return .handled
     }
     .onDisappear { advance?.cancel() }
+    .onChange(of: VoiceCoordinator.shared.cardFill?.serial, initial: true) { takeVoiceFill() }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("\(agentName) is asking you a question")
     .accessibilityIdentifier("question.panel")
@@ -282,6 +285,7 @@ struct QuestionPanel: View {
     HStack {
       Text(hint).font(.caption).foregroundStyle(.tertiary)
       Spacer()
+      DictatingIndicator(session: voiceSessionID)
       Button("Skip", action: skip)
         .keyboardShortcut(.cancelAction)
         .help(
@@ -370,6 +374,38 @@ struct QuestionPanel: View {
     highlighted = nil
     focus = .panel
     return .handled
+  }
+
+  /// Words dictated to this card, filled into the question shown as typing would fill it:
+  /// an option picked, or Other's field. Never answered: sending stays Answer's.
+  private func takeVoiceFill() {
+    let voice = VoiceCoordinator.shared
+    guard let fill = voice.cardFill, fill.session == voiceSessionID,
+      fill.questions == questions.map(\.question)
+    else { return }
+    voice.consume(fill)
+    guard let question else { return }
+    let key = question.question
+    switch VoiceCardMatch.fill(fill.words, question: question) {
+    case .pick(let indices):
+      if question.multiSelect {
+        let labels = indices.map { question.options[$0].label }
+        picked[key, default: []].formUnion(labels)
+        highlighted = indices.last
+      } else if let index = indices.first {
+        pick(index)
+      }
+    case .other(let words):
+      let typed = other[key] ?? ""
+      other[key] = typed.trimmingCharacters(in: .whitespaces).isEmpty ? words : typed + " " + words
+      if !question.options.isEmpty {
+        otherPicked.insert(key)
+        if !question.multiSelect { picked[key] = [] }
+        highlighted = question.options.count
+      }
+    case .nothing:
+      break
+    }
   }
 
   private func otherBinding(_ question: UserQuestion) -> Binding<String> {

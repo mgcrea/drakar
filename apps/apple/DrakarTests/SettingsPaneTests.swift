@@ -129,7 +129,7 @@ struct SettingsPaneTests {
   @Test func keepsPaneIdentifiersStable() {
     #expect(
       SettingsPane.allCases.map(\.rawValue) == [
-        "general", "theme", "composerShortcuts", "attention",
+        "general", "theme", "composerShortcuts", "voice", "attention",
         "models", "teams", "terminal",
         "runner", "mcp", "iphone",
         "whatsNew", "updates", "about", "licence",
@@ -138,7 +138,7 @@ struct SettingsPaneTests {
 
   @Test func groupsRelatedSettingsInSidebarOrder() {
     let sections: [(SettingsPaneGroup, [Drakar.SettingsPane])] = [
-      (.configuration, [.general, .appearance, .shortcuts, .attention]),
+      (.configuration, [.general, .appearance, .shortcuts, .voice, .attention]),
       (.sessions, [.agents, .teams, .terminal]),
       (.connections, [.runner, .mcp, .iphone]),
       (.information, [.whatsNew, .updates, .about, .licence]),

@@ -338,6 +338,7 @@ private struct SessionCommands: View {
       .keyboardShortcut(.downArrow, modifiers: [.command, .option, .shift])
       .disabled(project?.selected == nil)
     NextNeedingYouCommand(project: project)
+    VoiceMenuCommand(project: project)
     // A reply to the shown session goes on to the next one wanting the person, or stays.
     Picker(
       "After Replying",

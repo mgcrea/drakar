@@ -15,6 +15,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
   /// Shipped as Composer Shortcuts: the raw value is the stored pane and the accessibility
   /// identifier, so it stays.
   case shortcuts = "composerShortcuts"
+  case voice
   case attention
   /// Shipped as Models: the raw value is the stored pane and the accessibility identifier, so it
   /// stays.
@@ -35,6 +36,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
     case .agents: "Agents"
     case .teams: "Teams"
     case .shortcuts: "Shortcuts"
+    case .voice: "Voice"
     case .terminal: "Terminal"
     case .appearance: "Appearance"
     case .attention: "Attention"
@@ -54,6 +56,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
     case .agents: "person.2"
     case .teams: "person.3"
     case .shortcuts: "bolt"
+    case .voice: "mic"
     case .terminal: "terminal"
     case .appearance: "paintpalette"
     case .attention: "bell.badge"
@@ -69,7 +72,7 @@ enum SettingsPane: String, SupportKitSettings.SettingsPane {
 
   var group: SettingsPaneGroup {
     switch self {
-    case .general, .appearance, .shortcuts, .attention: .configuration
+    case .general, .appearance, .shortcuts, .voice, .attention: .configuration
     case .agents, .teams, .terminal: .sessions
     case .runner, .mcp, .iphone: .connections
     case .whatsNew, .updates, .about, .licence: .information
@@ -532,6 +535,7 @@ struct SettingsView: View {
       case .agents: AgentsSettingsPane()
       case .teams: TeamsSettingsPane()
       case .shortcuts: ShortcutsPane()
+      case .voice: VoiceSettingsPane()
       case .attention: AttentionPane()
       case .appearance: AppearancePane()
       case .terminal: TerminalSettingsPane()

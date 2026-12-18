@@ -405,6 +405,7 @@ struct SessionView: View {
     .environment(\.sessionFolder, session.folder)
     // A runner's files are there: its paths show as text, and no editor opens them here.
     .environment(\.runnerName, session.runnerName)
+    .environment(\.voiceSessionID, item.id)
     .environment(
       \.openInEditor, session.isOnRunner ? nil : OpenInEditorAction(workspace: workspace)
     )

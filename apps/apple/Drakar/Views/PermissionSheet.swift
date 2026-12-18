@@ -98,7 +98,9 @@ struct PermissionSheet: View {
           .keyboardShortcut(.cancelAction)
           .accessibilityIdentifier("permission.deny")
         Button(isEdit ? "Accept" : "Allow") { answer(.allow(updatedInput: request.input)) }
-          .keyboardShortcut(.defaultAction)
+          // Not while a dictation runs or its key is held: a Return meant for the composer,
+          // or pressed to send on release, never allows a tool.
+          .keyboardShortcut(VoiceCoordinator.shared.holdsReturn ? nil : .defaultAction)
           .accessibilityIdentifier("permission.allow")
       }
     }

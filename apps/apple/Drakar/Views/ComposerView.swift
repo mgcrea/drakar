@@ -104,6 +104,8 @@ struct ComposerView: View {
   @State private var shortcutMonitor = ComposerShortcutMonitor()
   @FocusState private var isFocused: Bool
   @Environment(\.colorScheme) private var colorScheme
+  /// The tab, for dictation: its words go into this draft at the caret.
+  @Environment(\.voiceSessionID) private var voiceSessionID
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -248,6 +250,18 @@ struct ComposerView: View {
     }
     // Quote in Reply on a selection in this session's transcript lands here.
     .background(ReplyQuoteAnchor { quote($0) })
+    // Dictation aimed at this session writes the draft at the caret, and may send it.
+    .voiceComposer(
+      session: voiceSessionID, isFocused: isFocused,
+      caret: {
+        selection.map(NSMaxRange) ?? lastCaret.flatMap { $0.draft == text ? $0.offset : nil }
+      },
+      place: { offset, placed in
+        lastCaret = (offset, placed)
+        if isFocused { caretMonitor.place(at: offset, in: placed) }
+      },
+      submit: { submit(writesIn: false) }
+    )
     .onAppear {
       pasteMonitor.install(attach)
       caretMonitor.install { range in if isFocused { selection = range } }
@@ -474,6 +488,7 @@ struct ComposerView: View {
       if let remoteControl { RemoteControlButton(control: remoteControl) }
       shortcutControls
       Spacer(minLength: 8)
+      DictatingIndicator(session: voiceSessionID)
       if let pills { pills.mode }
       button
     }
