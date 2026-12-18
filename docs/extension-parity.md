@@ -76,8 +76,8 @@ providers and tool summaries.
 | `get_session_bookmarks` | no | List the bookmarked messages in a session | | skip for now: VS Code-private state; project windows cover it |
 | `get_bookmarked_responses` | no | Fetch the text of bookmarked responses | | skip for now: VS Code-private state; project windows cover it |
 | `set_focus_view` | no | Focus view: hide tool activity, show only the dialogue | | skip: tool cards collapse |
-| `start_speech_to_text` | no | Start voice dictation | | skip: macOS Dictation works in any text view |
-| `stop_speech_to_text` | no | Stop voice dictation | | skip: macOS Dictation works in any text view |
+| `start_speech_to_text` | no | Start voice dictation | | adopt: own dictation planned in docs/voice.md (2026-12-18) |
+| `stop_speech_to_text` | no | Stop voice dictation | | adopt: own dictation planned in docs/voice.md (2026-12-18) |
 | `list_files_request` | partial | File search for @-mentions (Drakar: Quick Open for the editor, no @-mention) | `apps/apple/Packages/DrakarKit/Sources/DrakarKit/QuickOpen.swift:52` | adopt: @-mentions in the composer |
 | `get_terminal_contents` | no | Attach a terminal's output to the prompt | | skip: no terminal panel |
 | `open_claude_in_terminal` | no | Run `claude` (a slash command or --resume) in a terminal | | skip: no terminal panel |
