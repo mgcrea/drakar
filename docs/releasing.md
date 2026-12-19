@@ -319,10 +319,12 @@ its entitlement rows fail for that alone (`get-task-allow` on Drakar,
 Use `/usr/bin/make` for any dry run. It is GNU make 3.81, the version CI runs, and it refuses
 things Homebrew's make 4.x forgives.
 
-**A local build does not prove CI's.** CI builds with the runner's Xcode, which can be older than
-the author's: on 2026-11-02 CI had Xcode 26.6 (Swift 6.3.3) and the Mac Xcode 27.2, and 6.3.3
-crashed in IRGen on a closure that 6.4 compiled (the first app-v1.2.0 run). The tag's own run
-finds that out at no risk: nothing is uploaded before Build, sign and notarize and Verify the
+**A local build does not prove CI's.** CI builds with the runner's Xcode, which can differ from
+the author's. Both macOS jobs run on GitHub's `xcode-27` image and use its default Xcode (27.1 on
+2026-12-19, when this Mac had 27.3): the same Swift 6.4, not the same patch. Until 2026-12-19 they
+ran on `macos-latest`, the macOS 26 image, which stops at Xcode 26.6 (Swift 6.3.3): on 2026-11-02
+6.3.3 crashed in IRGen on a closure that 6.4 compiled (the first app-v1.2.0 run). The tag's own
+run finds a difference out at no risk: nothing is uploaded before Build, sign and notarize and Verify the
 artifact pass, so a red App job means a commit on top and the tag moved. Don't spend a scratch
 branch run on it first. macOS runners are scarce, and on 2026-12-15 a scratch App job waited for
 one twice and never ran, holding back the release it was meant to clear.

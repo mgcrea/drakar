@@ -176,9 +176,15 @@ jobs:
   # screenshot pipeline, no `unit` target (Drakar's pure code is in the DrakarKit
   # package, which `test` runs), and no `test-app`: the hosted suite launches the
   # app, which a check must never do.
+  #
+  # `xcode-27`, not `macos-latest`: GitHub makes one image per Xcode major, and
+  # `macos-latest` is the macOS 26 image, which stops at Xcode 26.6 (Swift 6.3).
+  # The app is written and checked on Xcode 27 (Swift 6.4), and 6.3 rejected or
+  # crashed on code 6.4 compiles (app-v1.2.0's first run, 2026-11-02). The image's
+  # default Xcode is used: nothing here selects one, so it moves with the image.
   app:
     name: App
-    runs-on: macos-latest
+    runs-on: xcode-27
     # A green run takes about ten minutes. A hung test held the 1.0.0 release run for three
     # hours under the six-hour default before anyone looked; this fails it instead.
     timeout-minutes: 30
@@ -278,7 +284,9 @@ jobs:
   # part of the script GitHub writes to disk and echoes on a syntax error.
   release-app:
     name: Release Drakar.app
-    runs-on: macos-latest
+    # The same image as `app`, so the release is built by the toolchain and SDK
+    # that job checked.
+    runs-on: xcode-27
     # `node` as well as `app`: the lint, script and licence Worker gates are in
     # `node` and still gate a release. And `revocations`, so a stale list of
     # refunded keys never ships.
