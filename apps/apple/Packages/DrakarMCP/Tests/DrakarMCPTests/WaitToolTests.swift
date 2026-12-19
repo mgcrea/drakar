@@ -324,4 +324,70 @@ struct WaitToolTests {
       to: [Self.row(Self.a, .waiting)], attention: [Self.a], until: .attention, watched: nil)
     #expect(still.isEmpty)
   }
+
+  // MARK: The deadline
+
+  @Test("a wait whose look hangs past cancellation still answers timedOut near its limit")
+  func aHungLookIsAnsweredFor() async throws {
+    source.sessions = [Self.row(Self.a, .working)]
+    source.lookStall = .seconds(30)
+    let start = ContinuousClock.now
+    let result = await wait(["until": "turn_end", "timeout_seconds": 1])
+    let took = start.duration(to: .now)
+    #expect(!result.isError)
+    #expect(result.structuredContent?["timedOut"] == true)
+    #expect(result.structuredContent?["moved"] == [])
+    #expect(took >= .seconds(1))
+    #expect(took < .seconds(1) + WaitDeadline.grace + .seconds(3))
+  }
+
+  @Test("the limit counts naming the sessions too, which once came before it")
+  func namingCountsAgainstTheLimit() async throws {
+    source.sessions = [Self.row(Self.a, .working)]
+    source.lookStall = .seconds(30)
+    let start = ContinuousClock.now
+    // A prefix is resolved by a look at the sessions, which hangs here.
+    let result = await wait(["until": "settled", "sessions": ["aaaaaaaa"], "timeout_seconds": 1])
+    #expect(result.structuredContent?["timedOut"] == true)
+    #expect(start.duration(to: .now) < .seconds(1) + WaitDeadline.grace + .seconds(3))
+  }
+
+  @Test("a body's answer within the limit is the answer, and its error is the error")
+  func deadlinePassesThrough() async throws {
+    let answer = try await WaitDeadline.answer(
+      within: .seconds(5), { 1 }, late: { 2 })
+    #expect(answer == 1)
+    await #expect(throws: SessionError.self) {
+      _ = try await WaitDeadline.answer(
+        within: .seconds(5), { () async throws -> Int in throw SessionError("no") },
+        late: { 2 })
+    }
+  }
+
+  @Test("past the limit the late answer is given, and the body's later answer dropped")
+  func deadlineAnswersForAStuckBody() async throws {
+    let abandoned = AsyncStream.makeStream(of: Void.self)
+    let start = ContinuousClock.now
+    let answer = try await WaitDeadline.answer(
+      within: .milliseconds(200),
+      {
+        // Ignores cancellation, as a look behind a busy main thread does.
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+          DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(800)) {
+            done.resume()
+          }
+        }
+        return 1
+      },
+      late: { 2 },
+      abandoned: { abandoned.continuation.yield() })
+    #expect(answer == 2)
+    #expect(start.duration(to: .now) < .milliseconds(700))
+    var finished = false
+    for await _ in abandoned.stream {
+      finished = true
+      break
+    }
+    #expect(finished)
+  }
 }

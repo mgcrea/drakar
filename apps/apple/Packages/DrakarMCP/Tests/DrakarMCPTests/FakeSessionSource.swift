@@ -31,6 +31,7 @@ final class FakeSessionSource: SessionSource, TeamWaitSource, @unchecked Sendabl
   private var _refusal: String?
   private var _allowsPermissions = false
   private var _liveThen: [[SessionRow]] = []
+  private var _lookStall: Duration?
   private var _attentionThen: [[AttentionItem]] = []
   private var _backgroundAttention: [AttentionItem] = []
   private var _changeListeners: [UUID: AsyncStream<SourceChange>.Continuation] = [:]
@@ -88,6 +89,12 @@ final class FakeSessionSource: SessionSource, TeamWaitSource, @unchecked Sendabl
   var liveThen: [[SessionRow]] {
     get { lock.withLock { _liveThen } }
     set { lock.withLock { _liveThen = newValue } }
+  }
+  /// How long each look at the live sessions takes, past the reach of cancellation: a look
+  /// at the windows behind a main thread busy elsewhere.
+  var lookStall: Duration? {
+    get { lock.withLock { _lookStall } }
+    set { lock.withLock { _lookStall = newValue } }
   }
   /// What `attentionItems` becomes after each `attention()`, one list per call.
   var attentionThen: [[AttentionItem]] {
@@ -198,7 +205,14 @@ final class FakeSessionSource: SessionSource, TeamWaitSource, @unchecked Sendabl
   // MARK: SessionSource
 
   func sessions(includeEnded: Bool, endedLimit: Int) async -> [SessionRow] {
-    lock.withLock {
+    if !includeEnded, let stall = lookStall {
+      await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+        DispatchQueue.global().asyncAfter(
+          deadline: .now() + .milliseconds(Int(stall / .milliseconds(1)))
+        ) { done.resume() }
+      }
+    }
+    return lock.withLock {
       let answer = _sessions + (includeEnded ? Array(_ended.prefix(endedLimit)) : [])
       if !includeEnded, !_liveThen.isEmpty { _sessions = _liveThen.removeFirst() }
       return answer
