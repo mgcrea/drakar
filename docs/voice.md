@@ -273,8 +273,7 @@ skipped on macOS 26.4–26.5 for a BNNS crash; the system voice covers the rest.
 - **Before the next release:** regenerate the Developer ID profile with the app group (App ID
   › App Groups › `group.io.mgcrea.audio-models`, then a new profile over
   `apps/apple/Drakar.provisionprofile`); until then `make sign` refuses a Developer ID
-  signature. And DrakarVoice still takes swift-audio-models by local path, until 0.12.0 is
-  tagged: CI cannot build it so.
+  signature.
 - Does the app group's Group Containers prompt stay away for a Developer ID app whose profile
   grants the group? Check on the first signed build, with Cadence's store already present.
 - `make audit-release` on a signed, notarized build: the DrakarVoice row was measured on an
@@ -284,4 +283,5 @@ skipped on macOS 26.4–26.5 for a BNNS crash; the system voice covers the rest.
 - The size of Apple's asset per language is unpublished.
 
 Resolved 2026-12-18: the hosts a Parakeet download reaches (measured, see Decisions), and the
-composer's live words (the draft itself).
+composer's live words (the draft itself). Resolved 2026-12-19: DrakarVoice takes
+swift-audio-models from its 0.12.0 tag.
