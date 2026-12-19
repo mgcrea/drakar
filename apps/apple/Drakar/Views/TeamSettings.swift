@@ -63,6 +63,7 @@ struct TeamsSettingsPane: View {
     ) { team in
       Button("Delete Team", role: .destructive) {
         store.teams.removeAll { $0.id == team.id }
+        if store.defaultTeamID == team.id { store.defaultTeamID = nil }
         selection = store.teams.first?.id
       }
     } message: { _ in
@@ -150,10 +151,22 @@ struct TeamsSettingsPane: View {
 
 private struct TeamEditor: View {
   @Binding var team: AgentTeam
+  private let store = TeamStore.shared
 
   var body: some View {
     Form {
       TeamNameSection(id: team.id, saved: team.name)
+      Section {
+        Toggle(
+          isOn: Binding(
+            get: { store.defaultTeamID == team.id },
+            set: { store.defaultTeamID = $0 ? team.id : nil })
+        ) {
+          Text("Lead with this team by default")
+          Text("New sessions on this Mac start with this team instead of Solo.")
+        }
+        .accessibilityIdentifier("settings.team.default")
+      }
       Section {
         WorkerRow(
           title: "Code Research", access: "Reads only", role: "research", worker: $team.research)

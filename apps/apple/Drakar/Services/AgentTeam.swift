@@ -192,6 +192,7 @@ struct AgentTeam: Identifiable, Codable, Equatable {
 final class TeamStore {
   static let shared = TeamStore()
   private static let key = "drakar.teams"
+  private static let defaultKey = "drakar.teams.default"
   private let defaults: UserDefaults
   var teams: [AgentTeam] {
     didSet {
@@ -200,6 +201,17 @@ final class TeamStore {
       }
     }
   }
+
+  /// The team new sessions lead (`Project.newSession`); nil for Solo. Kept when its team is
+  /// deleted, which reads as Solo (`defaultTeam`).
+  var defaultTeamID: UUID? {
+    didSet {
+      guard defaultTeamID != oldValue else { return }
+      defaults.set(defaultTeamID?.uuidString, forKey: Self.defaultKey)
+    }
+  }
+
+  var defaultTeam: AgentTeam? { teams.first { $0.id == defaultTeamID } }
 
   func nameAvailable(_ name: String, excluding id: UUID? = nil) -> Bool {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -247,6 +259,7 @@ final class TeamStore {
 
   init(defaults: UserDefaults = SupportDefaults.store) {
     self.defaults = defaults
+    defaultTeamID = defaults.string(forKey: Self.defaultKey).flatMap(UUID.init(uuidString:))
     teams =
       defaults.data(forKey: Self.key).flatMap {
         try? JSONDecoder().decode([AgentTeam].self, from: $0)
@@ -332,6 +345,14 @@ extension ProjectSession {
     else { return }
     teamID = store.teams.first { $0.id == selection.teamID }?.id
     needsSoloNotice = teamID == nil
+  }
+
+  /// The team `row` led, on the row taking its place: a session the host held while its
+  /// window was closed comes back as a new row (`Project.adopt`), and was Solo again.
+  func carryTeam(from row: ProjectSession) {
+    teamID = row.teamID
+    needsSoloNotice = row.needsSoloNotice
+    lastPromptTeam = row.lastPromptTeam
   }
 
   /// What the lead's next prompt carries: the team's instructions, after a notice when the

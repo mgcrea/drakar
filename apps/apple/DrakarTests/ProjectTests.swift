@@ -192,6 +192,25 @@ struct ProjectTests {
     #expect(local.stored.teamSelections == nil)
   }
 
+  @Test func newSessionsLeadTheDefaultTeam() throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let defaults = UserDefaults(suiteName: suite)!
+    let store = TeamStore(defaults: defaults)
+    let team = AgentTeam()
+    store.teams = [team]
+    #expect(Project(folder: folder, teamStore: store).newSession().teamID == nil)
+    store.defaultTeamID = team.id
+    #expect(TeamStore(defaults: defaults).defaultTeamID == team.id)
+    let project = Project(folder: folder, teamStore: store)
+    #expect(project.newSession().teamID == team.id)
+    #expect(project.newSession(leadsDefaultTeam: false).teamID == nil)
+    let remote = Project(folder: folder, runner: "remote", teamStore: store)
+    #expect(remote.newSession().teamID == nil)
+    store.teams = []
+    #expect(project.newSession().teamID == nil)
+  }
+
   @Test func keepsPendingSoloNoticeAcrossRestart() throws {
     let suite = ScratchDefaults.name()
     defer { ScratchDefaults.discard(suite) }

@@ -133,6 +133,8 @@ final class Project {
   @ObservationIgnored private var restoredFocus: FocusedPane?
   /// The sidebar's list had the keys at the last quit, until it takes them back.
   @ObservationIgnored private var restoresSidebarFocus = false
+  /// The teams set up in Settings, and the one new sessions lead.
+  @ObservationIgnored let teamStore: TeamStore
 
   init(
     folder: URL, runner: String? = nil, restoring stored: StoredProject? = nil,
@@ -140,6 +142,7 @@ final class Project {
   ) {
     self.folder = folder
     self.runner = runner
+    self.teamStore = teamStore
     // A runner's folder is none of this Mac's: no tree, watcher or editor read it here, and no
     // account of this Mac's lists it (remote sessions spec §4).
     workspace = Workspace(folder: folder, runner: runner)
@@ -418,9 +421,12 @@ final class Project {
   /// A new session in `folder` (the project's when nil), opened right of the shown tab or at
   /// `index` in the tabs, running `agent` (Settings' default when nil) under `account` (the
   /// folder's when nil), and shown unless `shows` is false. No process until it is prompted.
+  ///
+  /// `leadsDefaultTeam`: the session leads the team chosen for new sessions in Settings › Teams,
+  /// if one is. A runner's sessions lead none, nor do those an agent starts or a batch makes.
   @discardableResult func newSession(
     agent: AgentKind? = nil, folder: URL? = nil, account: ClaudeAccount? = nil,
-    select shows: Bool = true, at index: Int? = nil
+    select shows: Bool = true, at index: Int? = nil, leadsDefaultTeam: Bool = true
   ) -> ProjectSession {
     // A runner's sessions are Claude Code's (remote sessions spec, Goals), under the runner
     // shell's own account: none picked here reaches it (Ruling 11).
@@ -429,6 +435,7 @@ final class Project {
         folder: folder ?? self.folder,
         agent: runner == nil ? agent ?? ClaudeChoice.agent(forNewSessionIn: self.folder) : .claude,
         account: runner == nil ? account : nil))
+    if runner == nil, leadsDefaultTeam { item.teamID = teamStore.defaultTeam?.id }
     sessions.insert(item, at: index.map { min(max($0, 0), sessions.count) } ?? opensAt)
     if shows { select(item) }
     return item
@@ -821,7 +828,8 @@ final class Project {
     let start = opensAt
     let items = folders.enumerated().map { index, folder in
       let item = newSession(
-        agent: agent, folder: folder, account: account, select: false, at: start + index)
+        agent: agent, folder: folder, account: account, select: false, at: start + index,
+        leadsDefaultTeam: false)
       item.session.rename(to: "/\(skill.name) · \(folder.lastPathComponent)")
       if let mode { item.session.setMode(mode) }
       item.session.fanOut = FanOutMark(batch: id, index: index)
@@ -1223,7 +1231,7 @@ final class Project {
         let item = newSession(
           agent: stored.agent ?? .claude,
           folder: URL(filePath: entry.folder, directoryHint: .isDirectory),
-          account: account, select: false, at: start + offset)
+          account: account, select: false, at: start + offset, leadsDefaultTeam: false)
         item.session.rename(to: entry.name)
         if let mode = entry.mode { item.session.setMode(mode) }
         item.session.fanOut = FanOutMark(batch: stored.batch, index: index)
@@ -2509,6 +2517,7 @@ final class Project {
       item.dismissedAsk = row.dismissedAsk
       item.preview = row.preview
       item.restoredTitle = row.restoredTitle
+      item.carryTeam(from: row)
       carryReview(from: row, to: item)
       sessions[replaced] = item
       marked.remove(row.id)

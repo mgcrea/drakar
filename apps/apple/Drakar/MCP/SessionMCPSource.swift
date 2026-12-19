@@ -421,8 +421,10 @@ extension SessionMCPSource {
       ?? project.newSession(
         agent: target, folder: caller.flatMap { _ in route.folder }, account: account,
         select: false,
-        at: caller.map { $0.index + 1 })
+        at: caller.map { $0.index + 1 }, leadsDefaultTeam: false)
     guard item.session.canSend else { throw SessionError(sendRefusal(item, in: project)) }
+    // The window's blank row, taken for it, led the default team: an agent's session leads none.
+    item.teamID = nil
     item.routingNote = decision?.note
     item.workerRole = role
     item.workerCleanup = cleanup

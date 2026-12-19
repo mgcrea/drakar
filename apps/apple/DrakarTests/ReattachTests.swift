@@ -248,8 +248,14 @@ struct ReattachTests {
     let id = try #require(live.sessionID)
     drop(live)
 
-    let kept = Project(
-      folder: folder, restoring: StoredProject(sessions: [target(id)], selected: id))
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let teams = TeamStore(defaults: UserDefaults(suiteName: suite)!)
+    let team = AgentTeam()
+    teams.teams = [team]
+    var stored = StoredProject(sessions: [target(id)], selected: id)
+    stored.teamSelections = [id: StoredTeamSelection(teamID: team.id)]
+    let kept = Project(folder: folder, restoring: stored, teamStore: teams)
     kept.executableOverride = fake
     kept.sessionHost = app
     defer { kept.stopAll() }
@@ -261,6 +267,7 @@ struct ReattachTests {
     #expect(row.session.isHosted)
     #expect(says(row.session, "one"))
     #expect(row.draft == "half typed")
+    #expect(row.teamID == team.id)
     #expect(kept.selectedID == row.id)
 
     drop(row.session)
