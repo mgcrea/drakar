@@ -1,4 +1,4 @@
-// swift-tools-version: 6.3
+// swift-tools-version: 6.4
 import PackageDescription
 
 // Drakar's voice: dictation on the speech kit Cadence shares (swift-audio-models'

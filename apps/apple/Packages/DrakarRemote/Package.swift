@@ -1,4 +1,4 @@
-// swift-tools-version: 6.3
+// swift-tools-version: 6.4
 import PackageDescription
 
 // What Drakar on the Mac and Drakar for iPhone say to each other through the relay

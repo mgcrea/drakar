@@ -1,4 +1,4 @@
-// swift-tools-version: 6.3
+// swift-tools-version: 6.4
 import PackageDescription
 
 // The seam between Drakar and `swift-mcp-kit`, in Cadence's shape: the protocol and the
