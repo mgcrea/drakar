@@ -452,8 +452,8 @@ struct CachedInputLabel: View {
 /// gauge has it, and the figures on hover.
 struct ContextUsageLabel: View {
   let gauge: ContextGauge
-  /// Where the session compacts itself, when its process said.
-  var compactsAt: Int? = nil
+  /// Where the session compacts itself, as far as Drakar knows.
+  var autoCompaction: AutoCompaction? = nil
   @AppStorage(PreferenceKey.contextHighlight) private var highlightFrom =
     ContextGauge.defaultHighlight
 
@@ -486,9 +486,9 @@ struct ContextUsageLabel: View {
     let used = gauge.used.formatted(.number.notation(.compactName))
     let limit = gauge.window.limit.formatted(.number.notation(.compactName))
     var parts = [String(localized: "\(used) of \(limit) tokens of context used.")]
-    if let compactsAt {
-      let at = compactsAt.formatted(.number.notation(.compactName))
-      parts.append(String(localized: "Compacts itself at \(at)."))
+    if let autoCompaction {
+      let sentence = autoCompaction.sentence { $0.formatted(.number.notation(.compactName)) }
+      parts.append(sentence + ".")
     }
     parts.append(gauge.window.source.explanation)
     return parts.joined(separator: " ")

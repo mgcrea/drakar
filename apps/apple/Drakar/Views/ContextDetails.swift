@@ -22,11 +22,31 @@ nonisolated enum CompactionFirst {
   }
 }
 
+/// Where a session compacts itself, as far as Drakar knows.
+enum AutoCompaction: Equatable {
+  /// The point its process reported: Claude Code's `get_context_usage`.
+  case at(Int)
+  /// Near the window's end, at a point the agent does not report: Codex's.
+  case nearLimit
+
+  var tokens: Int? {
+    if case .at(let tokens) = self { tokens } else { nil }
+  }
+
+  /// "Compacts itself at 245k", without the full stop.
+  func sentence(formatting format: (Int) -> String) -> String {
+    switch self {
+    case .at(let tokens): String(localized: "Compacts itself at \(format(tokens))")
+    case .nearLimit: String(localized: "Compacts itself near the end of the window")
+    }
+  }
+}
+
 /// The model, how much of the window is used, and a bar with the auto-compact point on it.
 struct ContextHeadline: View {
   let gauge: ContextGauge?
   let modelID: String?
-  let compactsAt: Int?
+  let autoCompaction: AutoCompaction?
   @AppStorage(PreferenceKey.contextHighlight) private var highlightFrom =
     ContextGauge.defaultHighlight
 
@@ -50,8 +70,8 @@ struct ContextHeadline: View {
             .foregroundStyle(level(gauge) == .normal ? Color.secondary : tint(level(gauge)))
         }
         ContextBar(fraction: gauge.fraction, tint: tint(level(gauge)), mark: mark(gauge))
-        if let compactsAt {
-          Text("Compacts itself at \(SessionDetailsFormat.tokens(compactsAt))")
+        if let autoCompaction {
+          Text(autoCompaction.sentence(formatting: SessionDetailsFormat.tokens))
             .font(.caption)
             .foregroundStyle(.secondary)
         }
@@ -65,7 +85,7 @@ struct ContextHeadline: View {
   }
 
   private func mark(_ gauge: ContextGauge) -> Double? {
-    compactsAt.map { Double($0) / Double(max(gauge.window.limit, 1)) }.flatMap {
+    autoCompaction?.tokens.map { Double($0) / Double(max(gauge.window.limit, 1)) }.flatMap {
       $0 < 1 ? $0 : nil
     }
   }
@@ -192,7 +212,7 @@ struct ContextPill: View {
         CachedInputLabel(count: count)
       }
       if let gauge {
-        ContextUsageLabel(gauge: gauge, compactsAt: session.reportedContext?.autoCompactThreshold)
+        ContextUsageLabel(gauge: gauge, autoCompaction: session.autoCompaction)
       }
     }
   }
@@ -220,7 +240,7 @@ struct ContextPopover: View {
     VStack(alignment: .leading, spacing: 10) {
       ContextHeadline(
         gauge: gauge, modelID: modelID,
-        compactsAt: session.reportedContext?.autoCompactThreshold)
+        autoCompaction: session.autoCompaction)
       if session.features.showsPromptCache {
         PromptCacheRow(cache: session.status.promptCache)
         if !session.isReadOnly {

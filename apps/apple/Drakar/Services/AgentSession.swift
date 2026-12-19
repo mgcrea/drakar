@@ -205,6 +205,12 @@ final class AgentSession {
   private(set) var diagnostics = ""
   /// The process's answer to `get_context_usage` after its last turn: the exact window.
   private(set) var reportedContext: ContextUsageReply?
+  /// Where the session compacts itself: the point its process reported, else near the
+  /// window's end for an agent that compacts without saying where.
+  var autoCompaction: AutoCompaction? {
+    reportedContext?.autoCompactThreshold.map(AutoCompaction.at)
+      ?? (features.compactsNearLimit ? .nearLimit : nil)
+  }
   /// What reopening the window resumes: known from the start for a resumed session, and
   /// from its first finished turn for a new one or a fork, once its transcript exists.
   private(set) var savedTarget: ResumeTarget? {

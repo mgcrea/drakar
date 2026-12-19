@@ -64,7 +64,7 @@ private struct SessionDetails: View {
     let reply = session.reportedContext
     Form {
       Section("Context") {
-        ContextHeadline(gauge: gauge, modelID: modelID, compactsAt: reply?.autoCompactThreshold)
+        ContextHeadline(gauge: gauge, modelID: modelID, autoCompaction: session.autoCompaction)
           .accessibilityIdentifier("inspector.session.context")
         if !session.isReadOnly {
           Button(CompactionFirst.title(first: compactionFirstCommand)) {

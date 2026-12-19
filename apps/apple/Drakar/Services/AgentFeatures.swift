@@ -92,6 +92,9 @@ struct AgentFeatures: Equatable {
   /// The agent titles a session when asked (`AgentCommand.generateTitle`), after the
   /// person's first prompts, if Settings allows it (`ClaudeChoice.generatesTitles`).
   var generatesTitles = false
+  /// The agent compacts itself near the window's end, at a point it never reports (Codex's
+  /// app server sends only the window), so the context says that much with no figure.
+  var compactsNearLimit = false
 
   var name: String { agent.name }
 
@@ -106,7 +109,7 @@ struct AgentFeatures: Equatable {
     agent: .codex, cancelsQueued: false, slashCommands: true, forks: true, moves: false,
     showsAccount: false, showsPromptCache: false, acceptsPDF: false,
     usesSettingsDefaults: false, picksApplyAtOnce: false, controlsTasks: false,
-    midPromptSkills: true)
+    midPromptSkills: true, compactsNearLimit: true)
 
   static let grok = AgentFeatures(
     agent: .grok, cancelsQueued: true, slashCommands: true, forks: false, moves: false,

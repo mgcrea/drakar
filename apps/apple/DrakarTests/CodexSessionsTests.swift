@@ -61,6 +61,19 @@ struct CodexSessionsTests {
     #expect(AgentSession(folder: folder, agent: .codex).backend is CodexBackend)
   }
 
+  /// Codex compacts itself without saying where: its context says so with no figure, and no
+  /// mark on the bar. Claude Code's point comes only from its process's answer.
+  @Test func codexCompactsNearTheLimitWithNoFigure() {
+    let codex = AgentSession(folder: folder, agent: .codex).autoCompaction
+    #expect(codex == .nearLimit)
+    #expect(codex?.tokens == nil)
+    #expect(
+      codex?.sentence(formatting: String.init) == "Compacts itself near the end of the window")
+    #expect(AgentSession(folder: folder).autoCompaction == nil)
+    #expect(
+      AutoCompaction.at(167_000).sentence(formatting: String.init) == "Compacts itself at 167000")
+  }
+
   @Test func newSessionStartsTheAgentAsked() {
     let project = Project(folder: folder)
     #expect(project.newSession(agent: .codex).session.agent == .codex)
