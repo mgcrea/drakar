@@ -295,11 +295,11 @@ SWIFT_SRC := \
 # reformat the whole tree with no change to `.swift-format` and turn the gate red on code
 # nobody edited. Assert it, so that day arrives as a sentence rather than a mystery diff.
 #
-# A list, because CI and a current Mac are legitimately on different Xcodes (the GitHub
-# runner on 6.3, Xcode 27 on 6.4). Add a version only after linting the tree clean under it
-# with `--strict`.
-SWIFT_FORMAT_VERSIONS := 6.3 6.4
-
+# One version since 2026-12-19: CI and a current Mac are both on Swift 6.4 (Xcode 27; the
+# GitHub jobs run on the xcode-27 image, which macos-latest, on Xcode 26 and Swift 6.3, is
+# not). Still a list: add a version only after linting this tree clean under it with
+# `--strict`.
+SWIFT_FORMAT_VERSIONS := 6.4
 # Read off `swift --version`, never `swift-format --version`: Xcode 27's formatter reports
 # the literal string `main`, which no pin can match. The compiler it ships inside is what
 # decides its style, so that is the honest thing to assert.
