@@ -223,7 +223,9 @@ group's container, which is why Drakar touches it only when the profile grants i
   app, when its target session or window goes away, when a sheet opens over it, when the
   window the key went down in stops being key (its key-up goes elsewhere), and when voice is
   turned off. A start is `.starting` before the key's handler returns, so a key-up or a cancel
-  that comes before the microphone opens still ends it. Parakeet failing to load falls back to
+  that comes before the microphone opens ends it there, and the microphone never opens after
+  the key is up. A finish queued by a key-up, a pause or the time limit is tied to its own
+  dictation and leaves a later one alone. Parakeet failing to load falls back to
   Apple only for a start nobody ended meanwhile. Capture
   stops before the final recognition is awaited, never after. Cadence's start generation is
   kept (`DictationCapture.swift:49-53`): a microphone permission answered after the start was
@@ -249,8 +251,10 @@ group's container, which is why Drakar touches it only when the profile grants i
   `AgentSession.answer(_:_:)` sends it at once, and Return already presses Allow on the sheet
   (`PermissionSheet.swift:98-101`), so any voice path to Allow would let a late recognition or a
   Return meant for the composer run a tool. Voice can say "deny", which runs nothing, bound to
-  the request shown when talking began; anything else leaves the prompt as it is. The whole
-  utterance must be "deny", "deny it", "refuse" or "refuser" (case and punctuation aside), so
+  the request shown when talking began (its session's and its id: two sessions' requests can
+  share one); anything else leaves the prompt as it is. The whole utterance as heard, before
+  fillers are dropped or "slash …" is read as a command, must be "deny", "deny it", "refuse" or
+  "refuser" (case and punctuation aside), so
   "cancel", "stop" or "no" said to abandon the dictation deny nothing. Allow, always allow,
   Trust and plan approval stay clicks or keys, as today. While a dictation runs, while its key
   is held, and for 1.5 s after either ends, Return presses no default button: the permission

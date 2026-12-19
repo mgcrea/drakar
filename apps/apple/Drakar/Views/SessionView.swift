@@ -374,7 +374,7 @@ struct SessionView: View {
       }
     }
     .sheet(item: pendingPermission) { pending in
-      PermissionSheet(pending: pending, runner: session.runnerName) { decision in
+      PermissionSheet(pending: pending, runner: session.runnerName, session: item.id) { decision in
         session.answer(pending, decision)
       }
     }

@@ -8,6 +8,9 @@ struct PermissionSheet: View {
   /// The runner the session runs on, by name; nil for this Mac's. A Write there is shown
   /// whole, for the file it replaces is there.
   var runner: String? = nil
+  /// The tab the prompt belongs to, which voice binds a denial to with the request: two
+  /// sessions' requests can share an id. Nil leaves the sheet out of voice's reach.
+  var session: UUID? = nil
   let answer: (PermissionDecision) -> Void
 
   private var request: PermissionRequest { pending.request }
@@ -109,7 +112,11 @@ struct PermissionSheet: View {
     .frame(width: isEdit ? 680 : 460)
     // Dictation that may say "deny" here is bound to this very sheet (`VoiceCoordinator`).
     .background(
-      WindowReader { VoiceCoordinator.shared.permissionSheetShown(pending.requestID, in: $0) }
+      WindowReader { window in
+        if let session {
+          VoiceCoordinator.shared.permissionSheetShown(pending.requestID, of: session, in: window)
+        }
+      }
     )
     .interactiveDismissDisabled()
     .task(id: pending.requestID) { changes = Self.changes(for: request, onRunner: runner != nil) }

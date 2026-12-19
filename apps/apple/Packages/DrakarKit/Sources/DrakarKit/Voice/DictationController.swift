@@ -171,7 +171,6 @@ public final class DictationController {
   @ObservationIgnored private var lastWritten: String?
   @ObservationIgnored private var fixUp = SpokenFixUp(knownCommands: [])
   /// Released (or stopped from the menu) before the microphone was open.
-  @ObservationIgnored private var releasedEarly = false
   @ObservationIgnored private var started = ContinuousClock.now
   @ObservationIgnored private var watchers: [Task<Void, Never>] = []
   /// Microphones being closed in the background, each gone from here once closed.
@@ -251,7 +250,6 @@ public final class DictationController {
     engine = nil
     heard = ""
     sendsOnRelease = false
-    releasedEarly = false
     lastError = nil
     lastEnd = nil
     fixUp = SpokenFixUp(knownCommands: context.knownCommands, languages: preferences.languages)
@@ -301,7 +299,6 @@ public final class DictationController {
     phase = .listening
     self.started = .now
     watch(opened, generation: current)
-    if releasedEarly { await finish(send: sendsOnRelease) }
     return true
   }
 
@@ -332,37 +329,45 @@ public final class DictationController {
     sendsOnRelease = true
   }
 
-  /// The push-to-talk key released. Before the microphone opened, the start finishes once it
-  /// has: marked here, at once, not from a task that could run after the start.
+  /// The push-to-talk key released. Before the microphone opened, nothing could have been
+  /// heard: the start is dropped there and then, so the microphone never opens after the key is
+  /// up.
   public func release() {
     guard isActive, origin == .pushToTalk else { return }
-    let send = sendsOnRelease
-    if phase == .starting {
-      releasedEarly = true
-      return
-    }
-    Task { await finish(send: send) }
+    if phase == .starting { return abandonStart() }
+    finishLater(send: sendsOnRelease)
   }
 
   /// The menu item chosen again while its dictation runs.
   public func stopFromMenu() {
     guard isActive, origin == .menu else { return }
-    if phase == .starting {
-      releasedEarly = true
-      sendsOnRelease = false
-      return
-    }
-    Task { await finish(send: false) }
+    if phase == .starting { return abandonStart() }
+    finishLater(send: false)
   }
 
-  /// Stops the microphone, then awaits the final words and places them.
+  /// Ends a start whose microphone has not opened: nothing was heard, nothing opens.
+  private func abandonStart() {
+    provider.cancelPendingStart()
+    restoreDraft()
+    end(.nothingHeard)
+  }
+
+  /// Finishes this dictation from a task, which does nothing if by then it has ended and
+  /// another begun: the task must not stop or send the next one.
+  private func finishLater(send: Bool) {
+    let current = generation
+    Task { [weak self] in
+      guard let self, current == self.generation else { return }
+      await self.finish(send: send)
+    }
+  }
+
+  /// Stops the microphone, then awaits the final words and places them. Before the microphone
+  /// opened, it drops the start: nothing was heard.
   public func finish(send: Bool = false) async {
     switch phase {
     case .idle, .finishing: return
-    case .starting:
-      releasedEarly = true
-      sendsOnRelease = send
-      return
+    case .starting: return abandonStart()
     case .listening: break
     }
     guard let handle, let target else { return }
@@ -385,7 +390,14 @@ public final class DictationController {
       end(.cancelled(.targetGone))
       return
     }
-    let words = fixUp.apply(text)
+    // A permission prompt is matched on the words as heard: with a filler dropped, or "slash
+    // deny" read as /deny, an utterance that was not a denial would become one.
+    let words: String
+    if case .permission = target.destination {
+      words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    } else {
+      words = fixUp.apply(text)
+    }
     end(place(words, in: target, sink: sink, send: send))
   }
 
@@ -488,7 +500,6 @@ public final class DictationController {
     handle = nil
     insertion = nil
     lastWritten = nil
-    releasedEarly = false
     sendsOnRelease = false
     onEnd?(outcome)
   }
@@ -512,7 +523,7 @@ public final class DictationController {
           for await _ in handle.pauses {
             guard let self, current == self.generation else { return }
             // Apart: finishing cancels this watcher.
-            Task { await self.finish() }
+            self.finishLater(send: false)
             return
           }
         })
@@ -528,7 +539,7 @@ public final class DictationController {
             return
           }
           if self.origin == .menu, ContinuousClock.now - self.started >= self.menuLimit {
-            Task { await self.finish() }
+            self.finishLater(send: false)
             return
           }
         }

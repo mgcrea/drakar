@@ -59,8 +59,9 @@ final class VoiceCoordinator {
   @ObservationIgnored private var composers: [UUID: ComposerHandle] = [:]
   /// The question panels on screen, by panel.
   @ObservationIgnored private var cards: [UUID: CardAnchor] = [:]
-  /// The permission sheets on screen, by request.
-  @ObservationIgnored private var permissionSheets: [String: WeakWindow] = [:]
+  /// The permission sheets on screen, by session and request: request ids are per session
+  /// (Codex numbers its own), so two sessions' prompts can share one.
+  @ObservationIgnored private var permissionSheets: [PermissionSheetKey: WeakWindow] = [:]
   @ObservationIgnored private var monitor: Any?
   @ObservationIgnored private var observers: [NSObjectProtocol] = []
   @ObservationIgnored private var heldKeyCode: UInt16?
@@ -131,14 +132,15 @@ final class VoiceCoordinator {
 
   func unregisterCard(_ panel: UUID) { cards[panel] = nil }
 
-  /// The permission sheet for `requestID` is up in `window`.
-  func permissionSheetShown(_ requestID: String, in window: NSWindow) {
+  /// The permission sheet for `session`'s `requestID` is up in `window`.
+  func permissionSheetShown(_ requestID: String, of session: UUID, in window: NSWindow) {
     permissionSheets = permissionSheets.filter { $0.value.window != nil }
-    permissionSheets[requestID] = WeakWindow(window: window)
+    permissionSheets[PermissionSheetKey(session: session, requestID: requestID)] = WeakWindow(
+      window: window)
   }
 
-  private func permissionSheet(_ requestID: String) -> NSWindow? {
-    permissionSheets[requestID]?.window
+  private func permissionSheet(_ requestID: String, of session: UUID) -> NSWindow? {
+    permissionSheets[PermissionSheetKey(session: session, requestID: requestID)]?.window
   }
 
   /// Hands `fill` to the panel showing its card; whether one took it.
@@ -213,7 +215,7 @@ final class VoiceCoordinator {
     if case .permission(let requestID) = destination {
       if let attached = window?.attachedSheet {
         // Under a sheet, only the prompt's own takes voice.
-        guard attached === permissionSheet(requestID) else { return }
+        guard attached === permissionSheet(requestID, of: item.id) else { return }
       } else {
         expectedSheet = requestID
       }
@@ -429,9 +431,11 @@ final class VoiceCoordinator {
   }
 
   private func confirmPermissionSheet(_ requestID: String, on window: NSWindow?) {
-    guard controller.isActive, controller.target?.destination == .permission(requestID: requestID)
+    guard controller.isActive, let target = controller.target,
+      target.destination == .permission(requestID: requestID)
     else { return }
-    guard let window, let sheet = window.attachedSheet, sheet === permissionSheet(requestID)
+    guard let window, let sheet = window.attachedSheet,
+      sheet === permissionSheet(requestID, of: target.session)
     else { return cancel(.sheetOpened) }
   }
 
@@ -602,6 +606,12 @@ final class VoiceCoordinator {
 /// A window held without keeping it.
 struct WeakWindow {
   weak var window: NSWindow?
+}
+
+/// A permission prompt as voice names it: its session's tab and the request in it.
+struct PermissionSheetKey: Hashable {
+  let session: UUID
+  let requestID: String
 }
 
 /// Set while Settings › Voice records the key, so the key being saved does not dictate.

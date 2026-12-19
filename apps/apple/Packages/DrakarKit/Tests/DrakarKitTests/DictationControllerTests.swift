@@ -174,16 +174,20 @@ struct DictationControllerTests {
     #expect(controller.lastEnd == .cancelled(.appResignedActive))
   }
 
-  @Test func aReleaseBeforeTheMicrophoneOpenedFinishesOnceItIs() async {
+  @Test func aFinishBeforeTheMicrophoneOpenedOpensNothing() async {
     provider.startDelay = .milliseconds(50)
     provider.script.final = "quick"
     sink.drafts[session] = ""
     let starting = Task { await controller.start(composer(), origin: .pushToTalk) }
     await eventually { controller.phase == .starting }
     await controller.finish()
-    _ = await starting.value
     #expect(controller.phase == .idle)
-    #expect(sink.drafts[session] == "quick")
+    #expect(controller.lastEnd == .nothingHeard)
+    #expect(provider.events.contains(.pendingStartCancelled))
+    #expect(await starting.value == false)
+    await controller.settle()
+    #expect(provider.handles.allSatisfy { $0.isCaptureStopped && $0.isEnded })
+    #expect(sink.drafts[session] == "")
   }
 
   // MARK: - A start ended while Parakeet loads
@@ -202,6 +206,20 @@ struct DictationControllerTests {
     #expect(controller.phase == .idle)
     #expect(controller.lastEnd == .cancelled(.escape))
     #expect(controller.lastError == nil)
+  }
+
+  @Test func aKeyUpWhileParakeetLoadsOpensNoAppleMicrophone() async {
+    provider.holdsNextParakeetStart = true
+    let starting = Task { await controller.start(composer(), origin: .pushToTalk) }
+    await eventually { provider.isHoldingStart }
+    controller.release()
+    #expect(controller.phase == .idle)
+    provider.releaseHeldStart(failing: true)
+    #expect(await starting.value == false)
+    await controller.settle()
+    #expect(!provider.events.contains { if case .started = $0 { true } else { false } })
+    #expect(provider.handles.isEmpty)
+    #expect(controller.lastEnd == .nothingHeard)
   }
 
   @Test func aStaleParakeetStartLeavesTheNewerDictationAlone() async {
@@ -232,17 +250,31 @@ struct DictationControllerTests {
     #expect(controller.phase == .listening)
   }
 
-  @Test func aKeyUpBeforeTheOpeningRunsStillFinishesIt() async {
+  @Test func aKeyUpBeforeTheOpeningRunsOpensNothing() async {
     provider.script.final = "quick"
     sink.drafts[session] = ""
     let opening = controller.begin(composer(), origin: .pushToTalk)
     // The key-up arrives before the task opening the microphone has run at all.
     controller.release()
-    _ = await opening?.value
-    await eventually { controller.phase == .idle }
     #expect(controller.phase == .idle)
-    #expect(handle.isCaptureStopped)
-    #expect(sink.drafts[session] == "quick")
+    #expect(await opening?.value == false)
+    await controller.settle()
+    #expect(provider.handles.allSatisfy { $0.isCaptureStopped })
+    #expect(sink.drafts[session] == "")
+    #expect(controller.lastEnd == .nothingHeard)
+  }
+
+  @Test func aKeyUpsFinishLeavesTheNextDictationAlone() async {
+    await controller.start(composer(), origin: .pushToTalk)
+    let first = handle
+    // The key-up's finish is queued; the dictation is cancelled and another begun before it runs.
+    controller.release()
+    controller.cancel(.escape)
+    #expect(await controller.start(composer(), origin: .pushToTalk))
+    try? await Task.sleep(for: .milliseconds(50))
+    #expect(first !== handle)
+    #expect(controller.phase == .listening)
+    #expect(!handle.isCaptureStopped)
   }
 
   @Test func aCancelBeforeTheOpeningRunsOpensNothing() async {
@@ -461,6 +493,19 @@ struct DictationControllerTests {
     sink.shown[session] = "perm-1"
     let prompt = DictationTarget(session: session, destination: .permission(requestID: "perm-1"))
     for words in ["allow", "yes go ahead", "always allow", "cancel", "stop", "no"] {
+      provider.script.final = words
+      await controller.start(prompt, origin: .pushToTalk)
+      await controller.finish()
+      #expect(controller.lastEnd == .dropped)
+    }
+    #expect(sink.denied.isEmpty)
+  }
+
+  @Test func aDenyIsTheWordsAsHeardNotRewritten() async {
+    sink.shown[session] = "perm-1"
+    let prompt = DictationTarget(session: session, destination: .permission(requestID: "perm-1"))
+    // A filler dropped or "slash deny" read as /deny must not make a denial.
+    for words in ["slash deny", "um, deny", "uh deny"] {
       provider.script.final = words
       await controller.start(prompt, origin: .pushToTalk)
       await controller.finish()
