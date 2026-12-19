@@ -1,5 +1,5 @@
 {
-  "originHash" : "45d90387c842ba0608c7eef1c12c4ac642c956e79a3d2bac6c8dc960934ba298",
+  "originHash" : "cc39a068e7f6c54ddd14c16ddaa58b13a51894bedf760b4a828453e2fadfe7d5",
   "pins" : [
     {
       "identity" : "fluidaudio",
@@ -26,6 +26,15 @@
       "state" : {
         "revision" : "6a52f3251125d74daf04fcbd5e6f08a75d074382",
         "version" : "1.8.2"
+      }
+    },
+    {
+      "identity" : "swift-audio-models",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/mgcrea/swift-audio-models.git",
+      "state" : {
+        "revision" : "326b6b8dd413a30860e4f14ee9b2d3f7d40dc0ad",
+        "version" : "0.12.0"
       }
     },
     {

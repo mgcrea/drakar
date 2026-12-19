@@ -21,21 +21,21 @@ let package = Package(
     .library(name: "DrakarVoice", type: .dynamic, targets: ["DrakarVoice"])
   ],
   dependencies: [
-    // TEMP: until swift-audio-models 0.12.0 is tagged
-    .package(path: "/Users/olivier/Projects/swift-audio-models/.claude/worktrees/voice-dictation")
+    .package(
+      url: "https://github.com/mgcrea/swift-audio-models.git", .upToNextMinor(from: "0.12.0"))
   ],
   targets: [
     .target(
       name: "DrakarVoice",
       dependencies: [
-        .product(name: "AudioModels", package: "voice-dictation"),
-        .product(name: "SpeechTranscription", package: "voice-dictation"),
-        .product(name: "AppleSpeech", package: "voice-dictation"),
-        .product(name: "FluidAudioEngines", package: "voice-dictation"),
-        .product(name: "VoiceIO", package: "voice-dictation"),
+        .product(name: "AudioModels", package: "swift-audio-models"),
+        .product(name: "SpeechTranscription", package: "swift-audio-models"),
+        .product(name: "AppleSpeech", package: "swift-audio-models"),
+        .product(name: "FluidAudioEngines", package: "swift-audio-models"),
+        .product(name: "VoiceIO", package: "swift-audio-models"),
       ]),
     .testTarget(
       name: "DrakarVoiceTests",
-      dependencies: ["DrakarVoice", .product(name: "VoiceIO", package: "voice-dictation")]),
+      dependencies: ["DrakarVoice", .product(name: "VoiceIO", package: "swift-audio-models")]),
   ]
 )
