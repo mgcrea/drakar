@@ -1,5 +1,6 @@
 import DrakarKit
 import Foundation
+import SupportKit
 
 extension PreferenceKey {
   /// Whether dictation is on. Off until turned on in Settings › Voice.
@@ -20,13 +21,13 @@ enum VoiceSettings {
   static let defaultKey = ComposerKeyChord(key: "space", option: true, shift: true)
 
   static var isEnabled: Bool {
-    UserDefaults.standard.bool(forKey: PreferenceKey.voiceEnabled)
+    SupportDefaults.store.bool(forKey: PreferenceKey.voiceEnabled)
   }
 
   static var pushToTalkKey: ComposerKeyChord { key(from: keyData) }
 
   static var keyData: Data {
-    UserDefaults.standard.data(forKey: PreferenceKey.voicePushToTalkKey) ?? Data()
+    SupportDefaults.store.data(forKey: PreferenceKey.voicePushToTalkKey) ?? Data()
   }
 
   static func key(from data: Data) -> ComposerKeyChord {
@@ -38,7 +39,7 @@ enum VoiceSettings {
   }
 
   static var preferences: VoicePreferences {
-    let defaults = UserDefaults.standard
+    let defaults = SupportDefaults.store
     let language = defaults.string(forKey: PreferenceKey.voiceAppleLanguage) ?? ""
     return VoicePreferences(
       isEnabled: defaults.bool(forKey: PreferenceKey.voiceEnabled),
