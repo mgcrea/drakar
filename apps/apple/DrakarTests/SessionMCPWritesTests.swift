@@ -537,8 +537,17 @@ struct SessionMCPWritesTests {
     let forgotten = try await worker("forgotten", .afterReview)
     let draft = try await worker("draft", .afterReview)
     draft.draft = "Keep this"
-    for id in ["lead", "deferred", "kept", "draft"] {
-      await #expect(throws: SessionError.self) { try await source.endReviewedWorker(id) }
+    let refusals = [
+      "lead": "your team does not end workers after review",
+      "deferred": "your team does not end workers after review",
+      "kept": "your team does not end workers after review",
+      "draft": "its tab holds a message the person has not sent",
+    ]
+    for (id, reason) in refusals {
+      let error = await #expect(throws: SessionError.self) {
+        try await source.endReviewedWorker(id)
+      }
+      #expect(error?.message.contains("Not closed: \(reason).") == true, "\(id)")
     }
     try await source.endReviewedWorker("reviewed")
     #expect(!project.sessions.contains { $0 === reviewed })

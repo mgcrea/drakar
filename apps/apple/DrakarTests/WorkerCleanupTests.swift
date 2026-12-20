@@ -235,6 +235,25 @@ struct WorkerCleanupTests {
     }
   }
 
+  /// A reviewer's report goes back to the lead: code it quotes is not a question to the person.
+  @Test func aReviewersReportIsNoQuestion() async throws {
+    try await withWindow { project, _ in
+      let report = #"[{\"source\":\"case 1: return failed ? \\\"Failed\\\" : level\"}]"#
+      let item = try await worker(in: project, reply: report)
+      try #require(item.lastQuestion != nil)
+      #expect(project.cleanupRefusal(item) == "it ended asking the person a question")
+      for mark in [{ item.workerRole = "review" }, { item.reviewOf = UUID() }] {
+        item.workerRole = "implementation"
+        item.reviewOf = nil
+        mark()
+        #expect(item.isReviewer)
+        #expect(item.lastQuestion == nil)
+        #expect(item.closingAsk == nil)
+        #expect(project.canCleanUpWorker(item))
+      }
+    }
+  }
+
   @Test func whatIsStillToComeStays() async throws {
     try await withWindow { project, lead in
       let item = try await worker(in: project)

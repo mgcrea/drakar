@@ -8,21 +8,47 @@ extension Project {
   ///
   /// Read when a close is due, not from a view: it observes the transcript.
   @MainActor func canCleanUpWorker(_ item: ProjectSession) -> Bool {
-    guard !isStopped, item.workerRole != nil, sessions.contains(where: { $0 === item }) else {
-      return false
+    cleanupRefusal(item) == nil
+  }
+
+  /// Why `canCleanUpWorker(_:)` keeps `item` open, said to the lead asking to close it; nil
+  /// when it may go.
+  @MainActor func cleanupRefusal(_ item: ProjectSession) -> String? {
+    guard !isStopped, sessions.contains(where: { $0 === item }) else {
+      return "its window is closing"
     }
-    return canCloseWithLead(item)
+    guard item.workerRole != nil else { return "it is not a delegated worker" }
+    return closeWithLeadRefusal(item)
   }
 
   /// Also applies to sessions started without a team role.
   @MainActor func canCloseWithLead(_ item: ProjectSession) -> Bool {
+    closeWithLeadRefusal(item) == nil
+  }
+
+  /// The first thing that keeps `item` open, in words for the lead.
+  private func closeWithLeadRefusal(_ item: ProjectSession) -> String? {
     if let lead = sessions.first(where: { $0.id == item.teamLeadTab }),
       lead.teamActivity.needsWorker(item.id)
     {
-      return false
+      return "its team still needs it"
     }
-    return !isInPersonsHands(item) && isReachable(item.session) && hasSucceeded(item)
-      && !hasMoreToDo(item) && closeAsk(for: item) == nil
+    if isInPersonsHands(item) {
+      return "the person has it shown, marked or pinned"
+    }
+    if !isReachable(item.session) {
+      return "Drakar can't end its process from here: it is starting, on the runner, "
+        + "followed only, moving or reconnecting"
+    }
+    if let reason = failure(of: item) { return reason }
+    if hasMoreToDo(item) {
+      return "it still has work running, queued or waiting on the person"
+    }
+    switch closeAsk(for: item) {
+    case .unsentDraft: return "its tab holds a message the person has not sent"
+    case .stopsTurn: return "its turn is still running"
+    case nil: return nil
+    }
   }
 
   /// Shown, marked for a prompt to several, kept on the strip, or opened to look at.
@@ -38,16 +64,22 @@ extension Project {
       && !session.isReconnecting && !session.waitsForHost && !session.isOutOfReach
   }
 
-  /// Its newest turn completed, refused by no limit nor login, and asked nothing. A limit
-  /// whose reset has passed counts still: the work it refused was not done.
-  private func hasSucceeded(_ item: ProjectSession) -> Bool {
+  /// Why its newest turn does not count as done: it did not complete, a limit or a login
+  /// refused it, or it asked something. A limit whose reset has passed counts still: the
+  /// work it refused was not done. Nil when it succeeded.
+  private func failure(of item: ProjectSession) -> String? {
     let status = item.session.status
-    guard !item.hasStopped, item.session.phase != .starting, status.turnEnd == .completed,
-      status.usageLimit == nil, status.signInFailure == nil
-    else { return false }
+    if status.usageLimit != nil { return "it hit a usage limit" }
+    if status.signInFailure != nil { return "it needs to sign in again" }
+    guard !item.hasStopped, item.session.phase != .starting, status.turnEnd == .completed else {
+      return "its newest turn did not complete"
+    }
     // Not `closingAsk` nor `earlierQuestion`: a question dismissed, or not marked because
     // Settings says so, was not answered.
-    return status.unansweredQuestion == nil && item.lastQuestion == nil
+    if status.unansweredQuestion != nil || item.lastQuestion != nil {
+      return "it ended asking the person a question"
+    }
+    return nil
   }
 
   /// Work running or about to, its own or that of sessions it set going, or something waiting

@@ -145,14 +145,28 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
 
   /// A delayed cleanup request must never resume a session or interrupt a new turn.
   @MainActor func endReviewedWorker(_ id: String) async throws {
-    guard let (project, item) = openSessions.locate(id),
-      item.workerCleanup == .afterReview, item.cleanupLeadID != nil,
-      heldRefusal(item, in: project) == nil, project.canCleanUpWorker(item)
-    else {
-      throw SessionError(
-        "Worker unavailable or protected. Leave it open. Do not retry without reviewed_worker.")
+    guard let (project, item) = openSessions.locate(id) else {
+      throw Self.keptWorker("no open tab holds it")
     }
+    let reason: String? =
+      if item.workerCleanup != .afterReview {
+        "your team does not end workers after review"
+      } else if item.cleanupLeadID == nil {
+        "it is the person's now: they wrote to it, or the turn that delegated it ended"
+      } else if let held = heldRefusal(item, in: project) {
+        held
+      } else {
+        project.cleanupRefusal(item)
+      }
+    if let reason { throw Self.keptWorker(reason) }
     project.closeTab(item)
+  }
+
+  /// A refusal that names the check that kept a worker open, so that neither the lead nor
+  /// the person reading its transcript has to guess.
+  static func keptWorker(_ reason: String) -> SessionError {
+    SessionError(
+      "Not closed: \(reason). Leave it open. Do not retry without reviewed_worker.")
   }
 
   func reloadConnectors(_ id: String, message: String?) async throws -> ReloadOutcome {

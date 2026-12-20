@@ -136,6 +136,9 @@ final class ProjectSession: Identifiable {
   var reviews: [ReviewLink] = []
   /// The session this one reviews, when it is a reviewer.
   var reviewOf: ProjectSession.ID?
+  /// Reviews another session: from its Review button (`reviewOf`), or for a team's lead
+  /// through drakar_review or the review role (`panelSeat`, `workerRole`).
+  var isReviewer: Bool { reviewOf != nil || panelSeat != nil || workerRole == "review" }
   /// The session whose `drakar_start_session` call started this one (`SessionParent`).
   var startedBy: StartedBy?
   var isStarred = false
@@ -366,6 +369,9 @@ final class ProjectSession: Identifiable {
   /// The newest ask since the person last wrote, and the text it was read from when that is
   /// in memory.
   private var newestAsk: (messageID: String, ask: ClosingAsk, text: String?)? {
+    // A reviewer's last reply is its report, read by the session or lead that asked for it,
+    // not a question to the person, even when it quotes code like `failed ? a : b`.
+    guard !isReviewer else { return nil }
     // The file's summary stands in only while nothing is in memory: a session started here
     // has no history to read, and the summary of its file lags the live turn.
     if !session.status.hasEntries, let preview {
