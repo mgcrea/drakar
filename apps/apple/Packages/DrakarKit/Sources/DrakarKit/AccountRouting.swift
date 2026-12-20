@@ -91,17 +91,21 @@ public enum AccountRouting {
     guard candidate.reserve < 100 else { return nil }
     var rooms: [Room] = []
     if let usage = candidate.usage {
-      func add(_ window: UsageWindow?, _ kind: Window, _ key: UsageBurn.Key) {
+      func add(_ window: UsageWindow?, _ kind: Window, _ key: UsageBurn.Key, readAt: Date) {
         guard let window else { return }
         rooms.append(
           Room(
-            window, kind, of: usage, rate: candidate.rates[key], active: candidate.active,
-            reserve: candidate.reserve, now: now))
+            window, kind, readAt: readAt,
+            isStale: usage.source != .sessionLog && now.timeIntervalSince(readAt) > 600,
+            rate: candidate.rates[key], active: candidate.active, reserve: candidate.reserve,
+            now: now))
       }
-      add(usage.sevenDay, .sevenDay, UsageBurn.sevenDay)
-      add(usage.fiveHour, .fiveHour, UsageBurn.fiveHour)
-      if let family = candidate.model.flatMap(AccountUsage.modelFamily) {
-        add(usage.models[family], .sevenDay, UsageBurn.model(family))
+      add(usage.sevenDay, .sevenDay, UsageBurn.sevenDay, readAt: usage.readAt)
+      add(usage.fiveHour, .fiveHour, UsageBurn.fiveHour, readAt: usage.readAt)
+      if let family = candidate.model.flatMap(AccountUsage.modelFamily),
+        let limit = usage.models[family]
+      {
+        add(limit.window, .sevenDay, UsageBurn.model(family), readAt: limit.readAt)
       }
     }
     guard !rooms.contains(where: \.isBlocked) else { return nil }
@@ -179,14 +183,14 @@ public enum AccountRouting {
     /// `rate` is the account's learned one; without it, the window's own average so far,
     /// shared among the sessions at work now; failing that, the window's assumed one.
     init(
-      _ window: UsageWindow, _ kind: Window, of usage: AccountUsage, rate learned: Double?,
+      _ window: UsageWindow, _ kind: Window, readAt: Date, isStale: Bool, rate learned: Double?,
       active: Int, reserve: Int, now: Date
     ) {
       self.kind = kind
       // A window is never longer than its length, so one read without a reset date has reset
       // by then. Otherwise an old rejection without a date would block its account for good.
       var dated = window
-      let resetsAt = window.resetsAt ?? usage.readAt.addingTimeInterval(kind.hours * 3600)
+      let resetsAt = window.resetsAt ?? readAt.addingTimeInterval(kind.hours * 3600)
       dated.resetsAt = resetsAt
       let current = dated.current(at: now)
       let hasReset = resetsAt <= now
@@ -198,16 +202,16 @@ public enum AccountRouting {
         hasReset ? kind.hours : min(resetsAt.timeIntervalSince(now) / 3600, kind.hours)
 
       // How long the window had run when it was read, for its average.
-      let ran = window.resetsAt.map { kind.hours - $0.timeIntervalSince(usage.readAt) / 3600 }
+      let ran = window.resetsAt.map { kind.hours - $0.timeIntervalSince(readAt) / 3600 }
       let average =
         !hasReset && current.percent > 0 && (ran ?? 0) >= kind.settled
         ? Double(current.percent) / (ran ?? 1) / Double(max(active, 1)) : nil
       let rate = learned ?? average ?? kind.burnPerHour
 
       // Since the reset, when the window emptied after the reading.
-      let knownAt = hasReset ? max(resetsAt, usage.readAt) : usage.readAt
+      let knownAt = hasReset ? max(resetsAt, readAt) : readAt
       let age = max(now.timeIntervalSince(knownAt) / 3600, 0)
-      drift = usage.isStale(at: now) ? min(age, kind.hours) * rate : 0
+      drift = isStale ? min(age, kind.hours) * rate : 0
       left = headroom - drift
       sessionCost = min(hoursToReset, 5) * rate
     }

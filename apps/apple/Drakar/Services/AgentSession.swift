@@ -3062,7 +3062,7 @@ final class AgentSession {
       if isOnRunner {
         if let reading = AccountUsage(live: info, at: time) { usage = reading.merged(usage) }
       } else if let account {
-        accountStore.record(info, for: account, model: runningModel, at: time)
+        accountStore.record(info, for: account, at: time)
       }
     case .codexRateLimit(let codexUsage):
       if isOnRunner {

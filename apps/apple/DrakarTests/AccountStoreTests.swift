@@ -271,8 +271,8 @@ struct AccountStoreTests {
     #expect(store.grokUsage?.window.percent == 18)
   }
 
-  /// Two live readings an hour apart with two sessions working: 6 points of the week and 10
-  /// of Fable's own, shared between them, kept for the next launch.
+  /// Two live readings an hour apart with two sessions working: 6 points of the week shared
+  /// between them, kept for the next launch. The Fable limit is the cache's.
   @Test func learnsHowFastItsWorkingSessionsSpend() async throws {
     defer { try? FileManager.default.removeItem(at: root) }
     let suite = "drakar-burn-\(UUID().uuidString)"
@@ -283,20 +283,21 @@ struct AccountStoreTests {
     let store = AccountStore(
       discover: { (accounts: [account], shell: account) }, discoverCodexHome: { home },
       probeAgy: { nil }, burnDefaults: defaults)
+    await store.start()
+    store.stopPolling()
     store.working = { _ in 2 }
-    func event(week: Double, fable: Double) -> String {
-      #"{"unifiedWindows":{"seven_day":{"utilization":\#(week),"resetsAt":4070908800}},"usageScopes":{"claimed":{"utilization":\#(fable),"resets_at":4070908800,"at_limit":false}}}"#
+    func event(week: Double) throws -> JSONValue {
+      try JSONValue.parse(
+        Data(
+          #"{"unifiedWindows":{"seven_day":{"utilization":\#(week),"resetsAt":4070908800}},"usageScopes":{"claimed":{"utilization":0.5,"resets_at":4070908800,"at_limit":true}}}"#
+            .utf8))
     }
-    store.record(
-      try JSONValue.parse(Data(event(week: 0.40, fable: 0.50).utf8)), for: account,
-      model: "claude-fable-5-2", at: Date(timeIntervalSince1970: 3_600_000))
-    store.record(
-      try JSONValue.parse(Data(event(week: 0.46, fable: 0.60).utf8)), for: account,
-      model: "claude-fable-5-2", at: Date(timeIntervalSince1970: 3_603_600))
+    store.record(try event(week: 0.40), for: account, at: Date(timeIntervalSince1970: 3_600_000))
+    store.accrueWork(over: 3600)
+    store.record(try event(week: 0.46), for: account, at: Date(timeIntervalSince1970: 3_603_600))
     let rates = store.burnRates(for: account)
     #expect(rates[UsageBurn.sevenDay] == 3)
-    #expect(rates[UsageBurn.model("fable")] == 5)
-    #expect(store.usage(for: account)?.models["fable"]?.percent == 60)
+    #expect(store.usage(for: account)?.models.isEmpty == true)
 
     let relaunched = AccountStore(
       discover: { (accounts: [account], shell: account) }, discoverCodexHome: { home },

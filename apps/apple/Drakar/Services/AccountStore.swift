@@ -47,6 +47,9 @@ final class AccountStore {
   @ObservationIgnored private let burnDefaults: UserDefaults?
   /// The sessions working on an account now, for `burns`; the app counts its windows'.
   @ObservationIgnored var working: (ClaudeAccount) -> Int = { _ in 0 }
+  @ObservationIgnored private var lastTick: Date?
+  /// A longer gap between ticks is a sleep, and no work.
+  static let longestTick: TimeInterval = 30
 
   static let burnKey = "drakar.routing.burn"
 
@@ -152,7 +155,10 @@ final class AccountStore {
       poll = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
         // Discarded and typed: Swift 6.3 (CI's Xcode 26.6) cannot tell what this closure
         // returns, nor the Task's Failure, nor then the enclosing Task's.
-        MainActor.assumeIsolated { _ = Task<Void, Never> { await self?.reloadChanged() } }
+        MainActor.assumeIsolated {
+          self?.tick()
+          _ = Task<Void, Never> { await self?.reloadChanged() }
+        }
       }
       _ = probeAgyIfNeeded()
       _ = probeGrokIfNeeded()
@@ -237,12 +243,9 @@ final class AccountStore {
     return live.merged(cached)
   }
 
-  /// A Claude session's `rate_limit_info`; `model` is the one the session runs, whose own
-  /// limit the event may report. One that names no window keeps the last reading.
-  func record(
-    _ info: JSONValue, for account: ClaudeAccount, model: String? = nil, at now: Date = .now
-  ) {
-    guard let usage = AccountUsage(live: info, model: model, at: now) else { return }
+  /// A Claude session's `rate_limit_info`. One that names no window keeps the last reading.
+  func record(_ info: JSONValue, for account: ClaudeAccount, at now: Date = .now) {
+    guard let usage = AccountUsage(live: info, at: now) else { return }
     live[account.key] = usage.merged(live[account.key])
     learn(account)
   }
@@ -259,10 +262,29 @@ final class AccountStore {
     return UsageBurn(rates: saved ?? [:])
   }
 
+  private func tick(at now: Date = .now) {
+    defer { lastTick = now }
+    guard let lastTick else { return }
+    let seconds = now.timeIntervalSince(lastTick)
+    guard seconds > 0, seconds <= Self.longestTick else { return }
+    accrueWork(over: seconds)
+  }
+
+  /// Counts `seconds` of the sessions working on each account now.
+  func accrueWork(over seconds: TimeInterval) {
+    for account in Set(accounts + [shellAccount]) {
+      let sessions = working(account)
+      guard sessions > 0 else { continue }
+      var burn = burn(for: account)
+      burn.accrue(sessionHours: Double(sessions) * seconds / 3600)
+      burns[account.key] = burn
+    }
+  }
+
   private func learn(_ account: ClaudeAccount) {
     guard let usage = usage(for: account) else { return }
     var burn = burn(for: account)
-    let changed = burn.observe(usage, working: working(account))
+    let changed = burn.observe(usage)
     burns[account.key] = burn
     guard changed, let burnDefaults else { return }
     var saved = burnDefaults.dictionary(forKey: Self.burnKey) ?? [:]

@@ -33,7 +33,7 @@ struct ClaudeRouting {
         "reserve": .number(Double(reserve)), "active": .number(Double(active)),
         "stale": .bool(usage?.isStale(at: now) ?? true),
         "fiveHour": window(usage?.fiveHour), "sevenDay": window(usage?.sevenDay),
-        "models": .object((usage?.models ?? [:]).mapValues(window)),
+        "models": .object((usage?.models ?? [:]).mapValues { window($0.window) }),
       ]
     }
 
@@ -68,16 +68,18 @@ struct ClaudeRouting {
     }
   }
 
-  /// This Mac's sessions working now, by `ClaudeAccount.key`: running a turn or starting. One
-  /// waiting on the person, or on its background tasks, spends nothing meanwhile.
+  /// This Mac's sessions working now, by `ClaudeAccount.key`: running a turn or a background
+  /// subagent, or starting. One waiting on the person, or on background commands only,
+  /// spends nothing meanwhile.
   static func working(in windows: OpenSessions) -> [String: Int] {
     var counts: [String: Int] = [:]
     for project in windows.projects.values where project.runner == nil {
       for tab in project.sessions {
         let session = tab.session
+        let status = session.status
         guard
-          (session.status.isRunning && !session.status.isWaitingOnPerson)
-            || session.phase == .starting,
+          (status.isRunning && !status.isWaitingOnPerson)
+            || status.backgroundWork.contains(where: \.isSubagent) || session.phase == .starting,
           let account = session.effectiveAccount
         else { continue }
         counts[account.key, default: 0] += 1

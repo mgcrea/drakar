@@ -20,14 +20,27 @@ public struct AccountUsage: Sendable, Equatable {
 
   public var fiveHour: UsageWindow?
   public var sevenDay: UsageWindow?
+  /// The weekly limit a model has to itself, and when it was read: a reading that does not
+  /// mention it keeps an older one's, which is no fresher for that.
+  public struct ModelLimit: Sendable, Equatable {
+    public var window: UsageWindow
+    public var readAt: Date
+
+    public init(_ window: UsageWindow, readAt: Date) {
+      self.window = window
+      self.readAt = readAt
+    }
+  }
+
   /// The weekly limits some models have to themselves (Fable's), by `modelFamily`. They count
-  /// on top of `sevenDay`: a Fable request spends from both.
-  public var models: [String: UsageWindow]
+  /// on top of `sevenDay`: a Fable request spends from both. Only the cache names them: a live
+  /// event gives them by an opaque scope id, and its `claimed` one may be a subagent's model.
+  public var models: [String: ModelLimit]
   public var readAt: Date
   public var source: Source
 
   public init(
-    fiveHour: UsageWindow?, sevenDay: UsageWindow?, models: [String: UsageWindow] = [:],
+    fiveHour: UsageWindow?, sevenDay: UsageWindow?, models: [String: ModelLimit] = [:],
     readAt: Date, source: Source
   ) {
     self.fiveHour = fiveHour
@@ -38,7 +51,7 @@ public struct AccountUsage: Sendable, Equatable {
   }
 
   /// The weekly limit of its own that `model` spends from, if it has one.
-  public func modelWindow(for model: String?) -> UsageWindow? {
+  public func modelLimit(for model: String?) -> ModelLimit? {
     model.flatMap(Self.modelFamily).flatMap { models[$0] }
   }
 
@@ -62,7 +75,8 @@ public struct AccountUsage: Sendable, Equatable {
     let fiveHour = Self.cacheWindow(windows["five_hour"])
     let sevenDay = Self.cacheWindow(windows["seven_day"])
     guard fiveHour != nil || sevenDay != nil else { return nil }
-    var models: [String: UsageWindow] = [:]
+    let readAt = Date(timeIntervalSince1970: milliseconds / 1000)
+    var models: [String: ModelLimit] = [:]
     for row in windows["limits"]?.arrayValue ?? [] where row["kind"]?.stringValue == "weekly_scoped"
     {
       guard
@@ -73,46 +87,31 @@ public struct AccountUsage: Sendable, Equatable {
           percent: row["percent_precise"]?.numberValue ?? row["percent"]?.numberValue,
           reset: row["resets_at"]?.stringValue)
       else { continue }
-      models[family] = window
+      models[family] = ModelLimit(window, readAt: readAt)
     }
     self.init(
-      fiveHour: fiveHour, sevenDay: sevenDay, models: models,
-      readAt: Date(timeIntervalSince1970: milliseconds / 1000), source: .cache)
+      fiveHour: fiveHour, sevenDay: sevenDay, models: models, readAt: readAt, source: .cache)
   }
 
   /// `rate_limit_info`: `unifiedWindows.five_hour` / `seven_day` with a fractional
   /// `utilization` and `resetsAt` in epoch seconds. `status: rejected` names the refused
-  /// window in `rateLimitType`. `usageScopes.claimed` is the model's own limit the request
-  /// counted toward, if any: it is `model`'s, the model the session runs. The others are
-  /// keyed by an opaque scope id, and are left to the cache.
-  public init?(live info: JSONValue, model: String? = nil, at now: Date = .now) {
+  /// window in `rateLimitType`.
+  public init?(live info: JSONValue, at now: Date = .now) {
     guard let windows = info["unifiedWindows"] else { return nil }
     let rejected =
       info["status"]?.stringValue == "rejected" ? info["rateLimitType"]?.stringValue : nil
     let fiveHour = Self.liveWindow(windows["five_hour"], rejected: rejected == "five_hour")
     let sevenDay = Self.liveWindow(windows["seven_day"], rejected: rejected == "seven_day")
     guard fiveHour != nil || sevenDay != nil else { return nil }
-    var models: [String: UsageWindow] = [:]
-    if let family = model.flatMap(Self.modelFamily),
-      let claimed = info["usageScopes"]?["claimed"],
-      let value = claimed["utilization"]?.numberValue
-    {
-      models[family] = UsageWindow(
-        percent: Int((value * 100).rounded()),
-        resetsAt: claimed["resets_at"]?.numberValue.map { Date(timeIntervalSince1970: $0) },
-        isRejected: claimed["at_limit"]?.boolValue == true)
-    }
-    self.init(
-      fiveHour: fiveHour, sevenDay: sevenDay, models: models, readAt: now, source: .live)
+    self.init(fiveHour: fiveHour, sevenDay: sevenDay, readAt: now, source: .live)
   }
 
-  /// The newer of the two: a stale cache never replaces a fresher live reading. A model's
-  /// limit the newer one does not mention is kept from the older: a live event names only
-  /// the one its request counted toward.
+  /// The newer of the two: a stale cache never replaces a fresher live reading. Each model's
+  /// limit is the newer of the two read, from whichever reading has it.
   public func merged(_ other: AccountUsage?) -> AccountUsage {
     guard let other else { return self }
     var newer = other.readAt > readAt ? other : self
-    newer.models.merge(other.readAt > readAt ? models : other.models) { kept, _ in kept }
+    newer.models = models.merging(other.models) { $1.readAt > $0.readAt ? $1 : $0 }
     return newer
   }
 
@@ -123,9 +122,12 @@ public struct AccountUsage: Sendable, Equatable {
     return now.timeIntervalSince(readAt) > 600
   }
 
+  /// `utilization_precise` where there is one: the whole `utilization` rounds up (69.2 reads
+  /// 70) where a live event's fraction rounds to the nearest.
   private static func cacheWindow(_ json: JSONValue?) -> UsageWindow? {
     UsageWindow.claudeCache(
-      percent: json?["utilization"]?.numberValue, reset: json?["resets_at"]?.stringValue)
+      percent: json?["utilization_precise"]?.numberValue ?? json?["utilization"]?.numberValue,
+      reset: json?["resets_at"]?.stringValue)
   }
 
   private static func liveWindow(_ json: JSONValue?, rejected: Bool) -> UsageWindow? {

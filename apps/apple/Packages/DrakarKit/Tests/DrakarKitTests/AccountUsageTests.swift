@@ -85,40 +85,54 @@ struct AccountUsageTests {
              "scope":{"model":{"id":null,"display_name":"Fable"},"surface":null},"scope_key":"fable"}]}}
           """#)))
     #expect(usage.models.keys.sorted() == ["fable"])
-    #expect(usage.models["fable"]?.percent == 94)
-    #expect(usage.modelWindow(for: "claude-fable-5-2")?.percent == 94)
-    #expect(usage.modelWindow(for: "fable[1m]")?.percent == 94)
-    #expect(usage.modelWindow(for: "claude-opus-5-5") == nil)
-    #expect(usage.sevenDay?.percent == 70)
+    #expect(usage.models["fable"]?.window.percent == 94)
+    #expect(usage.models["fable"]?.readAt == usage.readAt)
+    #expect(usage.modelLimit(for: "claude-fable-5-2")?.window.percent == 94)
+    #expect(usage.modelLimit(for: "fable[1m]")?.window.percent == 94)
+    #expect(usage.modelLimit(for: "claude-opus-5-5") == nil)
+    // `utilization_precise`, rounded as a live event's 0.69 is.
+    #expect(usage.sevenDay?.percent == 69)
   }
 
-  /// `rate_limit_event` from Claude Code 2.1.353: `usageScopes.others` by an opaque id, and
-  /// `claimed` for the limit of the model the request ran.
-  @Test func aLiveEventNamesTheClaimedLimitAfterTheSessionsModel() throws {
+  /// `rate_limit_event` from Claude Code 2.1.353: `usageScopes` by an opaque id, and a
+  /// `claimed` one that may be a subagent's model. The cache names them; a live event leaves
+  /// them alone.
+  @Test func aLiveEventLeavesModelLimitsToTheCache() throws {
     let info = try json(
       #"""
       {"status":"allowed","unifiedWindows":{"seven_day":{"utilization":0.69,"resetsAt":1797861600}},
        "usageScopes":{"claimed":{"utilization":0.95,"resets_at":1797861600,"at_limit":true},
         "others":{"264d05e766ec":{"utilization":0.94,"resets_at":1797861600,"at_limit":false}}}}
       """#)
-    let fable = try #require(AccountUsage(live: info, model: "claude-fable-5-2"))
-    #expect(fable.models["fable"]?.percent == 95)
-    #expect(fable.models["fable"]?.isRejected == true)
-    #expect(try #require(AccountUsage(live: info)).models.isEmpty)
+    let usage = try #require(AccountUsage(live: info))
+    #expect(usage.models.isEmpty)
+    #expect(usage.sevenDay?.percent == 69)
   }
 
-  @Test func aNewerReadingKeepsTheModelLimitsItDoesNotMention() {
-    let week = UsageWindow(percent: 50, resetsAt: nil)
+  /// A live event newer than the cache keeps the cache's model limits, read when the cache
+  /// was, so that an old one does not pass for fresh; the newer of two readings of one wins.
+  @Test func eachModelLimitKeepsItsOwnReadingTime() {
+    func limit(_ percent: Int, at seconds: Double) -> AccountUsage.ModelLimit {
+      .init(
+        UsageWindow(percent: percent, resetsAt: nil), readAt: Date(timeIntervalSince1970: seconds))
+    }
     let cache = AccountUsage(
-      fiveHour: nil, sevenDay: week, models: ["fable": UsageWindow(percent: 90, resetsAt: nil)],
-      readAt: Date(timeIntervalSince1970: 1), source: .cache)
+      fiveHour: nil, sevenDay: UsageWindow(percent: 50, resetsAt: nil),
+      models: ["fable": limit(90, at: 1)], readAt: Date(timeIntervalSince1970: 1), source: .cache)
     let live = AccountUsage(
       fiveHour: nil, sevenDay: UsageWindow(percent: 51, resetsAt: nil),
       readAt: Date(timeIntervalSince1970: 2), source: .live)
     for merged in [live.merged(cache), cache.merged(live)] {
       #expect(merged.sevenDay?.percent == 51)
-      #expect(merged.models["fable"]?.percent == 90)
+      #expect(merged.models["fable"] == limit(90, at: 1))
     }
+    let newerCache = AccountUsage(
+      fiveHour: nil, sevenDay: nil, models: ["fable": limit(99, at: 3)],
+      readAt: Date(timeIntervalSince1970: 3), source: .cache)
+    let older = AccountUsage(
+      fiveHour: nil, sevenDay: nil, models: ["fable": limit(90, at: 1)],
+      readAt: Date(timeIntervalSince1970: 4), source: .live)
+    #expect(older.merged(newerCache).models["fable"] == limit(99, at: 3))
   }
 
   @Test(arguments: [

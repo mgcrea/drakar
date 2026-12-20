@@ -13,66 +13,92 @@ struct UsageBurnTests {
     let resetsAt = hours(reset)
     return AccountUsage(
       fiveHour: nil, sevenDay: UsageWindow(percent: week, resetsAt: resetsAt),
-      models: fable.map { ["fable": UsageWindow(percent: $0, resetsAt: resetsAt)] } ?? [:],
+      models: fable.map {
+        ["fable": .init(UsageWindow(percent: $0, resetsAt: resetsAt), readAt: hours(time))]
+      } ?? [:],
       readAt: hours(time), source: .live)
   }
 
-  @Test func aRiseSharedAmongTheSessionsAtWork() {
+  /// Reads, then has `sessionHours` worked, then reads again; whether a rate changed.
+  private func step(
+    _ burn: inout UsageBurn, from first: AccountUsage, worked sessionHours: Double,
+    to second: AccountUsage
+  ) -> Bool {
+    burn.observe(first)
+    burn.accrue(sessionHours: sessionHours)
+    return burn.observe(second)
+  }
+
+  @Test func aRiseOverTheSessionHoursWorked() {
     var burn = UsageBurn()
-    let changed1 = burn.observe(reading(week: 10, at: 0, fable: 20), working: 4)
-    #expect(!changed1)
-    let changed2 = burn.observe(reading(week: 14, at: 1, fable: 28), working: 4)
-    #expect(changed2)
+    let changed = step(
+      &burn, from: reading(week: 10, at: 0, fable: 20), worked: 4,
+      to: reading(week: 14, at: 1, fable: 28))
+    #expect(changed)
     #expect(burn.rates[UsageBurn.sevenDay] == 1)
     #expect(burn.rates[UsageBurn.model("fable")] == 2)
   }
 
+  /// A night with nothing working between two readings counts for nothing.
+  @Test func idleHoursAreNotWorkedHours() {
+    var burn = UsageBurn()
+    let changed = step(
+      &burn, from: reading(week: 10, at: 0), worked: 1, to: reading(week: 12, at: 14))
+    #expect(changed)
+    #expect(burn.rates[UsageBurn.sevenDay] == 2)
+  }
+
   @Test func eachSampleMovesTheRatePartWay() {
     var burn = UsageBurn(rates: [UsageBurn.sevenDay: 1])
-    burn.observe(reading(week: 10, at: 0), working: 1)
-    burn.observe(reading(week: 21, at: 1), working: 1)
+    _ = step(&burn, from: reading(week: 10, at: 0), worked: 1, to: reading(week: 21, at: 1))
     #expect(abs((burn.rates[UsageBurn.sevenDay] ?? 0) - 4) < 0.0001)
   }
 
-  /// Whole percents: a point in ten minutes is mostly rounding, and a reading catching up on
-  /// a lagging one is no burst.
+  /// Whole percents: a point in a few minutes of work is mostly rounding.
   @Test func aShortOrSmallRiseWaitsForMore() {
     var burn = UsageBurn()
-    burn.observe(reading(week: 10, at: 0), working: 2)
-    let changed3 = burn.observe(reading(week: 11, at: 0.5), working: 2)
-    #expect(!changed3)
-    let changed4 = burn.observe(reading(week: 13, at: 0.1), working: 2)
-    #expect(!changed4)
-    let changed5 = burn.observe(reading(week: 13, at: 1), working: 2)
-    #expect(changed5)
-    #expect(burn.rates[UsageBurn.sevenDay] == 1.5)
+    var changed = step(
+      &burn, from: reading(week: 10, at: 0), worked: 1, to: reading(week: 11, at: 1))
+    #expect(!changed)
+    burn.accrue(sessionHours: 0.1)
+    changed = burn.observe(reading(week: 10, at: 1.5))
+    #expect(!changed)
+    changed = burn.observe(reading(week: 13, at: 2))
+    #expect(changed)
+    #expect(abs((burn.rates[UsageBurn.sevenDay] ?? 0) - 3 / 1.1) < 0.0001)
   }
 
   @Test func aQuietStretchTeachesASlowPace() {
     var burn = UsageBurn()
-    burn.observe(reading(week: 10, at: 0), working: 1)
-    let changed6 = burn.observe(reading(week: 10, at: 3), working: 1)
-    #expect(changed6)
+    let changed = step(
+      &burn, from: reading(week: 10, at: 0), worked: 3, to: reading(week: 10, at: 3))
+    #expect(changed)
     #expect(burn.rates[UsageBurn.sevenDay] == 0)
   }
 
-  @Test func nothingWorkingTeachesNothing() {
+  /// Spent by someone else while nothing of Drakar's worked: left out, and not counted
+  /// against the sessions that work next.
+  @Test func pointsSpentWhileNothingWorkedAreLeftOut() {
     var burn = UsageBurn()
-    burn.observe(reading(week: 10, at: 0), working: 0)
-    let changed7 = burn.observe(reading(week: 20, at: 2), working: 0)
-    #expect(!changed7)
-    #expect(burn.rates.isEmpty)
+    var changed = step(
+      &burn, from: reading(week: 10, at: 0), worked: 0, to: reading(week: 20, at: 2))
+    #expect(!changed)
+    burn.accrue(sessionHours: 2)
+    changed = burn.observe(reading(week: 22, at: 4))
+    #expect(changed)
+    #expect(burn.rates[UsageBurn.sevenDay] == 1)
   }
 
   @Test func aNewWindowOrAnOlderReadingStartsNoSample() {
     var burn = UsageBurn()
-    burn.observe(reading(week: 60, at: 0), working: 1)
-    let changed8 = burn.observe(reading(week: 2, at: 1, resetsIn: 268), working: 1)
-    #expect(!changed8)
-    let changed9 = burn.observe(reading(week: 1, at: 0.5, resetsIn: 268), working: 1)
-    #expect(!changed9)
-    let changed10 = burn.observe(reading(week: 6, at: 2, resetsIn: 268), working: 1)
-    #expect(changed10)
+    var changed = step(
+      &burn, from: reading(week: 60, at: 0), worked: 1, to: reading(week: 2, at: 1, resetsIn: 268))
+    #expect(!changed)
+    burn.accrue(sessionHours: 1)
+    changed = burn.observe(reading(week: 1, at: 0.5, resetsIn: 268))
+    #expect(!changed)
+    changed = burn.observe(reading(week: 6, at: 2, resetsIn: 268))
+    #expect(changed)
     #expect(burn.rates[UsageBurn.sevenDay] == 4)
   }
 }

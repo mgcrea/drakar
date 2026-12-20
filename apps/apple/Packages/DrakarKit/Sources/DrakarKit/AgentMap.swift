@@ -57,6 +57,9 @@ public struct AgentMap: Sendable, Equatable {
     public var taskType: String?
     public var description: String?
     public var startedAt: Date?
+
+    /// A subagent's, which goes on making requests, rather than a command's.
+    public var isSubagent: Bool { taskType.map(TaskEvent.isSubagentType) ?? false }
   }
 
   /// Oldest first; each with the agents it started.

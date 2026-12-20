@@ -32,7 +32,8 @@ struct AccountRoutingTests {
         fiveHour: fiveHour.map { UsageWindow(percent: $0, resetsAt: hours(fiveHourReset)) },
         sevenDay: UsageWindow(percent: weekly, resetsAt: hours(weeklyReset)),
         models: models.mapValues {
-          UsageWindow(percent: $0.percent, resetsAt: hours($0.resetsIn))
+          AccountUsage.ModelLimit(
+            UsageWindow(percent: $0.percent, resetsAt: hours($0.resetsIn)), readAt: hours(-age))
         },
         readAt: hours(-age), source: .live),
       model: model, rates: rates, reserve: reserve, active: active)
