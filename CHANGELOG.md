@@ -4,17 +4,34 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.25.2` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.26.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
-## [Unreleased]
+## [1.26.0] - 2026-12-20
+
+**Talk to your agents.** Hold ⌥⇧Space and speak: your words appear in the composer as you say them, and fill a question card or deny a permission prompt too. Turn it on in Settings › Voice.
+
+### Added
+
+- **Voice dictation.** Hold ⌥⇧Space (changeable in Settings › Voice) and speak into the session in front of you. The words are written into your draft as you speak, at the cursor, and Esc puts the draft back as it was. Dictation never sends anything on its own: it fills a question card's answer, and a permission prompt hears only "deny". It runs on your Mac, with Apple's dictation, or with Parakeet, a more accurate model Settings › Voice downloads once (483 MB) and shares with Cadence. Names from your project, such as its files and commands, help it hear what you mean. Off until you turn it on.
+- **Fork a Codex session from one of your prompts**, as Claude sessions already could.
+- **Fork from a prompt while a turn runs**, from any prompt the turn has finished with, including in a turn woken by a background task or one that was already running when you opened the session.
+- **A default team.** Settings › Teams › Lead with this team by default gives every new session you start on this Mac its team. Sessions an agent starts and skill batches lead none.
+- **Codex tabs say Codex compacts on its own near the end of its window**, in the context popover, the inspector and the gauge's tooltip, so a tab at 90 % no longer looks stuck.
 
 ### Fixed
 
 - **A review still running when Drakar quits or updates comes back to its session.** The reviewer's tab came back without its link, so its findings never returned on their own, and a review by several agents went back with that one missing. A review that finishes while Drakar is closed now goes back when you reopen it.
+- **A session keeps its team when its window comes back.** Closing and reopening a project, or relaunching Drakar, brought sessions still running in the background back Solo.
+- **A team's worker stays with its lead after an hour idle.** Drakar's own compaction of an idle worker detached it, so it came back as a tab of its own and stayed open when its lead closed.
+- **A delegated worker no longer flashes in the tab strip** before it is grouped under its lead.
+- **Use for All Projects applies the agent you pick too.** Picking Codex, Grok or Antigravity in the toolbar with it ticked changed only the current project.
+- **Fable stays in the model lists** after a session is resumed: the Teams picker, Settings and the model pill lost it.
+- **An agent waiting on Drakar gets its answer on time.** A team lead's short waits for its workers could take up to 15 minutes to come back; a wait now answers at most 5 seconds past its limit.
+- **Drakar for iPhone, with its own next update**, follows your Mac's look: an Appearance setting, the Mac's dark greys, and a composer and transcript drawn as on the Mac, with larger touch areas for Send and Stop.
 
 ## [1.25.2] - 2026-12-17
 
