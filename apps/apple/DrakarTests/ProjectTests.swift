@@ -411,10 +411,9 @@ struct ProjectTests {
     attached.session.send("Third")
     #expect(attached.session.transcript.isRunning)
     let third = try #require(attached.session.transcript.lastPrompt?.messageID)
-    #expect(attached.session.settledPrompts == ["p-1", "p-2", third])
+    #expect(attached.session.promptsTakenDuringTurn.isEmpty)
     #expect(project.canForkFrom(attached, at: "p-2"))
     #expect(project.canForkFrom(attached, at: third))
-    #expect(!project.canForkFrom(attached, at: "taken-during-the-turn"))
     let fork = try #require(await project.fork(attached, from: "p-2", text: "Second"))
     #expect(fork.id != attached.id)
     #expect(fork.session.resuming?.forks == true)
@@ -429,36 +428,48 @@ struct ProjectTests {
   }
 
   /// A prompt taken during a turn is not forked from: the cut before it would end mid-turn.
+  /// Every other is, whatever opened the turn and whenever the history is read.
   @Test func noForkFromAPromptTakenDuringTheTurn() async throws {
     try writeTwoPrompts("a")
+    // Takes a prompt holding "steer" into its turn, which never ends.
     let script = folder.appending(path: "claude")
-    try Data("#!/bin/sh\ncat > /dev/null\n".utf8).write(to: script)
+    let body = #"""
+      #!/bin/sh
+      while IFS= read -r line; do
+        case "$line" in
+          *steer*)
+            uuid=$(printf '%s' "$line" | sed -n 's/.*"uuid":"\([^"]*\)".*/\1/p')
+            printf '{"type":"command_lifecycle","command_uuid":"%s","state":"started"}\n' "$uuid"
+            ;;
+        esac
+      done
+
+      """#
+    try Data(body.utf8).write(to: script)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
     let project = Project(folder: folder)
     project.executableOverride = script
     let attached = project.attach(target("a"))
     defer { project.stopAll() }
-    // A turn Drakar saw no prompt open (history not read yet): only that prompt is settled.
+    // Sent before the history is read: its prompts are forked from all the same.
     attached.session.send("hello")
     #expect(attached.session.transcript.isRunning)
-    #expect(!project.canForkFrom(attached, at: "p-2"))
+    #expect(project.canForkFrom(attached, at: "p-2"))
+    for _ in 0..<50 where !attached.session.canQueue {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    attached.session.send("steer")
+    let queued = try #require(attached.session.transcript.queuedPrompts.first?.uuid)
+    for _ in 0..<50 where !attached.session.promptsTakenDuringTurn.contains(queued) {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    #expect(attached.session.promptsTakenDuringTurn == [queued])
+    #expect(!project.canForkFrom(attached, at: queued))
+    #expect(project.canForkFrom(attached, at: "p-2"))
     // Still offered, for the prompt's menu to show it disabled.
     #expect(project.offersForkFrom(attached))
-    #expect(await project.fork(attached, from: "p-2", text: "Second") == nil)
+    #expect(await project.fork(attached, from: queued, text: "steer") == nil)
     #expect(project.sessions.count == 1)
-  }
-
-  /// The prompts a fork may cut before during a turn: up to the one that opened it.
-  @Test func settledPromptsEndAtTheTurnsPrompt() {
-    var transcript = Transcript()
-    transcript.addPrompt("One", uuid: "p-1", running: false)
-    transcript.addPrompt("Two", uuid: "p-2")
-    transcript.addPrompt("Taken during the turn", uuid: "p-3")
-    let entries = transcript.entries
-    #expect(AgentSession.prompts(upTo: "p-2", in: entries) == ["p-1", "p-2"])
-    #expect(AgentSession.prompts(upTo: "p-3", in: entries) == ["p-1", "p-2", "p-3"])
-    #expect(AgentSession.prompts(upTo: nil, in: entries).isEmpty)
-    #expect(AgentSession.prompts(upTo: "not-there", in: entries).isEmpty)
   }
 
   /// A fork taken during a turn copies the session as it was before it: resumed at the
@@ -564,10 +575,10 @@ struct ProjectTests {
     defer { project.stopAll() }
     await attached.session.loadHistory()
     let read = project.readResumePoint
-    project.readResumePoint = { file, messageID in
+    project.readResumePoint = { target, messageID in
       // The stand-in never ends the turn.
       attached.session.send("hello")
-      return await read(file, messageID)
+      return await read(target, messageID)
     }
     #expect(project.canForkFrom(attached, at: "p-2"))
     let fork = try #require(await project.fork(attached, from: "p-2", text: "Second"))
@@ -576,12 +587,42 @@ struct ProjectTests {
     #expect(project.selectedID == fork.id)
   }
 
-  /// A Codex prompt's id is Drakar's, not one a Claude Code fork can resume at.
-  @Test func noForkFromACodexSession() {
+  /// A Codex session forks from a prompt through the turn before it, which its thread's
+  /// stored items name; before the first, a new Codex session takes the text.
+  @Test func aCodexSessionForksThroughTheTurnBeforeThePrompt() async throws {
     var codex = target("a")
     codex.agent = .codex
     let project = Project(folder: folder)
     let item = project.attach(codex)
+    #expect(project.offersForkFrom(item))
+    #expect(project.canForkFrom(item, at: "c-2"))
+    var asked: [String] = []
+    project.readResumePoint = { target, messageID in
+      asked.append("\(target.sessionID) \(messageID)")
+      return messageID == "c-1" ? .start : messageID == "c-2" ? .after("turn-1") : nil
+    }
+    let fork = try #require(await project.fork(item, from: "c-2", text: "Second"))
+    #expect(fork.session.agent == .codex)
+    #expect(fork.session.resuming?.sessionID == "a")
+    #expect(fork.session.resuming?.forks == true)
+    #expect(fork.session.resuming?.resumeAt == "turn-1")
+    #expect(fork.draft == "Second")
+    let fresh = try #require(await project.fork(item, from: "c-1", text: "First"))
+    #expect(fresh.session.agent == .codex)
+    #expect(fresh.session.resuming == nil)
+    #expect(fresh.draft == "First")
+    // A prompt steered into its turn: no cut, said in the conversation.
+    #expect(await project.fork(item, from: "c-3", text: "Steered") == nil)
+    #expect(item.session.transcript.entries.last?.kind == .notice(RewindCopy.notForked))
+    #expect(asked == ["a c-2", "a c-1", "a c-3"])
+  }
+
+  /// Antigravity forks a whole session, never from a prompt.
+  @Test func noForkFromAnAntigravityPrompt() {
+    var agy = target("a")
+    agy.agent = .agy
+    let project = Project(folder: folder)
+    let item = project.attach(agy)
     #expect(!project.canForkFrom(item, at: "p-1"))
     #expect(!project.offersForkFrom(item))
   }

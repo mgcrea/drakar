@@ -218,7 +218,18 @@ The response, then a `thread/started` notification with the same `thread`:
 `thread/fork {threadId, lastTurnId?, ephemeral?, excludeTurns?, …settings}`. An ephemeral
 fork needs `excludeTurns: true`. The source need not be loaded. The fork came back with a
 new id, `forkedFromId` set, **the source's name and preview copied**, `path: null`, and the
-settings passed honoured. `lastTurnId` forks through a given turn (types).
+settings passed honoured.
+
+`lastTurnId` forks through a given turn, inclusive, which must not be in progress (verified
+with codex-cli 0.178.0 on 2026-12-20, no experimental capability): a fork of a 31-turn
+thread at its third turn listed those three turns' 112 items and no more, under the
+source's turn ids, each `userMessage` keeping its `clientId`. That is how Drakar forks from
+a prompt: `thread/items/list` gives every item its `turnId`, a `userMessage` its `clientId`
+(the uuid Drakar sent the prompt under, stored in the rollout) and its own `id`; the fork
+names the turn before the one the prompt opened (`CodexTranslator.resumePoint(before:in:)`).
+A prompt steered into a running turn shares that turn's id with the prompt that opened it,
+so there is no cut before it. `thread/items/list` is refused on an ephemeral thread
+(`thread/items/list is not supported yet`).
 
 ### Titles and names
 

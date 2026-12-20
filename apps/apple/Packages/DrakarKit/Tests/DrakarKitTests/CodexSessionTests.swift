@@ -33,13 +33,14 @@ struct CodexSessionTests {
 
   /// A session past `initialize`.
   private func initialized(
-    resuming: String? = nil, forking: Bool = false, mode: PermissionMode = .ask
+    resuming: String? = nil, forking: Bool = false, forkThrough: String? = nil,
+    mode: PermissionMode = .ask
   )
     -> (CodexSession, CodexSession.Step)
   {
     var session = CodexSession(
-      cwd: "/p", resuming: resuming, forking: forking, mode: mode, model: nil, effort: nil,
-      version: "1.0")
+      cwd: "/p", resuming: resuming, forking: forking, forkThrough: forkThrough, mode: mode,
+      model: nil, effort: nil, version: "1.0")
     let start = session.start()
     let step = answer(&session, start.writes[0], #"{"codexHome":"/home/.codex"}"#)
     return (session, step)
@@ -114,6 +115,21 @@ struct CodexSessionTests {
     #expect(fork["params"]?["excludeTurns"] == .bool(true))
     let turn = try write("turn/start", in: answer(&session, fork, thread))
     #expect(turn["params"]?["threadId"] == .string("t-1"))
+  }
+
+  /// A fork cut before a prompt keeps the thread through the turn before it; a resume of
+  /// the same target names no turn.
+  @Test func aForkCutAtATurnNamesIt() throws {
+    var (session, _) = initialized(resuming: "source", forking: true, forkThrough: "turn-2")
+    let fork = try write("thread/fork", in: session.send(.prompt(input: input("x"), uuid: "p")))
+    #expect(fork["params"]?["lastTurnId"] == .string("turn-2"))
+    var (whole, _) = initialized(resuming: "source", forking: true)
+    let all = try write("thread/fork", in: whole.send(.prompt(input: input("x"), uuid: "p")))
+    #expect(all["params"]?["lastTurnId"] == nil)
+    var (resumed, _) = initialized(resuming: "source", forkThrough: "turn-2")
+    let resume = try write(
+      "thread/resume", in: resumed.send(.prompt(input: input("x"), uuid: "p")))
+    #expect(resume["params"]?["lastTurnId"] == nil)
   }
 
   @Test func aForkRejectsTheOriginalThreadID() throws {

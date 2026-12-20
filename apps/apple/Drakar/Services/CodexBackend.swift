@@ -27,7 +27,7 @@ final class CodexBackend: AgentBackend {
     // A new process starts afresh: a stopped session resumes its thread on its first prompt.
     session = CodexSession(
       cwd: start.folder.path(percentEncoded: false), resuming: start.resuming?.sessionID,
-      forking: start.resuming?.forks == true,
+      forking: start.resuming?.forks == true, forkThrough: start.resuming?.resumeAt,
       mode: start.mode ?? .ask, model: start.model == "default" ? nil : start.model,
       effort: start.effort, version: CodexLaunch.appVersion, name: start.name,
       readsOnly: start.readsOnly == true, serviceTier: start.serviceTier)

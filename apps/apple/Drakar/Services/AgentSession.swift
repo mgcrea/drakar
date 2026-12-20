@@ -931,29 +931,19 @@ final class AgentSession {
   /// taken: where a fork taken during the turn cuts (`Project.midTurnForkPrompt`). Nil for a
   /// turn no prompt opened (a background task's notification) or one Drakar saw already
   /// running, as after a reattach; and once the turn ends.
-  private(set) var turnOpeningPrompt: String? {
-    didSet { settledPrompts = Self.prompts(upTo: turnOpeningPrompt, in: transcript.entries) }
-  }
+  private(set) var turnOpeningPrompt: String?
 
-  /// During a turn, the prompts a fork may cut before (`Project.canForkFrom(_:at:)`): the
-  /// one that opened it and every one before it, each followed only by finished turns. Not
-  /// a prompt taken during the turn, which a cut would leave mid-turn. Worked out as the
-  /// turn opens; empty with no turn opened by a prompt.
-  private(set) var settledPrompts: Set<String> = []
+  /// The message uuids of the prompts the running turn took after it opened: a fork may not
+  /// cut before one, which would leave the copy mid-turn (`Project.canForkFrom(_:at:)`).
+  /// Every other prompt is followed only by finished turns, or opened the running one.
+  /// Kept as the turn goes, so it holds whatever opened the turn and whenever the history
+  /// was read. Stale once the turn ends, and emptied as the next one opens.
+  private(set) var promptsTakenDuringTurn: Set<String> = []
 
-  /// The message uuids of the session's own prompts up to and including `last`; none when
-  /// `last` is nil or not among them.
-  static func prompts(upTo last: String?, in entries: [Transcript.Entry]) -> Set<String> {
-    guard let last else { return [] }
-    var found: Set<String> = []
-    for entry in entries {
-      guard case .prompt = entry.kind, entry.parentToolUseID == nil,
-        let messageID = entry.messageID
-      else { continue }
-      found.insert(messageID)
-      if messageID == last { return found }
-    }
-    return []
+  /// A turn opens, by the prompt with this message uuid or by none Drakar saw.
+  private func turnOpened(by prompt: String?) {
+    turnOpeningPrompt = prompt
+    if !promptsTakenDuringTurn.isEmpty { promptsTakenDuringTurn = [] }
   }
 
   /// Whether this session has started a conversation, process, or resumed history.
@@ -1394,7 +1384,7 @@ final class AgentSession {
     if let executable = executableOverride ?? CodexLaunch.locate(path: environment["PATH"]) {
       do {
         loaded = try await CodexHistory.events(
-          threadID: target.sessionID,
+          threadID: target.sessionID, throughTurn: target.forks == true ? target.resumeAt : nil,
           configuration: CodexLaunch.configuration(
             executable: executable, environment: environment, folder: folder))
       } catch {
@@ -1573,7 +1563,7 @@ final class AgentSession {
       text: wireText, context: context, uuid: uuid, attachments: attachments, reminder: reminder)
     let answersTurn = !transcript.entries.isEmpty
     transcript.addPrompt(text, context: label, attachments: previews, uuid: uuid)
-    turnOpeningPrompt = uuid
+    turnOpened(by: uuid)
     rewinds.turnStarted()
     onPromptSent?()
     if answersTurn, byPerson { onReplied?() }
@@ -2856,7 +2846,11 @@ final class AgentSession {
       if !wasRunning, status.isRunning {
         rewinds.turnStarted()
         let prompt = transcript.lastPrompt
-        turnOpeningPrompt = prompt?.id != promptBefore ? prompt?.messageID : nil
+        turnOpened(by: prompt?.id != promptBefore ? prompt?.messageID : nil)
+      } else if wasRunning, status.isRunning, let prompt = transcript.lastPrompt,
+        prompt.id != promptBefore, let taken = prompt.messageID
+      {
+        promptsTakenDuringTurn.insert(taken)
       }
       wasRunning = status.isRunning
     }

@@ -14,7 +14,7 @@ struct RewindOfferTests {
     #expect(!offer.offersAnything)
     // Whatever the session offers, during a turn too.
     #expect(
-      RewindOffer.of(canFork: true, canRewindCode: true, forkableDuringTurn: ["u-a"]).at(nil)
+      RewindOffer.of(canFork: true, canRewindCode: true, takenDuringTurn: ["u-a"]).at(nil)
         == .nothing)
   }
 
@@ -38,10 +38,10 @@ struct RewindOfferTests {
     #expect(offer.forkEnabled && offer.rewindEnabled)
   }
 
-  /// While a turn runs the items stay in the menu: the fork enabled on a prompt before the
-  /// turn ended, the code rewinds disabled. Nothing is queued.
-  @Test func aTurnDisablesTheRewindsAndForksFromEarlierPrompts() {
-    let offer = RewindOffer.of(canFork: true, canRewindCode: true, forkableDuringTurn: ["u-a"])
+  /// While a turn runs the items stay in the menu: the fork enabled on every prompt but one
+  /// the turn took after it opened, the code rewinds disabled. Nothing is queued.
+  @Test func aTurnDisablesTheRewindsAndForksFromSettledPrompts() {
+    let offer = RewindOffer.of(canFork: true, canRewindCode: true, takenDuringTurn: ["u-b"])
     let earlier = offer.at("u-a")
     #expect(earlier.fork && earlier.rewindCode)
     #expect(earlier.forkEnabled)
@@ -50,10 +50,13 @@ struct RewindOfferTests {
     #expect(taken.fork)
     #expect(!taken.forkEnabled)
     #expect(!taken.rewindEnabled)
+    // A turn that took none: every prompt forks, the rewinds still wait.
+    let none = RewindOffer.of(canFork: true, canRewindCode: true, takenDuringTurn: []).at("u-a")
+    #expect(none.forkEnabled && !none.rewindEnabled)
     // Resolved per prompt: two prompts alike compare equal, whatever the turn's set.
-    #expect(earlier.forkableDuringTurn == nil)
+    #expect(earlier.takenDuringTurn == nil)
     #expect(
-      RewindOffer.of(canFork: true, canRewindCode: true, forkableDuringTurn: ["u-a", "u-c"])
+      RewindOffer.of(canFork: true, canRewindCode: true, takenDuringTurn: ["u-b", "u-c"])
         .at("u-a") == earlier)
   }
 

@@ -106,6 +106,8 @@ public struct CodexSession: Sendable {
   private let version: String
   private var threadID: String?
   private let forking: Bool
+  /// The last turn a fork keeps (`thread/fork`'s `lastTurnId`); nil for the whole thread.
+  private let forkThrough: String?
   private var isInitialized = false
   private var isThreadReady = false
   private var isOpeningThread = false
@@ -152,7 +154,8 @@ public struct CodexSession: Sendable {
   /// `resuming` is the thread to resume; nil starts one. `model` and `effort` nil leave
   /// Codex's own (`config.toml`). `name` names the thread once it runs.
   public init(
-    cwd: String, resuming: String?, forking: Bool = false, mode: PermissionMode, model: String?,
+    cwd: String, resuming: String?, forking: Bool = false, forkThrough: String? = nil,
+    mode: PermissionMode, model: String?,
     effort: String?,
     version: String, name: String? = nil, readsOnly: Bool = false, serviceTier: String? = nil
   ) {
@@ -160,6 +163,7 @@ public struct CodexSession: Sendable {
     self.cwd = cwd
     threadID = resuming
     self.forking = forking
+    self.forkThrough = forkThrough
     self.mode = mode
     self.readsOnly = readsOnly
     self.model = model
@@ -600,6 +604,7 @@ public struct CodexSession: Sendable {
     guard let threadID else { return calls.make("thread/start", .object(params), for: .thread) }
     params["threadId"] = .string(threadID)
     params["excludeTurns"] = .bool(true)
+    if forking, let forkThrough { params["lastTurnId"] = .string(forkThrough) }
     return calls.make(forking ? "thread/fork" : "thread/resume", .object(params), for: .thread)
   }
 

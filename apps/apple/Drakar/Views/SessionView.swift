@@ -447,12 +447,12 @@ struct SessionView: View {
   }
 
   /// What the session's prompts offer: as it reads with no turn running; during one, the
-  /// fork from the prompts before it ended, no code rewind. A value, so a prompt redraws
-  /// only when it changes.
+  /// fork from any prompt the turn did not take after it opened, no code rewind. A value,
+  /// so a prompt redraws only when it changes.
   private var rewindOffer: RewindOffer {
     RewindOffer.of(
       canFork: project.offersForkFrom(item), canRewindCode: session.offersCodeRewind,
-      forkableDuringTurn: session.status.isRunning ? session.settledPrompts : nil)
+      takenDuringTurn: session.status.isRunning ? session.promptsTakenDuringTurn : nil)
   }
 
   /// The Review menus' hold on the window, the composer's and the plan panel's.

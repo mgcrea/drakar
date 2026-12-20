@@ -183,7 +183,9 @@ public struct CodexTranslator: Sendable {
           .written(
             entry["startedAtMs"]?.numberValue.map { Date(timeIntervalSince1970: $0 / 1000) })))
       if item["type"] == .string("userMessage") {
-        events.append(.prompt(prompt(item["content"]?.arrayValue ?? []), running: false))
+        var prompt = prompt(item["content"]?.arrayValue ?? [])
+        prompt.uuid = promptID(item)
+        events.append(.prompt(prompt, running: false))
       } else {
         events += translator.item(item, completed: true)
       }
@@ -193,6 +195,47 @@ public struct CodexTranslator: Sendable {
     events += translator.endUnfinishedSubagents()
     events.append(.turnOutcome(.completed))
     return events
+  }
+
+  /// What names a stored prompt in the transcript: the id its client sent it under, which is
+  /// what a prompt sent here carries from the start, else Codex's own for the item (a prompt
+  /// typed in Codex's terminal). Both are stored (verified with codex-cli 0.178.0 on
+  /// 2026-12-20).
+  private static func promptID(_ item: JSONValue) -> String? {
+    item["clientId"]?.stringValue ?? item["id"]?.stringValue
+  }
+
+  /// The entries through the last of the turn `turnID`; all of them when none is of it.
+  public static func entries(_ entries: [JSONValue], throughTurn turnID: String) -> [JSONValue] {
+    guard let last = entries.lastIndex(where: { $0["turnId"]?.stringValue == turnID }) else {
+      return entries
+    }
+    return Array(entries[...last])
+  }
+
+  /// Where a fork cut before the prompt `promptID` resumes, among a thread's stored items:
+  /// after the turn before the one the prompt opened, which `thread/fork` takes as
+  /// `lastTurnId`. Nil for a prompt not there, or one that did not open its turn (steered
+  /// into it): Codex forks through whole turns only.
+  public static func resumePoint(before promptID: String, in entries: [JSONValue])
+    -> ResumePoint?
+  {
+    var previous: String?
+    var turn: String?
+    for entry in entries {
+      let id = entry["turnId"]?.stringValue
+      let opensTurn = id != turn
+      if opensTurn {
+        previous = turn
+        turn = id
+      }
+      guard let item = entry["item"], item["type"] == .string("userMessage"),
+        self.promptID(item) == promptID || item["id"]?.stringValue == promptID
+      else { continue }
+      guard opensTurn else { return nil }
+      return previous.map(ResumePoint.after) ?? .start
+    }
+    return nil
   }
 
   /// A stored prompt's input read back: the editor's context as its label, `<attachment>`

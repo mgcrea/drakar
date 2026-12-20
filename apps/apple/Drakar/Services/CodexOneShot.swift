@@ -101,8 +101,31 @@ struct CodexOneShot {
 /// process holds (verified 2026-10-06); `thread/read` is not verified there, so the name is
 /// best-effort: its failure leaves the history untitled.
 enum CodexHistory {
-  static func events(threadID: String, configuration: AgentProcess.Configuration) async throws
-    -> [AgentEvent]
+  /// `throughTurn`: the last turn kept, for a fork cut there (`ResumeTarget.resumeAt`).
+  static func events(
+    threadID: String, throughTurn: String? = nil, configuration: AgentProcess.Configuration
+  ) async throws -> [AgentEvent] {
+    let (name, entries) = try await read(threadID: threadID, configuration: configuration)
+    var events: [AgentEvent] = []
+    if let name, !name.isEmpty { events.append(.title(.custom(name))) }
+    return events
+      + CodexTranslator.history(
+        throughTurn.map { CodexTranslator.entries(entries, throughTurn: $0) } ?? entries)
+  }
+
+  /// Where a fork cut before the prompt `promptID` resumes
+  /// (`CodexTranslator.resumePoint(before:in:)`); nil too for a thread that can't be read.
+  static func resumePoint(
+    before promptID: String, threadID: String, configuration: AgentProcess.Configuration
+  ) async -> ResumePoint? {
+    guard let read = try? await read(threadID: threadID, configuration: configuration) else {
+      return nil
+    }
+    return CodexTranslator.resumePoint(before: promptID, in: read.entries)
+  }
+
+  private static func read(threadID: String, configuration: AgentProcess.Configuration)
+    async throws -> (name: String?, entries: [JSONValue])
   {
     var hasRead = false
     let results = try await CodexOneShot(configuration: configuration).run(
@@ -117,12 +140,10 @@ enum CodexHistory {
       hasRead = true
       return ("thread/items/list", .object(params))
     }
-    var events: [AgentEvent] = []
-    if let name = results.first?["thread"]?["name"]?.stringValue, !name.isEmpty {
-      events.append(.title(.custom(name)))
-    }
-    return events
-      + CodexTranslator.history(results.dropFirst().flatMap { $0["data"]?.arrayValue ?? [] })
+    return (
+      results.first?["thread"]?["name"]?.stringValue,
+      results.dropFirst().flatMap { $0["data"]?.arrayValue ?? [] }
+    )
   }
 }
 

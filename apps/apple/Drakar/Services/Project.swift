@@ -1613,7 +1613,7 @@ final class Project {
 
   /// During a turn, the prompt that opened it, which a fork taken now cuts before; nil with
   /// no turn running, or none to cut at: a turn no prompt Drakar saw opened, the first turn
-  /// (nothing before it), or an agent whose fork can't resume at a message (Codex).
+  /// (nothing before it), or an agent whose fork can't end at a prompt (Antigravity).
   /// Read from `status`, never the transcript: the composer asks while it draws, and a turn
   /// running is when the transcript changes on every token.
   func midTurnForkPrompt(_ item: ProjectSession) -> String? {
@@ -1668,16 +1668,30 @@ final class Project {
     return forked
   }
 
-  /// Where a fork from a prompt resumes, read from the transcript off the main actor.
-  /// Settable so that a test can start a turn while it reads.
-  @ObservationIgnored var readResumePoint: (URL, String) async -> ResumePoint? = {
-    file, messageID in
-    await Task.detached {
-      (try? Transcript.lines(contentsOf: file)).flatMap {
-        Transcript.resumePoint(before: messageID, in: $0)
+  /// Where a fork of `target` from a prompt resumes, read off the main actor: from Claude
+  /// Code's transcript file, or from the items Codex stored of the thread, which a
+  /// short-lived `codex app-server` lists. Settable so that a test can start a turn while
+  /// it reads.
+  @ObservationIgnored lazy var readResumePoint:
+    @MainActor (ResumeTarget, String) async -> ResumePoint? = {
+      [unowned self] target, messageID in
+      if target.agentKind == .codex {
+        let environment = await AgentSession.environment.value
+        guard
+          let executable = executableOverride ?? CodexLaunch.locate(path: environment["PATH"])
+        else { return nil }
+        return await CodexHistory.resumePoint(
+          before: messageID, threadID: target.sessionID,
+          configuration: CodexLaunch.configuration(
+            executable: executable, environment: environment, folder: folder))
       }
-    }.value
-  }
+      let file = target.transcriptFile
+      return await Task.detached {
+        (try? Transcript.lines(contentsOf: file)).flatMap {
+          Transcript.resumePoint(before: messageID, in: $0)
+        }
+      }.value
+    }
 
   /// `duringTurn`: the composer's Fork, cutting before the prompt `messageID` that opened
   /// the running turn, with no prompt to keep.
@@ -1687,7 +1701,7 @@ final class Project {
     let able = { self.canForkFrom(item, at: messageID) }
     guard able(), var target = item.session.savedTarget ?? item.session.resuming
     else { return nil }
-    let point = await readResumePoint(target.transcriptFile, messageID)
+    let point = await readResumePoint(target, messageID)
     // A turn that started during the read may have opened after `messageID` (a fork cuts
     // before finished turns still) or at a prompt the menu didn't know of yet.
     guard able() else { return nil }
@@ -1703,7 +1717,8 @@ final class Project {
       // Before the first turn there is nothing to copy: the composer's Fork, which keeps no
       // prompt, would make a blank session, no fork. A prompt's keeps its text, even mid-turn.
       if duringTurn { return nil }
-      forked = newSession(agent: .claude, folder: item.session.folder, account: target.account)
+      forked = newSession(
+        agent: item.session.agent, folder: item.session.folder, account: target.account)
       if let mode = item.session.modePick { forked.session.setMode(mode) }
       if let model = item.session.modelPick { forked.session.setModel(model) }
     }
@@ -1711,19 +1726,20 @@ final class Project {
     return forked
   }
 
-  /// Whether `item` can be forked from its prompt `messageID`: only Claude Code's, whose
-  /// prompts carry the CLI's message uuids (a Codex prompt's is Drakar's own). During a
-  /// turn, from the prompt that opened it or one before it, cut before only finished turns
-  /// (`AgentSession.settledPrompts`); not from one taken during the turn.
+  /// Whether `item` can be forked from its prompt `messageID`. During a turn, from any
+  /// prompt but one the turn took after it opened (`AgentSession.promptsTakenDuringTurn`):
+  /// the cut before any other leaves finished turns only.
   func canForkFrom(_ item: ProjectSession, at messageID: String) -> Bool {
     offersForkFrom(item)
-      && (!item.session.status.isRunning || item.session.settledPrompts.contains(messageID))
+      && !(item.session.status.isRunning
+        && item.session.promptsTakenDuringTurn.contains(messageID))
   }
 
   /// Whether `item`'s agent and history allow forking from a prompt at all, so that its
-  /// menu shows the fork, disabled on a prompt `canForkFrom` refuses.
+  /// menu shows the fork, disabled on a prompt `canForkFrom` refuses. Claude Code resumes a
+  /// fork at a message and Codex forks through a turn; Antigravity does neither.
   func offersForkFrom(_ item: ProjectSession) -> Bool {
-    hasForkableTranscript(item) && item.session.agent == .claude
+    hasForkableTranscript(item) && [.claude, .codex].contains(item.session.agent)
   }
 
   /// Whether `item` can take a name: not while another process has it, or its files move,

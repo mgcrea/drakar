@@ -2,11 +2,11 @@ import DrakarKit
 import SwiftUI
 
 /// What a prompt's menu offers. The session works it out once (`of`), and each prompt takes
-/// it for its message uuid (`at`): a prompt with none (Codex history) offers nothing; a
-/// session that can't be forked from offers no fork; one Drakar doesn't drive offers no code
-/// rewind. During a turn what is offered shows, the fork enabled only on a prompt it may cut
-/// before (`Project.canForkFrom(_:at:)`), the code rewinds disabled: the turn may be writing
-/// the files.
+/// it for its message uuid (`at`): a prompt with none offers nothing; a session that can't
+/// be forked from offers no fork; one Drakar doesn't drive offers no code rewind. During a
+/// turn what is offered shows, the fork disabled on a prompt the turn took after it opened
+/// (`Project.canForkFrom(_:at:)`), the code rewinds disabled: the turn may be writing the
+/// files.
 struct RewindOffer: Equatable {
   /// "Fork conversation from here".
   var fork: Bool
@@ -16,31 +16,31 @@ struct RewindOffer: Equatable {
   var forkEnabled = true
   /// Whether the code rewinds may be picked now: false while a turn runs. Nothing is queued.
   var rewindEnabled = true
-  /// While a turn runs, the prompts the fork is enabled on (`AgentSession.settledPrompts`);
-  /// nil with none running. Read by `at`.
-  var forkableDuringTurn: Set<String>?
+  /// While a turn runs, the prompts it took after it opened, which no fork cuts before
+  /// (`AgentSession.promptsTakenDuringTurn`); nil with none running. Read by `at`.
+  var takenDuringTurn: Set<String>?
 
   static let nothing = RewindOffer(fork: false, rewindCode: false)
 
   var offersAnything: Bool { fork || rewindCode }
 
   /// The session's offer: `canFork` and `canRewindCode` as they read with no turn running;
-  /// `forkableDuringTurn` while one runs, the prompts that may still be forked from.
-  static func of(canFork: Bool, canRewindCode: Bool, forkableDuringTurn: Set<String>? = nil)
+  /// `takenDuringTurn` while one runs, the prompts that may not be forked from.
+  static func of(canFork: Bool, canRewindCode: Bool, takenDuringTurn: Set<String>? = nil)
     -> RewindOffer
   {
     RewindOffer(
-      fork: canFork, rewindCode: canRewindCode, rewindEnabled: forkableDuringTurn == nil,
-      forkableDuringTurn: forkableDuringTurn)
+      fork: canFork, rewindCode: canRewindCode, rewindEnabled: takenDuringTurn == nil,
+      takenDuringTurn: takenDuringTurn)
   }
 
   /// What the prompt with `messageID` offers of it: nothing without one.
   func at(_ messageID: String?) -> RewindOffer {
     guard let messageID else { return .nothing }
     var offer = self
-    offer.forkEnabled = forkableDuringTurn?.contains(messageID) ?? true
+    offer.forkEnabled = takenDuringTurn?.contains(messageID) != true
     // Resolved: the prompt redraws only when its own items change.
-    offer.forkableDuringTurn = nil
+    offer.takenDuringTurn = nil
     return offer
   }
 }

@@ -67,7 +67,8 @@ enum UserText: Equatable {
 public enum ResumePoint: Equatable, Sendable {
   /// Before the first prompt: there is no message to keep.
   case start
-  /// After this message uuid, the one `--resume-session-at` takes.
+  /// After this message uuid, the one `--resume-session-at` takes; for Codex, through this
+  /// turn, `thread/fork`'s `lastTurnId`.
   case after(String)
 }
 
