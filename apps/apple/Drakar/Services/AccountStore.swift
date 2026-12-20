@@ -1,6 +1,7 @@
 import DrakarKit
 import Foundation
 import Observation
+import SupportKit
 
 /// Every account's name, plan and plan usage, for the toolbar's account item. One for the
 /// app, since every window reads the same accounts.
@@ -18,7 +19,7 @@ import Observation
 ///   finishing a Grok turn).
 @Observable
 final class AccountStore {
-  static let shared = AccountStore()
+  static let shared = AccountStore(burnDefaults: SupportDefaults.store)
 
   static let probeInterval: TimeInterval = 3 * 60
   static let probeThrottle: TimeInterval = 20
@@ -38,6 +39,16 @@ final class AccountStore {
   private var codexLive: CodexUsage?
   private(set) var agyUsage: AgyUsage?
   private(set) var grokUsage: GrokUsage?
+
+  /// By `ClaudeAccount.key`: how fast each account's working sessions spend its windows,
+  /// learned from its readings (`UsageBurn`). Its rates are kept in `burnDefaults`, the
+  /// readings they were learned from are not.
+  @ObservationIgnored private var burns: [String: UsageBurn] = [:]
+  @ObservationIgnored private let burnDefaults: UserDefaults?
+  /// The sessions working on an account now, for `burns`; the app counts its windows'.
+  @ObservationIgnored var working: (ClaudeAccount) -> Int = { _ in 0 }
+
+  static let burnKey = "drakar.routing.burn"
 
   @ObservationIgnored private var modified: [String: Date] = [:]
   @ObservationIgnored private var codexRolloutStamp: CodexRolloutLimits.Stamp?
@@ -63,8 +74,10 @@ final class AccountStore {
     discoverCodexHome: (() async -> URL)? = nil,
     discoverGrokHome: (() async -> URL)? = nil,
     probeAgy: (() async -> AgyUsage?)? = nil,
-    probeGrok: (() async -> GrokUsage?)? = nil
+    probeGrok: (() async -> GrokUsage?)? = nil,
+    burnDefaults: UserDefaults? = nil
   ) {
+    self.burnDefaults = burnDefaults
     let home = FileManager.default.homeDirectoryForCurrentUser
     let standard = home.appending(path: ".claude").path(percentEncoded: false)
     shellAccount = ClaudeChoice.account(at: standard)
@@ -200,6 +213,7 @@ final class AccountStore {
     let read = await claudeRead
     for (account, profile) in zip(changed, read) where profiles[account.key] != profile {
       profiles[account.key] = profile
+      learn(account)
     }
 
     if let codex = await codexRead {
@@ -223,10 +237,37 @@ final class AccountStore {
     return live.merged(cached)
   }
 
-  /// A Claude session's `rate_limit_info`. One that names no window keeps the last reading.
-  func record(_ info: JSONValue, for account: ClaudeAccount, at now: Date = .now) {
-    guard let usage = AccountUsage(live: info, at: now) else { return }
+  /// A Claude session's `rate_limit_info`; `model` is the one the session runs, whose own
+  /// limit the event may report. One that names no window keeps the last reading.
+  func record(
+    _ info: JSONValue, for account: ClaudeAccount, model: String? = nil, at now: Date = .now
+  ) {
+    guard let usage = AccountUsage(live: info, model: model, at: now) else { return }
     live[account.key] = usage.merged(live[account.key])
+    learn(account)
+  }
+
+  /// Points per working session per hour of each of the account's windows, as far as its
+  /// readings have taught (`UsageBurn.Key`).
+  func burnRates(for account: ClaudeAccount) -> [UsageBurn.Key: Double] {
+    burn(for: account).rates
+  }
+
+  private func burn(for account: ClaudeAccount) -> UsageBurn {
+    if let burn = burns[account.key] { return burn }
+    let saved = burnDefaults?.dictionary(forKey: Self.burnKey)?[account.key] as? [String: Double]
+    return UsageBurn(rates: saved ?? [:])
+  }
+
+  private func learn(_ account: ClaudeAccount) {
+    guard let usage = usage(for: account) else { return }
+    var burn = burn(for: account)
+    let changed = burn.observe(usage, working: working(account))
+    burns[account.key] = burn
+    guard changed, let burnDefaults else { return }
+    var saved = burnDefaults.dictionary(forKey: Self.burnKey) ?? [:]
+    saved[account.key] = burn.rates
+    burnDefaults.set(saved, forKey: Self.burnKey)
   }
 
   /// The newer of Codex's live `app-server` reading and its newest rollout log.

@@ -270,4 +270,37 @@ struct AccountStoreTests {
     #expect(store.grokUsage?.plan == "X Premium")
     #expect(store.grokUsage?.window.percent == 18)
   }
+
+  /// Two live readings an hour apart with two sessions working: 6 points of the week and 10
+  /// of Fable's own, shared between them, kept for the next launch.
+  @Test func learnsHowFastItsWorkingSessionsSpend() async throws {
+    defer { try? FileManager.default.removeItem(at: root) }
+    let suite = "drakar-burn-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let account = self.account
+    let home = root.appending(path: ".codex", directoryHint: .isDirectory)
+    let store = AccountStore(
+      discover: { (accounts: [account], shell: account) }, discoverCodexHome: { home },
+      probeAgy: { nil }, burnDefaults: defaults)
+    store.working = { _ in 2 }
+    func event(week: Double, fable: Double) -> String {
+      #"{"unifiedWindows":{"seven_day":{"utilization":\#(week),"resetsAt":4070908800}},"usageScopes":{"claimed":{"utilization":\#(fable),"resets_at":4070908800,"at_limit":false}}}"#
+    }
+    store.record(
+      try JSONValue.parse(Data(event(week: 0.40, fable: 0.50).utf8)), for: account,
+      model: "claude-fable-5-2", at: Date(timeIntervalSince1970: 3_600_000))
+    store.record(
+      try JSONValue.parse(Data(event(week: 0.46, fable: 0.60).utf8)), for: account,
+      model: "claude-fable-5-2", at: Date(timeIntervalSince1970: 3_603_600))
+    let rates = store.burnRates(for: account)
+    #expect(rates[UsageBurn.sevenDay] == 3)
+    #expect(rates[UsageBurn.model("fable")] == 5)
+    #expect(store.usage(for: account)?.models["fable"]?.percent == 60)
+
+    let relaunched = AccountStore(
+      discover: { (accounts: [account], shell: account) }, discoverCodexHome: { home },
+      probeAgy: { nil }, burnDefaults: defaults)
+    #expect(relaunched.burnRates(for: account) == rates)
+  }
 }

@@ -27,7 +27,7 @@ struct WorkerRoute {
           let routing = ClaudeRouting(defaults: defaults, store: store, windows: windows)
           do {
             account = try routing.resolve(
-              "auto", preferred: preferred, now: now,
+              "auto", preferred: preferred, model: candidate.model, now: now,
               excluding: Set(limited.compactMap { $0.session.effectiveAccount?.key }))
           } catch {
             skipped.append(error.localizedDescription)

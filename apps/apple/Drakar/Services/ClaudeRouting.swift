@@ -10,6 +10,7 @@ struct ClaudeRouting {
   struct Entry {
     let account: ClaudeAccount
     let usage: AccountUsage?
+    let rates: [UsageBurn.Key: Double]
     let reserve: Int
     let active: Int
 
@@ -32,7 +33,18 @@ struct ClaudeRouting {
         "reserve": .number(Double(reserve)), "active": .number(Double(active)),
         "stale": .bool(usage?.isStale(at: now) ?? true),
         "fiveHour": window(usage?.fiveHour), "sevenDay": window(usage?.sevenDay),
+        "models": .object((usage?.models ?? [:]).mapValues(window)),
       ]
+    }
+
+    /// The model a session started with `model` runs on this account: Settings' default, else
+    /// the account's own, when none is named.
+    func model(_ model: String?) -> String? {
+      let named = [model, ClaudeChoice.defaultModel(for: .claude)].lazy.compactMap(\.self)
+        .first { !$0.isEmpty && $0 != "default" }
+      return named
+        ?? ModelCatalog.shared.models(for: account)?.first(where: { $0.value == "default" })?
+        .resolvedModel
     }
   }
 
@@ -46,26 +58,38 @@ struct ClaudeRouting {
     strategy =
       AccountRouting.Strategy(rawValue: defaults.string(forKey: "drakar.routing.strategy") ?? "")
       ?? .expiringFirst
-    var counts: [String: Int] = [:]
-    for project in windows.projects.values where project.runner == nil {
-      for tab in project.sessions {
-        let session = tab.session
-        if session.isAtWork || session.phase == .starting, let account = session.effectiveAccount {
-          counts[account.key, default: 0] += 1
-        }
-      }
-    }
+    let counts = Self.working(in: windows)
     entries = store.accounts.compactMap { account in
       guard defaults.bool(forKey: "drakar.routing.enabled." + account.key) else { return nil }
       let reserve = defaults.object(forKey: "drakar.routing.reserve." + account.key) as? Int ?? 10
       return Entry(
-        account: account, usage: store.usage(for: account), reserve: reserve,
-        active: counts[account.key, default: 0])
+        account: account, usage: store.usage(for: account), rates: store.burnRates(for: account),
+        reserve: reserve, active: counts[account.key, default: 0])
     }
   }
 
+  /// This Mac's sessions working now, by `ClaudeAccount.key`: running a turn or starting. One
+  /// waiting on the person, or on its background tasks, spends nothing meanwhile.
+  static func working(in windows: OpenSessions) -> [String: Int] {
+    var counts: [String: Int] = [:]
+    for project in windows.projects.values where project.runner == nil {
+      for tab in project.sessions {
+        let session = tab.session
+        guard
+          (session.status.isRunning && !session.status.isWaitingOnPerson)
+            || session.phase == .starting,
+          let account = session.effectiveAccount
+        else { continue }
+        counts[account.key, default: 0] += 1
+      }
+    }
+    return counts
+  }
+
+  /// `model` is the one the session will be started on; nil for the default.
   func resolve(
-    _ selection: String, preferred: ClaudeAccount, now: Date = .now, excluding: Set<String> = []
+    _ selection: String, preferred: ClaudeAccount, model: String? = nil, now: Date = .now,
+    excluding: Set<String> = []
   ) throws
     -> ClaudeAccount
   {
@@ -79,7 +103,9 @@ struct ClaudeRouting {
       pool.filter { $0.account.key == preferred.key }
       + pool.filter { $0.account.key != preferred.key }
     let candidates = ordered.filter { !excluding.contains($0.account.key) }.map {
-      AccountRouting.Candidate(id: $0.id, usage: $0.usage, reserve: $0.reserve, active: $0.active)
+      AccountRouting.Candidate(
+        id: $0.id, usage: $0.usage, model: $0.model(model), rates: $0.rates, reserve: $0.reserve,
+        active: $0.active)
     }
     guard let id = AccountRouting.choose(candidates, strategy: strategy, now: now),
       let match = pool.first(where: { $0.id == id })

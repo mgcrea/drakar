@@ -69,6 +69,66 @@ struct AccountUsageTests {
     #expect(usage.sevenDay?.level == .critical)
   }
 
+  /// `cachedUsageUtilization` as Claude Code 2.1.353 wrote it on 2026-12-20: a model's own
+  /// week is a `weekly_scoped` row of `limits`.
+  @Test func readsAModelsOwnWeekFromTheCache() throws {
+    let usage = try #require(
+      AccountUsage(
+        cache: json(
+          #"""
+          {"fetchedAtMs":1797778122508,"utilization":{"five_hour":null,
+           "seven_day":{"utilization":70,"utilization_precise":69.2,"resets_at":"2026-12-21T14:00:00+00:00"},
+           "limits":[
+            {"kind":"weekly_all","group":"weekly","percent":70,"resets_at":"2026-12-21T14:00:00+00:00","scope":null},
+            {"kind":"weekly_scoped","group":"weekly","percent":94,"percent_precise":93.9,
+             "resets_at":"2026-12-21T14:00:00+00:00",
+             "scope":{"model":{"id":null,"display_name":"Fable"},"surface":null},"scope_key":"fable"}]}}
+          """#)))
+    #expect(usage.models.keys.sorted() == ["fable"])
+    #expect(usage.models["fable"]?.percent == 94)
+    #expect(usage.modelWindow(for: "claude-fable-5-2")?.percent == 94)
+    #expect(usage.modelWindow(for: "fable[1m]")?.percent == 94)
+    #expect(usage.modelWindow(for: "claude-opus-5-5") == nil)
+    #expect(usage.sevenDay?.percent == 70)
+  }
+
+  /// `rate_limit_event` from Claude Code 2.1.353: `usageScopes.others` by an opaque id, and
+  /// `claimed` for the limit of the model the request ran.
+  @Test func aLiveEventNamesTheClaimedLimitAfterTheSessionsModel() throws {
+    let info = try json(
+      #"""
+      {"status":"allowed","unifiedWindows":{"seven_day":{"utilization":0.69,"resetsAt":1797861600}},
+       "usageScopes":{"claimed":{"utilization":0.95,"resets_at":1797861600,"at_limit":true},
+        "others":{"264d05e766ec":{"utilization":0.94,"resets_at":1797861600,"at_limit":false}}}}
+      """#)
+    let fable = try #require(AccountUsage(live: info, model: "claude-fable-5-2"))
+    #expect(fable.models["fable"]?.percent == 95)
+    #expect(fable.models["fable"]?.isRejected == true)
+    #expect(try #require(AccountUsage(live: info)).models.isEmpty)
+  }
+
+  @Test func aNewerReadingKeepsTheModelLimitsItDoesNotMention() {
+    let week = UsageWindow(percent: 50, resetsAt: nil)
+    let cache = AccountUsage(
+      fiveHour: nil, sevenDay: week, models: ["fable": UsageWindow(percent: 90, resetsAt: nil)],
+      readAt: Date(timeIntervalSince1970: 1), source: .cache)
+    let live = AccountUsage(
+      fiveHour: nil, sevenDay: UsageWindow(percent: 51, resetsAt: nil),
+      readAt: Date(timeIntervalSince1970: 2), source: .live)
+    for merged in [live.merged(cache), cache.merged(live)] {
+      #expect(merged.sevenDay?.percent == 51)
+      #expect(merged.models["fable"]?.percent == 90)
+    }
+  }
+
+  @Test(arguments: [
+    ("claude-fable-5-2", "fable"), ("fable[1m]", "fable"), ("Fable", "fable"),
+    ("claude-opus-5-5[1m]", "opus"), ("sonnet", "sonnet"),
+  ])
+  func namesAModelsFamily(_ model: String, _ family: String) {
+    #expect(AccountUsage.modelFamily(model) == family)
+  }
+
   /// A shape change drops the reading; it must not read as an empty plan.
   @Test func aLiveEventWithoutWindowsIsNoReading() throws {
     #expect(AccountUsage(live: try json(#"{"status":"allowed","resetsAt":1791023400}"#)) == nil)

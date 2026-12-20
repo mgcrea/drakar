@@ -412,7 +412,8 @@ extension SessionMCPSource {
       account = try ClaudeRouting(defaults: defaults, store: accountStore, windows: openSessions)
         .resolve(
           request.account ?? StartRequest.automaticAccount,
-          preferred: accountStore.windowAccount(for: route.folder ?? project.folder))
+          preferred: accountStore.windowAccount(for: route.folder ?? project.folder),
+          model: request.model)
     }
     let item =
       (account == nil ? blank : nil).flatMap {

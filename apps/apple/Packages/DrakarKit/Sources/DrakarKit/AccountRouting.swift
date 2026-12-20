@@ -10,10 +10,12 @@ import Foundation
 /// not reset is rejected, full, or down to its reserve. A stale reading can still do that, since
 /// use only grows until the reset. What sessions at work will spend, and what may have been
 /// spent since a stale reading, are guesses: they move an account down the order and never
-/// leave it out.
+/// leave it out. They come from the account's own pace (`UsageBurn`, else the window's average
+/// so far), since one plan's week lasts ten times another's.
 public enum AccountRouting {
   public enum Strategy: String, Codable, CaseIterable, Sendable {
-    /// Prefer unused capacity near either reset, shared among working sessions.
+    /// Prefer capacity that would go unused before its reset, once the sessions already at
+    /// work on the account have spent theirs.
     case expiringFirst
     /// The account whose tightest window has the most left once its sessions are paid for.
     case mostAvailable
@@ -27,15 +29,25 @@ public enum AccountRouting {
   public struct Candidate: Sendable, Equatable {
     public var id: String
     public var usage: AccountUsage?
+    /// The model the session would start on, for the weekly limit some models have to
+    /// themselves (`AccountUsage.models`); nil when not known.
+    public var model: String?
+    /// Learned points per working session per hour, by `UsageBurn.Key`.
+    public var rates: [UsageBurn.Key: Double]
     /// Percentage points of each window to leave untouched, 0–100. At 100 the account is
     /// never chosen.
     public var reserve: Int
-    /// Sessions at work on the account now.
+    /// Sessions working on the account now.
     public var active: Int
 
-    public init(id: String, usage: AccountUsage?, reserve: Int, active: Int) {
+    public init(
+      id: String, usage: AccountUsage?, model: String? = nil,
+      rates: [UsageBurn.Key: Double] = [:], reserve: Int, active: Int
+    ) {
       self.id = id
       self.usage = usage
+      self.model = model
+      self.rates = rates
       self.reserve = min(max(reserve, 0), 100)
       self.active = max(active, 0)
     }
@@ -77,13 +89,21 @@ public enum AccountRouting {
 
   private static func rank(_ candidate: Candidate, strategy: Strategy, now: Date) -> Rank? {
     guard candidate.reserve < 100 else { return nil }
-    let weekly = candidate.usage.flatMap { usage in
-      usage.sevenDay.map { Room($0, .sevenDay, of: usage, reserve: candidate.reserve, now: now) }
+    var rooms: [Room] = []
+    if let usage = candidate.usage {
+      func add(_ window: UsageWindow?, _ kind: Window, _ key: UsageBurn.Key) {
+        guard let window else { return }
+        rooms.append(
+          Room(
+            window, kind, of: usage, rate: candidate.rates[key], active: candidate.active,
+            reserve: candidate.reserve, now: now))
+      }
+      add(usage.sevenDay, .sevenDay, UsageBurn.sevenDay)
+      add(usage.fiveHour, .fiveHour, UsageBurn.fiveHour)
+      if let family = candidate.model.flatMap(AccountUsage.modelFamily) {
+        add(usage.models[family], .sevenDay, UsageBurn.model(family))
+      }
     }
-    let fiveHour = candidate.usage.flatMap { usage in
-      usage.fiveHour.map { Room($0, .fiveHour, of: usage, reserve: candidate.reserve, now: now) }
-    }
-    let rooms = [weekly, fiveHour].compactMap(\.self)
     guard !rooms.contains(where: \.isBlocked) else { return nil }
 
     if strategy == .preferred { return Rank(standing: rooms.isEmpty ? .unknown : .roomy) }
@@ -98,15 +118,27 @@ public enum AccountRouting {
     if afterLoad < 0 {
       // Tight only because the reading is old: that is not knowing, rather than being full.
       let asRead = rooms.allSatisfy { $0.left + $0.drift - sessions * $0.sessionCost >= 0 }
-      return asRead ? unknown : Rank(standing: .tight, scores: [afterLoad])
+      if asRead { return unknown }
+      // A window the load fills stops its sessions until it resets: the sooner, the better.
+      let stopped =
+        rooms.filter { $0.left - sessions * $0.sessionCost < 0 }
+        .map(\.hoursToReset).max() ?? 0
+      return Rank(standing: .tight, scores: [-stopped, afterLoad])
     }
 
     let scores =
       switch strategy {
       case .expiringFirst:
-        // Scale each rate by its window length so equal fractions of a window
-        // remaining have equal weight, even though a week is much longer.
-        [rooms.reduce(0.0) { $0 + $1.urgency } / sessions]
+        // What would go unused before each reset once the sessions already at work have
+        // spent theirs, weighted by how soon it is lost. A week and a model's own week are
+        // spent together, so the tighter one counts.
+        [
+          (rooms.filter { !$0.kind.isWeekly }.map { $0.unused(by: candidate.active) }
+            .reduce(0, +))
+            + (rooms.filter(\.kind.isWeekly).map { $0.unused(by: candidate.active) }.min() ?? 0),
+          // Then, as with nothing to lose, where the new session has the most room.
+          afterLoad,
+        ]
       case .mostAvailable: [afterLoad]
       case .balanced: [tightest / sessions]
       case .preferred: [Double]()
@@ -118,17 +150,22 @@ public enum AccountRouting {
 
   private struct Window {
     var hours: Double
-    /// Points of the window one working session is assumed to spend in an hour. Rough on
-    /// purpose: plans and models differ, and this only orders accounts. Five sessions working
-    /// for a whole 5-hour window fill it.
+    /// Points of the window one working session is assumed to spend in an hour, when the
+    /// account has taught nothing better. Rough on purpose: plans and models differ. Five
+    /// sessions working for a whole 5-hour window fill it.
     var burnPerHour: Double
+    /// How long a window must have run before its average says how fast it is spent.
+    var settled: Double
 
-    static let fiveHour = Window(hours: 5, burnPerHour: 4)
-    static let sevenDay = Window(hours: 168, burnPerHour: 0.6)
+    var isWeekly: Bool { hours > 24 }
+
+    static let fiveHour = Window(hours: 5, burnPerHour: 4, settled: 1)
+    static let sevenDay = Window(hours: 168, burnPerHour: 0.6, settled: 24)
   }
 
   /// What one window has left above the reserve.
   private struct Room {
+    let kind: Window
     var isBlocked: Bool
     /// Points left above the reserve, less `drift`.
     var left: Double
@@ -137,11 +174,15 @@ public enum AccountRouting {
     /// Points one session is expected to spend before the window resets, looking at most five
     /// hours ahead.
     var sessionCost: Double
-    let urgency: Double
+    var hoursToReset: Double
 
+    /// `rate` is the account's learned one; without it, the window's own average so far,
+    /// shared among the sessions at work now; failing that, the window's assumed one.
     init(
-      _ window: UsageWindow, _ kind: Window, of usage: AccountUsage, reserve: Int, now: Date
+      _ window: UsageWindow, _ kind: Window, of usage: AccountUsage, rate learned: Double?,
+      active: Int, reserve: Int, now: Date
     ) {
+      self.kind = kind
       // A window is never longer than its length, so one read without a reset date has reset
       // by then. Otherwise an old rejection without a date would block its account for good.
       var dated = window
@@ -153,16 +194,28 @@ public enum AccountRouting {
       let headroom = Double(100 - current.percent - reserve)
       isBlocked = current.isRejected || headroom <= 0
 
+      hoursToReset =
+        hasReset ? kind.hours : min(resetsAt.timeIntervalSince(now) / 3600, kind.hours)
+
+      // How long the window had run when it was read, for its average.
+      let ran = window.resetsAt.map { kind.hours - $0.timeIntervalSince(usage.readAt) / 3600 }
+      let average =
+        !hasReset && current.percent > 0 && (ran ?? 0) >= kind.settled
+        ? Double(current.percent) / (ran ?? 1) / Double(max(active, 1)) : nil
+      let rate = learned ?? average ?? kind.burnPerHour
+
       // Since the reset, when the window emptied after the reading.
       let knownAt = hasReset ? max(resetsAt, usage.readAt) : usage.readAt
       let age = max(now.timeIntervalSince(knownAt) / 3600, 0)
-      drift = usage.isStale(at: now) ? min(age, kind.hours) * kind.burnPerHour : 0
+      drift = usage.isStale(at: now) ? min(age, kind.hours) * rate : 0
       left = headroom - drift
+      sessionCost = min(hoursToReset, 5) * rate
+    }
 
-      let hoursToReset =
-        hasReset ? kind.hours : min(resetsAt.timeIntervalSince(now) / 3600, kind.hours)
-      urgency = left * kind.hours / max(hoursToReset, 0.5)
-      sessionCost = min(hoursToReset, 5) * kind.burnPerHour
+    /// Points left once `active` sessions have spent theirs, weighted so that equal shares of
+    /// a window left have equal weight whatever its length, and a sooner reset weighs more.
+    func unused(by active: Int) -> Double {
+      max(left - Double(active) * sessionCost, 0) * kind.hours / max(hoursToReset, 0.5)
     }
   }
 }

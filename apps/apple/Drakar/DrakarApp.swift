@@ -547,6 +547,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // relaunch must still land. Setting it does not prompt.
     UNUserNotificationCenter.current().delegate = Attention.shared
     Task { await SessionMonitor.shared.start() }
+    AccountStore.shared.working = { account in
+      ClaudeRouting.working(in: .shared)[account.key, default: 0]
+    }
     Task { await AccountStore.shared.start() }
     Task { await SignInStore.shared.start() }
     Task { await HeldWindows.shared.list(from: .shared) }

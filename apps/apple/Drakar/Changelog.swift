@@ -496,6 +496,12 @@ nonisolated enum Changelog {
         entries: [
           Entry(
             ordinal: 0,
+            headline: "Soonest reset picks the account whose week runs out first again, at that account's own pace.",
+            body: [
+              "Drakar assumed every plan spends at the same rate, so a few sessions on a large plan seemed to fill the rest of its week, and workers went to an account that resets days later. Each account's pace is now learned from its own usage. A model's own weekly limit, such as Fable's, counts too: a Fable session no longer goes to an account whose Fable allowance is nearly gone, and `drakar_list_accounts` shows these limits under `models`.",
+            ]),
+          Entry(
+            ordinal: 1,
             headline: "A review still running when Drakar quits or updates comes back to its session.",
             body: [
               "The reviewer's tab came back without its link, so its findings never returned on their own, and a review by several agents went back with that one missing. A review that finishes while Drakar is closed now goes back when you reopen it.",

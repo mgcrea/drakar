@@ -567,9 +567,11 @@ public enum Tools {
           "List the Claude accounts on this Mac that drakar_start_session's account can name: "
           + "those the person made eligible in Drakar's Settings, no others. Each one's id "
           + "(what account takes), name, reserve (the percent of its limits kept back from "
-          + "automatic picks), active (its sessions at work now), fiveHour and sevenDay (the "
-          + "percent remaining and resetsAt; null when not known), and stale (those figures "
-          + "are old or were never read).",
+          + "automatic picks), active (its sessions working now), fiveHour and sevenDay (the "
+          + "percent remaining and resetsAt; null when not known), models (the weekly limits "
+          + "some models have to themselves, such as fable, which a session on that model "
+          + "spends on top of sevenDay), and stale (those figures are old or were never "
+          + "read).",
         annotations: .readOnly)
     ) { _ in
       let accounts = await source.accounts()
