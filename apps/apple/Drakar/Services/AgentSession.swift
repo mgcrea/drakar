@@ -310,8 +310,9 @@ final class AgentSession {
   /// The number of permission requests and questions waiting changed: asked, answered,
   /// cancelled, or gone with the process.
   @ObservationIgnored var onPermissionsChanged: (() -> Void)?
-  /// A prompt was sent: whatever the last turn asked is answered.
-  @ObservationIgnored var onPromptSent: (() -> Void)?
+  /// A prompt was sent: whatever the last turn asked is answered. `byPerson` is false for
+  /// the prompts of a compaction Drakar started, which nobody wrote.
+  @ObservationIgnored var onPromptSent: ((_ byPerson: Bool) -> Void)?
   /// The person answered what the session waited on: a permission request, a question, or
   /// the turn that ended with a prompt. Not a session's first prompt, nor one queued mid-turn.
   @ObservationIgnored var onReplied: (() -> Void)?
@@ -1554,7 +1555,7 @@ final class AgentSession {
       queuedDrafts[uuid] = QueuedDraft(
         text: text, attachments: attachments, movedFrom: carriedFrom)
       transcript.queue(queued)
-      onPromptSent?()
+      onPromptSent?(byPerson)
       write(command, effect: .queued(queued))
       if let titleDescription { requestTitle(from: titleDescription) }
       return
@@ -1565,7 +1566,7 @@ final class AgentSession {
     transcript.addPrompt(text, context: label, attachments: previews, uuid: uuid)
     turnOpened(by: uuid)
     rewinds.turnStarted()
-    onPromptSent?()
+    onPromptSent?(byPerson)
     if answersTurn, byPerson { onReplied?() }
     if isLoadingHistory { promptsDuringLoad.append((text, label, previews, uuid)) }
     let effect = NoteEffect.prompt(text: text, context: label, attachments: previews)

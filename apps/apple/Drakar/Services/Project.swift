@@ -2994,14 +2994,18 @@ final class Project {
       guard let self, let item else { return }
       self.takenOver(item)
     }
-    session.onPromptSent = { [weak self, weak item] in
-      if self?.isWritingForAgent != true {
-        item?.cleanupLeadID = nil
-        item?.closeWithLeadID = nil
+    session.onPromptSent = { [weak self, weak item] byPerson in
+      // A compaction Drakar started (idle compaction, an hour after a worker's turn) is
+      // nobody's writing: the worker stays its lead's, to close with it.
+      if byPerson {
+        if self?.isWritingForAgent != true {
+          item?.cleanupLeadID = nil
+          item?.closeWithLeadID = nil
+        }
+        item?.closesAfterTurn = false
+        // The person wrote themselves: nothing more goes on its own.
+        if item?.heldResume != nil { item?.cancelHeldResume() }
       }
-      item?.closesAfterTurn = false
-      // The person wrote themselves: nothing more goes on its own.
-      if item?.heldResume != nil { item?.cancelHeldResume() }
       Attention.shared.refresh()
     }
     session.onReplied = { [weak self, weak item] in

@@ -318,7 +318,7 @@ struct SessionReplayTests {
     replayed.onTurnEnded = { calls.append("turn ended") }
     replayed.onPermissionRequested = { calls.append("permission requested") }
     replayed.onPermissionsChanged = { calls.append("permissions changed") }
-    replayed.onPromptSent = { calls.append("prompt sent") }
+    replayed.onPromptSent = { _ in calls.append("prompt sent") }
     await replayed.replay(log.records)
     #expect(calls.isEmpty)
     #expect(replayed.transcript.entries.filter { $0.headline != nil }.count == 3)

@@ -471,14 +471,45 @@ struct SessionMCPWritesTests {
     let draft = try await child("draft")
     draft.draft = "Keep this"
     let claimed = try await child("claimed")
-    claimed.session.onPromptSent?()
+    claimed.session.onPromptSent?(true)
+    // Idle compaction's prompts are Drakar's: the worker stays its lead's.
+    let compacted = try await child("compacted")
+    compacted.session.onPromptSent?(false)
+    #expect(compacted.closeWithLeadID == lead.id)
     project.select(lead)
     project.closeTab(lead)
-    #expect(!project.sessions.contains { $0 === lead || $0 === team || $0 === delegated })
+    #expect(
+      !project.sessions.contains {
+        $0 === lead || $0 === team || $0 === delegated || $0 === compacted
+      })
     for kept in [pinned, draft, claimed] {
       #expect(project.sessions.contains { $0 === kept })
     }
     #expect(project.closedTabs.last?.sessionID == "lead")
+  }
+
+  /// Idle compaction, an hour after a worker's turn, sends `/compact` as Drakar's own prompt:
+  /// the worker stays its lead's, and still closes with it and is cleaned up after review.
+  @Test func compactionKeepsAWorkerItsLeads() async throws {
+    let (project, open, window) = try window()
+    defer {
+      open.unregister(window: window)
+      project.stopAll()
+    }
+    let (lead, _) = try await session("lead", [], in: project)
+    let (worker, _) = try await session("worker", Self.done, in: project) {
+      $0.transcript.turnEnd == .completed
+    }
+    worker.closeWithLeadID = lead.id
+    worker.cleanupLeadID = lead.id
+    #expect(worker.session.canCompact)
+    worker.session.compact(runsFirst: false)
+    #expect(worker.session.isAtWork)
+    #expect(worker.closeWithLeadID == lead.id)
+    #expect(worker.cleanupLeadID == lead.id)
+    worker.session.send("Something else")
+    #expect(worker.closeWithLeadID == nil)
+    #expect(worker.cleanupLeadID == nil)
   }
 
   @Test func cleanupHonorsLaunchPolicyAndProtectsKeptWorkers() async throws {
