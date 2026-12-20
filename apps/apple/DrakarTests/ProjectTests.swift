@@ -1057,6 +1057,21 @@ struct ProjectTests {
 
   /// The same path on a runner is another project: its own window, none of this Mac's
   /// folders, none of the sessions this Mac's transcripts list there.
+  /// The open folders come out in one order however often they are asked: `Project.groups`
+  /// keeps its groups only while the other windows' folders compare equal, and each Set of
+  /// them iterates in an order of its own.
+  @Test func theOpenFoldersKeepOneOrder() {
+    let open = OpenSessions()
+    let projects = (0..<6).map { index in
+      Project(folder: folder.appending(path: "p\(index)", directoryHint: .isDirectory))
+    }
+    for project in projects { open.register(project, window: UUID()) }
+    let first = open.folders
+    #expect(first.count == 6)
+    #expect(first == first.sorted())
+    for _ in 0..<20 { #expect(open.folders == first) }
+  }
+
   @Test func aRunnerProjectIsNotTheLocalOneAtTheSamePath() async throws {
     let path = ProjectPath.normalize(folder)
     let runner = UUID().uuidString
