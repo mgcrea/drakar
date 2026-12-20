@@ -74,6 +74,21 @@ struct AccountChoiceTests {
     #expect(choosing { ClaudeChoice.account(forNewSessionIn: project) } == nil)
   }
 
+  /// An agent picked for every project becomes Settings' and clears the folders' own picks.
+  @Test func anAgentPickEverywhereOverridesEveryFolder() {
+    defer { cleanUp() }
+    let other = root.appending(path: "other", directoryHint: .isDirectory)
+    choosing {
+      ClaudeChoice.pick(.codex, for: project)
+      ClaudeChoice.pick(.agy, for: other)
+      ClaudeChoice.pickEverywhere(.grok)
+    }
+    #expect(choosing { ClaudeChoice.pickedAgent(for: project) } == nil)
+    #expect(choosing { ClaudeChoice.agent(forNewSessionIn: project) } == .grok)
+    #expect(choosing { ClaudeChoice.agent(forNewSessionIn: other) } == .grok)
+    #expect(choosing { ClaudeChoice.defaultAgent } == .grok)
+  }
+
   @Test func aFolderNeverPickedFollowsSettings() {
     defer { cleanUp() }
     setSettingsAccount()

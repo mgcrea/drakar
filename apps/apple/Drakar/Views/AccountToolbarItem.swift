@@ -24,6 +24,11 @@ extension AccountStore {
     guard agent != ClaudeChoice.agent(forNewSessionIn: folder) else { return }
     ClaudeChoice.pick(agent, for: folder)
   }
+
+  /// `agent` for every folder's new sessions, through Settings.
+  func pickEverywhere(_ agent: AgentKind) {
+    ClaudeChoice.pickEverywhere(agent)
+  }
 }
 
 /// The window's active agent, account, and plan usage, on the right of the toolbar. A click
@@ -261,10 +266,11 @@ private struct AccountPicker: View {
           let previousAccount = store.windowAccount(for: folder)
           let wasClaude = activeAgent == .claude
           let everywhere = everywhere
-          store.pick(.claude, for: folder)
           if everywhere {
+            store.pickEverywhere(.claude)
             store.pickEverywhere(account)
           } else {
+            store.pick(.claude, for: folder)
             store.pick(account, for: folder)
           }
           onPickAgent?(.claude)
@@ -314,12 +320,12 @@ private struct AccountPicker: View {
       }
       Divider()
       VStack(alignment: .leading, spacing: 6) {
-        Toggle("Use the Account for All Projects", isOn: $everywhere)
+        Toggle("Use for All Projects", isOn: $everywhere)
           .toggleStyle(.checkbox)
           .accessibilityIdentifier("account.everywhere")
         Text(
           everywhere
-            ? "An account picked above starts new sessions in every project, and this folder uses the checked agent. Open sessions can move with it."
+            ? "The agent and account picked above start new sessions in every project. Open sessions can move with the account."
             : "New sessions in this folder use the checked agent and account. Open sessions can move with it."
         )
         .font(.caption)
@@ -392,7 +398,11 @@ private struct AccountPicker: View {
     @ViewBuilder meters: () -> Meters
   ) -> some View {
     Button {
-      store.pick(agent, for: folder)
+      if everywhere {
+        store.pickEverywhere(agent)
+      } else {
+        store.pick(agent, for: folder)
+      }
       onPickAgent?(agent)
       dismiss()
     } label: {

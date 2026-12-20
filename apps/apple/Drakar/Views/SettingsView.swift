@@ -295,6 +295,13 @@ enum ClaudeChoice {
     defaults.set(String(decoding: data, as: UTF8.self), forKey: PreferenceKey.agentForFolder)
   }
 
+  /// `agent` for new sessions in every folder: Settings' default agent, and no folder's own
+  /// pick left to override it.
+  static func pickEverywhere(_ agent: AgentKind) {
+    defaults.set(agent.rawValue, forKey: PreferenceKey.defaultAgent)
+    defaults.removeObject(forKey: PreferenceKey.agentForFolder)
+  }
+
   /// The model new sessions start with, from Settings; nil for Claude Code's default.
   static var defaultModel: String? {
     _ = AttentionDefaults.shared.revision
