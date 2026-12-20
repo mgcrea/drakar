@@ -213,7 +213,102 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_25_2, v1_25_1, v1_25_0, v1_24_0, v1_23_0]
+  static let releases: [Release] = [v1_26_0, v1_25_2, v1_25_1, v1_25_0, v1_24_0]
+
+  // swift-format-ignore
+  private static let v1_26_0: Release = Release(
+    version: "1.26.0",
+    date: "2026-12-20",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Voice dictation.",
+            body: [
+              "Hold ⌥⇧Space (changeable in Settings › Voice) and speak into the session in front of you. The words are written into your draft as you speak, at the cursor, and Esc puts the draft back as it was. Dictation never sends anything on its own: it fills a question card's answer, and a permission prompt hears only \"deny\". It runs on your Mac, with Apple's dictation, or with Parakeet, a more accurate model Settings › Voice downloads once (483 MB) and shares with Cadence. Names from your project, such as its files and commands, help it hear what you mean. Off until you turn it on.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "Fork a Codex session from one of your prompts",
+            body: [
+              ", as Claude sessions already could.",
+            ]),
+          Entry(
+            ordinal: 2,
+            headline: "Fork from a prompt while a turn runs",
+            body: [
+              ", from any prompt the turn has finished with, including in a turn woken by a background task or one that was already running when you opened the session.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: "A default team.",
+            body: [
+              "Settings › Teams › Lead with this team by default gives every new session you start on this Mac its team. Sessions an agent starts and skill batches lead none.",
+            ]),
+          Entry(
+            ordinal: 4,
+            headline: "Codex tabs say Codex compacts on its own near the end of its window",
+            body: [
+              ", in the context popover, the inspector and the gauge's tooltip, so a tab at 90 % no longer looks stuck.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 5,
+            headline: "A review still running when Drakar quits or updates comes back to its session.",
+            body: [
+              "The reviewer's tab came back without its link, so its findings never returned on their own, and a review by several agents went back with that one missing. A review that finishes while Drakar is closed now goes back when you reopen it.",
+            ]),
+          Entry(
+            ordinal: 6,
+            headline: "A session keeps its team when its window comes back.",
+            body: [
+              "Closing and reopening a project, or relaunching Drakar, brought sessions still running in the background back Solo.",
+            ]),
+          Entry(
+            ordinal: 7,
+            headline: "A team's worker stays with its lead after an hour idle.",
+            body: [
+              "Drakar's own compaction of an idle worker detached it, so it came back as a tab of its own and stayed open when its lead closed.",
+            ]),
+          Entry(
+            ordinal: 8,
+            headline: "A delegated worker no longer flashes in the tab strip",
+            body: [
+              "before it is grouped under its lead.",
+            ]),
+          Entry(
+            ordinal: 9,
+            headline: "Use for All Projects applies the agent you pick too.",
+            body: [
+              "Picking Codex, Grok or Antigravity in the toolbar with it ticked changed only the current project.",
+            ]),
+          Entry(
+            ordinal: 10,
+            headline: "Fable stays in the model lists",
+            body: [
+              "after a session is resumed: the Teams picker, Settings and the model pill lost it.",
+            ]),
+          Entry(
+            ordinal: 11,
+            headline: "An agent waiting on Drakar gets its answer on time.",
+            body: [
+              "A team lead's short waits for its workers could take up to 15 minutes to come back; a wait now answers at most 5 seconds past its limit.",
+            ]),
+          Entry(
+            ordinal: 12,
+            headline: "Drakar for iPhone, with its own next update",
+            body: [
+              ", follows your Mac's look: an Appearance setting, the Mac's dark greys, and a composer and transcript drawn as on the Mac, with larger touch areas for Send and Stop.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_25_2: Release = Release(
@@ -410,76 +505,6 @@ nonisolated enum Changelog {
         ]),
     ])
 
-  // swift-format-ignore
-  private static let v1_23_0: Release = Release(
-    version: "1.23.0",
-    date: "2026-12-15",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Team inbox.",
-            body: [
-              "The lead and its workers can see who is on the team, ask each other questions, report a blocker and share what they found, and the lead can tell every worker at once. An inbox button beside the team picker shows the pending questions and blockers, who is on the team and the recent exchanges, workers' notes to each other included. Answer a question there, send a note to one worker or to all, or jump to a member's tab. A note wakes an agent waiting on its inbox, but never starts a turn.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Workers are named by role",
-            body: [
-              ": Reviewer #1, Implementer #2, Tester #1, and so on, numbered per lead.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "A worker's card shows how it is doing.",
-            body: [
-              "In the lead's transcript, the card of the call that started a worker shows that worker's live status, and opens its tab.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "Subagents show their agent.",
-            body: [
-              "In the sidebar, the agents and child sessions under a session show which agent runs each, and so does the list behind a tab's badge.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 4,
-            headline: "Workers sit under their lead.",
-            body: [
-              "A worker the lead delegated to, implementation workers included, is grouped behind the badge on the lead's tab, as reviewers already were; Pin Child Tab keeps one in the strip. A tab whose session runs its own subagents has a second badge, which opens its agent map.",
-            ]),
-          Entry(
-            ordinal: 5,
-            headline: "Waiting for workers no longer misses one that already finished.",
-            body: [
-              "An agent waiting on its workers is told at once about those that ended before it started waiting.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 6,
-            headline: "Closing a lead's tab closes its finished workers too.",
-            body: [
-              "Sessions the lead started, through a team or on their own, close with it once their work succeeded and nothing waits on them, unless Close workers is set to Manually or you wrote to one yourself. Reopen Closed Tab brings the lead back first.",
-            ]),
-          Entry(
-            ordinal: 7,
-            headline: "The composer's team picker shrinks to its icon",
-            body: [
-              "when the row is too narrow, instead of pushing the context usage onto a second line.",
-            ]),
-        ]),
-    ])
-
   /// Work that is written down but not shipped.
   ///
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
@@ -499,12 +524,6 @@ nonisolated enum Changelog {
             headline: "Soonest reset picks the account whose week runs out first again, at that account's own pace.",
             body: [
               "Drakar assumed every plan spends at the same rate, so a few sessions on a large plan seemed to fill the rest of its week, and workers went to an account that resets days later. Each account's pace is now learned from its own usage. A model's own weekly limit, such as Fable's, counts too: a Fable session no longer goes to an account whose Fable allowance is nearly gone, and `drakar_list_accounts` shows these limits under `models`.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "A review still running when Drakar quits or updates comes back to its session.",
-            body: [
-              "The reviewer's tab came back without its link, so its findings never returned on their own, and a review by several agents went back with that one missing. A review that finishes while Drakar is closed now goes back when you reopen it.",
             ]),
         ]),
     ])
