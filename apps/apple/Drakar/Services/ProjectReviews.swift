@@ -672,34 +672,43 @@ extension Project {
     return files
   }
 
-  /// The reviews to keep between launches, by session id.
+  /// The reviews to keep between launches, by session id: a session still in its first turn
+  /// has no saved target, but has its id, under which the host gives it back. Those whose
+  /// tabs are not back yet are kept as they were stored.
   var storedReviews: [StoredReview] {
-    held.compactMap { reviewer in
-      guard reviewer.session.readsOnly, let reviewerID = reviewer.session.savedTarget?.sessionID
+    let waiting = Set(waitingReviews.map(\.reviewer))
+    return held.compactMap { reviewer in
+      guard reviewer.session.readsOnly, let reviewerID = Self.storedID(of: reviewer),
+        !waiting.contains(reviewerID)
       else { return nil }
       let origin = origin(of: reviewer)
       let link = origin?.reviews.first { $0.reviewerID == reviewer.id }
       return StoredReview(
-        reviewer: reviewerID, origin: origin?.session.savedTarget?.sessionID,
+        reviewer: reviewerID, origin: origin.flatMap(Self.storedID(of:)),
         subject: link?.subject.rawValue, bypass: reviewer.session.reviewerBypass ? true : nil,
         idea: link?.idea, askID: link?.askID)
-    }
+    } + waitingReviews
   }
 
-  /// Links the restored tabs `reviews` names again: each reviewer read-only, and its origin
+  private static func storedID(of item: ProjectSession) -> String? {
+    item.session.savedTarget?.sessionID ?? item.sessionID
+  }
+
+  /// Links the tabs `waitingReviews` names again: each reviewer read-only, and its origin
   /// showing its card, the reviewer's history read for it. An origin's reviewers make one
-  /// round again.
-  func restoreReviews(_ reviews: [StoredReview]) {
-    for stored in reviews {
+  /// round again. One whose tab, or whose origin's, is not there waits on: the session host
+  /// may hold it, a session quit in its first turn having no other row (`adopt`).
+  func linkWaitingReviews() {
+    waitingReviews.removeAll { stored in
       guard let reviewer = sessions.first(where: { $0.sessionID == stored.reviewer }) else {
-        continue
+        return false
       }
       reviewer.session.readsOnly = true
       if stored.bypass == true { reviewer.session.reviewerBypass = true }
       guard let originID = stored.origin,
-        let origin = sessions.first(where: { $0.sessionID == originID }),
         let subject = stored.subject.flatMap(ReviewSubject.Kind.init(rawValue:))
-      else { continue }
+      else { return true }
+      guard let origin = sessions.first(where: { $0.sessionID == originID }) else { return false }
       reviewer.reviewOf = origin.id
       if !origin.reviews.contains(where: { $0.reviewerID == reviewer.id }) {
         origin.reviews.append(
@@ -709,6 +718,23 @@ extension Project {
       }
       if !reviewer.session.hasLoadedHistory {
         Task { await reviewer.session.loadHistory() }
+      }
+      return true
+    }
+  }
+
+  /// The host gave back what it held: a review still waiting for a tab has none to come. A
+  /// round with a reviewer it held may have settled while no app ran, or while its origin
+  /// waited for the host, with no turn end to say so: it goes back now, once the histories
+  /// its other reviews are read from are in.
+  func settleReviewsTakenBack() {
+    waitingReviews = []
+    for item in sessions where reviewers(of: item).contains(where: { $0.session.isHosted }) {
+      Task {
+        await item.session.loadHistory()
+        for reviewer in reviewers(of: item) { await reviewer.session.loadHistory() }
+        guard sessions.contains(where: { $0.id == item.id }) else { return }
+        sendBackIfSettled(item)
       }
     }
   }

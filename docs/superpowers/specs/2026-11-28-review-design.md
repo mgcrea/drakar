@@ -66,6 +66,10 @@ read.
 - Read-only is kept per reviewer session id (`StoredReview`, its origin optional), so a
   reviewer whose origin closed or moved on stays read-only across a relaunch; the link moves
   with a tab replaced by a provider move or taken back from the host (`carryReview`).
+- A reviewer quit in its first turn has no saved target, so no row until the session host
+  gives it back (fixed 2026-12-17): it is stored by its session id, and its link waits for the
+  tab (`waitingReviews`, `linkWaitingReviews`). A round that settled while no app ran goes
+  back once the window has its sessions again (`settleReviewsTakenBack`).
 
 ## The answer
 

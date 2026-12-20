@@ -10,6 +10,12 @@ from this file, which is the curated summary. `### Internal` sections are left o
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
+## [Unreleased]
+
+### Fixed
+
+- **A review still running when Drakar quits or updates comes back to its session.** The reviewer's tab came back without its link, so its findings never returned on their own, and a review by several agents went back with that one missing. A review that finishes while Drakar is closed now goes back when you reopen it.
+
 ## [1.25.2] - 2026-12-17
 
 **Your iPhone keeps up with your Mac.** The phone follows every session in full, even one whose tab is hidden on the Mac, stops showing Working… once a turn ends, and gets its connection back on its own after a drop.
