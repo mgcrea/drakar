@@ -321,7 +321,11 @@ struct SessionPills {
   /// `default`.
   static func option(for session: AgentSession, in models: [ModelOption]?) -> ModelOption? {
     guard let models else { return nil }
-    if let pick = session.pickedModel { return models.first { $0.value == pick } }
+    // A pinned id (a restored session's `claude-fable-5-2`) is the alias that stands for it.
+    if let pick = session.pickedModel {
+      return models.first { $0.value == pick }
+        ?? models.first { $0.value != "default" && $0.resolvedModel == pick }
+    }
     if let running = session.status.session?.model {
       let base = running.replacingOccurrences(of: "[1m]", with: "")
       if let match = models.first(where: { $0.resolvedModel == base && $0.value != "default" }) {

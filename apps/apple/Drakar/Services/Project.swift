@@ -161,6 +161,7 @@ final class Project {
       item.isStarred = stored?.starredSessions?.contains(target.sessionID) == true
       item.dismissedAsk = stored?.dismissedQuestions?[target.sessionID]
       item.restoredTitle = stored?.titles?[target.sessionID]
+      item.session.restoredModel = stored?.models?[target.sessionID]
       item.startedBy = stored?.startedBy?[target.sessionID]
       sessions.append(item)
     }
@@ -2538,6 +2539,7 @@ final class Project {
       item.dismissedAsk = row.dismissedAsk
       item.preview = row.preview
       item.restoredTitle = row.restoredTitle
+      session.restoredModel = session.restoredModel ?? row.session.restoredModel
       item.carryTeam(from: row)
       carryReview(from: row, to: item)
       sessions[replaced] = item
@@ -2837,6 +2839,13 @@ final class Project {
       }
       return (id, title)
     }
+    let models = held.compactMap { item -> (String, String)? in
+      let session = item.session
+      guard session.agent == .claude, let id = session.savedTarget?.sessionID,
+        let model = session.runningModel ?? session.restoredModel
+      else { return nil }
+      return (id, model)
+    }
     return StoredProject(
       sessions: held.compactMap(\.session.savedTarget),
       selected: selected.flatMap { $0.isWatching ? nil : $0.session.savedTarget?.sessionID },
@@ -2855,7 +2864,8 @@ final class Project {
       titles: titles.isEmpty ? nil : Dictionary(titles, uniquingKeysWith: { first, _ in first }),
       reviews: reviews.isEmpty ? nil : reviews,
       startedBy: startedBy.isEmpty ? nil : startedBy,
-      teamSelections: selections.isEmpty ? nil : selections)
+      teamSelections: selections.isEmpty ? nil : selections,
+      models: models.isEmpty ? nil : Dictionary(models, uniquingKeysWith: { first, _ in first }))
   }
 
   /// Closes `item`'s tab once the turn a shortcut with Auto-close sent finishes cleanly,

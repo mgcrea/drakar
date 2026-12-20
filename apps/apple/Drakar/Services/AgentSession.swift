@@ -1171,7 +1171,28 @@ final class AgentSession {
   /// The model picked for the session: its own, else (before a start) Settings' default for
   /// its agent; nil for the agent's own default.
   var pickedModel: String? {
-    modelPick ?? (isProcessRunning ? nil : ClaudeChoice.defaultModel(for: agent))
+    modelPick ?? (isProcessRunning ? nil : continuedModel ?? ClaudeChoice.defaultModel(for: agent))
+  }
+
+  /// The model the conversation's last process ran, as it reported it (`[1m]` kept), from the
+  /// window's record: the tab restored at a launch has no process to ask.
+  var restoredModel: String?
+
+  /// What a start resumes the conversation on when nothing was picked for it: Claude Code
+  /// resumes on its own default, whatever model the conversation ran with (a Fable session
+  /// came back as Opus). The model its last process ran, else the newest reply's when the
+  /// account's default is another model: one the default runs is left to it, which keeps a
+  /// `[1m]` the reply's id does not say.
+  var continuedModel: String? {
+    guard agent == .claude, !isOnRunner else { return nil }
+    if let ran = runningModel ?? restoredModel { return ran }
+    guard let replied = transcript.contextModelID, replied != TranscriptTail.syntheticModel,
+      let account = effectiveAccount,
+      let fallback = ModelCatalog.shared.models(for: account)?
+        .first(where: { $0.value == "default" })?.resolvedModel
+    else { return nil }
+    let base = { (model: String) in model.replacingOccurrences(of: "[1m]", with: "") }
+    return base(fallback) == base(replied) ? nil : replied
   }
 
   /// The effort the pill shows: the session's pick, else what the process applies, else

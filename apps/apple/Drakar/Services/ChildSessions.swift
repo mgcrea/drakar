@@ -106,8 +106,12 @@ extension Project {
     of item: ProjectSession, in open: OpenSessions = .shared,
     held: [Fleet.Entry] = Fleet.shared.entries
   ) -> [ChildSession] {
-    let started = item.session.status.startedSessions.map { started in
-      let place = Self.place(of: started.sessionID, in: open, held: held)
+    let startedSessions = item.session.status.startedSessions
+    // Looked up once for all: a lead's children times every window's tabs was the pill's
+    // whole cost on each redraw.
+    let rows = startedSessions.isEmpty ? [:] : open.ownRows()
+    let started = startedSessions.map { started in
+      let place = Self.place(of: started.sessionID, in: open, held: held, rows: rows)
       var child = ChildSession(
         id: started.sessionID, origin: .started(callID: started.callID),
         title: started.title ?? String(localized: "Session"),
@@ -183,9 +187,11 @@ extension Project {
   /// end of a hand-off, costs a redraw of the pill no more than its id's lookup.
   private static func place(
     of sessionID: String, in open: OpenSessions = .shared,
-    held: [Fleet.Entry] = Fleet.shared.entries
+    held: [Fleet.Entry] = Fleet.shared.entries, rows: [String: (Project, ProjectSession)]? = nil
   ) -> Place? {
-    if let (owner, tab) = open.locate(sessionID) { return .window(owner, tab) }
+    if let (owner, tab) = rows.map({ $0[sessionID] }) ?? open.locate(sessionID) {
+      return .window(owner, tab)
+    }
     if let entry = held.first(where: {
       $0.id == sessionID && $0.row.place == .background
     }) {

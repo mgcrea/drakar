@@ -126,11 +126,23 @@ final class OpenSessions {
 
   /// The open projects' folders, which Drakar is the editor for by default. As the lock
   /// file lists them: no trailing slash. This Mac's only: a runner's folder is not one here,
-  /// whatever its path.
+  /// whatever its path. Sorted: each Set comes out in its own order, and `Project.groups`
+  /// keeps its groups only while these compare equal.
   var folders: [String] {
-    Array(
-      Set(
-        projects.values.filter { $0.runner == nil }.map { ProjectPath.normalize($0.folder) }))
+    Set(projects.values.filter { $0.runner == nil }.map { ProjectPath.normalize($0.folder) })
+      .sorted()
+  }
+
+  /// Every window's own rows by session id, for looking many up at once as `locate` does
+  /// one: one watching a session does not count.
+  func ownRows() -> [String: (Project, ProjectSession)] {
+    var rows: [String: (Project, ProjectSession)] = [:]
+    for project in projects.values {
+      for session in project.sessions where !session.isWatching {
+        if let id = session.sessionID, rows[id] == nil { rows[id] = (project, session) }
+      }
+    }
+    return rows
   }
 
   /// The open projects in the order their windows show them, for Next Session Needing You

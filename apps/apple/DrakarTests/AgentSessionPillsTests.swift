@@ -389,4 +389,86 @@ struct AgentSessionPillsTests {
       #expect(runs.last?.contains("--effort low") == true)
     }
   }
+
+  /// A conversation with one reply from `model`, under an account of its own.
+  private func conversation(repliedBy model: String) throws -> ResumeTarget {
+    let id = UUID().uuidString.lowercased()
+    let file = folder.appending(path: "\(id).jsonl")
+    let line = """
+      {"type":"assistant","uuid":"a1","sessionId":"\(id)","timestamp":"2026-12-20T10:00:00.000Z",\
+      "message":{"id":"msg_1","type":"message","role":"assistant","model":"\(model)",\
+      "content":[{"type":"text","text":"Done."}],"stop_reason":"end_turn",\
+      "usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":20,\
+      "output_tokens":5}}}
+
+      """
+    try Data(line.utf8).write(to: file)
+    return ResumeTarget(
+      sessionID: id, cwd: folder.path(percentEncoded: false),
+      file: file.path(percentEncoded: false),
+      accountDirectory: folder.appending(path: "account-\(id)").path(percentEncoded: false),
+      accountIsDefault: false)
+  }
+
+  private func defaultModel(_ resolved: String) -> [ModelOption] {
+    [
+      ModelOption(value: "default", resolvedModel: resolved, displayName: "Default"),
+      ModelOption(value: "fable", resolvedModel: "claude-fable-5-2", displayName: "Fable"),
+      ModelOption(value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus"),
+    ]
+  }
+
+  /// Claude Code resumes on its default: a restored tab passes the model its last process ran.
+  @Test func aRestoredSessionResumesOnTheModelItRan() async throws {
+    try await scoped {
+      let script = try standIn("claude", #"printf '%s\n' "$*" >> "$0.args"; cat > /dev/null"#)
+      let session = AgentSession(folder: folder, resuming: try conversation(repliedBy: "x"))
+      session.executableOverride = script
+      session.restoredModel = "claude-fable-5-2"
+      #expect(session.pickedModel == "claude-fable-5-2")
+      await session.spawn()
+      defer { session.stop() }
+      let args = try await read(script.appendingPathExtension("args")) { !$0.isEmpty }
+      #expect(args.contains("--model claude-fable-5-2"))
+    }
+  }
+
+  /// Without a record, the newest reply's model, unless the account's default runs it: that
+  /// one is left to the default, which may be its `[1m]`.
+  @Test func withoutARecordTheReplyNamesTheModel() async throws {
+    try await scoped {
+      let fable = AgentSession(
+        folder: folder, resuming: try conversation(repliedBy: "claude-fable-5-2"))
+      await fable.loadHistory()
+      let fableAccount = try #require(fable.effectiveAccount)
+      #expect(fable.continuedModel == nil)  // no list known for the account yet
+      ModelCatalog.shared.record(defaultModel("claude-opus-5-5"), for: fableAccount)
+      #expect(fable.continuedModel == "claude-fable-5-2")
+      #expect(fable.pickedModel == "claude-fable-5-2")
+      let listed = defaultModel("claude-opus-5-5")
+      #expect(SessionPills.option(for: fable, in: listed)?.value == "fable")
+
+      let opus = AgentSession(
+        folder: folder, resuming: try conversation(repliedBy: "claude-opus-5-5"))
+      await opus.loadHistory()
+      ModelCatalog.shared.record(
+        defaultModel("claude-opus-5-5[1m]"), for: try #require(opus.effectiveAccount))
+      #expect(opus.continuedModel == nil)
+      // A pick of the session's own wins.
+      fable.setModel("opus")
+      #expect(fable.pickedModel == "opus")
+    }
+  }
+
+  /// The window's record keeps the model for the next launch.
+  @Test func theWindowRecordKeepsTheModel() throws {
+    let target = try conversation(repliedBy: "claude-fable-5-2")
+    let project = Project(
+      folder: folder,
+      restoring: StoredProject(
+        sessions: [target], models: [target.sessionID: "claude-fable-5-2[1m]"]))
+    defer { project.stopAll() }
+    #expect(project.sessions.first?.session.restoredModel == "claude-fable-5-2[1m]")
+    #expect(project.stored.models == [target.sessionID: "claude-fable-5-2[1m]"])
+  }
 }

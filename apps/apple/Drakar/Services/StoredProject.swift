@@ -61,6 +61,10 @@ struct StoredProject: Codable, Equatable {
 
   /// Local lead selections by session ID. Older windows have no team information.
   var teamSelections: [String: StoredTeamSelection]?
+  /// The model each session's last process ran (`AgentSession.restoredModel`), by session id,
+  /// so that a restored tab resumes on it rather than on Claude Code's default. Optional so
+  /// that a window stored before it existed still decodes.
+  var models: [String: String]? = nil
 
   /// Nothing worth bringing back: no session, no tab, no batch, and no sort or switch chosen.
   var isEmpty: Bool {
