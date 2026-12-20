@@ -104,6 +104,9 @@ final class Project {
   @ObservationIgnored private(set) var isStopped = false
   /// The batches the window was stored with, until `takeBackHeld` has the rows they need.
   @ObservationIgnored private var storedFanOuts: [StoredFanOut] = []
+  /// The reviews the window was stored with whose tabs are not back yet, until `takeBackHeld`
+  /// has brought what the host held (`linkWaitingReviews`).
+  @ObservationIgnored var waitingReviews: [StoredReview] = []
   /// The Run in Each Subfolder sheet, while shown.
   var fanOutRequest: FanOutRequest?
   /// Rows marked with ⌘- or ⇧-click: the composer's prompt goes to each of them.
@@ -185,7 +188,8 @@ final class Project {
       sessions.first { $0.sessionID == stored?.selected }?.id ?? sessions.first?.id
     if let selected { load(selected) }
     for item in sessions { readPreview(item) }
-    restoreReviews(stored?.reviews ?? [])
+    waitingReviews = stored?.reviews ?? []
+    linkWaitingReviews()
     if runner == nil, let selections = stored?.teamSelections {
       for item in sessions {
         guard let id = item.session.savedTarget?.sessionID else { continue }
@@ -2189,6 +2193,7 @@ final class Project {
       await adoptHeld(held, olderHosts: olderHosts)
       restoreFanOuts()
       for item in waiting { item.session.waitsForHost = false }
+      settleReviewsTakenBack()
     }
   }
 
@@ -2543,6 +2548,7 @@ final class Project {
       sessions.insert(item, at: opensAt)
     }
     if selectedID == nil { selectedID = item.id }
+    linkWaitingReviews()
     session.reportReplayedCommands()
     // Its process, under the host, is this app's own now, not another app's live session.
     if session.isHosted { SessionMonitor.shared.hostedChanged() }

@@ -236,6 +236,18 @@ registry, so a Codex session handed over mid-turn counts as in the background, n
 before the process: Claude Code's transcript file up to the length in `meta`, Codex's thread
 cut to the turn count), then `attach`es from 0 and replays.
 
+**What a window keeps for a tab.** Two things go missing at a relaunch unless they are handled:
+
+- A new session has no `savedTarget` until its first turn ends, so one quit before then is not
+  among the stored project's sessions and has no row until `adoptHeld` makes one, after
+  `Project.init` restored the rest. Store what belongs to it under `session.sessionID`, and
+  keep what finds no row until `takeBackHeld` is done, as `waitingReviews` and
+  `storedFanOuts` do. `starredSessions` and `teamSelections` are still keyed on `savedTarget`:
+  by reading the code (2026-12-17, not tried), a star or a team picked during the first turn
+  is lost.
+- `onTurnEnded` is not called during a replay. What waits on a turn's end looks at the
+  session once `takeBackHeld` is done (`settleReviewsTakenBack`, `restoreFanOuts`).
+
 **Replay.** Records are taken in order with every write muted: an `in` goes through the path
 the app's own send took (a prompt is added, an answer resolves its permission, a Codex call
 is registered), an `out` is received as usual, a `note` redoes the app's own effect. Nothing

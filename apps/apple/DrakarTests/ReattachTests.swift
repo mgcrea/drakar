@@ -76,7 +76,8 @@ struct ReattachTests {
 
   /// What the prompt names it plays, after `system/init`: `go-stream` says one, then two
   /// and three a step apart; `go-ask` asks to run a tool; `go-elicit` says one, then an MCP
-  /// server asks a question; `go-exit` says one, then exits 3; `go-idle` ends its turn.
+  /// server asks a question; `go-exit` says one, then exits 3; `go-idle` ends its turn;
+  /// `go-review` says one, then a verdict a step later, and ends its turn.
   private static let script = """
     #!/bin/sh
     sid="s-$$"
@@ -97,6 +98,9 @@ struct ReattachTests {
         say one; step a
         printf '%s\\n' '{"type":"control_request","request_id":"el-1","request":{"subtype":"elicitation","mcp_server_name":"srv","message":"Pick one"}}';;
       *go-exit*) say one; step a; exit 3;;
+      *go-review*)
+        say one; step a; say 'Verdict: sound.'
+        printf '%s\\n' '{"type":"result","subtype":"success","is_error":false,"result":"Verdict: sound.","stop_reason":"end_turn","session_id":"'"$sid"'"}';;
       *go-idle*)
         printf '%s\\n' '{"type":"result","subtype":"success","is_error":false,"result":"Done.","stop_reason":"end_turn","session_id":"'"$sid"'"}';;
     esac
@@ -278,6 +282,89 @@ struct ReattachTests {
     #expect(blank.sessions.count == 1)
     #expect(blank.sessions.first?.session.isHosted == true)
     #expect(blank.selectedID == blank.sessions.first?.id)
+  }
+
+  /// A window quit while `live`, in its first turn, reviews a session done with its own, and
+  /// one reviewer, when `settled`, is done already: what the next launch restores it from.
+  private func quitMidReview(on app: SessionHost, settled: Bool) async throws -> StoredProject {
+    let quit = window(on: app)
+    let origin = await start("go-idle", in: quit)
+    #expect(await eventually { origin.transcript.turnEnd != nil })
+    let live = await start("go-review", in: quit)
+    live.readsOnly = true
+    #expect(await eventually { says(live, "one") })
+    var reviewers = [live]
+    if settled {
+      let done = target("done")
+      try Data(Self.review.utf8).write(to: URL(filePath: done.file))
+      let session = quit.attach(done, showing: false).session
+      session.readsOnly = true
+      reviewers.insert(session, at: 0)
+    }
+    let item = try #require(quit.sessions.first { $0.session === origin })
+    for reviewer in reviewers {
+      let tab = try #require(quit.sessions.first { $0.session === reviewer })
+      tab.reviewOf = item.id
+      item.reviews.append(ReviewLink(reviewerID: tab.id, agent: .claude, subject: .work))
+    }
+    let stored = quit.stored
+    #expect(stored.reviews?.map(\.origin) == reviewers.map { _ in origin.sessionID })
+    for session in [origin, live] { drop(session) }
+    return stored
+  }
+
+  private static let review = """
+    {"type":"user","uuid":"u1","parentUuid":null,"sessionId":"done","message":{"role":"user","content":"Review it"}}
+    {"type":"assistant","uuid":"a1","parentUuid":"u1","sessionId":"done","message":{"id":"m1","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"Verdict: needs rework."}],"stop_reason":"end_turn"}}
+
+    """
+
+  /// A reviewer still in its first turn at the quit has no saved target, and no row until the
+  /// host gives it back: it is linked again then, and its review goes back once it is done.
+  @Test func aReviewerAtWorkAtTheQuitStillSendsItsReviewBack() async throws {
+    defer { cleanUp() }
+    let app = app()
+    let stored = try await quitMidReview(on: app, settled: false)
+
+    let back = Project(folder: folder, restoring: stored)
+    back.executableOverride = fake
+    back.sessionHost = app
+    defer { back.stopAll() }
+    // Written meanwhile, the window keeps the link it has no row for yet.
+    #expect(back.stored.reviews == stored.reviews)
+    await back.takeBackHeld().value
+    let origin = try #require(
+      back.sessions.first { $0.sessionID == stored.reviews?.first?.origin })
+    #expect(back.reviewers(of: origin).map(\.session.isHosted) == [true])
+    #expect(back.stored.reviews == stored.reviews)
+    #expect(sent("reviewed the work") == 0)
+
+    try step("a")
+    #expect(await eventually { sent("reviewed the work") == 1 })
+    #expect(origin.reviews.isEmpty)
+    #expect(!back.sessions.contains { $0.session.readsOnly })
+  }
+
+  /// The last reviewer of a round done while no app ran: no turn end is told of a replay, so
+  /// the round goes back once the window has its sessions again, the other's review with it.
+  @Test func aRoundThatSettledWhileAwayGoesBack() async throws {
+    defer { cleanUp() }
+    let app = app()
+    let stored = try await quitMidReview(on: app, settled: true)
+    let length = await app.held().map(\.logLength).max() ?? 0
+    try step("a")
+    #expect(await eventually { (await app.held().map(\.logLength).max() ?? 0) > length })
+    // The turn's end is the last of what it writes.
+    try await Task.sleep(for: .milliseconds(200))
+
+    let back = Project(folder: folder, restoring: stored)
+    back.executableOverride = fake
+    back.sessionHost = app
+    defer { back.stopAll() }
+    await back.takeBackHeld().value
+    #expect(await eventually { sent("reviewed the work") == 1 })
+    #expect(sent("needs rework") == 1)
+    #expect(sent("Verdict: sound.") == 1)
   }
 
   /// A prompt to the row the window kept, sent while the window is still taking the session
