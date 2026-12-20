@@ -1,5 +1,5 @@
 {
-  "originHash" : "513f91acf3a5076ee0dd6e6707cb6dda56bb5d52901ac9c0fca8d0bf96c8e7ac",
+  "originHash" : "9807fb7fea654d76bdeaa75ca9503e4a8489eff52af5ef4be33986fa747b6682",
   "pins" : [
     {
       "identity" : "fluidaudio",
@@ -51,8 +51,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/mgcrea/swift-mcp-kit.git",
       "state" : {
-        "revision" : "05ace01ec7de100ff9ae19ea9457768fa0b88e31",
-        "version" : "1.11.0"
+        "revision" : "bd9a0a40e42958a8ec2ff575046b0cfce372adbb",
+        "version" : "1.24.0"
       }
     },
     {
