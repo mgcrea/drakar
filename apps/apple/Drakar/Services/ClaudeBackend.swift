@@ -78,7 +78,10 @@ final class ClaudeBackend: AgentBackend {
     rewindRequests.removeAll()
     readRequests.removeAll()
     cancelRequests.removeAll()
-    try process.send(.initialize(requestID: nextRequestID("init"), promptSuggestions: true))
+    // The cards and the inspector stop a background task by itself (`TaskControls`), so Stop
+    // leaves them running.
+    try process.send(
+      .initialize(requestID: nextRequestID("init"), promptSuggestions: true, perTaskStop: true))
     askAppliedSettings(process)
     // Held messages from other sessions get a card here, so the CLI holds them until the
     // person answers rather than dropping them after its `dialogExpiry`.

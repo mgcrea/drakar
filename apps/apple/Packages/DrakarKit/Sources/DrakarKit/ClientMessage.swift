@@ -5,8 +5,10 @@ public enum ClientMessage: Sendable, Equatable {
   /// First, before any prompt. The answer is a `control_response` carrying the slash
   /// commands, skills and models. With `promptSuggestions`, the CLI guesses the person's next
   /// prompt after each turn (`StreamMessage.promptSuggestion`), unless their settings turn
-  /// that off (`promptSuggestionEnabled: false`).
-  case initialize(requestID: String, promptSuggestions: Bool = false)
+  /// that off (`promptSuggestionEnabled: false`). `perTaskStop` tells the CLI each background
+  /// task has a Stop of its own here (`stop_task`): an `interrupt` then ends the turn alone,
+  /// where it otherwise kills the background subagents too.
+  case initialize(requestID: String, promptSuggestions: Bool = false, perTaskStop: Bool = false)
   /// A user turn. `context` blocks go ahead of the text, as the extension's chat sends
   /// the open file or the selection (`EditorSelection.promptContext`). A `uuid` makes the
   /// CLI report where the prompt has got to (`command_lifecycle`), and names it to cancel.
@@ -15,7 +17,8 @@ public enum ClientMessage: Sendable, Equatable {
     String, context: [String] = [], uuid: String? = nil, attachments: [JSONValue] = [])
   /// The answer to a `can_use_tool` request.
   case permission(requestID: String, PermissionDecision)
-  /// Stop the turn in progress; with `cancelQueued`, drop the prompts waiting behind it too.
+  /// Stop the turn in progress, and its background subagents too unless `initialize` said
+  /// `perTaskStop`; with `cancelQueued`, drop the prompts waiting behind it too.
   case interrupt(requestID: String, cancelQueued: Bool = false)
   /// Take back a prompt sent while a turn ran, before the CLI picks it up. Answered with
   /// `{"cancelled": true}`, and a `cancelled` lifecycle line.
@@ -96,12 +99,16 @@ public enum ClientMessage: Sendable, Equatable {
 
   public var json: JSONValue {
     switch self {
-    case .initialize(let id, let promptSuggestions):
+    case .initialize(let id, let promptSuggestions, let perTaskStop):
       Self.controlRequest(
         id,
-        ["subtype": .string("initialize"), "hooks": .null].merging(
-          promptSuggestions ? ["promptSuggestions": .bool(true)] : [:]
-        ) { first, _ in first })
+        ["subtype": .string("initialize"), "hooks": .null]
+          .merging(promptSuggestions ? ["promptSuggestions": .bool(true)] : [:]) { first, _ in
+            first
+          }
+          .merging(perTaskStop ? ["perTaskStopAffordance": .bool(true)] : [:]) { first, _ in
+            first
+          })
     case .remoteControl(let id, let enabled, let name):
       Self.controlRequest(
         id,

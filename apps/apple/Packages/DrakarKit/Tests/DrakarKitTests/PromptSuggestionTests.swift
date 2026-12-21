@@ -19,6 +19,14 @@ struct PromptSuggestionTests {
       try StreamMessage(line: Data(Self.suggestion.utf8)) == .promptSuggestion("run the tests"))
   }
 
+  @Test func saysEachTaskHasItsOwnStop() throws {
+    let line = try text(
+      .initialize(requestID: "init-1", promptSuggestions: true, perTaskStop: true))
+    let request = try JSONValue.parse(Data(line.utf8))["request"]
+    #expect(request?["perTaskStopAffordance"]?.boolValue == true)
+    #expect(request?["promptSuggestions"]?.boolValue == true)
+  }
+
   @Test func asksForThemAndPausesThem() throws {
     #expect(
       try text(.initialize(requestID: "init-1", promptSuggestions: true))
