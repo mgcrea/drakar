@@ -123,6 +123,10 @@ public final class AtlasLabel: NSView {
 public final class CanvasFrameCounts: Sendable {
   @MainActor public fileprivate(set) var submitted = 0
   @MainActor public var tick = 0
+  static let profileCPU = ProcessInfo.processInfo.environment["DRAKAR_WHEEL_CPU"] == "1"
+  @MainActor var visibleNS: UInt64 = 0
+  @MainActor var visibleCalls = 0
+  @MainActor var updateNS: UInt64 = 0
   @MainActor var tileNS: UInt64 = 0
   @MainActor var tileCalls = 0
   @MainActor fileprivate var edge: GlyphRenderer.EdgeCache?
@@ -137,6 +141,9 @@ public final class CanvasFrameCounts: Sendable {
   @MainActor public func reportFrames(intervals: [Double]) throws {
     guard !frames.isEmpty else { return }
     if tileCalls > 0 {
+      if Self.profileCPU {
+        print("BENCH components visible=\(visibleCalls) ns=\(visibleNS) update=\(updateNS)")
+      }
       print("BENCH tiling calls=\(tileCalls) ns=\(tileNS) refills=\(edge?.refills ?? 0)")
     }
     if !requests.isEmpty {
@@ -431,6 +438,11 @@ final class AtlasSurface: NSView {
   }
 
   override func updateLayer() {
+    let measured = Self.benchmarking && CanvasFrameCounts.profileCPU ? frameCounts : nil
+    let began = measured == nil ? 0 : clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+    defer {
+      if let measured { measured.updateNS += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began }
+    }
     if let start = tileEnd {
       let elapsed = (CACurrentMediaTime() - start.wall) * 1000
       let active = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start.cpu) / 1e6

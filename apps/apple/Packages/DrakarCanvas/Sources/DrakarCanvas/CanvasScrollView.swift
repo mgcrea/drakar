@@ -281,7 +281,7 @@ public class CanvasScrollView: NSScrollView {
   private static let variant = benchmarking ? ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] : nil
 
   // Keep the text surface stationary above the clip view outside the placement benchmark.
-  private static let directional = variant == "wheelDirectional" || variant == "wheelEdge"
+  private static let directional = variant == "wheelDirectional" || variant == "wheelEdge" || variant == "wheelQuiet"
   private static let overscan = directional || variant == "wheelOverscan"
   static let fixed = variant != "moving" && !overscan
 
@@ -459,7 +459,16 @@ public class CanvasScrollView: NSScrollView {
       surface = nil
     }
     let placed = begin.map { _ in CACurrentMediaTime() }
-    visible?(index.range(in: (y - 16)..<(y + rect.height - 16)).map { ids[$0] })
+    // Measure the entire visibility pipeline, including range lookup and ID mapping.
+    let visibilitySample = Self.benchmarking && CanvasFrameCounts.profileCPU ? sample : nil
+    if visibilitySample == nil || Self.variant != "wheelQuiet" {
+      let before = visibilitySample == nil ? 0 : clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+      visible?(index.range(in: (y - 16)..<(y + rect.height - 16)).map { ids[$0] })
+      if let sample = visibilitySample {
+        sample.visibleNS += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - before
+        sample.visibleCalls += 1
+      }
+    }
     if let start, let begin, let mountedAt, let placed {
       let end = CACurrentMediaTime()
       if Self.variant == "profile" {
