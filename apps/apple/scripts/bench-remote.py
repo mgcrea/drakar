@@ -81,7 +81,7 @@ for mode in UI_MODES; do
       multi-*|fixed-*|shell-*)
         export TEST_RUNNER_DRAKAR_PRODUCER="${mode%%-*}"
         export TEST_RUNNER_DRAKAR_CANVAS="${mode#*-}" ;;
-      wheelTxn2|wheelTxn3|wheelDirect2|wheelDirect3|wheelTxn|wheelDirect|wheelTxnFree|wheelDirectFree|wheelDirect4Free|wheelDirect8Free|wheelDirectTargetFree|wheelDirectEarlyFree|wheelEdge|wheelDirectional|wheelOverscan|wheelFast|wheelControl|displayOnly|flushOnly|translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
+      wheelTxn2|wheelTxn3|wheelDirect2|wheelDirect3|wheelTxn|wheelDirect|wheelTxnFree|wheelDirectFree|wheelDirect4Free|wheelDirect8Free|wheelDirectTargetFree|wheelDirectEarlyFree|wheelQuiet|wheelEdge|wheelDirectional|wheelOverscan|wheelFast|wheelControl|displayOnly|flushOnly|translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
     esac
     case "$mode" in
       *-baseline) export TEST_RUNNER_DRAKAR_JUMP_BASELINE=1 ;;
@@ -502,7 +502,8 @@ WHEEL_MODES = ["wheelFast" if m == "standard" else "wheelControl" for m in SCROL
 OVERSCAN_MODES = ["wheelOverscan" if m == "wheelFast" else m for m in WHEEL_MODES]
 DIRECTION_MODES = ["wheelDirectional" if m == "wheelControl" else m for m in OVERSCAN_MODES]
 EDGE_MODES = ["wheelEdge" if m == "wheelOverscan" else m for m in DIRECTION_MODES]
-CACHED = set(DIRECTION_MODES + EDGE_MODES)
+CPU_MODES = ["wheelQuiet" if m == "wheelOverscan" else m for m in DIRECTION_MODES]
+CACHED = set(DIRECTION_MODES + EDGE_MODES + CPU_MODES)
 BOUNDARY_MODES = [{"firstFlush": "displayOnly", "leadIn": "flushOnly",
                    "scrollFlush": "twoFlush"}.get(m, m) for m in SCHEDULE_MODES]
 
@@ -531,7 +532,7 @@ def schedule_round(text, mode, boundary=False):
         expected = "[]" if mode in CACHED or mode == "wheelControl" else "[1, 2]"
         if re.findall(r"BENCH wheel (.*)", text) != [f"moves=240 ticks={expected}"]:
             raise ValueError("invalid wheel movement or acceleration ticks")
-    lead, flush = (0, 2) if mode in PROBE_MODES else {"wheelEdge": (0, 0), "wheelDirectional": (0, 0), "wheelOverscan": (0, 0), "wheelControl": (0, 0), "wheelFast": (0, 2), "displayOnly": (0, 0), "flushOnly": (0, 2), "atlas": (0, 0), "firstFlush": (0, 1), "twoFlush": (0, 2),
+    lead, flush = (0, 2) if mode in PROBE_MODES else {"wheelQuiet": (0, 0), "wheelEdge": (0, 0), "wheelDirectional": (0, 0), "wheelOverscan": (0, 0), "wheelControl": (0, 0), "wheelFast": (0, 2), "displayOnly": (0, 0), "flushOnly": (0, 2), "atlas": (0, 0), "firstFlush": (0, 1), "twoFlush": (0, 2),
                    "scrollFlush": (0, SCROLL_TICKS), "leadIn": (8, 0)}[mode]
     if re.findall(r"BENCH schedule (.*)", text) != [f"{mode} lead={lead} flushes={flush}"]:
         raise ValueError(f"schedule mismatch for {mode}")
@@ -633,6 +634,27 @@ def schedule_round(text, mode, boundary=False):
 TWO_FLUSH_MODES = ["twoFlush" if mode == "leadIn" else mode for mode in SCHEDULE_MODES]
 
 
+def wheel_cpu_summary(body, mode, result):
+    def metrics(pattern):
+        matches = re.findall(r"(?m)^BENCH " + pattern + "$", body)
+        if len(matches) != 1:
+            raise ValueError(f"{mode} missing or duplicate CPU sample")
+        return tuple(map(int, matches[0]))
+
+    step, event, wheel = metrics(r"cpu step=(\d+) event=(\d+) wheel=(\d+)")
+    calls, tile = metrics(r"tiling calls=(\d+) ns=(\d+) refills=0")
+    notified, visible, update = metrics(r"components visible=(\d+) ns=(\d+) update=(\d+)")
+    if (calls != SCROLL_TICKS or notified != (0 if mode == "wheelQuiet" else calls)
+            or bool(notified) != bool(visible) or visible > tile or event + wheel > step
+            or not min(event, wheel, tile, update)):
+        raise ValueError(f"{mode} inconsistent CPU counters")
+    # These are inclusive scopes. Updates and tiling can occur inside dispatch.
+    outside = result["mainMS"] - step / 1e6
+    return (f"mainMS={result['mainMS']:.3f} stepMS={step/1e6:.3f} outsideStepMS={outside:.3f} "
+            f"eventMS={event/1e6:.3f} wheelMS={wheel/1e6:.3f} tileMS={tile/1e6:.3f} "
+            f"visibilityPipelineMS={visible/1e6:.3f} updateMS={update/1e6:.3f}")
+
+
 def schedule_report(output):
     rounds = output.split("Round ")[1:]
     modes = TWO_FLUSH_MODES if any(r.startswith("twoFlush idle=") for r in rounds) else SCHEDULE_MODES
@@ -641,6 +663,8 @@ def schedule_report(output):
         modes = LAYER_MODES if any(r.startswith(("wheelTxn", "wheelDirect")) for r in rounds) else WHEEL_MODES
     if any(r.startswith("wheelOverscan ") for r in rounds):
         modes = DIRECTION_MODES if any(r.startswith("wheelDirectional ") for r in rounds) else OVERSCAN_MODES
+    if any(r.startswith("wheelQuiet ") for r in rounds):
+        modes = CPU_MODES
     if any(r.startswith("wheelEdge ") for r in rounds):
         modes = EDGE_MODES
     if any(r.startswith(tuple(DEPTH_MODES)) for r in rounds):
@@ -658,10 +682,12 @@ def schedule_report(output):
         if not body.startswith(mode + " idle="):
             raise ValueError(f"missing {mode} round {number}")
         result, record = schedule_round(body, mode, boundary)
-        if modes in (OVERSCAN_MODES, DIRECTION_MODES, EDGE_MODES):
+        if modes in (OVERSCAN_MODES, DIRECTION_MODES, EDGE_MODES, CPU_MODES):
             expected = ["240"] if mode in CACHED else []
             if re.findall(r"BENCH covered (.*)", body) != expected:
                 raise ValueError("invalid overscan geometry coverage")
+            if modes is CPU_MODES:
+                lines.append(f"{number} {mode} " + wheel_cpu_summary(body, mode, result))
             if modes is EDGE_MODES:
                 metrics = re.findall(r"(?m)^BENCH tiling calls=(\d+) ns=(\d+) refills=(\d+)$", body)
                 if len(metrics) != 1:
@@ -693,7 +719,7 @@ def schedule_report(output):
     _, problems = summarize_scroll(rows)
     if problems:
         raise ValueError(", ".join(problems))
-    if modes in (OVERSCAN_MODES, DIRECTION_MODES, EDGE_MODES):
+    if modes in (OVERSCAN_MODES, DIRECTION_MODES, EDGE_MODES, CPU_MODES):
         return lines + summarize_scroll(rows)[0]
     for mode, records in groups.items():
         first = statistics.median(r["response"] for r in records)
@@ -894,12 +920,13 @@ def main():
     timed = "--wheel-time" in sys.argv
     depth = "--wheel-depth" in sys.argv
     layer_probe = "--wheel-layer" in sys.argv or pace or timed or depth
+    cpu_probe = "--wheel-cpu" in sys.argv
     edge = "--wheel-edge" in sys.argv
-    directional = "--wheel-directional" in sys.argv or edge
+    directional = "--wheel-directional" in sys.argv or edge or cpu_probe
     overscan = "--wheel-overscan" in sys.argv or directional
     wheel = "--wheel" in sys.argv or layer_probe or overscan
     if wheel and len(sys.argv) != 2:
-        raise SystemExit("use --wheel, --wheel-edge, --wheel-directional, --wheel-overscan, --wheel-depth, --wheel-time, --wheel-pace or --wheel-layer alone")
+        raise SystemExit("use --wheel, --wheel-cpu, --wheel-edge, --wheel-directional, --wheel-overscan, --wheel-depth, --wheel-time, --wheel-pace or --wheel-layer alone")
     boundary = "--boundary" in sys.argv
     if boundary and len(sys.argv) != 2:
         raise SystemExit("use --boundary alone")
@@ -981,7 +1008,7 @@ def main():
     if schedule:
         modes = WHEEL_MODES if wheel else (BOUNDARY_MODES if boundary else TWO_FLUSH_MODES)
     if overscan:
-        modes = EDGE_MODES if edge else DIRECTION_MODES if directional else OVERSCAN_MODES
+        modes = CPU_MODES if cpu_probe else EDGE_MODES if edge else DIRECTION_MODES if directional else OVERSCAN_MODES
     if layer_probe:
         modes = DEPTH_MODES if depth else TIME_MODES if timed else PACE_MODES if pace else LAYER_MODES
     if mixed:
@@ -1067,6 +1094,8 @@ def main():
         ui_script = "export TEST_RUNNER_DRAKAR_JUMPS_ONLY=1\n" + ui_script
     if boundary:
         ui_script = "export TEST_RUNNER_DRAKAR_BOUNDARY=1\n" + ui_script
+    if cpu_probe:
+        ui_script = "export TEST_RUNNER_DRAKAR_WHEEL_CPU=1\n" + ui_script
     if schedule:
         ui_script = "export TEST_RUNNER_DRAKAR_SCHEDULE=1\n" + ui_script
     if row_cache:

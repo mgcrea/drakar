@@ -648,6 +648,24 @@ variation. Median tileRows CPU was 76.3 of 556.8 main-thread ms for
 directional and 66.6 of 507.6 ms for edge. Retain directional full draws
 as the experimental baseline. Profile costs outside tileRows next.
 
+### Directional scroll CPU
+
+Use `--wheel-cpu` to alternate directional scrolling with a diagnostic arm
+that skips visible-range lookup, ID mapping and notification during measurement.
+This disables reading-position and rail updates and is unsuitable for users.
+Replay the saved output with `--schedule-report`. Timings are inclusive.
+Wheel dispatch includes synchronous tiling, and tiling includes visibility work.
+Outside-step CPU subtracts the 240 driver step bodies from total main CPU,
+including driver overhead and deferred work in the remainder.
+
+Eva M2 at 60 Hz on 2026-12-21, four runs per arm. Median main CPU per
+four-second sweep was 512.6 ms normally and 513.1 ms with visibility skipped.
+Both presented 96/96 redraws with zero long ticks. Normal medians in ms
+were 198.0 inside steps, 314.6 outside, 187.4 in wheel dispatch, 68.7 in
+tiling, 5.3 in visibility work and 13.4 in atlas layer updates. Retain the
+visibility pipeline. Sample main-thread stacks between callbacks before
+assigning the remainder to any framework.
+
 ### Incremental geometry and visibility recovery
 
 Run `python3 apps/apple/scripts/bench-remote.py --row-cache` to compare two

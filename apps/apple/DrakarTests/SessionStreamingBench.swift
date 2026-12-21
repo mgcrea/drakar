@@ -278,7 +278,11 @@ struct SessionStreamingBench {
       driver.traceSchedule = schedule != nil
       let boundary = env["DRAKAR_BOUNDARY"] == "1"
       let wheel = schedule?.hasPrefix("wheel") == true
-      let overscan = schedule == "wheelOverscan" || schedule == "wheelDirectional" || schedule == "wheelEdge"
+      let overscan = schedule == "wheelOverscan" || schedule == "wheelDirectional" || schedule == "wheelEdge" || schedule == "wheelQuiet"
+      let profileCPU = env["DRAKAR_WHEEL_CPU"] == "1"
+      var stepNS: UInt64 = 0
+      var eventNS: UInt64 = 0
+      var wheelNS: UInt64 = 0
       var wheelMoves = 0
       var covered = 0
       var previousY = origin
@@ -290,6 +294,10 @@ struct SessionStreamingBench {
       var midpoint = origin
       var visible = true
       driver.step = { [weak driver] index in
+        let start = profileCPU ? clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) : 0
+        defer {
+          if profileCPU && index < 240 { stepNS += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start }
+        }
         if index == 0 { counts = canvas?.beginFrameCount() }
         visible = visible && window.occlusionState.contains(.visible) && window.screen === screen
           && !scroll.isHiddenOrHasHiddenAncestor
@@ -316,13 +324,19 @@ struct SessionStreamingBench {
         let before = clip.bounds.minY
         let beforeDraws = canvas?.retainedDraws
         if wheel {
+          let eventStart = profileCPU ? clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) : 0
           let delta: Int32 = index < 120 ? 12 : -12
           guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
             wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0),
             let event = NSEvent(cgEvent: cg), event.hasPreciseScrollingDeltas,
             event.scrollingDeltaY == CGFloat(delta) else { return }
           let prior = counts?.submitted
+          let wheelStart = profileCPU ? clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) : 0
           scroll.scrollWheel(with: event)
+          if profileCPU {
+            wheelNS += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - wheelStart
+            eventNS += wheelStart - eventStart
+          }
           if counts?.submitted != prior { synchronousSubmissions += 1 }
         } else {
           move(index < 120 ? -12 : 12)
@@ -376,6 +390,7 @@ struct SessionStreamingBench {
         if let schedule {
           if wheel {
             let ticks = try #require(canvas?.benchmarkStartTicks)
+            if profileCPU { print("BENCH cpu step=\(stepNS) event=\(eventNS) wheel=\(wheelNS)") }
             if overscan { print("BENCH covered \(covered)") }
             print("BENCH wheel moves=\(wheelMoves) ticks=\(ticks)")
             // Keep the remaining rounds if one fails. The report validates all 240 moves and exact ticks.
