@@ -744,6 +744,12 @@ extension SessionMCPSource {
         "\(Self.shownTitle(of: item)) has a message typed and not sent in its tab: close it "
           + "in Drakar, or end it without close_tab.")
     }
+    // They go back to the composer as the process ends: a closed tab would lose them.
+    if closingTab, item.session.transcript.queuedPrompts.contains(where: { $0.fromAgent != true }) {
+      throw SessionError(
+        "\(Self.shownTitle(of: item)) has a message of the person's still queued: close it "
+          + "in Drakar, or end it without close_tab.")
+    }
     project.end(item)
     if closingTab { project.closeTab(item) }
   }

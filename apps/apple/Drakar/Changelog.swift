@@ -548,6 +548,30 @@ nonisolated enum Changelog {
             body: [
               "Leads and workers are now told how to find Drakar's tools behind a gateway, and to quote the error when a call really fails.",
             ]),
+          Entry(
+            ordinal: 3,
+            headline: "Unsent text and attachments survive a quit or a crash.",
+            body: [
+              "What you typed or attached in a session's composer, a new session's included, comes back when the project opens again. Drafts stay on this Mac, in Drakar's Application Support folder, and go once sent or emptied.",
+            ]),
+          Entry(
+            ordinal: 4,
+            headline: "Queued messages are no longer lost when Claude Code stops.",
+            body: [
+              "Messages still waiting behind a turn when its process ends go back to the composer, attachments included.",
+            ]),
+          Entry(
+            ordinal: 5,
+            headline: "Stop ends the turn, not the background agents.",
+            body: [
+              "They run on and report when done; each still has its own Stop.",
+            ]),
+          Entry(
+            ordinal: 6,
+            headline: "The context gauge knows which models have a 1M window.",
+            body: [
+              "For a session not running, Opus 4.7 and later, Sonnet 5, Haiku 5.5 and Fable were measured against 200K, so the gauge read up to five times too full.",
+            ]),
         ]),
     ])
 

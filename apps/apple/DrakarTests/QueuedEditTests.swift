@@ -31,6 +31,13 @@ private nonisolated final class ScriptedTransport: ProcessTransport {
     _ = state.withLock { $0.output?.yield(.lines([.json(json)], at: .now)) }
   }
 
+  func exit() {
+    state.withLock {
+      _ = $0.output?.yield(.exited(status: 1, remainder: Data()))
+      $0.output?.finish()
+    }
+  }
+
   func closeInput() {}
   func terminate() { state.withLock { $0.output?.finish() } }
 }
@@ -143,6 +150,89 @@ struct QueuedEditTests {
     item.editQueued(prompt)
     item.session.stop()
     #expect(item.draft == "second")
+  }
+
+  /// The CLI died with prompts queued in it: they are the person's to send again, in order.
+  @Test func aDeadProcessGivesItsQueueBack() async throws {
+    let file = FileManager.default.temporaryDirectory
+      .appending(path: "queued-lost-\(UUID().uuidString).txt")
+    try Data("notes".utf8).write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let attachment = try Attachment.file(at: file)
+    let (item, transport, _) = try await queued(attachments: [attachment])
+    item.session.send("third")
+    item.draft = "typed since"
+
+    transport.exit()
+    try await settle { item.draft != "typed since" }
+    #expect(item.draft == "second\n\nthird\n\ntyped since")
+    #expect(item.attachments.map(\.block) == [attachment.block])
+    #expect(item.session.transcript.queuedPrompts.isEmpty)
+    #expect(
+      notices(item).contains("2 queued messages were not sent. They're back in the composer."))
+    #expect(item.session.takeUnsentQueued().isEmpty)
+  }
+
+  /// One another agent sent is not the person's words.
+  @Test func anAgentsQueuedPromptIsNotPutInTheComposer() async throws {
+    let (item, transport, _) = try await queued()
+    item.session.send(
+      "from an agent", origin: PromptOrigin(sessionID: "lead", title: nil, provider: nil))
+    transport.exit()
+    try await settle { !item.draft.isEmpty }
+    #expect(item.draft == "second")
+    #expect(notices(item).contains("1 queued message was not sent"))
+  }
+
+  /// Gone before the window made its row, as one that ended while the app was away.
+  @Test func aRowMadeAfterTheProcessDiedTakesItsQueue() async throws {
+    let transport = ScriptedTransport()
+    let session = AgentSession(folder: FileManager.default.temporaryDirectory, agent: .claude)
+    session.executableOverride = URL(filePath: "/usr/bin/true")
+    session.accounts = { [] }
+    session.makeTransport = { _ in transport }
+    await session.spawn()
+    session.send("first")
+    session.send("second")
+    transport.exit()
+    try await settle { session.transcript.queuedPrompts.isEmpty }
+    #expect(ProjectSession(session: session).draft == "second")
+  }
+
+  /// As the session host's log keeps it, so that a relaunched Drakar still knows.
+  @Test func theLogSaysAnAgentSentIt() async throws {
+    let (item, transport, person) = try await queued()
+    defer { item.session.stop() }
+    item.session.send(
+      "from an agent", origin: PromptOrigin(sessionID: "lead", title: nil, provider: nil))
+    #expect(transport.sent.contains { $0.contains(#""perTaskStopAffordance":true"#) })
+    let kept = try JSONDecoder().decode(
+      [QueuedPrompt].self, from: JSONEncoder().encode(item.session.transcript.queuedPrompts))
+    #expect(kept.map(\.fromAgent) == [nil, true])
+    #expect(kept.first == person)
+  }
+
+  /// A quit ends a process no host keeps: its queue is on disk for the next launch.
+  @Test func aQuitKeepsTheQueueAsADraft() async throws {
+    let folder = FileManager.default.temporaryDirectory
+      .appending(path: "queued-quit-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = DraftStore(directory: folder.appending(path: "Drafts"))
+    let project = Project(folder: folder, drafts: store)
+    let item = project.newSession(agent: .claude, leadsDefaultTeam: false)
+    let transport = ScriptedTransport()
+    item.session.executableOverride = URL(filePath: "/usr/bin/true")
+    item.session.accounts = { [] }
+    item.session.makeTransport = { _ in transport }
+    await item.session.spawn()
+    item.session.send("first")
+    item.session.send("second")
+    #expect(item.session.transcript.queuedPrompts.count == 1)
+    project.stopAll()
+    let kept = store.drafts(for: ProjectMemory.path(of: folder, runner: nil))
+    #expect(kept.new.map(\.draft.text) == ["second"])
+    #expect(Project(folder: folder, drafts: store).sessions.map(\.draft) == ["second"])
   }
 
   @Test func aPlainCancelPutsNothingBack() async throws {

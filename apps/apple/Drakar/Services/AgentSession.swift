@@ -124,6 +124,11 @@ final class AgentSession {
   @ObservationIgnored private var queuedDrafts: [String: QueuedDraft] = [:]
   /// Where each queued prompt being taken back for an edit goes, until it leaves the queue.
   private var queuedEdits: [String: (QueuedDraft) -> Void] = [:]
+  /// Prompts of the person's still queued when the process died: the CLI held them in memory
+  /// alone. Kept until the row takes them back for its composer (`takeUnsentQueued`).
+  @ObservationIgnored private var unsentQueued: [QueuedDraft] = []
+  /// There are some to take.
+  @ObservationIgnored var onQueuedLost: (() -> Void)?
 
   private func transcriptChanged() {
     let changed = !statusKept && updateStatus()
@@ -1585,7 +1590,9 @@ final class AgentSession {
       }
       let command = AgentCommand.prompt(
         text: wireText, context: context, uuid: uuid, attachments: sent, reminder: reminder)
-      let queued = QueuedPrompt(uuid: uuid, text: text, context: label, attachments: previews)
+      let queued = QueuedPrompt(
+        uuid: uuid, text: text, context: label, attachments: previews,
+        fromAgent: origin == nil ? nil : true)
       queuedDrafts[uuid] = QueuedDraft(
         text: text, attachments: attachments, movedFrom: carriedFrom)
       transcript.queue(queued)
@@ -2197,6 +2204,33 @@ final class AgentSession {
     }
   }
 
+  /// The prompts the process died without taking, oldest first; none the second time.
+  func takeUnsentQueued() -> [QueuedDraft] {
+    defer { unsentQueued = [] }
+    return unsentQueued
+  }
+
+  /// Nothing more comes from the process. `queueLost`: it is dead, and what was queued in it
+  /// with it, so the person's own prompts go back to the composer. Not one let go to run on
+  /// (the session host, another app), which still takes them. An agent's prompt, sent through
+  /// the MCP server, is not the person's to send again.
+  private func processExited(queueLost: Bool) {
+    var returned: [QueuedDraft] = []
+    if queueLost {
+      for prompt in transcript.queuedPrompts where prompt.fromAgent != true {
+        guard let draft = queuedDrafts.removeValue(forKey: prompt.uuid) else { continue }
+        queuedEdits[prompt.uuid] = nil
+        if movedFrom == nil { movedFrom = draft.movedFrom }
+        returned.append(draft)
+      }
+    }
+    transcript.processExited(returned: returned.count, queueLives: !queueLost)
+    settleQueued()
+    guard !returned.isEmpty else { return }
+    unsentQueued += returned
+    onQueuedLost?()
+  }
+
   private func noteQueuedEditFailed() {
     transcript.addNotice(
       String(localized: "Couldn't move the message to the composer. Try again."))
@@ -2247,6 +2281,9 @@ final class AgentSession {
     let wasRunning = process != nil
     // Ended now, on a live connection; one sent once reconnected says so itself, once taken.
     var endedNow = false
+    // What is queued dies with the process, now or once this Mac's host is back in reach. A
+    // runner's may yet refuse to end it, and take the queue.
+    var queueLost = false
     if let hosted = process as? HostedProcess {
       if lettingGo || (isOnRunner && !ending) {
         // Reconnecting too: the host lets it go by itself once a stale relay holding it has.
@@ -2255,6 +2292,7 @@ final class AgentSession {
         hosted.detach()
       } else if isReconnecting {
         end(hosted, onceReconnected: sessionHost, waitingOutStaleRelay: isOnRunner)
+        queueLost = !isOnRunner
       } else {
         if let id = hosted.id { sessionHost.ending(id) }
         hosted.closeInput()
@@ -2275,8 +2313,7 @@ final class AgentSession {
     // End Session's, unlike a detach, which leaves the process to run on there.
     if isOnRunner, ending, wasRunning, endedNow { sawEndOnRunner = true }
     if wasRunning { followFromHere() }
-    transcript.processExited()
-    settleQueued()
+    processExited(queueLost: endedNow || queueLost)
     if case .failed = phase { return }
     if phase == .ready || phase == .starting { phase = .exited(status: 0) }
   }
@@ -2673,13 +2710,13 @@ final class AgentSession {
     pendingTitleDescription = nil
   }
 
-  /// `message` nil keeps the reason already in `phase`.
-  private func fail(_ message: String?) {
+  /// `message` nil keeps the reason already in `phase`. `processLives`: only this app's hold
+  /// on the process is lost, not what is queued in it.
+  private func fail(_ message: String?, processLives: Bool = false) {
     if let message { phase = .failed(message) }
     dropPendingPrompt()
     endRemoteControl()
-    notingPermissions { transcript.processExited() }
-    settleQueued()
+    notingPermissions { processExited(queueLost: !processLives) }
     onFailed?()
   }
 
@@ -2705,13 +2742,13 @@ final class AgentSession {
         if let failure = hosted.startFailure {
           if waitsOutStaleRelay(hosted, refused: failure) { return }
           process = nil
-          return fail(Self.message(forHostFailure: failure))
+          return fail(
+            Self.message(forHostFailure: failure), processLives: Self.isHeldElsewhere(failure))
         }
         // Its exit is all the app needed of it.
         hosted.forgetWhenEnded()
       }
-      notingPermissions { transcript.processExited() }
-      settleQueued()
+      notingPermissions { processExited(queueLost: true) }
       process = nil
       sawEndOnRunner = isOnRunner
       followFromHere()
@@ -2752,7 +2789,9 @@ final class AgentSession {
       guard let client else {
         self.process = nil
         return self.fail(
-          String(localized: "Drakar lost the session host, and this session's process with it."))
+          String(localized: "Drakar lost the session host, and this session's process with it."),
+          // Out of reach on a runner is not gone.
+          processLives: self.isOnRunner)
       }
       // The attach sends stderr's tail again, which holds all of this and more.
       self.diagnostics = ""
@@ -2796,7 +2835,7 @@ final class AgentSession {
       self.isReconnecting = false
       guard let client else {
         self.process = nil
-        return self.fail(Self.message(forHostFailure: failure))
+        return self.fail(Self.message(forHostFailure: failure), processLives: true)
       }
       self.diagnostics = ""
       self.follow(hosted.reattach(on: client, attached: self.reattached(hosted)), of: hosted)
@@ -2836,8 +2875,7 @@ final class AgentSession {
     isReconnecting = false
     process = nil
     sawEndOnRunner = true
-    notingPermissions { transcript.processExited() }
-    settleQueued()
+    notingPermissions { processExited(queueLost: false) }
     if phase == .ready || phase == .starting { phase = .exited(status: 0) }
     onTakenOver?()
   }

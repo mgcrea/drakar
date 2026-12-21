@@ -158,8 +158,11 @@ struct HostedSessionTests {
     session.send("hi")
     #expect(await eventually { session.phase == .ready })
     #expect(session.isAtWork)
+    session.send("second")
 
     session.stop(handingOver: true)
+    // The process still has it: in the composer too, it would be sent twice.
+    #expect(session.takeUnsentQueued().isEmpty)
     try await Task.sleep(for: .milliseconds(500))
     let held = await host.held()
     #expect(held.count == 1)
@@ -194,7 +197,9 @@ struct HostedSessionTests {
     #expect(session.isAtWork)
     #expect(await eventually { await host.held().count == 1 })
 
+    session.send("second")
     session.stop()
+    #expect(session.takeUnsentQueued().map(\.text) == ["second"])
     #expect(await eventually { await host.held().isEmpty })
   }
 
