@@ -334,6 +334,24 @@ class ScrollTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             report(rounds, bench["PRODUCER_MODES"])
 
+    def test_history_separates_first_visits_and_replay(self):
+        report = bench["history_summary"]
+        rounds = [f"{mode} idle=99 99\nBENCH resources before=1048576 after=2097152 gpuDelta=0\nBENCH scroll {{}}\n"
+                  f"BENCH route {list(range(1, 41))}\n" for mode in bench["HISTORY_MODES"]]
+        summary = " ".join(report(rounds))
+        self.assertIn("hybrid first n=80 median 10.500 ms p90 18.000", summary)
+        self.assertIn("atlas replay n=80 median 30.500 ms p90 38.000", summary)
+        self.assertIn("1.0 -> 2.0 MiB", summary)
+        self.assertIn("GPU counter delta unavailable", summary)
+        with self.assertRaises(ValueError):
+            report([r + "BENCH unmeasured surface fallback\n" for r in rounds])
+        for bad in (rounds[:-1], rounds[1:] + rounds[:1],
+                    *[[rounds[0].replace(old, new), *rounds[1:]] for old, new in
+                      (("before=1048576", "before=0"), ("40]", "NaN]"), (", 40]", "]"),
+                       ("BENCH resources", "other"), ("BENCH route", "other"))]):
+            with self.assertRaises(ValueError):
+                report(bad)
+
     def test_parity_requires_matching_workloads(self):
         modes = bench["PARITY_MODES"]
         self.assertEqual(modes.count("standard"), 4)

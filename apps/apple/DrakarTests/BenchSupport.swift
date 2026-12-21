@@ -7,8 +7,12 @@ enum Bench {
   /// `<file>.go` exists, streams one reply in `tokens` tokens `pace` seconds apart. It touches
   /// `<file>.ready` when the history is out and `<file>.done` when the stream is.
   static func writeStandIn(at fake: URL, history: Int, tokens: Int, pace: String) throws {
-    let reply =
+    var reply =
       "Here is **what changed**, in order:\\n\\n- the `status` split\\n- the sidebar rows\\n\\n```swift\\nlet x = 1\\n```\\n\\nAnd a paragraph of plain prose to read through, long enough to wrap twice in the pane."
+    if ProcessInfo.processInfo.environment["DRAKAR_HISTORY_ROUTE"] == "1" {
+      // The shell substitutes the numeric row index between single-quoted JSON fragments.
+      reply = "Change '$i'. " + reply
+    }
     let producer = ProcessInfo.processInfo.environment["DRAKAR_PRODUCER"]
     let turns = producer == "multi" ? 6 : 1
     let fixed = producer == "fixed" || producer == "multi"

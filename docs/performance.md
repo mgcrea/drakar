@@ -315,6 +315,37 @@ multi and 318–322 for shell. Only indicators logged atlas fallbacks (33 hybrid
 differences were below 2% and changed direction across workloads. Compare
 cold jumps and scroll behavior separately before changing the default.
 
+### First visits, repeated jumps and scrolling
+
+Run `--history` under the same Eva lock. Eight balanced rounds use 240
+numbered Markdown replies. After warming the central scroll route, visit 20
+separated rows away from the midpoint and replay the sequence. These are first
+visits within a warmed application. The synchronous timer stops after the row
+reports visibility and the window processes pending display work. It excludes
+any remaining wait for screen presentation.
+
+Eva M2 on 2026-12-21, 900 × 760 pt at 2× and 60 Hz. Each jump cell gives
+median / p90 across 80 jumps. Scroll values are medians of four 240-tick
+sweeps per renderer, each covering 2,880 pt in four seconds.
+
+| Renderer | First visit ms | Replay ms | Scroll main / process CPU ms | Footprint before / after MiB | Lifetime peak RSS MiB |
+| --- | --- | --- | --- | --- | --- |
+| Hybrid | 5.033 / 9.809 | 4.598 / 4.858 | 635 / 687 | 231.9 / 231.9 | 327.3 |
+| Metal viewport | 3.720 / 8.044 | 2.755 / 2.982 | 616 / 852 | 222.9 / 233.5 | 250.8 |
+
+Neither renderer had a display-link interval over 25 ms. Hybrid reused strips
+without drawing new ones on 226 of 240 ticks each run. Its layer presentations
+are unmeasured. Metal viewport presented 956 of 960 drawables. The app GPU
+counter stayed at zero and is unavailable. These footprint samples preceded
+the drawable drain. Subsequent runs sample after draining. Unmeasured fallback
+messages occurred before the scroll report and none during navigation.
+
+Use `--history-gpu` separately to trace two Metal viewport runs. The two
+median command-buffer GPU durations were 0.236 and 0.237 ms (p95 0.876 and
+0.882 ms). Median frame-start to drawable presentation was 31.74 and 31.72 ms.
+Both runs dropped only the first drawable. These traces exclude compositor
+GPU cost and cannot establish comparative input-to-screen latency.
+
 ### Standard and experimental transcript comparison
 
 Reserve the remote host with `ssh eva 'mkdir /tmp/renderkit-eva.lock'` before

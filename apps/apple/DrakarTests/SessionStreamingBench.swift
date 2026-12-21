@@ -66,7 +66,26 @@ struct SessionStreamingBench {
   private let fake: URL
   private static let producer = ProcessInfo.processInfo.environment["DRAKAR_PRODUCER"]
   /// Replies already in the transcript when the streaming one starts.
-  private static let history = 60
+  private static let historyRoute = ProcessInfo.processInfo.environment["DRAKAR_HISTORY_ROUTE"] == "1"
+  private static let history = historyRoute ? 240 : 60
+
+  private static func resources() throws -> (footprint: UInt64, gpu: UInt64) {
+    func read<T>(_ flavor: task_flavor_t, _ info: inout T) throws {
+      let capacity = MemoryLayout<T>.size / MemoryLayout<integer_t>.size
+      var count = mach_msg_type_number_t(capacity)
+      let status = withUnsafeMutablePointer(to: &info) { pointer in
+        pointer.withMemoryRebound(to: integer_t.self, capacity: capacity) {
+          task_info(mach_task_self_, flavor, $0, &count)
+        }
+      }
+      try #require(status == KERN_SUCCESS && Int(count) == capacity)
+    }
+    var vm = task_vm_info_data_t()
+    var power = task_power_info_v2_data_t()
+    try read(task_flavor_t(TASK_VM_INFO), &vm)
+    try read(task_flavor_t(TASK_POWER_INFO_V2), &power)
+    return (vm.phys_footprint, power.gpu_energy.task_gpu_utilisation)
+  }
   /// Tokens the streamed reply comes in, at `pace` seconds apart.
   private static let tokens = 1_000
   private static let pace = "0.01"
@@ -268,6 +287,7 @@ struct SessionStreamingBench {
       }
       let rate = Float(hz)
       link.preferredFrameRateRange = CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)
+      let beforeSweep = Self.historyRoute ? try Self.resources() : nil
       let linkStart = CACurrentMediaTime()
       link.add(to: .main, forMode: .common)
       let deadline = clock.now + .seconds(15)
@@ -296,6 +316,11 @@ struct SessionStreamingBench {
         try frames.reportFrames(intervals: driver.intervals)
         try #require(frames.settled)
         try #require(frames.submitted > 0 && frames.shown + frames.dropped == frames.submitted)
+      }
+      if let beforeSweep {
+        let after = try Self.resources()
+        try #require(after.gpu >= beforeSweep.gpu)
+        print("BENCH resources before=\(beforeSweep.footprint) after=\(after.footprint) gpuDelta=\(after.gpu - beforeSweep.gpu)")
       }
       if retained, let canvas {
         try #require(canvas.retainedBytes > 0 && canvas.retainedDraws > 0)
@@ -380,7 +405,7 @@ struct SessionStreamingBench {
     let documentHeight = try #require(scrollView.documentView).frame.height
     let maxY = max(0, documentHeight - clip.bounds.height)
     try #require(maxY > clip.bounds.height, "history too short to scroll: \(documentHeight)")
-    let scrolls = 20
+    let scrolls = Self.historyRoute ? 40 : 20
     var scrollTimes: [Double] = []
     var distance: CGFloat = 0
     let rows = second.session.transcript.grouped().top.filter { entry in
@@ -394,7 +419,8 @@ struct SessionStreamingBench {
     for index in 0..<scrolls {
       let from = clip.bounds.origin.y
       // Reproducible, widely separated destinations for the strip comparison.
-      let offset = (index * 17 + 3) % max(1, rows.count / 3)
+      // Ten targets on each side, away from the warmed midpoint and initial tail.
+      let offset = Self.historyRoute ? 10 + (index % 20 / 2) * 9 : (index * 17 + 3) % max(1, rows.count / 3)
       let target = compareStrips
         ? rows[index.isMultiple(of: 2) ? offset : rows.count - 1 - offset].id
         : (index.isMultiple(of: 2) ? firstID : lastID)
@@ -422,6 +448,10 @@ struct SessionStreamingBench {
       let p90 = sorted[Int(ceil(Double(sorted.count) * 0.9)) - 1]
       return String(
         format: "median %.1f ms, p90 %.1f ms, max %.1f ms", median, p90, sorted.last ?? 0)
+    }
+    if Self.historyRoute {
+      try #require(window.occlusionState.contains(.visible))
+      print("BENCH route " + String(decoding: try JSONEncoder().encode(scrollTimes), as: UTF8.self))
     }
     let line = String(
       format:

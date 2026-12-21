@@ -572,6 +572,43 @@ def schedule_report(output):
 PARITY_MODES = ["hybrid" if mode == "atlas" else mode for mode in SCROLL_MODES]
 
 
+HISTORY_MODES = ["hybrid" if m == "standard" else m for m in SCROLL_MODES]
+
+
+def history_summary(rounds):
+    """First visits and immediate replay, timed to visibility and synchronous display."""
+    if len(rounds) != len(HISTORY_MODES):
+        raise ValueError("incomplete history comparison")
+    groups = {"hybrid": [], "atlas": []}
+    for mode, body in zip(HISTORY_MODES, rounds):
+        route = re.findall(r"(?m)^BENCH route (.*)$", body)
+        resources = re.findall(r"(?m)^BENCH resources before=(\d+) after=(\d+) gpuDelta=(\d+)$", body)
+        if not body.startswith(mode + " idle=") or len(route) != 1 or len(resources) != 1:
+            raise ValueError("missing or misplaced history measurements")
+        _, marker, navigation = body.partition("BENCH scroll ")
+        if not marker or "BENCH route " not in navigation or "BENCH unmeasured surface fallback" in navigation:
+            raise ValueError("unverified history navigation")
+        times = json.loads(route[0])
+        if not isinstance(times, list) or len(times) != 40 or not all(
+                type(t) in (float, int) and math.isfinite(t) and t > 0 for t in times):
+            raise ValueError("invalid jump timings")
+        before, after, gpu = map(int, resources[0])
+        if not before or not after:
+            raise ValueError("invalid footprint")
+        groups[mode].append((times, before, after, gpu))
+    lines = []
+    for mode, samples in groups.items():
+        for label, offset in (("first", 0), ("replay", 20)):
+            values = sorted(t for times, *_ in samples for t in times[offset:offset+20])
+            lines.append(f"Pooled synchronous {mode} {label} n={len(values)} median {statistics.median(values):.3f} ms "
+                         f"p90 {values[math.ceil(.9 * len(values))-1]:.3f} ms")
+        before, after, gpu = [statistics.median(column) for column in list(zip(*samples))[1:]]
+        gpu_label = f"{gpu:g}" if gpu else "unavailable"
+        lines.append(f"Pooled {mode} median footprint {before/2**20:.1f} -> {after/2**20:.1f} MiB, "
+                     f"scroll task GPU counter delta {gpu_label} (excludes compositor)")
+    return lines
+
+
 def parity_summary(rounds):
     """Report medians only for a complete balanced workload, after scroll validation."""
     if len(rounds) != len(PARITY_MODES):
@@ -672,18 +709,20 @@ def main():
     producer = viewport or "--producer" in sys.argv
     if producer and len(sys.argv) != 2:
         raise SystemExit("use --producer or --viewport alone")
+    history_gpu = "--history-gpu" in sys.argv
+    history_route = "--history" in sys.argv or history_gpu
     parity = "--parity" in sys.argv
     mixed = "--mixed" in sys.argv
     hybrid = "--hybrid" in sys.argv or mixed
-    retained = "--retained" in sys.argv or hybrid or parity
+    retained = "--retained" in sys.argv or hybrid or parity or history_route
     if retained and len(sys.argv) != 2:
-        raise SystemExit("use --retained, --hybrid, --parity or --mixed alone")
+        raise SystemExit("use --history-gpu, --history, --retained, --hybrid, --parity or --mixed alone")
     row_cache = "--row-cache" in sys.argv
     schedule = "--schedule" in sys.argv
     if row_cache and schedule:
         raise SystemExit("--schedule cannot be combined with --row-cache")
     scroll = "--scroll" in sys.argv or row_cache or schedule or retained
-    frames = "--frames" in sys.argv or row_cache or schedule
+    frames = "--frames" in sys.argv or row_cache or schedule or history_gpu
     if frames and not scroll:
         raise SystemExit("--frames requires --scroll")
     if scroll and (conflicts := [flag for flag in SCROLL_CONFLICTS if flag in sys.argv]):
@@ -748,6 +787,8 @@ def main():
     if hybrid:
         modes = ["hybrid", "atlas", "retained", "atlas", "retained", "hybrid",
                  "retained", "hybrid", "atlas", "retained", "atlas", "hybrid"]
+    if history_route:
+        modes = ["atlas", "atlas"] if history_gpu else HISTORY_MODES
     if parity:
         modes = PARITY_MODES
     if schedule:
@@ -827,6 +868,8 @@ def main():
         ui_script = "export TEST_RUNNER_DRAKAR_DISPATCH=1\n" + ui_script
     if geometry:
         ui_script = "export TEST_RUNNER_DRAKAR_WARM_VIEWPORTS=1\n" + ui_script
+    if history_route:
+        ui_script = "export TEST_RUNNER_DRAKAR_HISTORY_ROUTE=1\n" + ui_script
     if retained or producer:
         ui_script = "export TEST_RUNNER_DRAKAR_STRIP_COMPARE=1\n" + ui_script
     elif jumps or scroll:
@@ -942,12 +985,17 @@ def main():
                 summary.extend(producer_summary(rounds, modes))
             except ValueError as error:
                 invalid.append(str(error))
+        if history_route and not history_gpu and not invalid:
+            try:
+                summary.extend(history_summary(rounds))
+            except ValueError as error:
+                invalid.append(str(error))
         if parity and not invalid:
             try:
                 summary.extend(parity_summary(rounds))
             except ValueError as error:
                 invalid.append(str(error))
-        if invalid and parity:
+        if invalid and (parity or history_route):
             summary = [line for line in summary if not line.startswith("Pooled ")]
         groups.pop("profile", None)
         if presentation and not invalid:
