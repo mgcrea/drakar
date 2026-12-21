@@ -56,6 +56,27 @@ struct WorkerRouteTests {
     #expect(try JSONDecoder().decode(AgentTeam.self, from: saved) == team)
   }
 
+  /// Codex lists only Bastion's own tools, so both prompts say how to reach Drakar's there
+  /// before either lets the agent call them unavailable.
+  @Test func leadAndWorkerLearnTheGatewayRoute() throws {
+    let lead = UUID()
+    let member = UUID()
+    let worker = AgentTeam.workerInstructions(role: "review", lead: lead, member: member)
+    let prompts = [
+      (AgentTeam().instructions(lead: lead), "Say delegation is unavailable only if"),
+      (worker, "If you still cannot reach drakar_team"),
+    ]
+    for (prompt, ending) in prompts {
+      let route = try #require(prompt.range(of: "bastion_search_tools"))
+      let giveUp = try #require(prompt.range(of: ending))
+      #expect(route.lowerBound < giveUp.lowerBound)
+      #expect(prompt.contains("bastion_call_write_tool"))
+    }
+    #expect(worker.hasPrefix("[Drakar team worker]\nYou are the review worker."))
+    #expect(worker.contains("Your lead is \(lead.uuidString)."))
+    #expect(worker.contains("drakar_team with member \"\(member.uuidString)\""))
+  }
+
   @Test func retriesOnlyReadOnlyRolesWithAlternatives() {
     var team = AgentTeam()
     let lead = UUID()

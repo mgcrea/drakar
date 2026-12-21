@@ -19,6 +19,7 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 ### Fixed
 
 - **Soonest reset picks the account whose week runs out first again, at that account's own pace.** Drakar assumed every plan spends at the same rate, so a few sessions on a large plan seemed to fill the rest of its week, and workers went to an account that resets days later. Each account's pace is now learned from its own usage. A model's own weekly limit, such as Fable's, counts too: a Fable session no longer goes to an account whose Fable allowance is nearly gone, and `drakar_list_accounts` shows these limits under `models`.
+- **A Codex session leading a team no longer reports Drakar as unavailable when it reaches it through Bastion.** Leads and workers are now told how to find Drakar's tools behind a gateway, and to quote the error when a call really fails.
 
 ## [1.26.0] - 2026-12-20
 

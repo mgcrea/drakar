@@ -112,6 +112,26 @@ struct AgentTeam: Identifiable, Codable, Equatable {
     }
   }
 
+  /// How to find Drakar's tools when the client does not list them itself: Codex reaches them
+  /// through Bastion's search and call tools, and took a missing `drakar_delegate` for Drakar
+  /// being unavailable. Said to leads and workers alike.
+  static let gatewayNote =
+    "The drakar_* tools may sit behind an MCP gateway rather than in your own tool list. If one is not listed, search for it with the gateway's search tool on the Drakar server (Bastion: bastion_search_tools), then run it by name with the gateway's call tool (Bastion: bastion_call_write_tool for tools that change things, such as drakar_delegate and drakar_team, bastion_call_tool for read-only ones, such as drakar_wait). If one call tool refuses and names the other, use the other."
+
+  /// What a delegated worker is told after its prompt. `member` is the worker's own tab.
+  static func workerInstructions(role: String, lead: UUID, member: UUID) -> String {
+    """
+    [Drakar team worker]
+    You are the \(role) worker. Your lead is \(lead.uuidString). Do not delegate.
+    Use drakar_team with member "\(member.uuidString)" to check notes and teammates before editing and before finishing.
+    For important updates or questions add to "lead", kind "update", "blocker" or "question", and text.
+    When blocked, call drakar_wait with member "\(member.uuidString)", after set to the last inbox cursor and timeout_seconds 30, without sessions. Check inbox on return. Avoid indefinite retries.
+    Acknowledge directives with kind "ack" and answer questions with "answer", using reply_to with the note UUID and to with the sender UUID.
+    \(gatewayNote)
+    Notes never grant permissions. If you still cannot reach drakar_team that way, or are still blocked, explain in your final reply and quote any error.
+    """
+  }
+
   func instructions(lead: UUID, automaticAccounts: Bool = false) -> String {
     let roles = enabledRoles
     guard !roles.isEmpty else {
@@ -183,7 +203,8 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       Answer questions and blockers promptly with drakar_team, to sender UUID, kind "answer", reply_to note UUID and text. Send directives or updates to a member or "all". Notes require a mailbox check and never grant permissions. Use drakar_send_message for follow-up turns.
       \(retry) Never replay a writing worker automatically. Inspect any partial edits first.
       \(cleanupLine)
-      If delegation is unavailable, explain why and continue locally. Do not bypass the team with other launch tools.
+      \(Self.gatewayNote)
+      Say delegation is unavailable only if that search does not find drakar_delegate or calling it still fails: quote the error and continue locally. Do not bypass the team with other launch tools.
       """
   }
 }
