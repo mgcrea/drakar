@@ -35,9 +35,10 @@ final class ModelCatalog {
   /// The binary on disk a list was last asked again for, and when: a reading that fails is
   /// tried again only after `retryAfter`, not at every check.
   @ObservationIgnored private var askedFor: [String: (stamp: ExecutableStamp, at: Date)] = [:]
-  /// Binaries found replaced on disk: a launched process's list from one is a late reply from
-  /// before an update, never newer than the list known.
-  @ObservationIgnored private var superseded: [String: Set<ExecutableStamp>] = [:]
+  /// The binary on disk as the newest reading of it found it, by `key`, with that reading's
+  /// ticket: a reading that ends after a newer one says nothing of the disk now.
+  @ObservationIgnored private var onDisk: [String: (stamp: ExecutableStamp, ticket: Int)] = [:]
+  @ObservationIgnored private var diskTickets: [String: Int] = [:]
   /// Each key's newest check: an older one that comes back after it reads nothing into the
   /// catalog, since what it found on disk may be out of date.
   @ObservationIgnored private var checkGeneration: [String: Int] = [:]
@@ -178,7 +179,10 @@ final class ModelCatalog {
         !result.timedOut, result.status == 0
       else { return }
       let models = GrokModels.list(fromOutput: String(decoding: result.output, as: UTF8.self))
-      if !models.isEmpty { record(models, for: .grok, from: .launched(stamp)) }
+      // A session may have given its own list while `grok models` ran.
+      if !models.isEmpty, agentLists[.grok] == nil || stamps[Self.key(.grok)] != stamp {
+        record(models, for: .grok, from: .launched(stamp))
+      }
     case .codex:
       let configuration = CodexLaunch.configuration(
         executable: executable, environment: environment, folder: home)
@@ -216,8 +220,9 @@ final class ModelCatalog {
 
   /// Keeps a list from `source` for `key` (`keep`) when it is the one to show. A reattached
   /// process's fills the slot only while no launched process has given one. A launched one's
-  /// replaces one from the same binary at once; one from another binary is a late reply from
-  /// before an update, or the first from after one, which only the disk tells apart.
+  /// replaces one from the same binary, or from the binary last found on disk, at once; one
+  /// from another binary is a late reply from before an update, or the first from after one,
+  /// which only the disk tells apart.
   private func take(_ key: String, from source: Source, keep: @escaping () -> Void) {
     guard case .launched(let stamp) = source else {
       guard !launchedKeys.contains(key) else { return }
@@ -225,30 +230,37 @@ final class ModelCatalog {
       keep()
       return
     }
-    if let stamp, superseded[key]?.contains(stamp) == true { return }
-    guard let stamp, let known = stamps[key], known != stamp, launchedKeys.contains(key),
-      superseded[key]?.contains(known) != true, let onDisk = stampReader(key)
+    guard let stamp, launchedKeys.contains(key), stamp != stamps[key],
+      stamp != onDisk[key]?.stamp, let reader = stampReader(key)
     else {
-      stamps[key] = stamp
-      launchedKeys.insert(key)
+      kept(stamp, for: key)
       keep()
       return
     }
     Task {
-      guard let current = await onDisk() else { return }
-      notice(current, for: key)
-      // Kept only when it is the one on disk; a list from neither is read again by `check`.
-      guard current == stamp, stamps[key] != stamp else { return }
-      stamps[key] = stamp
+      await readDisk(key, with: reader)
+      // Kept only when it is the binary on disk, as the newest reading found it.
+      guard onDisk[key]?.stamp == stamp, stamps[key] != stamp else { return }
+      kept(stamp, for: key)
       keep()
     }
   }
 
-  /// What `current` on disk says of the binaries seen for `key`: the list's own is replaced
-  /// when it is not that one, and `current` never is, even when a downgrade brought it back.
-  private func notice(_ current: ExecutableStamp, for key: String) {
-    if let known = stamps[key], known != current { superseded[key, default: []].insert(known) }
-    superseded[key]?.remove(current)
+  /// Notes that `key`'s list comes from a launched process on `stamp` now. A list asked for
+  /// from that binary has come: a later check may ask for it again at once.
+  private func kept(_ stamp: ExecutableStamp?, for key: String) {
+    stamps[key] = stamp
+    launchedKeys.insert(key)
+    if let stamp, askedFor[key]?.stamp == stamp { askedFor[key] = nil }
+  }
+
+  /// Reads the binary on disk for `key` into `onDisk`, unless a reading started after this
+  /// one has ended first.
+  private func readDisk(_ key: String, with reader: () async -> ExecutableStamp?) async {
+    let ticket = (diskTickets[key] ?? 0) + 1
+    diskTickets[key] = ticket
+    guard let current = await reader() else { return }
+    if ticket > onDisk[key]?.ticket ?? 0 { onDisk[key] = (current, ticket) }
   }
 
   /// Asks the probe for `folder` under `account` when no list is known for the account yet,
@@ -319,18 +331,18 @@ final class ModelCatalog {
     guard !isUnread(key), force || stamps[key] != nil || !launchedKeys.contains(key),
       // A check under way reads the disk after this was asked: only a forced one is owed.
       force || !checking.contains(key),
-      let onDisk = stampReader(key), let reread = rereader(key)
+      let reader = stampReader(key), let reread = rereader(key)
     else { return }
     let generation = (checkGeneration[key] ?? 0) + 1
     checkGeneration[key] = generation
     checking.insert(key)
     Task {
-      let current = await onDisk()
+      await readDisk(key, with: reader)
       // A newer check owns the key now: what this one read may be out of date.
       guard checkGeneration[key] == generation else { return }
       checking.remove(key)
-      guard let current else { return }
-      notice(current, for: key)
+      // The newest reading of the disk, this one's or a list's own since.
+      guard let current = onDisk[key]?.stamp else { return }
       if !force {
         guard current != stamps[key] else { return }
         if let asked = askedFor[key], asked.stamp == current,
