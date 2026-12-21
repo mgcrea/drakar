@@ -119,10 +119,12 @@ extension Project {
   /// The tab of this window `item` folds under on the tab strip (`visibleTabs`), and the role
   /// it plays there: a reviewer under the session it reviews (`review`), a read-only or
   /// role-tagged start under the session that started it (its role, nil for a plain
-  /// read-only one), a team worker under its lead before the lead's start lists it. Nil for
-  /// a session the person started, and for one started writable with no role, which stands
-  /// on its own. The phone folds the same children under their parent's row.
+  /// read-only one), a team worker under its lead before the lead's start lists it, while
+  /// that lead is at work. Nil for a session the person started, for one started writable
+  /// with no role, which stands on its own, and for one followed from another app here
+  /// (`isWatching`). The phone folds the same children under their parent's row.
   func foldParent(of item: ProjectSession) -> (tab: ProjectSession, role: String?)? {
+    guard !item.isWatching else { return nil }
     if let origin = origin(of: item) { return (origin, "review") }
     if let id = item.sessionID {
       for parent in sessions where parent !== item {
@@ -134,7 +136,8 @@ extension Project {
       }
     }
     if let role = item.workerRole, let leadID = item.teamLeadTab,
-      let lead = sessions.first(where: { $0.id == leadID }), lead !== item
+      let lead = sessions.first(where: { $0.id == leadID }), lead !== item,
+      lead.session.isAtWork
     {
       return (lead, role)
     }

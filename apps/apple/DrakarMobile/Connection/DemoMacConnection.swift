@@ -23,7 +23,7 @@ import Foundation
   private var attention = DemoMacConnection.attention
   private var transcripts: [String: [Item]] = [:]
   private var counter = 0
-  private var running: Set<String> = ["demo-docs"]
+  private var running: Set<String> = ["demo-docs", "demo-docs-review-1"]
 
   private func set(_ id: String, state: WireState) {
     guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }

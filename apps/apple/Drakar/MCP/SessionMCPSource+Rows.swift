@@ -37,7 +37,11 @@ extension SessionMCPSource {
       row.place = .elsewhere
       row.heldBy = summary.map { monitor.host(of: $0, excluding: project) } ?? "another app"
     }
-    if let (parent, role) = project.foldParent(of: item), let parentID = parent.sessionID {
+    // Not under a parent that shares its id with another tab (a fork before its first turn):
+    // the list keeps one of the two, and the child would fold under the wrong one.
+    if let (parent, role) = project.foldParent(of: item), let parentID = parent.sessionID,
+      !project.sessions.contains(where: { $0 !== parent && $0.sessionID == parentID })
+    {
       row.parentID = parentID
       row.role = role
     }

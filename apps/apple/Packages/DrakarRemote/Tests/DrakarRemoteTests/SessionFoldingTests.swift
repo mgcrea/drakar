@@ -32,6 +32,23 @@ struct SessionFoldingTests {
     #expect(folding.children.isEmpty)
   }
 
+  @Test("A child that asks, or holds a message for review, stands on its own")
+  func askingStaysOut() {
+    var asking = session("w1", parent: "lead", state: .idle)
+    asking.waitingFor = "Shall I also fix the docs?"
+    let folding = SessionFolding([session("lead"), asking])
+    #expect(folding.roots.map(\.id) == ["lead", "w1"])
+  }
+
+  @Test("A child hanging off a loop stays under the loop, cut where it is reached")
+  func childOfLoop() {
+    let folding = SessionFolding([
+      session("x", parent: "b"), session("b", parent: "c"), session("c", parent: "b"),
+    ])
+    #expect(folding.roots.map(\.id) == ["b"])
+    #expect(folding.children["b"]?.map(\.id) == ["x", "c"])
+  }
+
   @Test("A child whose parent is not listed stands on its own")
   func orphan() {
     let folding = SessionFolding([session("w1", parent: "gone")])

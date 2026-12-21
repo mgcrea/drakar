@@ -87,10 +87,11 @@ private struct FoldedSessionRows: View {
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)
+        // The indent inside the label, so the whole row toggles.
+        .padding(.leading, indent)
         .contentShape(.rect)
       }
       .buttonStyle(.plain)
-      .padding(.leading, indent)
       .accessibilityValue(isOpen ? Text("Shown") : Text("Hidden"))
       .accessibilityHint(isOpen ? Text("Hides them") : Text("Shows them"))
       if isOpen {
