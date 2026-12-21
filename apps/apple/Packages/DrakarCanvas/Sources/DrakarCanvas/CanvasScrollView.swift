@@ -281,7 +281,19 @@ public class CanvasScrollView: NSScrollView {
   private static let variant = benchmarking ? ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] : nil
 
   // Keep the text surface stationary above the clip view outside the placement benchmark.
-  static let fixed = variant != "moving"
+  private static let overscan = variant == "wheelOverscan"
+  static let fixed = variant != "moving" && !overscan
+
+  public var benchmarkOverscanCovered: Bool {
+    guard Self.overscan, let surface, surface.superview === page else { return false }
+    return surface.frame.contains(contentView.bounds)
+  }
+
+  // At most 128 pt behind the clip, inside the 160 pt mounted range.
+  static func overscanFrame(clip: CGRect, previous: CGRect) -> CGRect {
+    let expanded = clip.insetBy(dx: 0, dy: -64)
+    return previous.size == expanded.size && previous.contains(clip) ? previous : expanded
+  }
 
   public static let baseline =
     benchmarking && ProcessInfo.processInfo.environment["DRAKAR_JUMP_BASELINE"] == "1"
@@ -423,8 +435,11 @@ public class CanvasScrollView: NSScrollView {
         if liveCounts == nil { liveCounts = CanvasFrameCounts() }
         overlay.frameCounts = liveCounts
       }
-      overlay.show(overlayRows, viewport: contentView.bounds,
-        placement: Self.fixed ? contentView.frame : contentView.bounds,
+      let viewport = Self.overscan
+        ? Self.overscanFrame(clip: contentView.bounds, previous: overlay.frame)
+        : contentView.bounds
+      overlay.show(overlayRows, viewport: viewport,
+        placement: Self.fixed ? contentView.frame : viewport,
         jumpStart: start)
     } else {
       surface?.removeFromSuperview()

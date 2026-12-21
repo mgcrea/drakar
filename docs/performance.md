@@ -601,6 +601,23 @@ of four blocks. The pooled 41.04 ms median with three drawables falls
 between two timing clusters. Retain the existing default. The limit
 controls drawable availability and does not measure actual queue occupancy.
 
+### Document-space Metal overscan
+
+Run `--wheel-overscan` with the same Eva lock as the layer probe. Both arms
+disable accelerated startup. The experimental arm attaches the atlas to the
+document, with 64 extra points above and below. While the clip fits, scrolling
+moves existing pixels. Layout and text changes still reach AtlasSurface.show.
+Leaving the cached region redraws the whole expanded layer.
+
+Eva M2 at 60 Hz on 2026-12-21, four 240-event sweeps per arm at 12 pt per
+event, produced 160 Metal submissions versus 960 for the fixed overlay.
+All 160 redraws presented, versus 956 control presentations. Median process
+CPU per sweep fell from 739.6 to 613.3 ms and main-thread CPU from 547.8
+to 535.7 ms. Neither arm had long display-link ticks. All 960 experimental
+clip positions fit the view frame. The first redraw was tick 6 in every
+sweep. Presentation timestamps cover redraws only. Verify edge pixels,
+content freshness and visible response independently before adoption.
+
 ### Incremental geometry and visibility recovery
 
 Run `python3 apps/apple/scripts/bench-remote.py --row-cache` to compare two

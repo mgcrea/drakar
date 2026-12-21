@@ -411,6 +411,20 @@ class ScrollTests(unittest.TestCase):
             rows.append("BENCH render " + json.dumps(frame))
         return "\n".join(rows)
 
+    def test_overscan_evidence(self):
+        rounds = []
+        for mode in bench["OVERSCAN_MODES"]:
+            log = self.schedule_fixture().replace("atlas lead=", f"{mode} lead=")
+            coverage = "BENCH covered 240\n" if mode == "wheelOverscan" else ""
+            rounds.append(f"Round {mode} idle=99 99\nBENCH driver start=9.9 synchronous=0\n"
+                          f"BENCH wheel moves=240 ticks=[]\n{coverage}{log}\n")
+        log = "".join(rounds)
+        self.assertEqual(sum("redraw only" in line for line in bench["schedule_report"](log)), 8)
+        for old, new in (("covered 240", "covered 239"), ("moves=240", "moves=239"),
+                         ("ticks=[]", "ticks=[1, 2]"), ("flushes=0", "flushes=1")):
+            with self.assertRaises(ValueError):
+                bench["schedule_report"](log.replace(old, new, 1))
+
     def test_drawable_depth(self):
         rounds = []
         for mode in bench["DEPTH_MODES"]:

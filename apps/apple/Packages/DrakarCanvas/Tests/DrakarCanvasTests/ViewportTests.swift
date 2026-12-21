@@ -5,6 +5,21 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct ViewportTests {
+  @Test func overscanReusesCoveredMovesAndRecentersAfterResizeOrJump() {
+    var clip = CGRect(x: 0, y: 120, width: 900, height: 760)
+    let initial = CanvasScrollView.overscanFrame(clip: clip, previous: .zero)
+    #expect(initial == clip.insetBy(dx: 0, dy: -64))
+    for delta in [-64, -12, 12, 64] {
+      let moved = clip.offsetBy(dx: 0, dy: CGFloat(delta))
+      #expect(CanvasScrollView.overscanFrame(clip: moved, previous: initial) == initial)
+    }
+    clip.size.width -= 10
+    let resized = CanvasScrollView.overscanFrame(clip: clip, previous: initial)
+    #expect(resized == clip.insetBy(dx: 0, dy: -64))
+    clip.origin.y += 65
+    #expect(CanvasScrollView.overscanFrame(clip: clip, previous: resized) == clip.insetBy(dx: 0, dy: -64))
+  }
+
   @Test func onlyFirstTwoVerticalMovementsAccelerate() {
     var start = ScrollStart()
     func take(at time: TimeInterval, phase: NSEvent.Phase, momentum: NSEvent.Phase, moved: Bool) -> Bool {
