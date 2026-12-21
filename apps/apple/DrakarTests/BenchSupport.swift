@@ -9,6 +9,9 @@ enum Bench {
   static func writeStandIn(at fake: URL, history: Int, tokens: Int, pace: String) throws {
     let reply =
       "Here is **what changed**, in order:\\n\\n- the `status` split\\n- the sidebar rows\\n\\n```swift\\nlet x = 1\\n```\\n\\nAnd a paragraph of plain prose to read through, long enough to wrap twice in the pane."
+    let producer = ProcessInfo.processInfo.environment["DRAKAR_PRODUCER"]
+    let turns = producer == "multi" ? 6 : 1
+    let fixed = producer == "fixed" || producer == "multi"
     let script = """
       #!/bin/sh
       read -r line
@@ -18,12 +21,33 @@ enum Bench {
       while [ $i -lt \(history) ]; do
         printf '%s\\n' '{"type":"assistant","message":{"id":"h'$i'","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"\(reply)"}],"stop_reason":null},"parent_tool_use_id":null,"session_id":"s-bench"}'
         i=$((i + 1))
+        if [ "$i" -lt \(history) ] && [ $((i % \(max(1, history / turns)))) -eq 0 ]; then
+          printf '%s\\n' '{"type":"result","subtype":"success","is_error":false,"session_id":"s-bench"}'
+          while read -r line; do case "$line" in *'"type":"user"'*) break;; esac; done
+        fi
       done
+      i=0
+      if [ \(fixed ? 1 : 0) = 1 ]; then
+      /usr/bin/python3 -u - "$0" <<'PYTHON'
+      import json, pathlib, sys, time
+      pathlib.Path(sys.argv[1] + ".ready").touch()
+      go = pathlib.Path(sys.argv[1] + ".go")
+      while not go.exists():
+          time.sleep(0.02)
+      print('{"type":"stream_event","event":{"type":"message_start","message":{"id":"live"}}}')
+      print('{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}')
+      start = time.monotonic()
+      for i in range(\(tokens)):
+          word = {0: "\\n\\n**Point** ", 20: "\\n- `item` "}.get(i % 40, "word ")
+          print(json.dumps({"type":"stream_event","event":{"type":"content_block_delta","index":0,
+                "delta":{"type":"text_delta","text":word}}}, separators=(",",":")))
+          time.sleep(max(0, start + (i + 1) * \(pace) - time.monotonic()))
+      PYTHON
+      else
       touch "$0.ready"
       while [ ! -f "$0.go" ]; do sleep 0.02; done
       printf '%s\\n' '{"type":"stream_event","event":{"type":"message_start","message":{"id":"live"}}}'
       printf '%s\\n' '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}'
-      i=0
       while [ $i -lt \(tokens) ]; do
         case $((i % 40)) in
           0) word='\\n\\n**Point** ';;
@@ -34,6 +58,7 @@ enum Bench {
         sleep \(pace)
         i=$((i + 1))
       done
+      fi
       touch "$0.done"
       exec cat > /dev/null
 

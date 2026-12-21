@@ -5,8 +5,656 @@ every window, every session's stream and every file watcher end up there. This i
 measure it, the rules that keep a streamed token from redrawing the app, and what was tried.
 Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
 
+## Experimental transcript canvas
+
+`make bench-canvas` runs the hosted UI workload four times from one Release build
+on the SSH host, in order: standard, per-row Metal, Core Graphics, then atlas. See the hosted benchmark
+requirements below. Look for the Metal submission marker and check the document heights
+and idle controls. One pass is exploratory. The navigation cases time warm tab changes
+and row reveals, not continuous scrolling or frame presentation.
+
+Run `make bench-jumps` to compare the original reveal path with direct navigation and
+prepared row reuse in both atlas and Core Graphics. The burst measures row visibility
+and main-thread CPU for 20 alternating jumps. Atlas also runs 20 paced jumps and reports
+request-to-presentation latency from Metal, including retries. Both modes use the same
+transaction-backed presentation. Each paced request must have one matching presentation.
+Missing or duplicate IDs, extra submissions, unresolved drops and merged frames invalidate
+the comparison. The retry totals show how many first attempts needed recovery.
+
+On Eva on 2026-12-19, three separate atlas profile runs measured 100 paced
+jumps each. The canvas now writes the top row directly into per-session scroll
+memory. The paced test checks that memory against the visible rows and bottom
+geometry after each jump. The SwiftUI fallback uses the same storage.
+
+| Scroll storage | Tile to draw CPU total | Median tile to draw | Median presentation | p90 presentation |
+| --- | ---: | ---: | ---: | ---: |
+| Observable binding | 437 ms | 3.37 ms | 31.62 ms | 37.96 ms |
+| Ignored binding experiment | 408 ms | 4.04 ms | 33.33 ms | 42.06 ms |
+| Direct memory | 401 ms | 4.06 ms | 33.10 ms | 41.10 ms |
+
+Direct memory avoids a cancellable save during teardown. Neither SessionView.body
+nor ComposerView appeared in the 404 main-thread samples inside CanvasWait.
+GraphHost.flushTransactions still appeared in 203. These runs were sequential,
+without alternating controls. The lower CPU total came with worse median latency.
+Repeat with interleaved controls before drawing a speed conclusion.
+
+Run `python3 apps/apple/scripts/bench-remote.py --sizing --profile` from the
+repository root to compare automatic AppKit fitting with taking the pane's
+proposed size. Both use a fixed atlas. Six rounds alternate in ABBAAB order,
+followed by a separate 100-jump profile of the proposed-size path only.
+
+Eva, 2026-12-19, 900 × 785 pt at 2× and 60 Hz. Each arm presented 60 paced
+jumps without retries. Medians in milliseconds except the last column.
+
+| Sizing | Tile to draw | First draw | Presentation | p90 presentation |
+| --- | ---: | ---: | ---: | ---: |
+| Automatic | 4.07 | 7.15 | 36.58 | 43.14 |
+| Pane proposal | 3.01 | 5.86 | 34.67 | 41.26 |
+
+The separate profile had zero systemLayoutSizeFitting samples and 64 inclusive
+GraphHost.flushTransactions samples out of 220 main-thread samples. The prior
+direct-memory trace had 87 and 203 out of 404. These samples help explain the
+timing change. Only the six uninstrumented rounds are a same-build comparison.
+
+Run `make bench-presentation` to isolate surface placement. The hosted app runs three
+rounds each with the atlas attached to the document and with it above the clip view.
+Both paths use direct jumps. The fixed overlay follows the clip view's frame while
+the glyph positions follow its bounds. The report separates request to first draw
+from final submission to Metal presentation. A late burst callback is counted separately
+only when its request predates all paced requests. Presentation measures the text layer.
+Run `python3 apps/apple/scripts/test_bench_remote.py` to check the report parser.
+
+Run `make bench-timing` to hold placement fixed and compare deferred display,
+immediate text display followed by a Core Animation flush, and a window display
+pass before the text display and flush. Both experimental paths require a visible
+window and a gap of over 80 ms since the previous direct jump. A flush can commit
+unrelated layer changes, so these paths are limited to the benchmark. Timing and
+placement reports pool individual samples per mode only when every round passes.
+On Eva’s M2, the December 19 run measured 39.14, 35.34 and 39.00 ms median text
+presentation respectively over 40 jumps each. A separate deferred run measured
+35.34 ms. The difference is too small to justify forcing a transaction commit.
+
+Run `make bench-indicator` to compare the hosted working row with the native atlas
+row. Three rounds per mode alternate between the two ends of the same transcript.
+The runner checks for a native indicator submission only in the native rounds.
+Indicator updates use a separate surface up to 240 × 28 points sharing the viewport’s
+glyph cache. Its submissions are independent of viewport drawables and are excluded
+from the extra viewport submission count. GPU fallback still invalidates the run.
+Use `python3 apps/apple/scripts/bench-remote.py --indicator --profile` to append
+one independent native Instruments round.
+
+Only atlas mode uses the native row. It shares the provider frame lists, verbs and
+typewriter steps with WorkingIndicator. The Antigravity sparkle masks a gradient
+layer because the coverage shader uses one tint per glyph. The animation stops when
+the row leaves the viewport, detaches, hides or its window loses visibility.
+
+Run `make bench-predraw` to compare rebuilding the hosted working indicator with reusing its
+fixed-height host. The canvas keeps one detached host for up to 350 ms to cover quick
+returns. It clears the cache on turn end, agent change or teardown. Both variants keep
+the scroll anchor and detach offscreen text rows.
+
+The tile log measures row preparation and mounting (including recycling), geometry
+and overlay placement, then the synchronous visibility callback. Total spans the request
+through that callback. Wait spans the end of tiling to the first drawable acquisition
+attempt. It includes other main-thread work and scheduling. Compute that interval per
+request before taking the median. On Eva’s M2, the December 19 comparison measured
+8.61 vs 7.82 ms to first draw across 60 jumps per mode. Total main-thread CPU for
+three bursts of 20 jumps fell from 161 to 136 ms. Presentation remained around 36 ms.
+
+Run `make profile-jumps` to attach Instruments Time Profiler and Points of Interest
+to the hosted Release test process on BENCH_HOST. It records 100 paced jumps, alternating
+top and bottom. It requires a visible desktop, permission to attach and enough storage for
+the trace. The report and downloaded trace share a basename under `apps/apple/.build`.
+The original trace remains in the printed temporary directory on the host. Reanalyze
+with `python3 apps/apple/scripts/profile.py --jump-trace PATH.trace`.
+
+CanvasWait starts after tiling and the visibility callback and ends on entry to
+`AtlasSurface.updateLayer`. Compare thread CPU with wall time for utilization.
+Time Profiler weights include whole samples that can cross short interval boundaries.
+Inclusive stack weights overlap. Use unprofiled runs to compare presentation latency.
+
+On Eva’s M2 on December 19, 100 jumps took 524.32 ms in these intervals, including
+523.74 ms of main-thread CPU. Median top and bottom intervals were 2.96 and 5.79 ms.
+Of 526 main-thread samples, 322 contained GraphHost.flushTransactions and 145
+contained NSHostingView.layout. Of the latter, 131 were on jumps to the bottom.
+The stacks do not uniquely identify the responsible hosting view.
+
+Run `python3 apps/apple/scripts/bench-remote.py --eager` for eight balanced
+rounds of deferred and synchronous text display in the same scroll transaction.
+Both use the fixed atlas and stagger requests by 120–136 ms. Each paced frame
+records whether its first draw actually ran inside displayIfNeeded. A skipped
+or unexpected eager draw invalidates the run. Neither arm forces a CA flush.
+
+On Eva on 2026-12-19, 80 verified jumps per arm, no retries. Median first draw
+fell from 5.77 to 2.81 ms. Median presentation fell from 32.34 to 30.31 ms,
+but p90 rose from 38.84 to 41.33 ms. The eager path won three of four median
+pairs and two of four p90 pairs. Four callbacks from the preceding burst
+arrived late in eager rounds and were excluded by request ID. Keep eager
+display benchmark-only. Moving work into the jump handler did not reliably
+improve tail latency. The benchmark measures paced reveals, not key repeat.
+
+Run `python3 apps/apple/scripts/bench-remote.py --split` to commit after
+tiling but wait for scheduling and present in the normal display pass. The
+CanvasBench SPI is experimental. Only a visible, isolated direct jump can
+stage a drawable. The same stagger and round order as eager apply. Each arm
+requires the matching split marker and zero paced retries.
+
+Eva, 2026-12-19, 80 paced jumps per arm. Median request to presentation
+was 33.22 ms deferred and 32.70 ms split. P90 was 41.22 and 40.62 ms.
+Split won three of four pairs on both metrics, with larger variation between
+rounds than the pooled difference. Median submit work was 2.062 vs 1.929 ms
+(encoding plus scheduling wait and present, excluding the gap between them).
+The split draw timestamp marks early acquisition, not the display pass.
+Keep this benchmark-only. Earlier encoding did not remove the CPU cost.
+
+Run `python3 apps/apple/scripts/bench-remote.py --geometry` to test reuse of
+immutable Metal instance buffers for direct jumps. Both arms draw each destination
+once before measuring. A burst alone can coalesce those draws. The first attempt
+without this warm-up missed the first of 20 requests in each cache round (76/80
+hits) and failed validation. The measured comparison requires every candidate
+frame to hit, every control frame to miss and no retries. It covers exact revisits
+only. Labels, streaming changes and continuous scrolling bypass the cache.
+
+Eva, 2026-12-19, display on, eight staggered rounds, 80 measured jumps per arm.
+Median submission fell from 2.002 to 0.573 ms. Median request to presentation
+was 30.95 vs 31.23 ms and p90 was 37.49 vs 36.79 ms. Submission includes waiting
+for scheduling. Keep reuse off by default until mixed workloads justify the
+memory cost (eight buffers, up to 4 MiB per renderer plus metadata).
+
+Hosted runs check for a locked desktop before building and before each round,
+and request idle display sleep prevention for the runner lifetime. A sleeping
+or locked desktop can prevent the transcript from mounting. Discard such runs.
+
+On the busy M5 Max (built-in 120 Hz maximum, 900 × 794 pt at 2×), a separate
+geometry run bypassed the idle threshold. Samples before rounds were 74–83%
+idle. Across 80 jumps per arm, median submission fell from 0.790 to 0.288 ms,
+median presentation from 24.27 to 23.59 ms and p90 from 27.45 to 26.79 ms.
+Treat this as exploratory. The machine, viewport and load differ from Eva.
+
+Run `python3 apps/apple/scripts/bench-remote.py --reuse-rows` to exchange
+prepared atlas content with mounted rows leaving the viewport. Every candidate
+jump must exchange at least one row and controls must exchange none. On Eva
+on 2026-12-19, eight rounds exchanged 800 rows across 80 candidate jumps
+with 80 controls, without retries. Resolving colors before copying text on
+exchange mattered. Always rebuilding on exchange increased mounting time
+(1.954 to 2.128 ms). With the color check, mounting fell from 1.937 to
+1.569 ms and total tiling from 2.729 to 2.453 ms, but layout rose from
+0.524 to 0.722 ms. Presentation median moved from 32.39 to 32.26 ms and
+p90 from 39.67 to 38.81 ms. Leave exchanges benchmark-only. Cache eviction
+order can differ near the budget and VoiceOver focus needs manual validation.
+
+Run `python3 apps/apple/scripts/bench-remote.py --dispatch` on a fixed-refresh
+display. The benchmark sends synthetic arrow events synchronously to a test
+responder in its own window, then calls reveal. It excludes hardware input,
+the OS event queue and production shortcut routing. Each of eight rounds targets
+20 offsets twice, reversing direction at each offset. The previous presentation
+anchors the next request. The report bins actual request times into eighths
+of a nominal refresh period. It rejects missing pooled bins and presentations
+more than an eighth of a period off the grid. A variable display running at a
+divisor of its maximum rate can still pass this check.
+
+Eva, 60 Hz, 2026-12-19, 160 paced jumps per arm, no retries. Median window
+dispatch to responder was 0.200 ms in both arms. With cached geometry, median
+request to submission fell from 8.391 to 7.014 ms, median presentation from
+33.59 to 32.56 ms and p90 from 41.22 to 40.34 ms. In the middle two bins
+(37.5–62.5% through a refresh), 16/42 control and 25/43 cached jumps landed
+by the second refresh. Across all bins 1/160 control and 6/160 cached jumps
+needed four refreshes. These are exploratory counts. The sweep does not
+establish a reliable deadline or a benefit from delaying input.
+
+### Sustained transcript scrolling
+
+Run `python3 apps/apple/scripts/bench-remote.py --scroll` on the default SSH
+host Eva with an awake, unlocked desktop. Set `DRAKAR_BENCH_AUDIO_SOURCE`
+to a local swift-audio-models checkout containing the pinned revision if
+the host cannot fetch it. One Release build runs SwiftUI and atlas four
+times each in ABBA BAAB order. Each trial hosts two tabs with 60 generated
+Markdown replies apiece, waits for ingestion, reveals the middle reply and
+warms the route. The visible clip moves 12 points per display-link callback,
+120 times up and 120 down. This measures warm programmatic scrolling.
+Row styling and density can differ, so equal distance need not expose the
+same number of replies.
+
+A long tick exceeds 1.5 nominal refresh periods. Compare elapsed time with
+240 / Hz to check cadence. Callback intervals measure main-thread pacing.
+Only atlas has drawable presentation counters, including retries and
+excluding the indicator. Standard's zero counters mean unavailable.
+Process CPU excludes WindowServer and GPU time. Peak RSS includes both
+tabs and setup. Do not infer input latency or 120 Hz behavior from 60 Hz
+runs.
+
+Eva, M2, macOS 27.2.1, Swift 6.4.4, 60 Hz, 900 × 760 points at 2×,
+2026-12-19 UTC (working source digest `64e0ddf62e3e`). Median main CPU
+per sweep was 1914 ms for SwiftUI and 880 ms for atlas. Median process
+CPU per second was 461 and 277 ms respectively. Across 960 intervals each,
+SwiftUI had 62 over 25 ms and atlas had zero. Each atlas round presented
+239 of 240 submissions. The position of that single drop is unknown.
+Fallbacks were logged outside the measured surface window. Investigate
+those separately before drawing conclusions about cold starts.
+
+### Retained text strips
+
+Set `DRAKAR_CANVAS=retained` for the same simple histories as atlas. Run
+`python3 apps/apple/scripts/bench-remote.py --retained` on a reserved Eva with
+the display awake. Core Text draws 256 pt bands on the main thread into
+document-space layers. The cache targets 8 MiB per scroll view. Active strips
+can exceed it. When a strip within 64 pt is missing, draw up to 320 pt beyond
+the viewport within mounted rows. Failed bitmap allocation switches that view
+back to the atlas path. The working indicator remains independent.
+
+Eva M2, 60 Hz, 900 × 760 pt at 2×, December 20 2026 13:06 UTC, working sources
+`1d2154dda439`. Four interleaved rounds per mode. Medians across rounds.
+
+| Metric | Atlas | Retained |
+| --- | ---: | ---: |
+| Main CPU per warm sweep (ms) | 649.5 | 594.6 |
+| Process CPU per warm sweep (ms) | 878.0 | 645.5 |
+| Process peak RSS at sweep end (MiB) | 248.5 | 282.1 |
+| Main CPU per streaming token (ms) | 4.06 | 4.87 |
+| Tab switch median (ms) | 22.4 | 22.25 |
+| Jump preparation median (ms) | 0.95 | 1.80 |
+| Synchronous move after 400 ms idle (ms) | 1.00 | 1.23 |
+
+Each retained sweep reattached 30 cached strips, held 704,064 image bytes at
+the end and drew zero new strips across 240 moves. Both modes had zero long
+ticks. This is a warmed 2,880 pt route through synthetic content. RSS includes
+earlier work in the process. The initial 48 MiB prototype peaked at 352.6 MiB
+and also used a different preload policy. The comparison cannot isolate budget
+effects. The 20 jumps use deterministic separated targets. Navigation and idle
+timings stop at view updates, before confirmed presentation. Retained layers
+provide no drawable timestamps. Zero submissions cannot establish zero drops.
+The hybrid experiment below tests a live atlas tail. Cold jumps through
+unique text still need separate measurement because warm strips bypass rasterization.
+
+### Hybrid history and live reply
+
+Run `python3 apps/apple/scripts/bench-remote.py --producer` under the same
+Eva lock and desktop conditions described below. The benchmark interleaves
+six combinations and repeats them in reverse order. Each streams 1,000 tokens
+after 60 history replies. Fixed and multi use absolute 10 ms deadlines after
+one or six prompts respectively. Shell sleeps after each token. Keep the
+timeline enabled for multi.
+
+Eva M2, 2026-12-21, working sources `4145ea096fa5`, two trials per cell.
+Each pair gives standard / hybrid medians.
+
+| Producer | Writer marker (s) | Full displayed model (s) | Main thread (ms/token) |
+| --- | --- | --- | --- |
+| Fixed | 10.039 / 10.033 | 10.054 / 10.055 | 3.829 / 2.567 |
+| Multi | 10.041 / 10.029 | 10.070 / 10.069 | 3.806 / 2.831 |
+| Shell | 19.094 / 20.383 | 19.122 / 20.403 | 5.402 / 3.995 |
+
+Both clocks start at the stream signal. The final sleep can put the writer
+marker after the first poll that sees the exact reply in displayedTranscript.
+Neither clock measures pixel presentation. The shell gap is already present
+at the writer marker. This does not isolate scheduling or backpressure.
+All 33 logged atlas fallbacks hit the working indicator retry limit. The
+parser rejects transcript or unknown atlas fallbacks. Each hybrid trial
+reported two dropped live updates. Treat these as preliminary app-level
+measurements, including indicator work.
+
+### Standard and experimental transcript comparison
+
+Reserve the remote host with `ssh eva 'mkdir /tmp/renderkit-eva.lock'` before
+starting. If acquisition succeeds, release it with `ssh eva 'rmdir /tmp/renderkit-eva.lock'`
+on exit. Run `python3 apps/apple/scripts/bench-remote.py --parity` with the
+same audio source and desktop requirements as `--scroll`. It alternates standard
+and hybrid in ABBA BAAB order in one Release build, using the same scripted
+stream, warm sweep, tab switches and jump targets. The summary checks the
+workload counts and reports the median of each round statistic. A jump ends
+when the target is registered visible and displayIfNeeded returns. Visibility
+thresholds differ between renderers. This is not a presentation timestamp.
+
+The stand-in sends one prompt and 60 Markdown replies. This exercises the
+single-turn view, without the timeline rail or pointer interactions. The two
+views can wrap differently within the same clip. Peak RSS is the process
+high-water mark through the sample, including setup and any earlier test.
+Only the hybrid streaming path has live drawable counts in this comparison.
+
+Eva M2, December 21 2026 09:20 UTC, working sources `a003bacb056b`,
+900 × 760 pt clip at 2× and 60 Hz. Four rounds per renderer.
+
+| Median per round unless noted | Standard | Hybrid |
+| --- | ---: | ---: |
+| Warm sweep process CPU (ms) | 1957.2 | 678.9 |
+| Warm sweep main CPU (ms) | 1901.3 | 622.8 |
+| Long ticks across 960 intervals | 67 | 0 |
+| Main CPU per streaming token (ms) | 5.46 | 4.20 |
+| Elapsed per 1,000-token stream (s) | 19.8 | 21.25 |
+| Tab switch median (ms) | 41.35 | 22.95 |
+| Jump preparation median (ms) | 61.55 | 1.70 |
+| Jump preparation p90 (ms) | 72.10 | 2.80 |
+| Process-lifetime peak RSS (MiB) | 277.4 | 283.3 |
+
+Hybrid presented 1,267 of 1,275 live submissions. The standard document
+was about 7,917 pt tall versus 5,779 pt for hybrid. The jump tests target
+the same replies but cover different distances. Both streams use a paced
+stand-in. Lower main-thread CPU did not translate to a shorter elapsed
+stream. Measure producer pacing separately before attributing the difference
+to the renderer.
+
+Set `DRAKAR_CANVAS=hybrid` to keep retained history and draw the final text
+entry of a running turn through the atlas. This is a heuristic because text
+entries have no individual completion flag. The overlay leaves the hierarchy
+when that row scrolls away. On turn end or a new entry the old text becomes
+eligible for strips. The current message still gets full Markdown layout.
+
+Run `python3 apps/apple/scripts/bench-remote.py --hybrid` on a reserved host.
+The 12 rounds rotate atlas, retained and hybrid four times each. The streaming
+test requires at least two presented live frames and accounts for every submission
+after a bounded drain. The warm history sweep requires no live submissions and
+checks strip reuse. These are separate workloads. Neither validates presentation
+latency while a user scrolls across the growing reply. The headless viewport
+tests exercise moving off the active row and back during updates.
+
+Eva M2 at 60 Hz, 900 × 760 pt at 2×, December 20 2026 13:52 UTC,
+working sources `4f4d0d67d112`. Medians of four rounds per renderer.
+
+| Metric | Atlas | Retained | Hybrid |
+| --- | ---: | ---: | ---: |
+| Process CPU per warm sweep (ms) | 867.6 | 670.9 | 664.0 |
+| Main CPU per warm sweep (ms) | 642.4 | 615.4 | 609.5 |
+| Main CPU per streaming token (ms) | 4.07 | 4.89 | 4.045 |
+| Peak RSS (MiB) | 250.8 | 283.0 | 283.0 |
+| Jump preparation median (ms) | 1.1 | 1.7 | 1.8 |
+| Tab switch median (ms) | 23.3 | 23.1 | 23.55 |
+| Synchronous move after idle (ms) | 0.99 | 1.03 | 1.22 |
+
+All three had zero long ticks. Every retained and hybrid sweep reattached
+30 strips with zero new rasters. Hybrid presented 1,269 of 1,277 live
+submissions, dropping two per round. The small streaming difference from atlas
+is within run variation.
+
+Run `--mixed` alone for four hybrid-only rounds. During streaming the driver
+scrolls to the oldest entry and back in 30 steps each way. After settling,
+the test requires text growth with no live submissions for 600 ms away,
+then more text and presentations while following the bottom for 800 ms.
+
+Eva M2 at 60 Hz, December 20 2026 14:10 UTC, sources `21287ae801ba`.
+All four rounds passed. Each reattached 103 strips and showed 13–14 frames
+during the return observation. Across full streams 1,155 of 1,174 submissions
+presented. There were 45 fallback reports from surfaces without counters,
+so these figures cannot describe every surface. Missing counters do not
+establish that a fallback happened outside the timed interval. The separate warm sweeps
+had zero new rasters. Avoid comparing mixed CPU per token with stationary
+streaming because the measured work and visibility differ.
+
+### First visible scroll response on Eva
+
+Run `python3 apps/apple/scripts/bench-remote.py --schedule` with the display awake
+and the host reserved. Replay with `--schedule-report <capture.txt>` instead.
+The 2026-12-20 10:30 UTC run used four balanced repetitions per mode on
+Eva (M2, 60 Hz), each moving 2,880 pt in 240 synthetic steps. Response starts
+at the first movement callback and ends at the first visible presentation.
+Steady samples exclude that presentation. All 3,840 steps were submitted.
+
+| Mode | Tick 1 visible | Median response | Steady median | Median CPU per second |
+| --- | ---: | ---: | ---: | ---: |
+| atlas | 0/4 | 49.06 ms | 32.79 ms | 216.9 ms |
+| firstFlush | 0/4 | 48.84 ms | 32.78 ms | 220.2 ms |
+| leadIn | 0/4 | 49.30 ms | 32.78 ms | 222.3 ms |
+| scrollFlush | 4/4 | 32.53 ms | 32.78 ms | 235.6 ms |
+
+Only flushing every move recovered tick 1. It cost about 8.6% more CPU.
+One baseline round accounted for all 238 steady samples two refreshes
+past target, so the baseline p95 of 49.46 ms needs replication. The eight
+stationary lead-in callbacks are outside response time. This capture predates
+driver start and synchronous submission counters. Both flush modes combine
+displayIfNeeded and transaction flush. Test just the first two moves and
+separate the two calls before changing production scheduling. These timings
+do not measure physical input latency or 120 Hz behavior.
+
+The 12:21 UTC repeat replaces leadIn with twoFlush in `--schedule`.
+The report reader accepts both orderings. At 60 Hz the baseline showed tick 1
+in 0/4 runs (48.82 ms median), firstFlush in 1/4 (48.77 ms), twoFlush in 3/4
+(32.18 ms), and scrollFlush in 4/4 (32.47 ms). Both twoFlush submissions
+were synchronous in all four runs. One still dropped tick 1. Median CPU in
+ms/s was 232.0, 217.2, 229.0 and 227.7 respectively. The previous CPU penalty
+did not repeat. This time one scrollFlush round lagged by an additional
+refresh throughout steady scrolling. Keep these schedules experimental.
+
+### Incremental geometry and visibility recovery
+
+Run `python3 apps/apple/scripts/bench-remote.py --row-cache` to compare two
+atlas configurations in a single Release build on Eva. The control disables
+row geometry reuse. Both sides keep the glyph atlas, use the same scroll
+driver and collect frame diagnostics. The report checks cache hits against
+total visible row draws and rejects a suspension or resume inside the timed
+sweep. After timing, the test orders the window out, changes the viewport
+twice while occluded and requires a Metal presentation after ordering it in.
+
+The experimental Drakar atlas opts into RenderKit's independent row cache.
+Each entry uses weak TextLayout identity, exact scale and horizontal origin.
+It retains the original vertical baseline operands and recomputes rounding
+at the new origin. This includes fractional scrolls and half pixels crossing
+zero. Stored glyph arrays share a 2 MiB budget and a 256-entry limit. Rows
+used on the current or previous pass survive pressure sweeps. Oversized
+rows bypass capture. Successful atlas repacks clear all row coordinates.
+Whole-viewport buffer reuse remains a separate experiment.
+
+While occluded, hidden or detached, a surface waits for visibility before
+acquiring another drawable. It redraws the latest scene when visible.
+Visible command failures or exhausted retries still use the CPU fallback.
+
+Eva M2 at 60 Hz, December 20 2026 UTC, working sources `adcb5209e024`.
+Four warm rounds per arm, 900 × 760 points at 2×, 240 ticks each.
+
+| Metric | Uncached rows | Cached rows |
+| --- | ---: | ---: |
+| Median geometry, 960 frames (ms) | 1.249 | 0.207 |
+| p95 geometry (ms) | 1.835 | 0.277 |
+| Median main CPU per sweep (ms) | 878.0 | 646.8 |
+| Median process CPU per sweep (ms) | 1105.9 | 887.7 |
+| Median process peak RSS (MiB) | 228.8 | 229.8 |
+| Median acquisition to presentation (ms) | 31.935 | 31.923 |
+
+The warm route reused 8,560 of 8,560 eligible row draws versus zero in
+the control. Both configurations dropped tick 1 in every round and showed
+the other 956 submissions. All eight order-out checks resumed and presented.
+Two indicator retry-limit fallbacks occurred outside measurement. The warm
+route does not estimate the hit rate for new content or cold jumps.
+
+### Per-frame Metal diagnostics
+
+Use `python3 apps/apple/scripts/bench-remote.py --scroll --frames` on Eva.
+The normal benchmark leaves tracing off. The trace adds timing calls, locks
+and a GPU completion callback, so compare like-for-like runs. It records no
+transcript text. Use the saved `.build/bench-remote-*.txt` report for raw data.
+
+Each atlas round numbers its measured drawable attempts and driver ticks
+from 1. The input tick stamps the most recent clip move at draw time. A
+missing tick means no attempt was observed for that tick. A dropped drawable
+has a zero Metal presentation timestamp. A late display-link callback is a
+separate observation. An attempt can fail before submission. The fallback
+marker identifies the first blocking condition, surface and measurement scope.
+
+* `acquireMS` covers obtaining the drawable.
+* `geometryMS` includes checking the target, geometry cache, glyph lookup,
+  rasterization on misses and buffer creation. It excludes upstream row layout.
+* `encodeMS` covers command buffer creation and render encoding.
+* `scheduleMS` includes commit and the wait for transaction scheduling.
+* `gpuMS` comes from command completion and is absent on unavailable timestamps.
+* `presentationMS` runs from just before acquisition to actual presentation.
+  It overlaps the other intervals and excludes input and layout work.
+
+The summary reports medians and nearest-rank p95 per stage. For each drop it
+includes the next callback interval and the gap between adjacent presentations
+if both exist. Record export happens after the measured sweep. A bounded drain
+waits for completion, presentation and drop decisions. Retried draws outside
+the sweep are outside its submission totals.
+
+On Eva (M2, 60 Hz, Swift 6.4.4, December 20 2026 UTC), the instrumented
+sweep at source digest `8112f670155c` presented 958 of 960 drawables. Both
+drops were tick 1. Every tick submitted once, with zero measured retries
+and zero long callbacks. The earlier diagnostic build (`f2331d5cfa37`)
+also dropped two first ticks. These runs locate the symptom but do not
+establish why the first frame was dropped or whether the same happens
+on a physical wheel gesture.
+
+Final trace medians / nearest-rank p95, in milliseconds across four rounds:
+
+| Stage | Median | p95 |
+| --- | ---: | ---: |
+| Drawable acquisition | 0.061 | 0.091 |
+| Geometry | 1.102 | 1.818 |
+| Encoding | 0.112 | 0.166 |
+| Commit through scheduling | 0.309 | 0.431 |
+| GPU | 0.233 | 0.875 |
+| Acquisition start to presentation (958 shown) | 31.940 | 48.714 |
+
+Before the measured pass, each atlas round logged one transcript fallback
+while its window was occluded. One indicator also reached its retry limit.
+There were no measured transcript fallbacks. Check recovery after visibility
+returns separately from steady scrolling.
+
+### Sustained display-link probe
+
+Run `python3 apps/apple/scripts/bench-stream.py` for the four clear-only modes
+below, `--pool` for three versus two drawables, or `--late` on a 60 Hz
+screen for an 8 ms timer before drawing. The default SSH host is Eva. Pass
+the saved log path with the same option to replay locally. The probe waits
+for two idle samples at or above 90% before each round and discards 30
+warm-up frames. Each mode has four rounds of 180 measured callbacks. A
+long interval exceeds 1.5 nominal refresh periods. Latency starts at the
+display-link callback and ends at Metal's presentation timestamp. Queue time
+starts just before commit. GPU duration uses the command buffer timestamps.
+
+On Eva's M2 at 60 Hz on 2026-12-19, all four modes sustained 60 fps with
+no measured drops or long intervals. Median callback to presentation was
+32.768–32.774 ms. GPU execution was 0.026–0.027 ms and median GPU end to
+presentation was 31.91–32.01 ms. Two drawables increased callback to drawable
+acquisition from 0.247 to 0.885 ms with no latency gain. In the timer test,
+an 8 ms request actually started drawing about 12.14 ms after the callback.
+Median presentation moved from 32.765 to 49.438 ms, with one long interval
+in 716. Keep the existing transaction and pool settings. This measures a
+clear-only surface, not input latency or the cost of rendering transcripts.
+
+Run `make bench-native` to compare the fixed transcript with a standalone AppKit
+window that clears one Metal drawable per request. The runner compiles the probe
+with `swiftc -O` and interleaves three rounds per mode on the same host. The probe
+uses the hosted clip size, backing scale and window level. Pooling requires matching
+viewport dimensions, scale and maximum frame rate across all rounds. Each round
+uses the same staggered 120–136 ms delays and 20 measured requests. Five initial
+probe clears warm the layer. The probe never retries a dropped drawable.
+
+| Mode | Work | Display | Presentation |
+| --- | --- | --- | --- |
+| fixed | Drakar jump | Deferred | Transaction |
+| native | Clear | Deferred | Transaction |
+| early | Clear | Immediate | Transaction |
+| independent | Clear | Deferred | Command buffer |
+| immediate | Clear | Immediate | Command buffer |
+
+Standalone probe only, 2026-12-19, Apple Swift 6.4.4 with -O. Four balanced
+rounds per mode, 80 measured clears per mode on each machine. The table shows
+median request to drawable presentation in ms, with p90 in parentheses.
+
+| Machine | native | independent | early | immediate |
+| --- | ---: | ---: | ---: | ---: |
+| Eva M2, 60 Hz, idle | 26.70 (33.43) | 27.34 (33.45) | 28.79 (34.70) | 27.57 (33.64) |
+| M5 Max, 120 Hz maximum, busy | 23.55 (26.20) | 23.24 (25.97) | 23.22 (26.54) | 21.08 (24.52) |
+
+Eva had at least 90% idle before each round. The M5 Max had no idle gate.
+Use the local numbers only as exploratory results. Neither machine showed a
+full refresh of median savings from independent presentation. On the M5 Max
+319 of 320 clears spent at least 16.67 ms after submission. This is an
+observed distribution, not a guaranteed minimum. Keep text synchronized
+with the scroll transaction.
+
+Compare fixed with native first. The standalone app skips text, scrolling, SwiftUI
+and the XCTest host. The difference includes all of these. The interval after
+submission can include the rest of the Core Animation transaction. The timestamps
+measure drawable presentation and cannot establish physical input-to-photon latency.
+
+If the host cannot fetch the private audio dependency, set
+`DRAKAR_BENCH_AUDIO_SOURCE=$HOME/Projects/swift-audio-models` for the make command.
+The runner archives package sources from the exact revision in Package.resolved and
+rewrites only the benchmark copy of DrakarVoice's manifest.
+
+The atlas commits the command buffer and waits for scheduling before presenting in the
+scroll transaction. Submit time includes this wait. A zero presentation timestamp can
+trigger up to three retries within 90 ms of first submission while the scene is current
+and visible. An exhausted scene uses Core Graphics until the scene changes.
+
+The cache holds at most 48 detached rows with an estimated
+4 MiB budget. It excludes per-row Metal textures.
+
+Settings → Appearance → Use experimental transcript renderer switches eligible
+open conversations to hybrid mode without restarting. The switch defaults to
+off and stays on this Mac. VoiceOver uses the standard transcript.
+
+For development, a valid `DRAKAR_CANVAS` launch override (`cpu`, `metal`, `atlas`,
+`retained` or `hybrid`) disables the switch. Remove it and relaunch to restore
+the saved preference. `DRAKAR_BENCH` ignores the saved preference so a baseline
+run uses the standard transcript.
+
+All five modes use DrakarCanvas's flipped AppKit document, estimated row
+heights with a Fenwick index and a viewport margin. Geometry changes cost logarithmic
+time per row. The adapter still scans the transcript to check eligibility and row IDs.
+Each visible text row uses Core Text. Metal uploads a premultiplied bitmap of the row and
+draws a textured triangle. Atlas uses RenderKitText for layout and RenderKitMetal for a
+single instanced draw across the viewport. It caches grayscale glyph coverage in a shared
+2048² texture. Apple Color Emoji uses a separate 1024² premultiplied RGBA texture,
+allocated on demand. Bitmap glyphs use a rounded pen and one cached phase. Both
+pages share the draw call. When a page fills, the renderer tries the visible rows
+once on fresh pages. Other color fonts, oversized glyphs and scenes that cannot
+fit still fall back to Core Graphics. The benchmark
+rejects an atlas run with a fallback marker or no submitted frame. All modes still lay
+out the changed message in full on the main thread.
+
+The shared package lives in `~/Projects/swift-render-kit`. Until a remote release exists,
+`apps/apple/Packages/swift-render-kit` contains a source snapshot of local prerelease `0.1.2-rows.2`.
+Its REVISION file pins the commit. Edit the independent repository first. Refresh from
+the tagged Git archive of Sources, Tests, Package.swift, LICENSE and README.md, update
+REVISION and check for deleted files. Run `swift test` in the kit for GPU readback tests.
+A standalone snapshot keeps builds on a second Mac independent of sibling checkouts.
+
+The prototype is a read-only rendering experiment. It supports plain prompt and text
+histories. Earlier parts, tool and thinking entries, queues and active search use the
+standard view. Prompt styling and code blocks are simplified. Tables, images, rules and
+directives can show source text. Hybrid supports dragging within one message, copying its
+source and opening web and local session file links. Selection survives reflow and
+row eviction and visible streaming updates when the rendered prefix is unchanged.
+Prompt clocks and day headings follow the message time preference. Previous and
+Next Prompt navigate within the canvas. A single hover button copies the message.
+The timeline rail follows the timeline preference for two or more prompts. During
+streaming, same-row updates to the rail are coalesced over 125 ms. Some per-message
+controls remain unavailable. Its timings cannot establish
+a feature-equivalent improvement over the default. Keep canvas comparisons on the
+same document, width, scale and machine when comparing drawing costs.
+
+Run `swift test --package-path apps/apple/Packages/DrakarCanvas` for geometry, viewport
+and text layout tests.
+
 ## Measuring
 
+Reserve Eva before running Drakar benchmarks. The remote driver does not take
+the lock shared with RenderKit and Bastion. Run `ssh eva mkdir /tmp/renderkit-eva.lock`
+and proceed only if it succeeds. Release your lock with `ssh eva rmdir /tmp/renderkit-eva.lock`
+even if the benchmark fails. After an interrupted SSH session, check with the
+owner and verify remote jobs have stopped before clearing a leftover lock.
+Bastion’s `bench-log.sh eva` acquires the lock itself.
+
+- **`make bench-remote BENCH_HOST=eva`** compares the timeline paths on an idle Mac over
+  SSH (set the host to another trusted Mac with Xcode as needed). It sends the tracked working
+  files of DrakarKit and AgentKit, including local edits, to a fresh temporary directory.
+  Untracked, non-ignored package files stop the run. The remote shell uses Armada's Swift
+  shim when installed. One Release build warms up the benchmark. After 15 seconds, each
+  of eight pairs waits for two CPU samples at least 90% idle. Each path goes first four times.
+  The local report in `apps/apple/.build/bench-remote-*.txt` includes the source digest,
+  toolchain, idle readings and raw results. Each timing averages 50 passes over 5,000 rows,
+  including grouping, timeline construction and lookups. The baseline uses explicit grouping
+  and append in the same binary. With eight pairs the nearest-rank p95 is the slowest round.
+  This measures CPU work on a fixed transcript. Use the hosted benchmarks below for UI costs.
+
+- **`make bench-remote-ui BENCH_HOST=eva`** uses the same SSH setup for the hosted
+  SessionStreamingBench suite. It opens floating windows, so use an unattended Mac with
+  the SSH account logged into an unlocked desktop. It builds an ad hoc signed Release
+  app with hardened runtime off for the temporary test build, waits for idle CPU once before the suite, and saves the
+  BENCH lines locally. Check each streaming case's idle control for interference.
+  Navigation measures 20 warm deck switches and 20 alternating jumps between transcript
+  ends via row reveal, waiting for the target to be reported visible. Times include 1 ms polling and AppKit display calls. These
+  are proxies for view changes, not GPU presentation times or continuous scroll FPS.
 - **`make -C apps/apple profile`** attaches Time Profiler to the running Drakar and prints
   the main thread's busy share, its heaviest app functions (inclusive) and its heaviest leaves.
   Profile a Release build made here (`make build-release`): Debug inflates the app's own

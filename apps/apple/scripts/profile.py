@@ -14,6 +14,7 @@ inflates the app's own frames, and a notarized build should refuse the attach (n
 """
 
 import argparse
+from bisect import bisect_right
 import os
 import shutil
 import subprocess
@@ -49,8 +50,9 @@ def export(trace, xml_path):
                        check=True, stdout=out)
 
 
-def samples(xml_path):
+def samples(xml_path, intervals=None):
     """(thread name, weight in ns, stack leaf first as (function, binary)) per sample."""
+    times = {}
     frames, binaries, stacks, threads, weights = {}, {}, {}, {}, {}
 
     def frame(el):
@@ -93,8 +95,39 @@ def samples(xml_path):
             else:
                 stack = tuple(frame(f) for f in trace.findall("frame"))
                 stacks[trace.get("id")] = stack
+        # Resolve every stack before filtering. Later rows can refer to skipped frames.
+        if intervals is not None:
+            timestamp = el.find("sample-time")
+            if timestamp.get("ref"):
+                t = times[timestamp.get("ref")]
+            else:
+                t = int(timestamp.text)
+                times[timestamp.get("id")] = t
+            if bisect_right(intervals, t) % 2 == 0:
+                el.clear()
+                continue
         yield tname, w, stack
         el.clear()
+
+
+def jump_intervals(xml_path):
+    """Return sorted, nonoverlapping CanvasWait boundaries in trace nanoseconds."""
+    # xctrace can return the same events from two tables, with shared XML IDs.
+    root = ET.parse(xml_path)
+    refs = {el.get("id"): el.text for el in root.iter() if el.get("id")}
+
+    def value(row, tag):
+        el = row.find(tag)
+        if el is None:
+            return None
+        return refs[el.get("ref")] if el.get("ref") else el.text
+
+    edges = sorted({(int(value(row, "event-time")), value(row, "event-type"))
+                    for row in root.iter("row") if value(row, "signpost-name") == "CanvasWait"})
+    if not edges or len(edges) % 2 or any(
+            kind != ("Begin" if i % 2 == 0 else "End") for i, (_, kind) in enumerate(edges)):
+        raise ValueError("Missing or incomplete CanvasWait intervals")
+    return [time for time, _ in edges]
 
 
 def is_app(binary):
@@ -105,27 +138,48 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--seconds", type=int, default=30)
     parser.add_argument("--pid")
+    parser.add_argument("--jump-trace", help="Analyze CanvasWait intervals in a saved Instruments trace")
     parser.add_argument("--top", type=int, default=40)
     parser.add_argument("--keep", action="store_true", help="keep the .trace and print its path")
     args = parser.parse_args()
 
-    pid = args.pid or running_pid()
+    pid = None if args.jump_trace else args.pid or running_pid()
     work = tempfile.mkdtemp(prefix="drakar-profile-")
     trace = os.path.join(work, "drakar.trace")
     xml_path = os.path.join(work, "time-profile.xml")
     try:
-        print(f"Recording Drakar ({pid}) for {args.seconds} s…", file=sys.stderr)
-        record(pid, args.seconds, trace)
+        intervals = None
+        if args.jump_trace:
+            trace = args.jump_trace
+            points = os.path.join(work, "points.xml")
+            with open(points, "wb") as out:
+                subprocess.run(["xcrun", "xctrace", "export", "--input", trace, "--xpath",
+                                '//table[@schema="os-signpost" and @category="PointsOfInterest"]'],
+                               check=True, stdout=out)
+            intervals = jump_intervals(points)
+            if len(intervals) != 200:
+                sys.exit(f"Expected 100 CanvasWait intervals, found {len(intervals)//2}")
+            print("100 CanvasWait intervals")
+        else:
+            print(f"Recording Drakar ({pid}) for {args.seconds} s…", file=sys.stderr)
+            record(pid, args.seconds, trace)
         export(trace, xml_path)
 
         per_thread = Counter()
         inclusive, leaf = Counter(), Counter()
-        main_ns = 0
-        for thread, w, stack in samples(xml_path):
+        main_ns = count = 0
+        framework = Counter()
+        for thread, w, stack in samples(xml_path, intervals):
             per_thread[thread] += w
             if not thread.startswith("Main Thread"):
                 continue
             main_ns += w
+            count += 1
+            if intervals:
+                for name in ("GraphHost.flushTransactions", "NSHostingView.layout",
+                             "NSHostingView.beginTransaction", "CA::Transaction::commit"):
+                    if any(name in function for function, _ in stack):
+                        framework[name] += w
             if stack:
                 function, binary = stack[0]
                 leaf[f"{function[:110]}  [{binary}]"] += w
@@ -135,9 +189,19 @@ def main():
                     seen.add(function)
                     inclusive[function] += w
 
-        wall_ns = args.seconds * 1e9
-        print(f"main thread busy: {100 * main_ns / wall_ns:.1f}% "
-              f"({main_ns / 1e6:.0f} ms of {args.seconds} s)")
+        wall_ns = (sum(end - start for start, end in zip(intervals[::2], intervals[1::2]))
+                   if intervals else args.seconds * 1e9)
+        if intervals:
+            if not count:
+                sys.exit("No main-thread samples inside CanvasWait")
+            print(f"{count} main-thread samples, inclusive stack weights overlap")
+            for name, weight in framework.most_common():
+                print(f"  {weight/1e6:.0f} ms {name}")
+            print(f"sampled main-thread weight {main_ns/1e6:.0f} ms across {wall_ns/1e6:.0f} ms "
+                  "(whole samples can cross interval boundaries)")
+        else:
+            print(f"main thread busy: {100 * main_ns / wall_ns:.1f}% "
+                  f"({main_ns / 1e6:.0f} ms of {args.seconds} s)")
         print(f"all threads: {sum(per_thread.values()) / 1e6:.0f} ms CPU")
         print("\nheaviest app functions on the main thread (inclusive):")
         skip = ("main()", "$main()", "entry_point")
@@ -152,7 +216,7 @@ def main():
         print("\nheaviest leaves on the main thread (self):")
         for function, w in leaf.most_common(20):
             print(f"  {w / 1e6:8.0f} ms {100 * w / max(main_ns, 1):5.1f}%  {function}")
-        if args.keep:
+        if args.keep and not args.jump_trace:
             kept = os.path.join(tempfile.gettempdir(), f"drakar-{pid}-{os.getpid()}.trace")
             shutil.move(trace, kept)
             print(f"\ntrace: {kept}")

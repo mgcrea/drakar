@@ -187,6 +187,36 @@ SECONDS_PROFILED ?= 30
 profile: ## Time-profile the running Drakar's main thread (SECONDS_PROFILED=30)
 	python3 -I scripts/profile.py --seconds $(SECONDS_PROFILED)
 
+profile-jumps: ## Record 100 tile-to-draw intervals with Instruments on BENCH_HOST
+	python3 scripts/bench-remote.py --profile
+
+bench-indicator: ## Compare hosted and native atlas working indicators on BENCH_HOST
+	python3 scripts/bench-remote.py --indicator
+
+bench-predraw: ## Measure transcript jump work before Metal submission on BENCH_HOST
+	python3 scripts/bench-remote.py --predraw
+
+bench-native: ## Compare the transcript with a standalone Metal clear on BENCH_HOST
+	python3 scripts/bench-remote.py --native
+
+bench-timing: ## Compare isolated transcript jump display timing on BENCH_HOST
+	python3 scripts/bench-remote.py --timing
+
+bench-presentation: ## Compare moving and fixed transcript surfaces on BENCH_HOST
+	python3 scripts/bench-remote.py --presentation
+
+bench-jumps: ## Compare warm canvas jumps on BENCH_HOST
+	python3 scripts/bench-remote.py --jumps
+
+bench-canvas: ## Compare virtualized Core Graphics and Metal rows on BENCH_HOST
+	python3 scripts/bench-remote.py --canvas
+
+bench-remote-ui: ## Run hosted streaming and navigation tests on BENCH_HOST
+	python3 scripts/bench-remote.py --ui
+
+bench-remote: ## Compare transcript timeline paths on BENCH_HOST (default eva)
+	python3 scripts/bench-remote.py
+
 # The streaming benchmark, optimised as the app ships but testable, in a build folder of its
 # own so it never rewrites the Release app that may be running. It prints BENCH lines.
 # It compiles the whole test target in Release, which nothing else does: a test of code kept
@@ -482,5 +512,5 @@ screenshots-clean: ## Remove generated captures and composites (keeps goldens)
 clean: ## Remove build products
 	rm -rf $(DERIVED_DATA) $(KIT)/.build $(MCP)/.build
 
-.PHONY: help sparkle build build-release build-mobile archive-ios export-ios validate-ios upload-ios testflight-ios test test-app hosted-windows-check test-all profile bench bench-window quit run \
+.PHONY: help sparkle build build-release build-mobile archive-ios export-ios validate-ios upload-ios testflight-ios test test-app hosted-windows-check test-all profile bench bench-remote bench-remote-ui bench-canvas bench-jumps bench-presentation bench-timing bench-native bench-predraw bench-indicator profile-jumps bench-window quit run \
 	swift-format-version format-swift format-swift-check blame-setup icon clean
