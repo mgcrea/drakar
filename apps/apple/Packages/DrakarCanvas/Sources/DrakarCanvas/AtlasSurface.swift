@@ -123,6 +123,8 @@ public final class AtlasLabel: NSView {
 public final class CanvasFrameCounts: Sendable {
   @MainActor public fileprivate(set) var submitted = 0
   @MainActor public var tick = 0
+  @MainActor public var presentationTime: CFTimeInterval?
+  @MainActor fileprivate var requests: [Double] = []
   @MainActor public fileprivate(set) var bufferHits = 0
   @MainActor fileprivate var rowHits = 0
   @MainActor fileprivate var rowTotal = 0
@@ -131,6 +133,9 @@ public final class CanvasFrameCounts: Sendable {
 
   @MainActor public func reportFrames(intervals: [Double]) throws {
     guard !frames.isEmpty else { return }
+    if !requests.isEmpty {
+      print("BENCH requests " + String(decoding: try JSONEncoder().encode(requests), as: UTF8.self))
+    }
     print("BENCH row-cache enabled=\(AtlasSurface.rowReuse) hits=\(rowHits) total=\(rowTotal)")
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
@@ -324,7 +329,8 @@ final class AtlasSurface: NSView {
   // launches keep their transaction and display synchronization defaults.
   func configureWheelProbe(_ mode: String?) {
     guard Self.benchmarking, let mode,
-      ["wheelTxn", "wheelDirect", "wheelTxnFree", "wheelDirectFree", "wheelDirect4Free", "wheelDirect8Free"].contains(mode)
+      ["wheelTxn", "wheelDirect", "wheelTxnFree", "wheelDirectFree", "wheelDirect4Free", "wheelDirect8Free",
+       "wheelDirectTargetFree", "wheelDirectEarlyFree"].contains(mode)
     else { return }
     surface.presentsWithTransaction = !mode.hasPrefix("wheelDirect")
     surface.displaySyncEnabled = !mode.hasSuffix("Free")
@@ -532,8 +538,11 @@ final class AtlasSurface: NSView {
       jump?.split = true
       jump?.submit += prepared.encode
     } else if next.map({
-      renderer.present(rows, on: $0, scale: scale, cacheable: Self.translate ? !isLabel : cacheableJump, frame: frame,
-        onPresented: onPresented)
+      let requested = retries == 0 ? frameCounts?.presentationTime : nil
+      frameCounts?.presentationTime = nil
+      if let requested { frameCounts?.requests.append(requested) }
+      return renderer.present(rows, on: $0, scale: scale, cacheable: Self.translate ? !isLabel : cacheableJump, frame: frame,
+        presentationTime: requested, onPresented: onPresented)
     }) != true {
       // A drawable that never came while the surface cannot be seen (an occluded window
       // can hold every drawable) waits for visibility rather than leaving Metal.

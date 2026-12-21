@@ -287,7 +287,7 @@ struct SessionStreamingBench {
       var distance = 0.0
       var midpoint = origin
       var visible = true
-      driver.step = { index in
+      driver.step = { [weak driver] index in
         if index == 0 { counts = canvas?.beginFrameCount() }
         visible = visible && window.occlusionState.contains(.visible) && window.screen === screen
           && !scroll.isHiddenOrHasHiddenAncestor
@@ -306,6 +306,10 @@ struct SessionStreamingBench {
           return
         }
         counts?.tick = index + 1
+        if let target = driver?.targets.last {
+          if schedule == "wheelDirectTargetFree" { counts?.presentationTime = target }
+          if schedule == "wheelDirectEarlyFree" { counts?.presentationTime = target - 0.004 }
+        }
         let before = clip.bounds.minY
         let beforeDraws = canvas?.retainedDraws
         if wheel {

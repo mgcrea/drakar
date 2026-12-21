@@ -202,6 +202,7 @@ public final class GlyphRenderer {
   public func present(
     _ rows: [(TextLayout, CGPoint)], on drawable: any CAMetalDrawable,
     scale: CGFloat, cacheable: Bool = true, frame: RenderFrame? = nil,
+    presentationTime: CFTimeInterval? = nil,
     onPresented: (@Sendable (CFTimeInterval) -> Void)? = nil
   ) -> Bool {
     frame?.beginEncoding()
@@ -235,7 +236,11 @@ public final class GlyphRenderer {
       drawable.present()
     } else {
       observePresentation()
-      buffer.present(drawable)
+      if let presentationTime {
+        buffer.present(drawable, atTime: presentationTime)
+      } else {
+        buffer.present(drawable)
+      }
       frame?.submitted()
       buffer.commit()
     }

@@ -572,6 +572,17 @@ immediate unsynchronized submission. Median callback to presentation rose
 from 9.74 to 32.81 ms. Synchronized transactions had no gaps or drops, but
 their median shifted to 49.45 ms. Compare within runs and retain the default.
 
+The `--wheel-time` probe delivers wheel events immediately and requests timed
+command-buffer presentation at the display-link target or 4 ms earlier. It
+checks request times against primary frame ticks. On Eva M2 at 60 Hz on
+2026-12-21 (4 rounds per mode), both timed modes delivered all 960 frames
+with two gaps over 25 ms each. Median reported presentation occurred 33.41
+and 29.08 ms after the respective requests. Steady callback-to-presentation
+medians were 49.46 and 41.10 ms compared with 32.79 ms for synchronized
+transactions (zero drops or long gaps) and 9.80 ms for immediate unsynchronized
+presentation (31 drops, 214 long gaps). Keep synchronized transactions.
+These synthetic timings do not establish physical display latency.
+
 ### Incremental geometry and visibility recovery
 
 Run `python3 apps/apple/scripts/bench-remote.py --row-cache` to compare two
@@ -762,7 +773,7 @@ rejects an atlas run with a fallback marker or no submitted frame. All modes sti
 out the changed message in full on the main thread.
 
 The shared package lives in `~/Projects/swift-render-kit`. Until a remote release exists,
-`apps/apple/Packages/swift-render-kit` contains a source snapshot of local prerelease `0.1.2-viewport.1`.
+`apps/apple/Packages/swift-render-kit` contains a source snapshot of local prerelease `0.1.2-presentation.1`.
 Its REVISION file pins the commit. Edit the independent repository first. Refresh from
 the tagged Git archive of Sources, Tests, Package.swift, LICENSE and README.md, update
 REVISION and check for deleted files. Run `swift test` in the kit for GPU readback tests.
