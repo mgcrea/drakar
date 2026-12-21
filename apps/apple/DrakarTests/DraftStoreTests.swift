@@ -142,6 +142,8 @@ struct DraftStoreTests {
   @Test func aDraftWaitsAMonthAtMost() {
     defer { try? FileManager.default.removeItem(at: folder) }
     let key = ProjectMemory.path(of: folder, runner: nil)
+    // One store: `flush` waits for its own writes alone.
+    let store = store
     let days: (Double) -> Date = { .now.addingTimeInterval(-$0 * 24 * 3600) }
     store.save(
       StoredDrafts(sessions: [
