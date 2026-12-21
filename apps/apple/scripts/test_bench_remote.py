@@ -411,6 +411,29 @@ class ScrollTests(unittest.TestCase):
             rows.append("BENCH render " + json.dumps(frame))
         return "\n".join(rows)
 
+    def test_layer_probe_requires_actual_layer_and_wait_evidence(self):
+        rounds = []
+        for mode in bench["LAYER_MODES"]:
+            direct = mode in ("wheelDirect", "wheelDirectFree")
+            txn = "false" if direct else "true"
+            sync = "false" if mode.endswith("Free") else "true"
+            log = self.schedule_fixture().replace("atlas lead=0 flushes=0", f"{mode} lead=0 flushes=2")
+            if direct:
+                log = log.replace(', "scheduleMS": 0.3', '')
+            rounds.append(f"Round {mode} idle=99 99\nBENCH driver start=9.9 synchronous=2\n"
+                          f"BENCH wheel moves=240 ticks=[1, 2]\nBENCH layer transaction={txn} sync={sync}\n{log}\n")
+        report = bench["schedule_report"]("".join(rounds))
+        self.assertEqual(sum("steady n=940" in line for line in report), 4)
+        self.assertEqual(sum("presentation gaps over 1.5 refresh periods 0/952" in line for line in report), 4)
+        self.assertEqual(sum("target offset median=7.667 ms" in line for line in report), 4)
+        self.assertEqual(sum("absolute residual p95=0.667 ms" in line for line in report), 4)
+        sample = rounds[1]
+        for old, new in (("transaction=false", "transaction=true"), ("sync=true", "sync=false"),
+                         ("BENCH layer", "absent"), ("BENCH layer", "BENCH layer extra\nBENCH layer"),
+                         ('"retry": 0', '"retry": 0, "scheduleMS": 0.1')):
+            with self.assertRaises(ValueError):
+                bench["schedule_round"](sample.replace(old, new), "wheelDirect")
+
     def test_wheel_trace_requires_actual_moves_and_start_ticks(self):
         rounds = []
         for mode in bench["WHEEL_MODES"]:

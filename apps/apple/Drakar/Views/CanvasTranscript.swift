@@ -124,7 +124,9 @@ struct CanvasTranscript: NSViewRepresentable {
     || (ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
       && ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] == "hosted")
   let fastScrollStart: Bool
-  private static let wheelExperiment = benchmarking && ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] == "wheelFast"
+  private static let wheelExperiment = benchmarking &&
+    ["wheelFast", "wheelTxn", "wheelDirect", "wheelTxnFree", "wheelDirectFree"]
+      .contains(ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] ?? "")
   @AppStorage(PreferenceKey.showsMessageTimes) private var showsTimes = true
   let transcript: Transcript
   let mode: Mode

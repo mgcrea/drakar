@@ -320,6 +320,20 @@ final class AtlasSurface: NSView {
     surface.isHidden = cpu
   }
 
+  // Only the transcript overlay participates. Indicator layers and normal
+  // launches keep their transaction and display synchronization defaults.
+  func configureWheelProbe(_ mode: String?) {
+    guard Self.benchmarking, let mode,
+      ["wheelTxn", "wheelDirect", "wheelTxnFree", "wheelDirectFree"].contains(mode)
+    else { return }
+    surface.presentsWithTransaction = !mode.hasPrefix("wheelDirect")
+    surface.displaySyncEnabled = !mode.hasSuffix("Free")
+  }
+
+  func reportWheelProbe() {
+    print("BENCH layer transaction=\(surface.presentsWithTransaction) sync=\(surface.displaySyncEnabled)")
+  }
+
   required init?(coder: NSCoder) { nil }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
   override var wantsUpdateLayer: Bool { !cpu }

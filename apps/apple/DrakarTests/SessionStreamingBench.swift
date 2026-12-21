@@ -254,7 +254,7 @@ struct SessionStreamingBench {
       driver.leadIn = leadIn
       driver.traceSchedule = schedule != nil
       let boundary = env["DRAKAR_BOUNDARY"] == "1"
-      let wheel = schedule == "wheelFast" || schedule == "wheelControl"
+      let wheel = schedule?.hasPrefix("wheel") == true
       var wheelMoves = 0
       var previousY = origin
       var stages: [[Int]] = []
@@ -276,6 +276,9 @@ struct SessionStreamingBench {
         }
         if index == 120 { midpoint = clip.bounds.minY }
         if index == 240 {
+          if wheel, let counts, canvas?.isCountingFrames(counts) == true {
+            canvas?.reportWheelProbe()
+          }
           canvas?.endFrameCount()
           return
         }

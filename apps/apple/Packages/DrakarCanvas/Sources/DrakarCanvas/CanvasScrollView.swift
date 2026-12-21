@@ -156,6 +156,10 @@ public class CanvasScrollView: NSScrollView {
     surface?.frameCounts === counts
   }
 
+  public func reportWheelProbe() {
+    if Self.benchmarking { surface?.reportWheelProbe() }
+  }
+
   public func endFrameCount() {
     surface?.frameCounts = nil
   }
@@ -407,6 +411,7 @@ public class CanvasScrollView: NSScrollView {
     if !overlayRows.isEmpty {
       let overlay = surface ?? AtlasSurface(frame: .zero)
       if surface == nil {
+        if Self.benchmarking { overlay.configureWheelProbe(Self.variant) }
         surface = overlay
         if Self.fixed {
           addSubview(overlay, positioned: .above, relativeTo: contentView)

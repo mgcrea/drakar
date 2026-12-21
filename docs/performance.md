@@ -532,6 +532,33 @@ first in 1/4 and 4/4 rounds respectively. Drops were 3/960 and 0/960.
 Steady medians from tick 6 were 32.793 and 32.790 ms. Check physical
 trackpads, other windows and 120 Hz before considering default adoption.
 
+### Wheel presentation and display synchronization
+
+From `apps/apple`, use `python3 scripts/bench-remote.py --wheel-layer` while holding
+Eva’s shared `/tmp/renderkit-eva.lock` directory (acquire with atomic `mkdir` and
+release with `rmdir` on Eva). Replay locally with
+`python3 scripts/bench-remote.py --schedule-report <saved-report>`.
+
+On 2026-12-21, Eva (M2, 60 Hz) ran four balanced passes per mode with accelerated
+startup and 240 synthetic 12-point wheel events per pass. Latency measures callback
+to reported drawable presentation for shown ticks 6–240. Drops and gaps include
+startup. Gaps count consecutive presentations within each pass over 1.5 refresh
+periods (25 ms here).
+
+| Presentation | Display sync | Median ms | p95 ms | Drops | Long gaps |
+|---|---|---:|---:|---:|---:|
+| Transaction | On | 32.787 | 32.801 | 0/960 | 0/956 |
+| Command buffer | On | 32.788 | 32.801 | 1/960 | 0/955 |
+| Transaction | Off | 32.791 | 32.803 | 0/960 | 0/956 |
+| Command buffer | Off | 9.262 | 22.040 | 57/960 | 212/899 |
+
+Keep synchronized transaction presentation. Direct unsynchronized presentation
+reduced reported latency but introduced frequent long gaps. These timestamps
+cannot establish physical input-to-screen latency or tearing. Compare continuous
+target offsets because unsynchronized frames can fall between refresh boundaries.
+Only transaction modes record `scheduleMS` because direct submission skips the
+blocking scheduling wait.
+
 ### Incremental geometry and visibility recovery
 
 Run `python3 apps/apple/scripts/bench-remote.py --row-cache` to compare two
