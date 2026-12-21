@@ -143,6 +143,7 @@ enum PreferenceKey {
   /// Whether the transcript shows its timeline rail; on unless turned off.
   static let showsTimeline = "drakar.showsTimeline"
   /// Local to this Mac while the canvas is experimental.
+  static let fastScrollStart = "drakar.fastScrollStart"
   static let transcriptRenderer = "drakar.transcriptRenderer"
   static let experimentalTranscript = "drakar.experimentalTranscript"
   /// Whether a prompt shows the time it was sent, and the day it starts above it; on unless
@@ -629,6 +630,7 @@ struct AppearancePane: View {
   @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
   @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
   @AppStorage(PreferenceKey.experimentalTranscript) private var experimentalTranscript = false
+  @AppStorage(PreferenceKey.fastScrollStart) private var fastScrollStart = false
   @AppStorage(PreferenceKey.transcriptRenderer) private var transcriptRenderer = CanvasTranscript.Renderer.hybrid
   @AppStorage(PreferenceKey.showsMessageTimes) private var showsTimes = true
   @AppStorage(PreferenceKey.contextHighlight) private var contextHighlight =
@@ -709,6 +711,11 @@ struct AppearancePane: View {
             Text("Metal viewport").tag(CanvasTranscript.Renderer.viewport)
           }
           .accessibilityIdentifier("settings.transcriptRenderer")
+          if transcriptRenderer == .viewport {
+            Toggle("Accelerate scroll start", isOn: $fastScrollStart)
+              .accessibilityIdentifier("settings.fastScrollStart")
+              .help("Ask Metal to display the first two scroll movements immediately.")
+          }
         }
       } footer: {
         if CanvasTranscript.launchMode != nil {

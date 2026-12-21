@@ -254,6 +254,9 @@ struct SessionStreamingBench {
       driver.leadIn = leadIn
       driver.traceSchedule = schedule != nil
       let boundary = env["DRAKAR_BOUNDARY"] == "1"
+      let wheel = schedule == "wheelFast" || schedule == "wheelControl"
+      var wheelMoves = 0
+      var previousY = origin
       var stages: [[Int]] = []
       var flushes = 0
       var synchronousSubmissions = 0
@@ -265,6 +268,12 @@ struct SessionStreamingBench {
         if index == 0 { counts = canvas?.beginFrameCount() }
         visible = visible && window.occlusionState.contains(.visible) && window.screen === screen
           && !scroll.isHiddenOrHasHiddenAncestor
+        if wheel && index > 0 {
+          let movement = clip.bounds.minY - previousY
+          if abs(movement - (index <= 120 ? -12 : 12)) < 0.01 { wheelMoves += 1 }
+          distance += abs(movement)
+          previousY = clip.bounds.minY
+        }
         if index == 120 { midpoint = clip.bounds.minY }
         if index == 240 {
           canvas?.endFrameCount()
@@ -273,7 +282,18 @@ struct SessionStreamingBench {
         counts?.tick = index + 1
         let before = clip.bounds.minY
         let beforeDraws = canvas?.retainedDraws
-        move(index < 120 ? -12 : 12)
+        if wheel {
+          let delta: Int32 = index < 120 ? 12 : -12
+          guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
+            wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0),
+            let event = NSEvent(cgEvent: cg), event.hasPreciseScrollingDeltas,
+            event.scrollingDeltaY == CGFloat(delta) else { return }
+          let prior = counts?.submitted
+          scroll.scrollWheel(with: event)
+          if counts?.submitted != prior { synchronousSubmissions += 1 }
+        } else {
+          move(index < 120 ? -12 : 12)
+        }
         if retained && beforeDraws == canvas?.retainedDraws { cachedTicks += 1 }
         let both = schedule == "scrollFlush" || (schedule == "firstFlush" && index == 0)
           || (schedule == "twoFlush" && index < 2)
@@ -288,7 +308,7 @@ struct SessionStreamingBench {
             stages.append([index + 1, display ? 1 : 0, flush ? 1 : 0, submitted.display, submitted.flush])
           }
         }
-        distance += abs(clip.bounds.minY - before)
+        if !wheel { distance += abs(clip.bounds.minY - before) }
       }
       let link = scroll.displayLink(target: driver, selector: #selector(ScrollDriver.tick(_:)))
       defer {
@@ -317,6 +337,12 @@ struct SessionStreamingBench {
           try await Task.sleep(for: .milliseconds(10))
         }
         if let schedule {
+          if wheel {
+            let ticks = try #require(canvas?.benchmarkStartTicks)
+            print("BENCH wheel moves=\(wheelMoves) ticks=\(ticks)")
+            // Keep the remaining rounds if one fails. The report validates all 240 moves and exact ticks.
+            flushes = ticks.count
+          }
           print("BENCH schedule \(schedule) lead=\(leadIn) flushes=\(flushes)")
           print("BENCH driver start=\(linkStart) synchronous=\(synchronousSubmissions)")
           let encoder = JSONEncoder()

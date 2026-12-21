@@ -81,7 +81,7 @@ for mode in UI_MODES; do
       multi-*|fixed-*|shell-*)
         export TEST_RUNNER_DRAKAR_PRODUCER="${mode%%-*}"
         export TEST_RUNNER_DRAKAR_CANVAS="${mode#*-}" ;;
-      displayOnly|flushOnly|translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
+      wheelFast|wheelControl|displayOnly|flushOnly|translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
     esac
     case "$mode" in
       *-baseline) export TEST_RUNNER_DRAKAR_JUMP_BASELINE=1 ;;
@@ -480,6 +480,7 @@ def summarize_scroll(rounds):
     return lines, problems
 
 
+WHEEL_MODES = ["wheelFast" if m == "standard" else "wheelControl" for m in SCROLL_MODES]
 BOUNDARY_MODES = [{"firstFlush": "displayOnly", "leadIn": "flushOnly",
                    "scrollFlush": "twoFlush"}.get(m, m) for m in SCHEDULE_MODES]
 
@@ -488,7 +489,12 @@ def schedule_round(text, mode, boundary=False):
     """Report the first visible scroll response separately from steady callback latency."""
     result = parse_scroll(text, "atlas")
     summarize_frames(text, result)
-    lead, flush = {"displayOnly": (0, 0), "flushOnly": (0, 2), "atlas": (0, 0), "firstFlush": (0, 1), "twoFlush": (0, 2),
+    wheel = mode in WHEEL_MODES
+    if wheel:
+        expected = "[1, 2]" if mode == "wheelFast" else "[]"
+        if re.findall(r"BENCH wheel (.*)", text) != [f"moves=240 ticks={expected}"]:
+            raise ValueError("invalid wheel movement or acceleration ticks")
+    lead, flush = {"wheelControl": (0, 0), "wheelFast": (0, 2), "displayOnly": (0, 0), "flushOnly": (0, 2), "atlas": (0, 0), "firstFlush": (0, 1), "twoFlush": (0, 2),
                    "scrollFlush": (0, SCROLL_TICKS), "leadIn": (8, 0)}[mode]
     if re.findall(r"BENCH schedule (.*)", text) != [f"{mode} lead={lead} flushes={flush}"]:
         raise ValueError(f"schedule mismatch for {mode}")
@@ -536,6 +542,8 @@ def schedule_round(text, mode, boundary=False):
         if not 0 < start <= callbacks[0] or sync > (2 if boundary else flush):
             raise ValueError("inconsistent driver marker")
         startup = (shown[first] - start) * 1000
+    if wheel and sync != flush:
+        raise ValueError("unexpected synchronous wheel submissions")
     stages = []
     if boundary:
         markers = re.findall(r"(?m)^BENCH boundary (.*)$", text)
@@ -554,7 +562,7 @@ def schedule_round(text, mode, boundary=False):
         if sync != sum(any(stage[3:]) for stage in stages):
             raise ValueError("boundary counts disagree")
     transition = [(t - callbacks[i - 1]) * 1000 for i, t in shown.items() if 3 <= i <= 5]
-    later = [(i, t) for i, t in shown.items() if i != first and (not boundary or i > 5)]
+    later = [(i, t) for i, t in shown.items() if i != first and (not (boundary or wheel) or i > 5)]
     steady = [(t - callbacks[i - 1]) * 1000 for i, t in later]
     refreshes = [round((t - targets[i - 1]) * result["hz"]) for i, t in later]
     if not steady:
@@ -571,6 +579,8 @@ def schedule_report(output):
     rounds = output.split("Round ")[1:]
     modes = TWO_FLUSH_MODES if any(r.startswith("twoFlush idle=") for r in rounds) else SCHEDULE_MODES
     boundary = any(r.startswith(("displayOnly idle=", "flushOnly idle=")) for r in rounds)
+    if any(r.startswith("wheel") for r in rounds):
+        modes = WHEEL_MODES
     if boundary:
         modes = BOUNDARY_MODES
     if len(rounds) != len(modes):
@@ -762,10 +772,13 @@ def main():
     if retained and len(sys.argv) != 2:
         raise SystemExit("use --translated, --history-gpu, --history, --retained, --hybrid, --parity or --mixed alone")
     row_cache = "--row-cache" in sys.argv
+    wheel = "--wheel" in sys.argv
+    if wheel and len(sys.argv) != 2:
+        raise SystemExit("use --wheel alone")
     boundary = "--boundary" in sys.argv
     if boundary and len(sys.argv) != 2:
         raise SystemExit("use --boundary alone")
-    schedule = "--schedule" in sys.argv or boundary
+    schedule = "--schedule" in sys.argv or boundary or wheel
     if row_cache and schedule:
         raise SystemExit("--schedule cannot be combined with --row-cache")
     scroll = "--scroll" in sys.argv or row_cache or schedule or retained
@@ -841,7 +854,7 @@ def main():
     if parity:
         modes = PARITY_MODES
     if schedule:
-        modes = BOUNDARY_MODES if boundary else TWO_FLUSH_MODES
+        modes = WHEEL_MODES if wheel else (BOUNDARY_MODES if boundary else TWO_FLUSH_MODES)
     if mixed:
         modes = ["hybrid"] * 4
     if producer:

@@ -10,9 +10,29 @@ private final class Document: NSView {
   override var isFlipped: Bool { true }
 }
 
+// A trackpad gesture includes its momentum tail. Phase-less mice get a
+// new budget after an idle gap. Only actual vertical movement spends it.
+struct ScrollStart {
+  private var last: TimeInterval?
+  private var remaining = 0
+
+  mutating func take(at time: TimeInterval, phase: NSEvent.Phase, momentum: NSEvent.Phase,
+    moved: Bool) -> Bool {
+    guard momentum.isEmpty else { remaining = 0; last = time; return false }
+    if phase.contains(.began) || (phase.isEmpty && (last.map { time - $0 > 0.15 } ?? true)) {
+      remaining = 2
+    }
+    last = time
+    if !phase.intersection([.ended, .cancelled]).isEmpty { remaining = 0 }
+    guard moved, remaining > 0 else { return false }
+    remaining -= 1
+    return true
+  }
+}
+
 /// Owns geometry and mounted views. The client supplies content only for the viewport
 /// and a small margin. Heights include spacing. IDs must be unique.
-public final class CanvasScrollView: NSScrollView {
+public class CanvasScrollView: NSScrollView {
   public typealias Measure = (Int, CGFloat, NSView?) -> (NSView, CGFloat)
   private var surface: AtlasSurface?
 
@@ -79,6 +99,46 @@ public final class CanvasScrollView: NSScrollView {
       !window.occlusionState.contains(.visible), !surface.cpu else { return false }
     surface.updateLayer()
     return surface.suspended && !surface.cpu
+  }
+
+  // AppKit checks for a scrollWheel override when deciding responsive scrolling
+  // eligibility. Keep the ordinary view class untouched unless explicitly enabled.
+  public static func make(acceleratingStart: Bool) -> CanvasScrollView {
+    acceleratingStart ? EarlyScrollView(frame: .zero) : CanvasScrollView(frame: .zero)
+  }
+
+  private var scrollStart = ScrollStart()
+  public private(set) var benchmarkStartTicks: [Int] = []
+
+  fileprivate func notePhase(_ event: NSEvent) {
+    pendingWheel = nil
+    _ = scrollStart.take(at: event.timestamp, phase: event.phase, momentum: event.momentumPhase, moved: false)
+  }
+
+  fileprivate var pendingWheel: (time: TimeInterval, phase: NSEvent.Phase,
+    momentum: NSEvent.Phase, y: CGFloat, delta: CGFloat, deadline: CFTimeInterval)?
+
+  // AppKit may move the clip after scrollWheel returns. Consume the event
+  // once after tileRows finishes, before AppKit coalesces the next move.
+  private func scheduleStartIfNeeded() {
+    guard let event = pendingWheel, event.y != contentView.bounds.minY else { return }
+    pendingWheel = nil
+    guard (contentView.bounds.minY - event.y) * event.delta < 0,
+      CACurrentMediaTime() <= event.deadline,
+      scrollStart.take(at: event.time, phase: event.phase, momentum: event.momentum, moved: true)
+    else { return }
+    displayScrollStart()
+  }
+
+  private func displayScrollStart() {
+    guard !usesRetainedStrips, !busy, let surface, !surface.cpu, !surface.suspended,
+      !surface.isHiddenOrHasHiddenAncestor, window?.occlusionState.contains(.visible) == true
+    else { return }
+    if Self.benchmarking, let counts = surface.frameCounts {
+      benchmarkStartTicks.append(counts.tick)
+    }
+    surface.displayIfNeeded()
+    CATransaction.flush()
   }
 
   /// Called after the clip and its scroller have both moved, outside layout.
@@ -176,7 +236,10 @@ public final class CanvasScrollView: NSScrollView {
     }
     ids = next
     for id in ids.dropFirst(index.count) { index.append(id: id, height: 128) }
-    if let jump { pendingJump = jump }
+    if let jump {
+      pendingWheel = nil
+      pendingJump = jump
+    }
     refresh()
   }
 
@@ -186,6 +249,7 @@ public final class CanvasScrollView: NSScrollView {
     guard !busy, measure != nil, !contentView.bounds.isEmpty, index.index(of: id) != nil else {
       return false
     }
+    pendingWheel = nil
     tileRows(jump: id)
     surface?.markJumpForReuse()
     // Benchmark only. Avoid forcing display during layout or sustained key repeat.
@@ -232,7 +296,12 @@ public final class CanvasScrollView: NSScrollView {
     refresh()
   }
 
-  @objc private func refresh() { tileRows(jump: pendingJump) }
+  @objc private func refresh() {
+    // A follow or height correction inside tileRows is not user input.
+    let moved = pendingWheel.map { $0.y != contentView.bounds.minY } ?? false
+    tileRows(jump: pendingJump)
+    if moved && !busy { scheduleStartIfNeeded() }
+  }
 
   private func tileRows(jump: String?) {
     let rect = contentView.bounds
@@ -310,6 +379,7 @@ public final class CanvasScrollView: NSScrollView {
     }
     let y = origin()
     if abs(contentView.bounds.minY - y) > 0.5 {
+      pendingWheel = nil
       contentView.scroll(to: NSPoint(x: 0, y: y))
       reflectScrolledClipView(contentView)
     }
@@ -366,5 +436,27 @@ public final class CanvasScrollView: NSScrollView {
       print(String(format: "BENCH tile %.6f mount=%.3f layout=%.3f notify=%.3f total=%.3f rows=%d swaps=%d",
         start, (mountedAt-begin)*1000, (placed-mountedAt)*1000, (end-placed)*1000, (end-start)*1000, range.count, swaps))
     }
+  }
+}
+
+private final class EarlyScrollView: CanvasScrollView {
+  // The wheel override only records intent. AppKit still owns clip movement.
+  override class var isCompatibleWithResponsiveScrolling: Bool { true }
+
+  override func scrollWheel(with event: NSEvent) {
+    if event.phase.contains(.began) || !event.momentumPhase.isEmpty
+      || !event.phase.intersection([.ended, .cancelled]).isEmpty {
+      notePhase(event)
+    }
+    let delta = event.scrollingDeltaY
+    let clip = contentView.bounds
+    let canMove = delta > 0 ? clip.minY > 0 : clip.maxY < (documentView?.bounds.height ?? 0)
+    if delta != 0 && canMove && event.momentumPhase.isEmpty {
+      pendingWheel = (event.timestamp, event.phase, event.momentumPhase,
+        clip.minY, delta, CACurrentMediaTime() + 0.1)
+    } else {
+      pendingWheel = nil
+    }
+    super.scrollWheel(with: event)
   }
 }

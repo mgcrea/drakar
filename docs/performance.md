@@ -509,6 +509,29 @@ Keep it benchmark-only pending real scroll-event tests. The synthetic driver
 does not measure hardware input latency or the impact of flushing unrelated
 window transactions.
 
+### Metal viewport wheel startup
+
+In Settings → Appearance, enable the experimental transcript, select Metal
+viewport and turn on Accelerate scroll start. The switch defaults off.
+Only the opt-in subclass overrides scrollWheel. It allows AppKit responsive
+scrolling and requests display plus a transaction flush on the first two
+vertical movements. Momentum does not restart the budget. Phase-less mice
+start a new burst after 150 ms idle.
+
+Run `--wheel` under the Eva lock. Each display callback sends a generated
+pixel NSEvent directly to scrollWheel. The next callback checks the previous
+12 pt movement. This bypasses window routing, hardware and trackpad momentum.
+A first implementation sampled too early. Deferring the flush to the main
+queue also failed validation (238/240 individual moves and ticks 2–3).
+The final path runs immediately after tiling on a bounds change.
+
+Eva M2 at 60 Hz, 2026-12-21, four balanced rounds per variant. Both modes
+verified every movement. Median callback to first drawable presentation
+was 48.911 ms by default and 32.316 ms enabled. The first tick presented
+first in 1/4 and 4/4 rounds respectively. Drops were 3/960 and 0/960.
+Steady medians from tick 6 were 32.793 and 32.790 ms. Check physical
+trackpads, other windows and 120 Hz before considering default adoption.
+
 ### Incremental geometry and visibility recovery
 
 Run `python3 apps/apple/scripts/bench-remote.py --row-cache` to compare two

@@ -123,6 +123,8 @@ struct CanvasTranscript: NSViewRepresentable {
     rebuildIndicator
     || (ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
       && ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] == "hosted")
+  let fastScrollStart: Bool
+  private static let wheelExperiment = benchmarking && ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] == "wheelFast"
   @AppStorage(PreferenceKey.showsMessageTimes) private var showsTimes = true
   let transcript: Transcript
   let mode: Mode
@@ -333,7 +335,8 @@ struct CanvasTranscript: NSViewRepresentable {
 
   func makeCoordinator() -> Coordinator { Coordinator() }
   func makeNSView(context: Context) -> CanvasScrollView {
-    let view = CanvasScrollView(frame: .zero)
+    let view = CanvasScrollView.make(
+      acceleratingStart: mode == .atlas && (Self.benchmarking ? Self.wheelExperiment : fastScrollStart))
     NotificationCenter.default.addObserver(
       context.coordinator, selector: #selector(Coordinator.beganScroll(_:)),
       name: NSScrollView.willStartLiveScrollNotification, object: view)

@@ -5,6 +5,34 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct ViewportTests {
+  @Test func onlyFirstTwoVerticalMovementsAccelerate() {
+    var start = ScrollStart()
+    func take(at time: TimeInterval, phase: NSEvent.Phase, momentum: NSEvent.Phase, moved: Bool) -> Bool {
+      start.take(at: time, phase: phase, momentum: momentum, moved: moved)
+    }
+    #expect(!take(at: 1, phase: .began, momentum: [], moved: false))
+    #expect(take(at: 1.01, phase: .changed, momentum: [], moved: true))
+    #expect(take(at: 1.02, phase: .changed, momentum: [], moved: true))
+    #expect(!take(at: 1.03, phase: .changed, momentum: [], moved: true))
+    #expect(!take(at: 2, phase: .changed, momentum: [], moved: true))
+    #expect(take(at: 3, phase: .began, momentum: [], moved: true))
+    #expect(!take(at: 3.01, phase: [], momentum: .began, moved: true))
+    #expect(!take(at: 3.02, phase: [], momentum: .changed, moved: true))
+  }
+
+  @Test func wheelOverrideIsOptIn() {
+    #expect(type(of: CanvasScrollView.make(acceleratingStart: false)) == CanvasScrollView.self)
+    #expect(type(of: CanvasScrollView.make(acceleratingStart: true)) != CanvasScrollView.self)
+  }
+
+  @Test func mouseResetsOnlyAfterIdle() {
+    var start = ScrollStart()
+    for (time, expected) in [(0.0, true), (0.05, true), (0.1, false), (0.2, false), (0.4, true)] {
+      let active = start.take(at: time, phase: [], momentum: [], moved: true)
+      #expect(active == expected)
+    }
+  }
+
   @Test func jumpFollowAndVirtualization() throws {
     let scroll = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
     var visible: [String] = []

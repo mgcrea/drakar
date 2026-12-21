@@ -411,6 +411,22 @@ class ScrollTests(unittest.TestCase):
             rows.append("BENCH render " + json.dumps(frame))
         return "\n".join(rows)
 
+    def test_wheel_trace_requires_actual_moves_and_start_ticks(self):
+        rounds = []
+        for mode in bench["WHEEL_MODES"]:
+            ticks = [1, 2] if mode == "wheelFast" else []
+            log = self.schedule_fixture().replace("atlas lead=0 flushes=0",
+                                                   f"{mode} lead=0 flushes={len(ticks)}")
+            rounds.append(f"Round {mode} idle=99 99\nBENCH driver start=9.9 synchronous={len(ticks)}\n"
+                          f"BENCH wheel moves=240 ticks={ticks}\n{log}\n")
+        report = bench["schedule_report"]("".join(rounds))
+        self.assertEqual(sum("steady n=940" in line for line in report), 2)
+        for old, new in (("moves=240", "moves=239"), ("ticks=[1, 2]", "ticks=[1, 3]"),
+                         ("synchronous=2", "synchronous=0"),
+                         ("BENCH driver", "absent")):
+            with self.assertRaises(ValueError):
+                bench["schedule_round"](rounds[0].replace(old, new), "wheelFast")
+
     def test_boundary_report_separates_calls(self):
         order = bench["BOUNDARY_MODES"]
         rounds = []
