@@ -21,18 +21,41 @@ struct ContextWindowTests {
     #expect(
       ContextWindow.resolve(
         sessionModelID: nil, accountModelID: nil, messageModelID: "claude-opus-5",
-        observedTotal: 0) == ContextWindow(limit: 200_000, source: .assumed("claude-opus-5")))
+        observedTotal: 0) == ContextWindow(limit: 1_000_000, source: .assumed("claude-opus-5")))
     #expect(
       ContextWindow.resolve(
         sessionModelID: nil, accountModelID: nil, messageModelID: nil, observedTotal: 0)
         == ContextWindow(limit: 200_000, source: .unknown))
   }
 
-  /// A 1M session with no attachment reads 389k against an assumed 200k: the measurement
+  /// As Claude Code 2.1.354 answered `get_context_usage` for each.
+  @Test(arguments: [
+    "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7",
+    "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-fable-5-2",
+    "claude-fable-5-1", "claude-fable-5", "claude-haiku-5-5", "claude-sonnet-4-6[1m]",
+    "opus", "sonnet", "haiku", "fable", "best", "default", "opusplan", "opus[1m]",
+    // Not out yet, or dated.
+    "claude-opus-6", "claude-opus-5-20260101", "claude-opus-4-10",
+  ])
+  func theseModelsHaveAMillion(id: String) {
+    #expect(ContextWindow.limit(forModelID: id) == 1_000_000)
+  }
+
+  @Test(arguments: [
+    "claude-opus-4-6", "claude-sonnet-4-6", "claude-haiku-4-5-20251001", "claude-haiku-4-5",
+    "claude-opus-4-20250514", "claude-opus-4-1-20250805", "claude-3-opus-20240229",
+    "claude-3-7-sonnet-20250219", "claude-haiku-5", "claude-opus", "claude", "",
+    "us.anthropic.claude-opus-4-6-v1:0", "gpt-6.3-astra", "grok-4.7", "my-gateway-model",
+  ])
+  func theOthersHaveTheUsualWindow(id: String) {
+    #expect(ContextWindow.limit(forModelID: id) == 200_000)
+  }
+
+  /// A larger session with no attachment reads 389k against an assumed 200k: the measurement
   /// wins, so the gauge never passes full.
   @Test func usageAboveTheWindowMeansAWiderWindow() {
     let window = ContextWindow.resolve(
-      sessionModelID: nil, accountModelID: nil, messageModelID: "claude-opus-5",
+      sessionModelID: nil, accountModelID: nil, messageModelID: "claude-opus-4-6",
       observedTotal: 389_013)
     #expect(window == ContextWindow(limit: 1_000_000, source: .observed))
   }

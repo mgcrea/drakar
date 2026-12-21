@@ -2,10 +2,9 @@ import Foundation
 
 /// How big a session's context window is, and where that answer came from.
 ///
-/// Nothing on disk states it, and `message.model` reads `claude-opus-5` for a 200k session
-/// and a 1M one alike (Armada, `docs/claude-code-sessions.md`). A process Drakar owns says
-/// it exactly (`get_context_usage`); for the rest, the best source available answers and
-/// carries its provenance for the tooltip.
+/// Nothing on disk states it. A process Drakar owns says it exactly (`get_context_usage`);
+/// for the rest, the best model id available answers (`limit(forModelID:)`) and carries its
+/// provenance for the tooltip.
 public struct ContextWindow: Sendable, Equatable {
   public enum Source: Sendable, Equatable {
     /// `maxTokens` from the process's own `get_context_usage`. Exact.
@@ -32,7 +31,7 @@ public struct ContextWindow: Sendable, Equatable {
       case .assumed(let id):
         String(
           localized:
-            "Assumed from \(id). Claude Code does not record the window size, and the model it records does not tell a 1M session from a 200k one."
+            "Assumed from \(id). Claude Code does not record the window size, so a session running now may report another."
         )
       case .unknown: String(localized: "No model recorded; the usual window size.")
       case .observed:
@@ -54,10 +53,30 @@ public struct ContextWindow: Sendable, Equatable {
   public static let standardLimit = 200_000
   public static let extendedLimit = 1_000_000
 
-  /// `[1m]` is the only thing in an id that changes the answer today; this fails open to
-  /// the common case rather than keeping a table of ids.
+  /// The first version of each family whose window is 1M with no `[1m]`, as Claude Code
+  /// 2.1.354 reports it (`get_context_usage`): Opus 4.6, Sonnet 4.6 and Haiku 4.5 say 200k.
+  private static let extendedSince: [String: (major: Int, minor: Int)] = [
+    "opus": (4, 7), "sonnet": (5, 0), "haiku": (5, 5), "fable": (5, 0),
+  ]
+  /// What `/model` and `settings.json` name without a version: each family's latest, or a
+  /// choice between them. All report 1M.
+  private static let extendedAliases: Set<String> = [
+    "opus", "sonnet", "haiku", "fable", "best", "default", "opusplan",
+  ]
+
+  /// `[1m]` always says 1M. Otherwise the family and version do, from `extendedSince`, so that
+  /// a version to come is taken as wide as the last. Anything else, a gateway's own id for a
+  /// model among them, is the usual 200k: `observed` widens one that turns out larger.
   public static func limit(forModelID id: String) -> Int {
-    id.contains("[1m]") ? extendedLimit : standardLimit
+    if id.contains("[1m]") || extendedAliases.contains(id) { return extendedLimit }
+    // `claude-opus-5-6`, `claude-haiku-4-5-20251001`; before Claude 4, `claude-3-opus-…`.
+    let parts = id.split(separator: "-")
+    guard parts.count >= 3, parts[0] == "claude", let since = extendedSince[String(parts[1])],
+      let major = Int(parts[2])
+    else { return standardLimit }
+    // A date is no minor version: `claude-opus-4-20250514` is 4.0.
+    let minor = parts.count > 3 && parts[3].count < 8 ? Int(parts[3]) ?? 0 : 0
+    return (major, minor) >= (since.major, since.minor) ? extendedLimit : standardLimit
   }
 
   public static func resolve(
