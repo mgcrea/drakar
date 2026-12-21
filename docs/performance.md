@@ -618,6 +618,20 @@ clip positions fit the view frame. The first redraw was tick 6 in every
 sweep. Presentation timestamps cover redraws only. Verify edge pixels,
 content freshness and visible response independently before adoption.
 
+The follow-up `--wheel-directional` keeps the texture size fixed. On crossing
+an edge, it places 112 pt ahead and 16 pt behind. On Eva M2 at 60 Hz
+(2026-12-21, four 240-event sweeps per mode), symmetric and directional
+overscan respectively submitted 160 and 96 frames, with zero drops or
+long ticks. Median process CPU per sweep was 602.8 and 562.7 ms, main
+thread CPU 526.3 and 499.5 ms. This route reverses once per sweep.
+
+OverscanPixelTests compares offscreen 1x and 2x Metal crops with fresh
+renders. It also assembles newly rendered edge strips with cached bytes
+on the CPU to check seams. The benchmark still redraws the expanded
+layer. The fixture explicitly selects AppleColorEmoji because the pinned
+renderer refuses .AppleColorEmojiUI. This does not verify onscreen
+compositor timing, streaming changes or the fallback renderer.
+
 ### Incremental geometry and visibility recovery
 
 Run `python3 apps/apple/scripts/bench-remote.py --row-cache` to compare two

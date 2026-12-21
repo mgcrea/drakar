@@ -281,7 +281,8 @@ public class CanvasScrollView: NSScrollView {
   private static let variant = benchmarking ? ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] : nil
 
   // Keep the text surface stationary above the clip view outside the placement benchmark.
-  private static let overscan = variant == "wheelOverscan"
+  private static let directional = variant == "wheelDirectional"
+  private static let overscan = directional || variant == "wheelOverscan"
   static let fixed = variant != "moving" && !overscan
 
   public var benchmarkOverscanCovered: Bool {
@@ -290,9 +291,13 @@ public class CanvasScrollView: NSScrollView {
   }
 
   // At most 128 pt behind the clip, inside the 160 pt mounted range.
-  static func overscanFrame(clip: CGRect, previous: CGRect) -> CGRect {
+  static func overscanFrame(clip: CGRect, previous: CGRect, directional: Bool = false) -> CGRect {
     let expanded = clip.insetBy(dx: 0, dy: -64)
-    return previous.size == expanded.size && previous.contains(clip) ? previous : expanded
+    guard previous.size == expanded.size else { return expanded }
+    if previous.contains(clip) { return previous }
+    guard directional, previous.intersects(clip) else { return expanded }
+    // Preserve 16 points for reversals and put 112 ahead of the clip.
+    return expanded.offsetBy(dx: 0, dy: clip.midY > previous.midY ? 48 : -48)
   }
 
   public static let baseline =
@@ -436,7 +441,7 @@ public class CanvasScrollView: NSScrollView {
         overlay.frameCounts = liveCounts
       }
       let viewport = Self.overscan
-        ? Self.overscanFrame(clip: contentView.bounds, previous: overlay.frame)
+        ? Self.overscanFrame(clip: contentView.bounds, previous: overlay.frame, directional: Self.directional)
         : contentView.bounds
       overlay.show(overlayRows, viewport: viewport,
         placement: Self.fixed ? contentView.frame : viewport,

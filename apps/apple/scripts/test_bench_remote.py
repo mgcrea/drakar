@@ -420,6 +420,11 @@ class ScrollTests(unittest.TestCase):
                           f"BENCH wheel moves=240 ticks=[]\n{coverage}{log}\n")
         log = "".join(rounds)
         self.assertEqual(sum("redraw only" in line for line in bench["schedule_report"](log)), 8)
+        directional = log.replace("wheelControl", "wheelDirectional").replace(
+            "schedule wheelDirectional", "covered 240\nBENCH schedule wheelDirectional")
+        self.assertEqual(sum("redraw only" in line for line in bench["schedule_report"](directional)), 8)
+        with self.assertRaises(ValueError):
+            bench["schedule_report"](directional.replace("covered 240", "covered 239"))
         for old, new in (("covered 240", "covered 239"), ("moves=240", "moves=239"),
                          ("ticks=[]", "ticks=[1, 2]"), ("flushes=0", "flushes=1")):
             with self.assertRaises(ValueError):

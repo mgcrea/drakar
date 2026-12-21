@@ -278,6 +278,7 @@ struct SessionStreamingBench {
       driver.traceSchedule = schedule != nil
       let boundary = env["DRAKAR_BOUNDARY"] == "1"
       let wheel = schedule?.hasPrefix("wheel") == true
+      let overscan = schedule == "wheelOverscan" || schedule == "wheelDirectional"
       var wheelMoves = 0
       var covered = 0
       var previousY = origin
@@ -293,7 +294,7 @@ struct SessionStreamingBench {
         visible = visible && window.occlusionState.contains(.visible) && window.screen === screen
           && !scroll.isHiddenOrHasHiddenAncestor
         if wheel && index > 0 {
-          if schedule == "wheelOverscan", canvas?.benchmarkOverscanCovered == true { covered += 1 }
+          if overscan, canvas?.benchmarkOverscanCovered == true { covered += 1 }
           let movement = clip.bounds.minY - previousY
           if abs(movement - (index <= 120 ? -12 : 12)) < 0.01 { wheelMoves += 1 }
           distance += abs(movement)
@@ -375,7 +376,7 @@ struct SessionStreamingBench {
         if let schedule {
           if wheel {
             let ticks = try #require(canvas?.benchmarkStartTicks)
-            if schedule == "wheelOverscan" { print("BENCH covered \(covered)") }
+            if overscan { print("BENCH covered \(covered)") }
             print("BENCH wheel moves=\(wheelMoves) ticks=\(ticks)")
             // Keep the remaining rounds if one fails. The report validates all 240 moves and exact ticks.
             flushes = ticks.count

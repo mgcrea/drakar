@@ -176,7 +176,7 @@ final class AtlasSurface: NSView {
     return renderer
   }
   private let surface = CAMetalLayer()
-  private var rows: [(TextLayout, CGPoint)] = []
+  private(set) var rows: [(TextLayout, CGPoint)] = []
   private var generation: UInt64 = 0
   private var retries = 0
   private var retryDeadline: CFTimeInterval = 0

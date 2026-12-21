@@ -81,7 +81,7 @@ for mode in UI_MODES; do
       multi-*|fixed-*|shell-*)
         export TEST_RUNNER_DRAKAR_PRODUCER="${mode%%-*}"
         export TEST_RUNNER_DRAKAR_CANVAS="${mode#*-}" ;;
-      wheelTxn2|wheelTxn3|wheelDirect2|wheelDirect3|wheelTxn|wheelDirect|wheelTxnFree|wheelDirectFree|wheelDirect4Free|wheelDirect8Free|wheelDirectTargetFree|wheelDirectEarlyFree|wheelOverscan|wheelFast|wheelControl|displayOnly|flushOnly|translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
+      wheelTxn2|wheelTxn3|wheelDirect2|wheelDirect3|wheelTxn|wheelDirect|wheelTxnFree|wheelDirectFree|wheelDirect4Free|wheelDirect8Free|wheelDirectTargetFree|wheelDirectEarlyFree|wheelDirectional|wheelOverscan|wheelFast|wheelControl|displayOnly|flushOnly|translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
     esac
     case "$mode" in
       *-baseline) export TEST_RUNNER_DRAKAR_JUMP_BASELINE=1 ;;
@@ -500,6 +500,7 @@ DEPTH_MODES = [{"wheelTxn": "wheelTxn3", "wheelDirect": "wheelDirect2",
 PROBE_MODES = set(LAYER_MODES + PACE_MODES + TIME_MODES + DEPTH_MODES)
 WHEEL_MODES = ["wheelFast" if m == "standard" else "wheelControl" for m in SCROLL_MODES]
 OVERSCAN_MODES = ["wheelOverscan" if m == "wheelFast" else m for m in WHEEL_MODES]
+DIRECTION_MODES = ["wheelDirectional" if m == "wheelControl" else m for m in OVERSCAN_MODES]
 BOUNDARY_MODES = [{"firstFlush": "displayOnly", "leadIn": "flushOnly",
                    "scrollFlush": "twoFlush"}.get(m, m) for m in SCHEDULE_MODES]
 
@@ -523,12 +524,12 @@ def schedule_round(text, mode, boundary=False):
         sync = "false" if mode.endswith("Free") else "true"
         if re.findall(r"BENCH layer (.*)", text) != [f"transaction={txn} sync={sync}"]:
             raise ValueError("unexpected layer configuration")
-    wheel = mode in OVERSCAN_MODES or mode in WHEEL_MODES or mode in PROBE_MODES
+    wheel = mode in DIRECTION_MODES or mode in WHEEL_MODES or mode in PROBE_MODES
     if wheel:
-        expected = "[]" if mode in OVERSCAN_MODES else "[1, 2]"
+        expected = "[]" if mode in DIRECTION_MODES or mode == "wheelControl" else "[1, 2]"
         if re.findall(r"BENCH wheel (.*)", text) != [f"moves=240 ticks={expected}"]:
             raise ValueError("invalid wheel movement or acceleration ticks")
-    lead, flush = (0, 2) if mode in PROBE_MODES else {"wheelOverscan": (0, 0), "wheelControl": (0, 0), "wheelFast": (0, 2), "displayOnly": (0, 0), "flushOnly": (0, 2), "atlas": (0, 0), "firstFlush": (0, 1), "twoFlush": (0, 2),
+    lead, flush = (0, 2) if mode in PROBE_MODES else {"wheelDirectional": (0, 0), "wheelOverscan": (0, 0), "wheelControl": (0, 0), "wheelFast": (0, 2), "displayOnly": (0, 0), "flushOnly": (0, 2), "atlas": (0, 0), "firstFlush": (0, 1), "twoFlush": (0, 2),
                    "scrollFlush": (0, SCROLL_TICKS), "leadIn": (8, 0)}[mode]
     if re.findall(r"BENCH schedule (.*)", text) != [f"{mode} lead={lead} flushes={flush}"]:
         raise ValueError(f"schedule mismatch for {mode}")
@@ -637,7 +638,7 @@ def schedule_report(output):
     if any(r.startswith("wheel") for r in rounds):
         modes = LAYER_MODES if any(r.startswith(("wheelTxn", "wheelDirect")) for r in rounds) else WHEEL_MODES
     if any(r.startswith("wheelOverscan ") for r in rounds):
-        modes = OVERSCAN_MODES
+        modes = DIRECTION_MODES if any(r.startswith("wheelDirectional ") for r in rounds) else OVERSCAN_MODES
     if any(r.startswith(tuple(DEPTH_MODES)) for r in rounds):
         modes = DEPTH_MODES
     if any(r.startswith(tuple(TIMED)) for r in rounds):
@@ -653,8 +654,8 @@ def schedule_report(output):
         if not body.startswith(mode + " idle="):
             raise ValueError(f"missing {mode} round {number}")
         result, record = schedule_round(body, mode, boundary)
-        if modes is OVERSCAN_MODES:
-            expected = ["240"] if mode == "wheelOverscan" else []
+        if modes in (OVERSCAN_MODES, DIRECTION_MODES):
+            expected = ["240"] if mode in DIRECTION_MODES else []
             if re.findall(r"BENCH covered (.*)", body) != expected:
                 raise ValueError("invalid overscan geometry coverage")
             if record["startup"] is None:
@@ -675,7 +676,7 @@ def schedule_report(output):
     _, problems = summarize_scroll(rows)
     if problems:
         raise ValueError(", ".join(problems))
-    if modes is OVERSCAN_MODES:
+    if modes in (OVERSCAN_MODES, DIRECTION_MODES):
         return lines + summarize_scroll(rows)[0]
     for mode, records in groups.items():
         first = statistics.median(r["response"] for r in records)
@@ -876,10 +877,11 @@ def main():
     timed = "--wheel-time" in sys.argv
     depth = "--wheel-depth" in sys.argv
     layer_probe = "--wheel-layer" in sys.argv or pace or timed or depth
-    overscan = "--wheel-overscan" in sys.argv
+    directional = "--wheel-directional" in sys.argv
+    overscan = "--wheel-overscan" in sys.argv or directional
     wheel = "--wheel" in sys.argv or layer_probe or overscan
     if wheel and len(sys.argv) != 2:
-        raise SystemExit("use --wheel, --wheel-overscan, --wheel-depth, --wheel-time, --wheel-pace or --wheel-layer alone")
+        raise SystemExit("use --wheel, --wheel-directional, --wheel-overscan, --wheel-depth, --wheel-time, --wheel-pace or --wheel-layer alone")
     boundary = "--boundary" in sys.argv
     if boundary and len(sys.argv) != 2:
         raise SystemExit("use --boundary alone")
@@ -961,7 +963,7 @@ def main():
     if schedule:
         modes = WHEEL_MODES if wheel else (BOUNDARY_MODES if boundary else TWO_FLUSH_MODES)
     if overscan:
-        modes = OVERSCAN_MODES
+        modes = DIRECTION_MODES if directional else OVERSCAN_MODES
     if layer_probe:
         modes = DEPTH_MODES if depth else TIME_MODES if timed else PACE_MODES if pace else LAYER_MODES
     if mixed:
