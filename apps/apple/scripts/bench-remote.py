@@ -15,7 +15,7 @@ import sys
 
 REMOTE = r"""
 set -eu
-export PATH="$HOME/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH:/opt/homebrew/bin"
 export LC_ALL=en_US.UTF-8
 work=$(mktemp -d /tmp/drakar-bench.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
@@ -81,7 +81,7 @@ for mode in UI_MODES; do
       multi-*|fixed-*|shell-*)
         export TEST_RUNNER_DRAKAR_PRODUCER="${mode%%-*}"
         export TEST_RUNNER_DRAKAR_CANVAS="${mode#*-}" ;;
-      wheelTxn|wheelDirect|wheelTxnFree|wheelDirectFree|wheelFast|wheelControl|displayOnly|flushOnly|translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
+      wheelTxn|wheelDirect|wheelTxnFree|wheelDirectFree|wheelDirect4Free|wheelDirect8Free|wheelFast|wheelControl|displayOnly|flushOnly|translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
     esac
     case "$mode" in
       *-baseline) export TEST_RUNNER_DRAKAR_JUMP_BASELINE=1 ;;
@@ -484,10 +484,14 @@ def summarize_scroll(rounds):
     return lines, problems
 
 
-DIRECT_MODES = ("wheelDirect", "wheelDirectFree")
+PACED = {"wheelDirect4Free": 4, "wheelDirect8Free": 8}
+DIRECT_MODES = ("wheelDirect", "wheelDirectFree", *PACED)
 LAYER_MODES = [{"atlas": "wheelTxn", "firstFlush": "wheelDirect",
                 "leadIn": "wheelTxnFree", "scrollFlush": "wheelDirectFree"}[m]
                for m in SCHEDULE_MODES]
+PACE_MODES = [{"wheelDirect": "wheelDirect4Free", "wheelTxnFree": "wheelDirect8Free"}.get(m, m)
+              for m in LAYER_MODES]
+PROBE_MODES = set(LAYER_MODES + PACE_MODES)
 WHEEL_MODES = ["wheelFast" if m == "standard" else "wheelControl" for m in SCROLL_MODES]
 BOUNDARY_MODES = [{"firstFlush": "displayOnly", "leadIn": "flushOnly",
                    "scrollFlush": "twoFlush"}.get(m, m) for m in SCHEDULE_MODES]
@@ -497,17 +501,25 @@ def schedule_round(text, mode, boundary=False):
     """Report the first visible scroll response separately from steady callback latency."""
     result = parse_scroll(text, "atlas")
     summarize_frames(text, result, mode)
-    if mode in LAYER_MODES:
+    measured_lead = None
+    if mode in PROBE_MODES:
+        if mode in PACED:
+            evidence = re.findall(r"BENCH pacing (.*)", text)
+            if len(evidence) != 1 or not evidence[0].startswith(f"lead={PACED[mode]} samples=240 overruns=0 median="):
+                raise ValueError("invalid pacing evidence")
+            measured_lead = float(evidence[0].split("median=")[1])
+            if not abs(measured_lead - PACED[mode]) <= 1.5:
+                raise ValueError("wheel delivery outside pacing tolerance")
         txn = "false" if mode in DIRECT_MODES else "true"
         sync = "false" if mode.endswith("Free") else "true"
         if re.findall(r"BENCH layer (.*)", text) != [f"transaction={txn} sync={sync}"]:
             raise ValueError("unexpected layer configuration")
-    wheel = mode in WHEEL_MODES or mode in LAYER_MODES
+    wheel = mode in WHEEL_MODES or mode in PROBE_MODES
     if wheel:
         expected = "[]" if mode == "wheelControl" else "[1, 2]"
         if re.findall(r"BENCH wheel (.*)", text) != [f"moves=240 ticks={expected}"]:
             raise ValueError("invalid wheel movement or acceleration ticks")
-    lead, flush = (0, 2) if mode in LAYER_MODES else {"wheelControl": (0, 0), "wheelFast": (0, 2), "displayOnly": (0, 0), "flushOnly": (0, 2), "atlas": (0, 0), "firstFlush": (0, 1), "twoFlush": (0, 2),
+    lead, flush = (0, 2) if mode in PROBE_MODES else {"wheelControl": (0, 0), "wheelFast": (0, 2), "displayOnly": (0, 0), "flushOnly": (0, 2), "atlas": (0, 0), "firstFlush": (0, 1), "twoFlush": (0, 2),
                    "scrollFlush": (0, SCROLL_TICKS), "leadIn": (8, 0)}[mode]
     if re.findall(r"BENCH schedule (.*)", text) != [f"{mode} lead={lead} flushes={flush}"]:
         raise ValueError(f"schedule mismatch for {mode}")
@@ -585,7 +597,7 @@ def schedule_round(text, mode, boundary=False):
     phase = [abs(ms - n * 1000 / result["hz"]) for ms, n in zip(target_ms, refreshes)]
     if not steady:
         raise ValueError("no steady presentations")
-    return result, dict(first=first, gaps=gaps, startup=startup, sync=sync, stages=stages, transition=transition, response=(shown[first] - callbacks[0]) * 1000,
+    return result, dict(first=first, measured_lead=measured_lead, gaps=gaps, startup=startup, sync=sync, stages=stages, transition=transition, response=(shown[first] - callbacks[0]) * 1000,
                         steady=steady, refreshes=refreshes, target_ms=target_ms, phase=phase, missing=missing, target=(targets[0] - callbacks[0]) * 1000,
                         dropped=[f["tick"] for f in frames if f["dropped"]])
 
@@ -599,6 +611,8 @@ def schedule_report(output):
     boundary = any(r.startswith(("displayOnly idle=", "flushOnly idle=")) for r in rounds)
     if any(r.startswith("wheel") for r in rounds):
         modes = LAYER_MODES if any(r.startswith(("wheelTxn", "wheelDirect")) for r in rounds) else WHEEL_MODES
+    if any(r.startswith(tuple(PACED)) for r in rounds):
+        modes = PACE_MODES
     if boundary:
         modes = BOUNDARY_MODES
     if len(rounds) != len(modes):
@@ -610,6 +624,8 @@ def schedule_report(output):
         result, record = schedule_round(body, mode, boundary)
         rows.append((number, mode, result))
         groups.setdefault(mode, []).append(record)
+        if mode in PACED:
+            lines.append(f"{number} {mode} median wheel step lead ms={record['measured_lead']:.3f}")
         if record["startup"] is not None:
             lines.append(f"{number} {mode} linkStartToShownMS={record['startup']:.3f} synchronous={record['sync']}")
         lines.append(f"{number} {mode} firstTick={record['first']} responseMS={record['response']:.3f} "
@@ -634,7 +650,7 @@ def schedule_report(output):
             median = f"{statistics.median(transition):.3f}" if transition else "unavailable"
             lines.append(f"{mode} ticks 3-5 n={len(transition)} medianMS={median}")
         offset_report = f"steady refreshes after target={distribution}"
-        if mode in LAYER_MODES:
+        if mode in PROBE_MODES:
             gaps = [gap for r in records for gap in r["gaps"]]
             lines.append(f"{mode} presentation gaps over 1.5 refresh periods "
                          f"{sum(gap > 1.5 for gap in gaps)}/{len(gaps)}")
@@ -801,10 +817,11 @@ def main():
     if retained and len(sys.argv) != 2:
         raise SystemExit("use --translated, --history-gpu, --history, --retained, --hybrid, --parity or --mixed alone")
     row_cache = "--row-cache" in sys.argv
-    layer_probe = "--wheel-layer" in sys.argv
+    pace = "--wheel-pace" in sys.argv
+    layer_probe = "--wheel-layer" in sys.argv or pace
     wheel = "--wheel" in sys.argv or layer_probe
     if wheel and len(sys.argv) != 2:
-        raise SystemExit("use --wheel or --wheel-layer alone")
+        raise SystemExit("use --wheel, --wheel-pace or --wheel-layer alone")
     boundary = "--boundary" in sys.argv
     if boundary and len(sys.argv) != 2:
         raise SystemExit("use --boundary alone")
@@ -886,7 +903,7 @@ def main():
     if schedule:
         modes = WHEEL_MODES if wheel else (BOUNDARY_MODES if boundary else TWO_FLUSH_MODES)
     if layer_probe:
-        modes = LAYER_MODES
+        modes = PACE_MODES if pace else LAYER_MODES
     if mixed:
         modes = ["hybrid"] * 4
     if producer:

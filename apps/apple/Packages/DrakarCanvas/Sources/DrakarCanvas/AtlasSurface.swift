@@ -324,7 +324,7 @@ final class AtlasSurface: NSView {
   // launches keep their transaction and display synchronization defaults.
   func configureWheelProbe(_ mode: String?) {
     guard Self.benchmarking, let mode,
-      ["wheelTxn", "wheelDirect", "wheelTxnFree", "wheelDirectFree"].contains(mode)
+      ["wheelTxn", "wheelDirect", "wheelTxnFree", "wheelDirectFree", "wheelDirect4Free", "wheelDirect8Free"].contains(mode)
     else { return }
     surface.presentsWithTransaction = !mode.hasPrefix("wheelDirect")
     surface.displaySyncEnabled = !mode.hasSuffix("Free")

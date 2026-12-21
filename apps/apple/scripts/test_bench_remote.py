@@ -427,6 +427,20 @@ class ScrollTests(unittest.TestCase):
         self.assertEqual(sum("presentation gaps over 1.5 refresh periods 0/952" in line for line in report), 4)
         self.assertEqual(sum("target offset median=7.667 ms" in line for line in report), 4)
         self.assertEqual(sum("absolute residual p95=0.667 ms" in line for line in report), 4)
+        paced = []
+        for mode, log in zip(bench["PACE_MODES"], rounds):
+            if mode in bench["PACED"]:
+                lead = bench["PACED"][mode]
+                log = log.replace("wheelDirect", mode).replace("wheelTxnFree", mode)
+                log = log.replace("transaction=true", "transaction=false").replace("sync=true", "sync=false")
+                log = log.replace(', "scheduleMS": 0.3', '')
+                log += f"BENCH pacing lead={lead} samples=240 overruns=0 median={lead}.0\n"
+            paced.append(log)
+        output = "".join(paced)
+        self.assertEqual(sum("median wheel step lead" in line for line in bench["schedule_report"](output)), 8)
+        for bad in ("nan", "-1", "8.0"):
+            with self.assertRaises(ValueError):
+                bench["schedule_report"](output.replace("median=4.0", "median=" + bad))
         sample = rounds[1]
         for old, new in (("transaction=false", "transaction=true"), ("sync=true", "sync=false"),
                          ("BENCH layer", "absent"), ("BENCH layer", "BENCH layer extra\nBENCH layer"),
