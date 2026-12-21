@@ -2,6 +2,7 @@ import AppKit
 import DrakarCanvas
 import DrakarKit
 import Foundation
+import os
 import SwiftUI
 import Testing
 
@@ -24,6 +25,7 @@ struct SessionStreamingBench {
     var overruns = 0
     var leads: [Double] = []
     var leadIn = 0
+    var gapLog: OSLog?
     var traceSchedule = false {
       didSet {
         if traceSchedule {
@@ -45,6 +47,7 @@ struct SessionStreamingBench {
         leadIn -= 1
         return
       }
+      if let gapLog, last != nil { os_signpost(.end, log: gapLog, name: "WheelGap") }
       let now = CACurrentMediaTime()
       if traceSchedule {
         callbacks.append(now)
@@ -70,6 +73,7 @@ struct SessionStreamingBench {
       let index = intervals.count
       guard let targetLead, index < 240 else {
         step(index)
+        if let gapLog, index < 240 { os_signpost(.begin, log: gapLog, name: "WheelGap") }
         return
       }
       let target = link.targetTimestamp
@@ -365,6 +369,11 @@ struct SessionStreamingBench {
       let rate = Float(hz)
       link.preferredFrameRateRange = CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)
       let beforeSweep = Self.historyRoute ? try Self.resources() : nil
+      if let path = env["DRAKAR_PROFILE_PID"], schedule == "wheelDirectional" {
+        driver.gapLog = OSLog(subsystem: "io.mgcrea.Drakar", category: .pointsOfInterest)
+        try String(getpid()).write(toFile: path, atomically: true, encoding: .utf8)
+        try await Task.sleep(for: .seconds(7))
+      }
       let linkStart = CACurrentMediaTime()
       link.add(to: .main, forMode: .common)
       let deadline = clock.now + .seconds(15)
@@ -435,6 +444,7 @@ struct SessionStreamingBench {
       ]
       let data = try JSONSerialization.data(withJSONObject: result, options: .sortedKeys)
       print("BENCH scroll " + String(decoding: data, as: UTF8.self))
+      if driver.gapLog != nil { try await Task.sleep(for: .seconds(16)) }
       if let canvas, ProcessInfo.processInfo.environment["DRAKAR_CHECK_RESUME"] == "1" {
         // Outside the timed sweep, change the scene while the window is ordered out.
         window.orderOut(nil)
