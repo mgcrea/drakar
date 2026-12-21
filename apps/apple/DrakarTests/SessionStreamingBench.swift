@@ -278,7 +278,7 @@ struct SessionStreamingBench {
       driver.traceSchedule = schedule != nil
       let boundary = env["DRAKAR_BOUNDARY"] == "1"
       let wheel = schedule?.hasPrefix("wheel") == true
-      let overscan = schedule == "wheelOverscan" || schedule == "wheelDirectional"
+      let overscan = schedule == "wheelOverscan" || schedule == "wheelDirectional" || schedule == "wheelEdge"
       var wheelMoves = 0
       var covered = 0
       var previousY = origin

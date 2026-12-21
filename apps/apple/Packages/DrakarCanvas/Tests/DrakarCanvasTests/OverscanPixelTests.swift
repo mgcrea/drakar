@@ -1,7 +1,7 @@
 import AppKit
 @testable import DrakarCanvas
 import Metal
-@testable import RenderKitMetal
+@_spi(CanvasBench) @testable import RenderKitMetal
 import Testing
 
 @MainActor
@@ -33,6 +33,7 @@ func overscanPixels() throws {
         from: MTLRegionMake2D(0, 0, stride / 4, height), mipmapLevel: 0)
       return bytes
     }
+    let gpuCache = GlyphRenderer.EdgeCache()
     let reference = AtlasSurface(frame: .zero)
     let cached = AtlasSurface(frame: .zero)
     let edge = AtlasSurface(frame: .zero)
@@ -47,6 +48,12 @@ func overscanPixels() throws {
       if cached.frame != frame {
         let old = cached.frame
         cached.show(labels, viewport: frame, placement: frame)
+        gpuCache.originY = frame.minY
+        renderer.edgeCache = gpuCache
+        let gpu = try pixels(cached)
+        renderer.edgeCache = nil
+        let expected = try pixels(cached)
+        #expect(gpu.elementsEqual(expected), "GPU refill at scale \(scale) y \(y)")
         if old.intersects(frame) {
           // Model an edge-only refill using readback bytes to check the seam.
           let delta = frame.minY - old.minY
@@ -74,5 +81,6 @@ func overscanPixels() throws {
       let crop = bitmap[start..<(start + direct.count)]
       #expect(crop.elementsEqual(direct), "scale \(scale) y \(y)")
     }
+    #expect(gpuCache.refills > 0)
   }
 }

@@ -123,6 +123,9 @@ public final class AtlasLabel: NSView {
 public final class CanvasFrameCounts: Sendable {
   @MainActor public fileprivate(set) var submitted = 0
   @MainActor public var tick = 0
+  @MainActor var tileNS: UInt64 = 0
+  @MainActor var tileCalls = 0
+  @MainActor fileprivate var edge: GlyphRenderer.EdgeCache?
   @MainActor public var presentationTime: CFTimeInterval?
   @MainActor fileprivate var requests: [Double] = []
   @MainActor public fileprivate(set) var bufferHits = 0
@@ -133,6 +136,9 @@ public final class CanvasFrameCounts: Sendable {
 
   @MainActor public func reportFrames(intervals: [Double]) throws {
     guard !frames.isEmpty else { return }
+    if tileCalls > 0 {
+      print("BENCH tiling calls=\(tileCalls) ns=\(tileNS) refills=\(edge?.refills ?? 0)")
+    }
     if !requests.isEmpty {
       print("BENCH requests " + String(decoding: try JSONEncoder().encode(requests), as: UTF8.self))
     }
@@ -327,7 +333,11 @@ final class AtlasSurface: NSView {
 
   // Only the transcript overlay participates. Indicator layers and normal
   // launches keep their transaction and display synchronization defaults.
+  private var usesEdgeCache = false
+
   func configureWheelProbe(_ mode: String?) {
+    usesEdgeCache = Self.benchmarking && mode == "wheelEdge"
+    if usesEdgeCache { surface.framebufferOnly = false }
     guard Self.benchmarking, let mode,
       ["wheelTxn", "wheelDirect", "wheelTxnFree", "wheelDirectFree", "wheelDirect4Free", "wheelDirect8Free",
        "wheelDirectTargetFree", "wheelDirectEarlyFree", "wheelTxn2", "wheelTxn3", "wheelDirect2", "wheelDirect3"].contains(mode)
@@ -544,6 +554,13 @@ final class AtlasSurface: NSView {
       let requested = retries == 0 ? frameCounts?.presentationTime : nil
       frameCounts?.presentationTime = nil
       if let requested { frameCounts?.requests.append(requested) }
+      // Only the frozen wheel fixture owns a cache, scoped to this sweep.
+      if usesEdgeCache, let counts = frameCounts {
+        if counts.edge == nil { counts.edge = GlyphRenderer.EdgeCache() }
+        counts.edge?.originY = self.frame.minY
+        renderer.edgeCache = counts.edge
+      }
+      defer { renderer.edgeCache = nil }
       return renderer.present(rows, on: $0, scale: scale, cacheable: Self.translate ? !isLabel : cacheableJump, frame: frame,
         presentationTime: requested, onPresented: onPresented)
     }) != true {
