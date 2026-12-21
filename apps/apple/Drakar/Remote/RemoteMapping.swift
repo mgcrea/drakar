@@ -14,7 +14,7 @@ nonisolated enum RemoteMapping {
       model: row.model, contextUsed: row.contextUsed, contextLimit: row.contextLimit,
       lastActivity: row.lastActivity, place: WirePlace(rawValue: row.place.rawValue) ?? .unknown,
       followedOnly: row.followedOnly, readOnly: row.readOnly, heldBy: row.heldBy,
-      costUSD: row.costUSD, lastLine: row.lastLine)
+      costUSD: row.costUSD, lastLine: row.lastLine, parentID: row.parentID, role: row.role)
   }
 
   static func attention(_ item: AttentionItem) -> WireAttention {

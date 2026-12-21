@@ -516,11 +516,22 @@ nonisolated enum Changelog {
     date: "",
     sections: [
       Section(
-        name: "Fixed",
+        name: "Changed",
         lead: [],
         entries: [
           Entry(
             ordinal: 0,
+            headline: "The iPhone's session list folds reviewers and team workers under the session they work for.",
+            body: [
+              "A team round or a parallel review no longer fills the list with a row per worker: the lead's row says \"3 child sessions · 1 active\", and a tap shows them, a step in. A child waiting for an answer stays in the list on its own, and its questions still reach the Inbox. `drakar_list_sessions` names each one's parent too (`parentID`, `role`). It needs both the Mac and the phone updated; an older Mac's list stays flat.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 1,
             headline: "Soonest reset picks the account whose week runs out first again, at that account's own pace.",
             body: [
               "Drakar assumed every plan spends at the same rate, so a few sessions on a large plan seemed to fill the rest of its week, and workers went to an account that resets days later. Each account's pace is now learned from its own usage. A model's own weekly limit, such as Fable's, counts too: a Fable session no longer goes to an account whose Fable allowance is nearly gone, and `drakar_list_accounts` shows these limits under `models`.",

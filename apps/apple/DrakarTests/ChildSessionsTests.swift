@@ -78,6 +78,10 @@ struct ChildSessionsTests {
       #expect(project.visibleTabs.map(\.id) == [lead.id])
       #expect(project.children(of: lead).first?.role == "implementation")
       #expect(project.canPinChild(worker))
+      // The phone folds the same child under the same row.
+      #expect(project.foldParent(of: worker)?.tab === lead)
+      #expect(project.foldParent(of: worker)?.role == "implementation")
+      #expect(project.foldParent(of: lead) == nil)
       #expect(ChildTabGroup(project: project, parent: lead)?.summary.total == 1)
       #expect(ChildTabGroup(nativeAgentsOf: lead, in: project) == nil)
       project.select(worker)
@@ -108,6 +112,9 @@ struct ChildSessionsTests {
       #expect(project.visibleTabs.map(\.id) == [lead.id, next.id, writer.id])
       #expect(project.canPinChild(worker))
       #expect(!project.canPinChild(writer))
+      #expect(project.foldParent(of: worker)?.tab === lead)
+      #expect(project.foldParent(of: worker).map { $0.role == nil } == true)
+      #expect(project.foldParent(of: writer) == nil)
       #expect(project.neighbour(of: lead) === next)
       project.selectTab(at: 1)
       #expect(project.selected === next)
@@ -246,6 +253,8 @@ struct ChildSessionsTests {
       #expect(project.visibleTabs.map(\.id) == [item.id])
       #expect(project.childTab(children[0], of: item) === reviewer)
       #expect(project.canPinChild(reviewer))
+      #expect(project.foldParent(of: reviewer)?.tab === item)
+      #expect(project.foldParent(of: reviewer)?.role == "review")
       #expect(children.first?.origin == .review)
       #expect(children.first?.readOnly == true)
       // A reviewer is no team worker, but says the model it runs.
@@ -257,6 +266,7 @@ struct ChildSessionsTests {
       let earlier = project.attach(try finished("r0", prompt: "Review it"), showing: false)
       earlier.reviewOf = item.id
       #expect(project.children(of: item, in: OpenSessions()).map(\.id) == ["r1"])
+      #expect(project.foldParent(of: earlier) == nil)
     }
   }
 

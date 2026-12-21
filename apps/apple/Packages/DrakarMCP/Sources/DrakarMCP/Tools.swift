@@ -89,7 +89,10 @@ public enum Tools {
           + "it), model, context (tokens used and limit), lastActivity, where (window, "
           + "background, elsewhere), followedOnly (Drakar only follows it: another app or "
           + "Drakar holds it, heldBy says which), readOnly (it writes nothing in its folder: a "
-          + "reviewer, or started read_only) and heldBy. An idle session with waitingFor set "
+          + "reviewer, or started read_only), heldBy, and parentID and role for a session "
+          + "working for another (a reviewer, a team worker, a read-only or role-tagged "
+          + "start: the session it works for, and review or its team role). An idle session "
+          + "with waitingFor set "
           + "ended its turn asking or offering something. A window's tab whose process was "
           + "ended stays listed, with state ended, until its tab closes. With include_ended, "
           + "recently ended sessions follow, newest first.",

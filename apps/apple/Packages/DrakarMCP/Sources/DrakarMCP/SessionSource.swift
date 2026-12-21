@@ -51,6 +51,13 @@ public struct SessionRow: Sendable, Equatable {
   public var costUSD: Double?
   /// The first line of the last thing the agent wrote, cut at `lastLineLimit` characters.
   public var lastLine: String?
+  /// The session it works for, when Drakar folds it under that one's tab: a reviewer under
+  /// the session it reviews, a team worker under its lead, a session started read-only or
+  /// with a role under the one that started it. Nil for a session that stands on its own.
+  public var parentID: String?
+  /// What it does for `parentID`: `review`, a team role (`implement`, `explore`…), or nil
+  /// for a plain read-only start.
+  public var role: String?
 
   /// How much of the agent's last line a row carries.
   public static let lastLineLimit = 140
@@ -60,7 +67,8 @@ public struct SessionRow: Sendable, Equatable {
     runner: String? = nil, state: SessionState, waitingFor: String? = nil, model: String? = nil,
     contextUsed: Int? = nil, contextLimit: Int? = nil, lastActivity: Date? = nil,
     place: SessionPlace, followedOnly: Bool = false, readOnly: Bool = false,
-    heldBy: String? = nil, costUSD: Double? = nil, lastLine: String? = nil
+    heldBy: String? = nil, costUSD: Double? = nil, lastLine: String? = nil,
+    parentID: String? = nil, role: String? = nil
   ) {
     self.id = id
     self.title = title
@@ -80,6 +88,8 @@ public struct SessionRow: Sendable, Equatable {
     self.heldBy = heldBy
     self.costUSD = costUSD
     self.lastLine = lastLine
+    self.parentID = parentID
+    self.role = role
   }
 
   /// `text`'s first non-empty line, trimmed and cut at `lastLineLimit` characters with an

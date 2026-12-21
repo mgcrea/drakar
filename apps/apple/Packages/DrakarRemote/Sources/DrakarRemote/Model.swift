@@ -50,13 +50,20 @@ public struct WireSession: Codable, Sendable, Equatable, Identifiable {
   public var heldBy: String?
   public var costUSD: Double?
   public var lastLine: String?
+  /// The session it works for, which the list folds it under (`SessionFolding`): a reviewer,
+  /// a team worker, a read-only or role-tagged start. Nil from an older Mac, whose list
+  /// stays flat.
+  public var parentID: String?
+  /// What it does for `parentID`: `review`, a team role, or nil.
+  public var role: String?
 
   public init(
     id: String, title: String? = nil, agent: WireAgent, folder: String, runner: String? = nil,
     state: WireState, waitingFor: String? = nil, model: String? = nil, contextUsed: Int? = nil,
     contextLimit: Int? = nil, lastActivity: Date? = nil, place: WirePlace,
     followedOnly: Bool = false, readOnly: Bool = false, heldBy: String? = nil,
-    costUSD: Double? = nil, lastLine: String? = nil
+    costUSD: Double? = nil, lastLine: String? = nil, parentID: String? = nil,
+    role: String? = nil
   ) {
     self.id = id
     self.title = title
@@ -75,6 +82,8 @@ public struct WireSession: Codable, Sendable, Equatable, Identifiable {
     self.heldBy = heldBy
     self.costUSD = costUSD
     self.lastLine = lastLine
+    self.parentID = parentID
+    self.role = role
   }
 }
 

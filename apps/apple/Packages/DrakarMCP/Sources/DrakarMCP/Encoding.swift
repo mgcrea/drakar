@@ -47,6 +47,8 @@ enum Encoding {
     if let cwd = row.cwd { fields["cwd"] = .string(cwd) }
     if let cost = row.costUSD { fields["costUSD"] = .double(cost) }
     if let line = row.lastLine { fields["lastLine"] = .string(line) }
+    if let parent = row.parentID { fields["parentID"] = .string(parent) }
+    if let role = row.role { fields["role"] = .string(role) }
     return .object(fields)
   }
 

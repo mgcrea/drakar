@@ -116,14 +116,33 @@ extension Project {
 }
 
 extension Project {
-  func canPinChild(_ item: ProjectSession) -> Bool {
-    if origin(of: item) != nil { return true }
-    guard let id = item.sessionID else { return false }
-    return sessions.contains { parent in
-      parent.session.status.startedSessions.contains {
-        $0.sessionID == id && ($0.readOnly || $0.role != nil)
+  /// The tab of this window `item` folds under on the tab strip (`visibleTabs`), and the role
+  /// it plays there: a reviewer under the session it reviews (`review`), a read-only or
+  /// role-tagged start under the session that started it (its role, nil for a plain
+  /// read-only one), a team worker under its lead before the lead's start lists it. Nil for
+  /// a session the person started, and for one started writable with no role, which stands
+  /// on its own. The phone folds the same children under their parent's row.
+  func foldParent(of item: ProjectSession) -> (tab: ProjectSession, role: String?)? {
+    if let origin = origin(of: item) { return (origin, "review") }
+    if let id = item.sessionID {
+      for parent in sessions where parent !== item {
+        if let start = parent.session.status.startedSessions.first(where: {
+          $0.sessionID == id && ($0.readOnly || $0.role != nil)
+        }) {
+          return (parent, start.role)
+        }
       }
     }
+    if let role = item.workerRole, let leadID = item.teamLeadTab,
+      let lead = sessions.first(where: { $0.id == leadID }), lead !== item
+    {
+      return (lead, role)
+    }
+    return nil
+  }
+
+  func canPinChild(_ item: ProjectSession) -> Bool {
+    foldParent(of: item) != nil
   }
 
   /// Pinning applies to this window. A child in another window already has a tab there.

@@ -151,6 +151,19 @@ import Foundation
       state: .idle, waitingFor: "Shall I open a pull request?",
       lastActivity: .now.addingTimeInterval(-1800),
       place: .background, costUSD: 3.10, lastLine: "Shall I open a pull request?"),
+    // Two reviewers of the guide, folded under its row.
+    WireSession(
+      id: "demo-docs-review-1", title: "Review: Write the migration guide", agent: .claude,
+      folder: "/Users/demo/Projects/atlas", state: .working,
+      lastActivity: .now.addingTimeInterval(-40), place: .window, readOnly: true, costUSD: 0.21,
+      lastLine: "Checking every renamed API against the changelog.", parentID: "demo-docs",
+      role: "review"),
+    WireSession(
+      id: "demo-docs-review-2", title: "Review: Write the migration guide", agent: .grok,
+      folder: "/Users/demo/Projects/atlas", state: .idle,
+      lastActivity: .now.addingTimeInterval(-300), place: .window, readOnly: true,
+      lastLine: "Two examples still use the old initializer.", parentID: "demo-docs",
+      role: "review"),
   ]
 
   static let attention: [WireAttention] = [

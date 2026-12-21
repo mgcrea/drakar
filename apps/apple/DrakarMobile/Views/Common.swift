@@ -136,6 +136,12 @@ struct SessionRowView: View {
     VStack(alignment: .leading, spacing: 4) {
       HStack(spacing: 6) {
         AgentMark(agent: session.agent).foregroundStyle(session.agent.color)
+        if session.parentID != nil {
+          // Works for another session, as the Mac marks a child's tab.
+          Image(systemName: "arrow.turn.down.right")
+            .font(.caption).foregroundStyle(.secondary)
+            .accessibilityLabel(session.role == "review" ? "Reviewer" : "Child session")
+        }
         Text(session.shownTitle).font(.headline).lineLimit(1)
         Spacer()
         if let activity = session.lastActivity {

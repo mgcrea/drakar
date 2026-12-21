@@ -37,6 +37,10 @@ extension SessionMCPSource {
       row.place = .elsewhere
       row.heldBy = summary.map { monitor.host(of: $0, excluding: project) } ?? "another app"
     }
+    if let (parent, role) = project.foldParent(of: item), let parentID = parent.sessionID {
+      row.parentID = parentID
+      row.role = role
+    }
     if let followed = Self.followed(item, summary: summary) {
       row.state = Self.state(of: followed.live)
       let dismissed = item.dismissedAsk ?? project.dismissedElsewhere[id]
