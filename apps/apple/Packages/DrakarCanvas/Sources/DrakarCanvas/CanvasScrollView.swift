@@ -82,12 +82,13 @@ public final class CanvasScrollView: NSScrollView {
   }
 
   /// Called after the clip and its scroller have both moved, outside layout.
-  public func benchmarkFlushScroll() -> Bool {
-    guard Self.benchmarking, let surface, let counts = surface.frameCounts else { return false }
+  public func benchmarkScrollBoundary(display: Bool, flush: Bool) -> (display: Int, flush: Int)? {
+    guard Self.benchmarking, let surface, let counts = surface.frameCounts else { return nil }
     let before = counts.submitted
-    surface.displayIfNeeded()
-    CATransaction.flush()
-    return counts.submitted > before
+    if display { surface.displayIfNeeded() }
+    let middle = counts.submitted
+    if flush { CATransaction.flush() }
+    return (middle - before, counts.submitted - middle)
   }
 
   /// A replaced viewport would silently truncate a whole-surface sample.

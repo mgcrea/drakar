@@ -411,6 +411,28 @@ class ScrollTests(unittest.TestCase):
             rows.append("BENCH render " + json.dumps(frame))
         return "\n".join(rows)
 
+    def test_boundary_report_separates_calls(self):
+        order = bench["BOUNDARY_MODES"]
+        rounds = []
+        for mode in order:
+            display = int(mode in ("displayOnly", "twoFlush"))
+            flush = int(mode in ("flushOnly", "twoFlush"))
+            stages = [[i, display, flush, display, flush * (1 - display)] for i in (1, 2)]
+            log = self.schedule_fixture().replace("atlas lead=0 flushes=0",
+                                                   f"{mode} lead=0 flushes={2 * flush}")
+            rounds.append(f"Round {mode} idle=99 99\nBENCH driver start=9.9 synchronous={2 * max(display, flush)}\n"
+                          f"BENCH boundary {json.dumps(stages)}\n{log}\n")
+        report = bench["schedule_report"]("".join(rounds))
+        self.assertEqual(sum("first tick shown first 0/4" in line for line in report), 4)
+        self.assertIn("flushOnly tick 2 submissions display=0 flush=4", report)
+        self.assertIn("twoFlush tick 1 submissions display=4 flush=0", report)
+        self.assertIn("atlas ticks 3-5 n=12 medianMS=16.000", report)
+        sample = rounds[order.index("displayOnly")]
+        for old, new in (("synchronous=2", "synchronous=1"), ("BENCH boundary", "absent"),
+                         ("[2, 1, 0, 1, 0]", "[2, 1, 0, 0, 1]"), ("[2, 1", "[1, 1")):
+            with self.assertRaises(ValueError):
+                bench["schedule_round"](sample.replace(old, new), "displayOnly", True)
+
     def test_two_flush_requires_two_attempts(self):
         log = self.schedule_fixture().replace("atlas lead=0 flushes=0", "twoFlush lead=0 flushes=2")
         bench["schedule_round"](log, "twoFlush")

@@ -81,7 +81,7 @@ for mode in UI_MODES; do
       multi-*|fixed-*|shell-*)
         export TEST_RUNNER_DRAKAR_PRODUCER="${mode%%-*}"
         export TEST_RUNNER_DRAKAR_CANVAS="${mode#*-}" ;;
-      translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
+      displayOnly|flushOnly|translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
     esac
     case "$mode" in
       *-baseline) export TEST_RUNNER_DRAKAR_JUMP_BASELINE=1 ;;
@@ -480,11 +480,15 @@ def summarize_scroll(rounds):
     return lines, problems
 
 
-def schedule_round(text, mode):
+BOUNDARY_MODES = [{"firstFlush": "displayOnly", "leadIn": "flushOnly",
+                   "scrollFlush": "twoFlush"}.get(m, m) for m in SCHEDULE_MODES]
+
+
+def schedule_round(text, mode, boundary=False):
     """Report the first visible scroll response separately from steady callback latency."""
     result = parse_scroll(text, "atlas")
     summarize_frames(text, result)
-    lead, flush = {"atlas": (0, 0), "firstFlush": (0, 1), "twoFlush": (0, 2),
+    lead, flush = {"displayOnly": (0, 0), "flushOnly": (0, 2), "atlas": (0, 0), "firstFlush": (0, 1), "twoFlush": (0, 2),
                    "scrollFlush": (0, SCROLL_TICKS), "leadIn": (8, 0)}[mode]
     if re.findall(r"BENCH schedule (.*)", text) != [f"{mode} lead={lead} flushes={flush}"]:
         raise ValueError(f"schedule mismatch for {mode}")
@@ -529,14 +533,33 @@ def schedule_round(text, mode):
         if len(driver) != 1 or not match:
             raise ValueError("invalid driver marker")
         start, sync = float(match[1]), int(match[2])
-        if not 0 < start <= callbacks[0] or sync > flush:
+        if not 0 < start <= callbacks[0] or sync > (2 if boundary else flush):
             raise ValueError("inconsistent driver marker")
         startup = (shown[first] - start) * 1000
-    steady = [(t - callbacks[i - 1]) * 1000 for i, t in shown.items() if i != first]
-    refreshes = [round((t - targets[i - 1]) * result["hz"]) for i, t in shown.items() if i != first]
+    stages = []
+    if boundary:
+        markers = re.findall(r"(?m)^BENCH boundary (.*)$", text)
+        if len(markers) != 1 or sync is None:
+            raise ValueError("missing boundary evidence")
+        stages = json.loads(markers[0])
+        display = int(mode in ("displayOnly", "twoFlush"))
+        if not isinstance(stages, list) or len(stages) != 2:
+            raise ValueError("expected two boundary ticks")
+        for tick, stage in enumerate(stages, 1):
+            if (not isinstance(stage, list) or len(stage) != 5 or any(type(v) is not int for v in stage)
+                    or stage[:3] != [tick, display, flush // 2] or min(stage[3:]) < 0
+                    or (stage[3] and not display) or (stage[4] and not flush)
+                    or sum(stage[3:]) > sum(f["tick"] == tick for f in frames)):
+                raise ValueError("invalid boundary submission")
+        if sync != sum(any(stage[3:]) for stage in stages):
+            raise ValueError("boundary counts disagree")
+    transition = [(t - callbacks[i - 1]) * 1000 for i, t in shown.items() if 3 <= i <= 5]
+    later = [(i, t) for i, t in shown.items() if i != first and (not boundary or i > 5)]
+    steady = [(t - callbacks[i - 1]) * 1000 for i, t in later]
+    refreshes = [round((t - targets[i - 1]) * result["hz"]) for i, t in later]
     if not steady:
         raise ValueError("no steady presentations")
-    return result, dict(first=first, startup=startup, sync=sync, response=(shown[first] - callbacks[0]) * 1000,
+    return result, dict(first=first, startup=startup, sync=sync, stages=stages, transition=transition, response=(shown[first] - callbacks[0]) * 1000,
                         steady=steady, refreshes=refreshes, missing=missing, target=(targets[0] - callbacks[0]) * 1000,
                         dropped=[f["tick"] for f in frames if f["dropped"]])
 
@@ -547,13 +570,16 @@ TWO_FLUSH_MODES = ["twoFlush" if mode == "leadIn" else mode for mode in SCHEDULE
 def schedule_report(output):
     rounds = output.split("Round ")[1:]
     modes = TWO_FLUSH_MODES if any(r.startswith("twoFlush idle=") for r in rounds) else SCHEDULE_MODES
+    boundary = any(r.startswith(("displayOnly idle=", "flushOnly idle=")) for r in rounds)
+    if boundary:
+        modes = BOUNDARY_MODES
     if len(rounds) != len(modes):
         raise ValueError("incomplete schedule experiment")
     groups, rows, lines = {}, [], []
     for number, (mode, body) in enumerate(zip(modes, rounds), 1):
         if not body.startswith(mode + " idle="):
             raise ValueError(f"missing {mode} round {number}")
-        result, record = schedule_round(body, mode)
+        result, record = schedule_round(body, mode, boundary)
         rows.append((number, mode, result))
         groups.setdefault(mode, []).append(record)
         if record["startup"] is not None:
@@ -572,6 +598,13 @@ def schedule_report(output):
         distribution = {n: offsets.count(n) for n in sorted(set(offsets))}
         drops = sum(len(r["dropped"]) for r in records)
         missing = sum(len(r["missing"]) for r in records)
+        if boundary:
+            for index in range(2):
+                display, flush = (sum(r["stages"][index][j] for r in records) for j in (3, 4))
+                lines.append(f"{mode} tick {index+1} submissions display={display} flush={flush}")
+            transition = [v for r in records for v in r["transition"]]
+            median = f"{statistics.median(transition):.3f}" if transition else "unavailable"
+            lines.append(f"{mode} ticks 3-5 n={len(transition)} medianMS={median}")
         lines.append(f"{mode} first tick shown first {hits}/{len(records)}, median response {first:.3f} ms, "
                      f"drops={drops} unsubmitted={missing}, steady refreshes after target={distribution}, "
                      f"steady n={len(steady)} callback to shown median {statistics.median(steady):.3f} ms, "
@@ -729,7 +762,10 @@ def main():
     if retained and len(sys.argv) != 2:
         raise SystemExit("use --translated, --history-gpu, --history, --retained, --hybrid, --parity or --mixed alone")
     row_cache = "--row-cache" in sys.argv
-    schedule = "--schedule" in sys.argv
+    boundary = "--boundary" in sys.argv
+    if boundary and len(sys.argv) != 2:
+        raise SystemExit("use --boundary alone")
+    schedule = "--schedule" in sys.argv or boundary
     if row_cache and schedule:
         raise SystemExit("--schedule cannot be combined with --row-cache")
     scroll = "--scroll" in sys.argv or row_cache or schedule or retained
@@ -805,7 +841,7 @@ def main():
     if parity:
         modes = PARITY_MODES
     if schedule:
-        modes = TWO_FLUSH_MODES
+        modes = BOUNDARY_MODES if boundary else TWO_FLUSH_MODES
     if mixed:
         modes = ["hybrid"] * 4
     if producer:
@@ -887,6 +923,8 @@ def main():
         ui_script = "export TEST_RUNNER_DRAKAR_STRIP_COMPARE=1\n" + ui_script
     elif jumps or scroll:
         ui_script = "export TEST_RUNNER_DRAKAR_JUMPS_ONLY=1\n" + ui_script
+    if boundary:
+        ui_script = "export TEST_RUNNER_DRAKAR_BOUNDARY=1\n" + ui_script
     if schedule:
         ui_script = "export TEST_RUNNER_DRAKAR_SCHEDULE=1\n" + ui_script
     if row_cache:

@@ -253,6 +253,8 @@ struct SessionStreamingBench {
       let leadIn = schedule == "leadIn" ? 8 : 0
       driver.leadIn = leadIn
       driver.traceSchedule = schedule != nil
+      let boundary = env["DRAKAR_BOUNDARY"] == "1"
+      var stages: [[Int]] = []
       var flushes = 0
       var synchronousSubmissions = 0
       var counts: CanvasFrameCounts?
@@ -273,10 +275,18 @@ struct SessionStreamingBench {
         let beforeDraws = canvas?.retainedDraws
         move(index < 120 ? -12 : 12)
         if retained && beforeDraws == canvas?.retainedDraws { cachedTicks += 1 }
-        if schedule == "scrollFlush" || (schedule == "firstFlush" && index == 0)
-          || (schedule == "twoFlush" && index < 2) {
-          if canvas?.benchmarkFlushScroll() == true { synchronousSubmissions += 1 }
-          flushes += 1
+        let both = schedule == "scrollFlush" || (schedule == "firstFlush" && index == 0)
+          || (schedule == "twoFlush" && index < 2)
+        let display = both || (schedule == "displayOnly" && index < 2)
+        let flush = both || (schedule == "flushOnly" && index < 2)
+        if both || (boundary && index < 2),
+          let submitted = canvas?.benchmarkScrollBoundary(display: display, flush: flush)
+        {
+          if submitted.display + submitted.flush > 0 { synchronousSubmissions += 1 }
+          if flush { flushes += 1 }
+          if boundary {
+            stages.append([index + 1, display ? 1 : 0, flush ? 1 : 0, submitted.display, submitted.flush])
+          }
         }
         distance += abs(clip.bounds.minY - before)
       }
@@ -310,6 +320,9 @@ struct SessionStreamingBench {
           print("BENCH schedule \(schedule) lead=\(leadIn) flushes=\(flushes)")
           print("BENCH driver start=\(linkStart) synchronous=\(synchronousSubmissions)")
           let encoder = JSONEncoder()
+          if boundary {
+            print("BENCH boundary " + String(decoding: try encoder.encode(stages), as: UTF8.self))
+          }
           print("BENCH callbacks " + String(decoding: try encoder.encode(driver.callbacks), as: UTF8.self))
           print("BENCH targets " + String(decoding: try encoder.encode(driver.targets), as: UTF8.self))
         }

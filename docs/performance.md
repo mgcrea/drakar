@@ -483,6 +483,32 @@ ms/s was 232.0, 217.2, 229.0 and 227.7 respectively. The previous CPU penalty
 did not repeat. This time one scrollFlush round lagged by an additional
 refresh throughout steady scrolling. Keep these schedules experimental.
 
+### Separating display and transaction flush
+
+Run `--boundary` under the Eva lock. Use `--schedule-report FILE` to replay.
+Four balanced rounds per variant apply the indicated calls on ticks 1 and 2
+only. Response runs from the first movement callback to the first drawable
+presentation. The report separates ticks 3–5 and pools ticks 6–240 for steady
+timing. It also checks which call submitted each drawable.
+
+Eva M2 at 60 Hz, 2026-12-21, 60 history replies, 240 movements per round.
+
+| Calls | Tick 1 presented first | Median response ms | Steady median / p95 ms | Drops / 960 |
+| --- | ---: | ---: | ---: | ---: |
+| Neither | 0/4 | 48.944 | 32.784 / 49.453 | 4 |
+| Display only | 4/4 | 40.611 | 41.057 / 49.461 | 0 |
+| Flush only | 2/4 | 40.457 | 32.778 / 32.796 | 2 |
+| Display then flush | 4/4 | 32.251 | 32.778 / 32.797 | 0 |
+
+All three interventions submitted synchronously on both ticks. With both
+calls, display submitted all eight and flush submitted none. Display alone
+had two rounds a refresh late throughout steady scrolling, so its pooled
+median lies between two timing clusters. The combined approach saved about
+one refresh at startup in this sample. Earlier twoFlush results varied.
+Keep it benchmark-only pending real scroll-event tests. The synthetic driver
+does not measure hardware input latency or the impact of flushing unrelated
+window transactions.
+
 ### Incremental geometry and visibility recovery
 
 Run `python3 apps/apple/scripts/bench-remote.py --row-cache` to compare two
