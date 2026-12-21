@@ -146,6 +146,19 @@ struct AgentMapTests {
     #expect(stillWorking.agentMap.state == .running)
   }
 
+  @Test func putsAgentsAtWorkFirstAndFinishedOnesLast() {
+    let map = transcript(
+      start("done1", task: "1") + [status("done1", "completed")]
+        + start("failed", task: "2") + [status("failed", "failed")]
+        + start("done2", task: "3") + [status("done2", "completed")]
+        + start("parent", task: "4") + start("child", task: "5", parent: "parent")
+        + [status("parent", "completed")]
+    ).agentMap
+    // A finished parent stays with the child still at work under it.
+    #expect(map.currentAgents.map(\.callID) == ["parent", "failed"])
+    #expect(Set(map.finishedAgents.map(\.callID)) == ["done1", "done2"])
+  }
+
   /// What `status` keeps is the map's own count and dot, read without building the map.
   @Test func theStatusSummaryAgreesWithTheMap() throws {
     let cases: [Transcript] = [

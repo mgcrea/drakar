@@ -67,15 +67,8 @@ struct SessionTabStrip: View {
             ForEach(tabs) { item in
               SessionTabCell(
                 item: item, project: project, isSelected: item.id == project.selectedID,
-                isMarked: project.marked.contains(item.id)
+                isMarked: project.marked.contains(item.id), count: count
               )
-              .containerRelativeFrame(.horizontal) { length, _ in
-                let badges =
-                  (item.session.status.agents.hasAgents ? 1 : 0)
-                  + (!item.session.status.startedSessions.isEmpty || !item.reviews.isEmpty ? 1 : 0)
-                return max(
-                  Self.cellWidth(in: length, count: count), Self.minWidth + CGFloat(badges) * 50)
-              }
               .id(item.id)
             }
           }
@@ -306,17 +299,21 @@ private struct SessionTabCell: View {
   let project: Project
   let isSelected: Bool
   let isMarked: Bool
+  /// How many tabs share the strip.
+  let count: Int
   @State private var isTargeted = false
 
   var body: some View {
     let parent = project.parent(of: item)
+    let group = ChildTabGroup(project: project, parent: item)
+    let native = ChildTabGroup(nativeAgentsOf: item, in: project)
+    let badges = (group == nil ? 0 : 1) + (native == nil ? 0 : 1)
     SessionTab(
       title: item.displayTitle, status: TabStatus.of(item), agent: item.session.agent,
       isSelected: isSelected, isMarked: isMarked, isPreview: item.isWatching,
       parent: parent?.line, tooltip: tooltip(parent: parent), select: clicked,
       close: { TabClosing.request(item, in: project) },
-      group: ChildTabGroup(project: project, parent: item),
-      native: ChildTabGroup(nativeAgentsOf: item, in: project)
+      group: group, native: native
     )
     .equatable()
     .overlay {
@@ -333,6 +330,11 @@ private struct SessionTabCell: View {
     }
     .contextMenu { SessionMenu(item: item, project: project) }
     .accessibilityIdentifier("sessions.tab.\(item.sessionID ?? item.id.uuidString)")
+    .containerRelativeFrame(.horizontal) { [count] length, _ in
+      max(
+        SessionTabStrip.cellWidth(in: length, count: count),
+        SessionTabStrip.minWidth + CGFloat(badges) * 50)
+    }
   }
 
   /// A plain click shows the tab and hands the keys to its composer, as a row's did; ⌘ and

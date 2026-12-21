@@ -147,6 +147,12 @@ struct AgentMapPanel: View {
   var children: (() -> [ChildSession])?
   var childActions: ChildSessionActions?
   var reveal: ((String) -> Void)?
+  /// A few finished agents show, many fold: settled as the panel opens, so that one more
+  /// finishing does not fold the list being read.
+  @State private var showsFinished: Bool?
+  @State private var showsPast = false
+
+  static let finishedShown = 5
 
   var body: some View {
     // The transcript, not `status`: only while the panel is up, at the transcript view's pace.
@@ -155,29 +161,23 @@ struct AgentMapPanel: View {
     VStack(alignment: .leading, spacing: 0) {
       Text("Agent map").font(.headline)
         .padding(.horizontal, 14).padding(.top, 12)
-      Text(subtitle(map, sessions: children.count))
+      let current = children.current
+      let past = children.past
+      let finished = map.finishedAgents
+      Text(subtitle(map, sessions: current.count))
         .font(.caption).foregroundStyle(.secondary)
         .padding(.horizontal, 14).padding(.bottom, 8)
       Divider()
       ScrollView {
         VStack(alignment: .leading, spacing: 2) {
           sessionRow
-          ForEach(map.rows(map.agents, depth: 1), id: \.agent.id) { row in
-            AgentRow(
-              agent: row.agent, depth: row.depth, controls: session.tasks,
-              open: reveal.map { reveal in { reveal(row.agent.callID) } })
-          }
-          if !children.isEmpty {
+          agentRows(map, map.currentAgents)
+          if !current.isEmpty {
             sectionHeader(
-              children.count == 1
+              current.count == 1
                 ? String(localized: "1 session started")
-                : String(localized: "\(children.count) sessions started"))
-            ForEach(children) { child in
-              ChildSessionRow(
-                child: child, actions: childActions,
-                showCall: child.callID.flatMap { call in reveal.map { reveal in { reveal(call) } } }
-              )
-            }
+                : String(localized: "\(current.count) sessions started"))
+            childRows(current)
           }
           if !map.tasks.isEmpty {
             Text(
@@ -193,6 +193,27 @@ struct AgentMapPanel: View {
                 open: task.callID.flatMap { call in reveal.map { reveal in { reveal(call) } } })
             }
           }
+          // What is over, under everything still going.
+          if !finished.isEmpty {
+            let isExpanded = showsFinished ?? (finished.count <= Self.finishedShown)
+            foldedHeader(
+              finished.count == 1
+                ? String(localized: "1 agent finished")
+                : String(localized: "\(finished.count) agents finished"),
+              isExpanded: Binding(get: { isExpanded }, set: { showsFinished = $0 })
+            )
+            .accessibilityIdentifier("agentMap.finished")
+            if isExpanded { agentRows(map, finished) }
+          }
+          if !past.isEmpty {
+            foldedHeader(
+              past.count == 1
+                ? String(localized: "1 session ended")
+                : String(localized: "\(past.count) sessions ended"), isExpanded: $showsPast
+            )
+            .accessibilityIdentifier("agentMap.ended")
+            if showsPast { childRows(past) }
+          }
         }
         .padding(6)
       }
@@ -200,6 +221,9 @@ struct AgentMapPanel: View {
       .fixedSize(horizontal: false, vertical: true)
     }
     .frame(width: 380)
+    .onAppear {
+      if showsFinished == nil { showsFinished = map.finishedAgents.count <= Self.finishedShown }
+    }
     .accessibilityIdentifier("agentMap")
   }
 
@@ -207,6 +231,27 @@ struct AgentMapPanel: View {
     let count = map.allAgents.count + sessions
     let agents = count == 1 ? String(localized: "1 agent") : String(localized: "\(count) agents")
     return reveal == nil ? agents : String(localized: "\(agents) · click one to open it")
+  }
+
+  private func agentRows(_ map: AgentMap, _ agents: [AgentMap.Agent]) -> some View {
+    ForEach(map.rows(agents, depth: 1), id: \.agent.id) { row in
+      AgentRow(
+        agent: row.agent, depth: row.depth, controls: session.tasks,
+        open: reveal.map { reveal in { reveal(row.agent.callID) } })
+    }
+  }
+
+  private func childRows(_ children: [ChildSession]) -> some View {
+    ForEach(children) { child in
+      ChildSessionRow(
+        child: child, actions: childActions,
+        showCall: child.callID.flatMap { call in reveal.map { reveal in { reveal(call) } } })
+    }
+  }
+
+  private func foldedHeader(_ title: String, isExpanded: Binding<Bool>) -> some View {
+    FoldedRowsHeader(title: title, isExpanded: isExpanded)
+      .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 2)
   }
 
   private func sectionHeader(_ title: String) -> some View {
@@ -228,6 +273,27 @@ struct AgentMapPanel: View {
     .padding(.horizontal, 8).padding(.vertical, 5)
   }
 
+}
+
+/// The line that folds what is over, in the agent map and a tab's child sessions.
+struct FoldedRowsHeader: View {
+  let title: String
+  @Binding var isExpanded: Bool
+
+  var body: some View {
+    Button {
+      isExpanded.toggle()
+    } label: {
+      HStack(spacing: 5) {
+        Image(systemName: isExpanded ? "chevron.down" : "chevron.right").frame(width: 10)
+        Text(title)
+      }
+      .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+      .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+  }
 }
 
 extension AgentMap {

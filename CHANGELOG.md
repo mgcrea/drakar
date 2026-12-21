@@ -15,6 +15,7 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 ### Changed
 
 - **The iPhone's session list folds reviewers and team workers under the session they work for.** A team round or a parallel review no longer fills the list with a row per worker: the lead's row says "3 child sessions · 1 active", and a tap shows them, a step in. A child waiting for an answer stays in the list on its own, and its questions still reach the Inbox. `drakar_list_sessions` names each one's parent too (`parentID`, `role`). It needs both the Mac and the phone updated; an older Mac's list stays flat.
+- **Agents at work come first, and ended ones fold away.** A lead that had closed 250 workers still counted and listed every one. The tab's badge and the sidebar now count only the sessions still open, and the agent map and the Child Sessions popover list those waiting for you first, then those at work, with the ended ones folded at the bottom. Finished subagents fold there too once there are more than five.
 
 ### Fixed
 

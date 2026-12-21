@@ -23,7 +23,7 @@ struct ChildTabGroup: Equatable {
     guard !parent.session.status.startedSessions.isEmpty || !parent.reviews.isEmpty else {
       return nil
     }
-    let children = project.children(of: parent)
+    let children = project.children(of: parent).current
     guard !children.isEmpty else { return nil }
     self.project = project
     self.parent = parent
@@ -77,6 +77,7 @@ struct ChildTabPopover: View {
   let project: Project
   let parent: ProjectSession
   @Environment(\.dismiss) private var dismiss
+  @State private var showsPast = false
 
   var body: some View {
     let children = project.children(of: parent)
@@ -86,30 +87,17 @@ struct ChildTabPopover: View {
       Divider()
       ScrollView {
         VStack(spacing: 0) {
-          ForEach(children) { child in
-            HStack(spacing: 8) {
-              Button {
-                dismiss()
-                actions.open(child)
-              } label: {
-                row(child)
-              }
-              .buttonStyle(.plain)
-              .disabled(!actions.canOpen(child))
-              if child.readOnly || child.role != nil, let tab = project.childTab(child, of: parent)
-              {
-                Button {
-                  tab.isChildPinned.toggle()
-                } label: {
-                  Image(systemName: tab.isChildPinned ? "pin.fill" : "pin")
-                    .frame(width: 22, height: 22)
-                }
-                .buttonStyle(.borderless)
-                .help(tab.isChildPinned ? "Unpin Child Tab" : "Pin Child Tab")
-                .accessibilityLabel(tab.isChildPinned ? "Unpin Child Tab" : "Pin Child Tab")
-              }
-            }
+          ForEach(children.current) { child in entry(child, actions: actions) }
+          let past = children.past
+          if !past.isEmpty {
+            FoldedRowsHeader(
+              title: String(localized: "\(past.count) ended"), isExpanded: $showsPast
+            )
             .padding(.horizontal, 12).padding(.vertical, 8)
+            .accessibilityIdentifier("childSessions.ended")
+            if showsPast {
+              ForEach(past) { child in entry(child, actions: actions) }
+            }
           }
         }
       }
@@ -118,6 +106,31 @@ struct ChildTabPopover: View {
       .fixedSize(horizontal: false, vertical: true)
     }
     .frame(width: 330)
+  }
+
+  private func entry(_ child: ChildSession, actions: ChildSessionActions) -> some View {
+    HStack(spacing: 8) {
+      Button {
+        dismiss()
+        actions.open(child)
+      } label: {
+        row(child)
+      }
+      .buttonStyle(.plain)
+      .disabled(!actions.canOpen(child))
+      if child.readOnly || child.role != nil, let tab = project.childTab(child, of: parent) {
+        Button {
+          tab.isChildPinned.toggle()
+        } label: {
+          Image(systemName: tab.isChildPinned ? "pin.fill" : "pin")
+            .frame(width: 22, height: 22)
+        }
+        .buttonStyle(.borderless)
+        .help(tab.isChildPinned ? "Unpin Child Tab" : "Pin Child Tab")
+        .accessibilityLabel(tab.isChildPinned ? "Unpin Child Tab" : "Pin Child Tab")
+      }
+    }
+    .padding(.horizontal, 12).padding(.vertical, 8)
   }
 
   private func row(_ child: ChildSession) -> some View {

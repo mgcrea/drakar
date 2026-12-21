@@ -27,6 +27,15 @@ public struct AgentMap: Sendable, Equatable {
     public var isWaiting: Bool
     /// The agents it started itself.
     public var children: [Agent]
+
+    /// Worth showing first: it, or an agent under it, is at work or failed. The rest have
+    /// finished.
+    public var isCurrent: Bool {
+      isWorking || task.status == .failed || children.contains(where: \.isCurrent)
+    }
+
+    /// It, or an agent under it, is at work.
+    var isActive: Bool { isWorking || children.contains(where: \.isActive) }
   }
 
   /// What the pill shows, and all `Transcript.Status` keeps: a subagent's progress changes
@@ -79,6 +88,15 @@ public struct AgentMap: Sendable, Equatable {
   private static func flatten(_ agents: [Agent]) -> [Agent] {
     agents.flatMap { [$0] + flatten($0.children) }
   }
+
+  /// The agents at work, then those that failed, oldest first in each; a parent stays with
+  /// the agents under it.
+  public var currentAgents: [Agent] {
+    agents.filter(\.isActive) + agents.filter { $0.isCurrent && !$0.isActive }
+  }
+
+  /// The agents that finished with everything under them, the newest first.
+  public var finishedAgents: [Agent] { agents.filter { !$0.isCurrent }.reversed() }
 
   /// Agents working now, nested or not: the pill's count.
   public var working: Int { allAgents.count(where: \.isWorking) }

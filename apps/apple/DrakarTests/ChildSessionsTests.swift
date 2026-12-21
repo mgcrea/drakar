@@ -70,9 +70,12 @@ struct ChildSessionsTests {
     try await ClaudeChoice.$testSuite.withValue(suite) {
       let project = Project(folder: folder)
       defer { project.stopAll() }
+      let window = UUID()
+      OpenSessions.shared.register(project, window: window)
+      defer { OpenSessions.shared.unregister(window: window) }
       let lead = project.attach(
-        try parent("lead", starting: ["worker"], readOnly: false, delegated: true))
-      let worker = project.attach(try finished("worker", prompt: "Edit"))
+        try parent("lead", starting: ["delegate"], readOnly: false, delegated: true))
+      let worker = project.attach(try finished("delegate", prompt: "Edit"))
       await lead.session.loadHistory()
       project.select(lead)
       #expect(project.visibleTabs.map(\.id) == [lead.id])
@@ -148,8 +151,14 @@ struct ChildSessionsTests {
     try await ClaudeChoice.$testSuite.withValue(suite) {
       let project = Project(folder: folder)
       defer { project.stopAll() }
-      let one = project.attach(try parent("one", starting: ["worker"]))
-      let many = project.attach(try parent("many", starting: (1...20).map { "worker-\($0)" }))
+      let window = UUID()
+      OpenSessions.shared.register(project, window: window)
+      defer { OpenSessions.shared.unregister(window: window) }
+      let one = project.attach(try parent("one", starting: ["sized-0"]))
+      let many = project.attach(try parent("many", starting: (1...20).map { "sized-\($0)" }))
+      for id in ["sized-0"] + (1...20).map({ "sized-\($0)" }) {
+        _ = project.attach(try finished(id, prompt: "Inspect"), showing: false)
+      }
       await one.session.loadHistory()
       await many.session.loadHistory()
       #expect(ChildTabGroup(project: project, parent: one)?.summary.total == 1)
@@ -163,6 +172,51 @@ struct ChildSessionsTests {
       #expect(small.height < large.height)
       #expect(large.height < 450)
     }
+  }
+
+  /// Workers their lead closed leave the badge and fold in the popover; one whose tab is
+  /// still open counts, whatever became of its process.
+  @Test func endedWorkersLeaveTheBadge() async throws {
+    defer { cleanUp() }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let project = Project(folder: folder)
+      defer { project.stopAll() }
+      let window = UUID()
+      OpenSessions.shared.register(project, window: window)
+      defer { OpenSessions.shared.unregister(window: window) }
+      let gone = (1...200).map { "gone-\($0)" }
+      let lead = project.attach(try parent("lead", starting: gone + ["kept"]))
+      await lead.session.loadHistory()
+      #expect(project.children(of: lead).count == 201)
+      #expect(ChildTabGroup(project: project, parent: lead) == nil)
+
+      _ = project.attach(try finished("kept", prompt: "Inspect"), showing: false)
+      #expect(ChildTabGroup(project: project, parent: lead)?.summary.total == 1)
+      let children = project.children(of: lead)
+      #expect(children.current.map(\.id) == ["kept"])
+      #expect(children.past.count == 200)
+      #expect(children.past.first?.id == "gone-200")
+      let height = NSHostingView(rootView: ChildTabPopover(project: project, parent: lead))
+        .fittingSize.height
+      #expect(height < 200)
+    }
+  }
+
+  @Test func childrenToLookAtComeFirst() {
+    var endedTab = child(.ended)
+    endedTab.hasTab = true
+    let children = [
+      child(.ended), child(.idle), endedTab, child(.working), child(.background), child(.failed),
+      child(.waiting), child(.working),
+    ]
+    #expect(
+      children.current.map(\.state)
+        == [.waiting, .working, .working, .failed, .idle, .background, .ended])
+    #expect(children.current.last == endedTab)
+    #expect(children.current[1] == children[3])
+    #expect(children.past == [children[0]])
+    #expect(AgentMap.Summary().adding(children).total == 7)
+    #expect(!AgentMap.Summary().adding([child(.ended)]).hasAgents)
   }
 
   @Test func childDetailsOmitBlankFields() {
@@ -233,6 +287,13 @@ struct ChildSessionsTests {
         of: item, in: open, held: [held("held-a", .idle), held("held-b", .waiting)])
       #expect(children.map(\.state) == [.background, .waiting, .ended])
       #expect(children.map(\.title) == ["Row held-a", "Row held-b", "Part 2"])
+
+      // Running in a terminal, in a folder no window has open: not over.
+      let live = project.children(
+        of: item, in: open, held: [],
+        live: [LiveSession(pid: 1, sessionID: "gone", status: "busy", waitingFor: nil)])
+      #expect(live.map(\.state) == [.ended, .ended, .background])
+      #expect(live.current.map(\.id) == ["gone"])
     }
   }
 

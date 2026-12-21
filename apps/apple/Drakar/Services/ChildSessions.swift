@@ -43,6 +43,13 @@ struct ChildSession: Identifiable, Equatable {
   /// The live model when known, otherwise the one reported at launch.
   var model: String? = nil
 
+  /// A window holds it as a tab, so it can be shown even once its process ended.
+  var hasTab = false
+
+  /// Over, with no tab left to show: a worker its lead closed. The parent's transcript names
+  /// it for good, so the lists fold these and the counts leave them out.
+  var isPast: Bool { state == .ended && !hasTab }
+
   /// What the pill counts: working, or waiting on the person mid-turn.
   var isWorking: Bool { state == .working || state == .waiting }
 
@@ -52,7 +59,23 @@ struct ChildSession: Identifiable, Equatable {
   }
 }
 
+extension [ChildSession] {
+  /// Those not over yet, the ones to look at first: waiting on the person, at work, failed,
+  /// then the rest, oldest first in each.
+  var current: [ChildSession] {
+    let open = filter { !$0.isPast }
+    return ChildSession.State.byUrgency.flatMap { state in open.filter { $0.state == state } }
+  }
+
+  /// Those that are over, the newest first.
+  var past: [ChildSession] { filter(\.isPast).reversed() }
+}
+
 extension ChildSession.State {
+  fileprivate static let byUrgency: [Self] = [
+    .waiting, .working, .failed, .idle, .background, .ended,
+  ]
+
   /// A tab's session, as `SessionMCPSource.state(of:)` folds it: no process first, then
   /// waiting on the person, then a turn.
   @MainActor init(_ session: AgentSession) {
@@ -72,8 +95,10 @@ extension ChildSession.State {
 
 extension AgentMap.Summary {
   /// The pill's summary with the sessions `children` counted in: a child waiting on the
-  /// person turns the dot blue as a subagent's permission does.
+  /// person turns the dot blue as a subagent's permission does. One that is over counts for
+  /// nothing: a long-lived lead names hundreds.
   func adding(_ children: [ChildSession]) -> AgentMap.Summary {
+    let children = children.filter { !$0.isPast }
     guard !children.isEmpty else { return self }
     let waiting = state == .waiting || children.contains { $0.state == .waiting }
     let working = self.working > 0 || children.contains(where: \.isWorking)
@@ -104,12 +129,14 @@ extension Project {
   /// `held`: what the toolbar's fleet last read, the sessions a host keeps with no window.
   func children(
     of item: ProjectSession, in open: OpenSessions = .shared,
-    held: [Fleet.Entry] = Fleet.shared.entries
+    held: [Fleet.Entry] = Fleet.shared.entries,
+    live: [LiveSession] = SessionMonitor.shared.liveSessions
   ) -> [ChildSession] {
     let startedSessions = item.session.status.startedSessions
     // Looked up once for all: a lead's children times every window's tabs was the pill's
     // whole cost on each redraw.
     let rows = startedSessions.isEmpty ? [:] : open.ownRows()
+    let liveIDs = startedSessions.isEmpty ? [] : Set(live.map(\.sessionID))
     let started = startedSessions.map { started in
       let place = Self.place(of: started.sessionID, in: open, held: held, rows: rows)
       var child = ChildSession(
@@ -120,6 +147,7 @@ extension Project {
       switch place {
       case .window(_, let tab):
         child.state = ChildSession.State(tab.session)
+        child.hasTab = true
         if let title = tab.knownTitle { child.title = title }
         child.agent = tab.session.agent
         child.accountName = tab.session.effectiveAccount?.name
@@ -133,7 +161,9 @@ extension Project {
         child.state = entry.row.state == .waiting ? .waiting : .background
         if let title = entry.row.title { child.title = title }
       case nil:
-        break
+        // Running in a terminal or VS Code, in a folder no window here has open: not over,
+        // though nothing here can show it.
+        if liveIDs.contains(started.sessionID) { child.state = .background }
       }
       return child
     }
@@ -146,7 +176,7 @@ extension Project {
           title: reviewer.knownTitle ?? String(localized: "Review"), agent: reviewer.session.agent,
           readOnly: true, state: ChildSession.State(reviewer.session),
           accountName: reviewer.session.effectiveAccount?.name,
-          model: reviewer.session.runningModel)
+          model: reviewer.session.runningModel, hasTab: true)
       }
     return started + reviewers
   }
@@ -222,6 +252,8 @@ extension Project {
   }
 
   private func canOpen(_ child: ChildSession, of item: ProjectSession) -> Bool {
+    // Already looked for when it was listed: hundreds of ended rows need no second search.
+    if child.isPast { return false }
     if tab(of: child, from: item) != nil { return true }
     switch Self.place(of: child.id) {
     case .elsewhere?, .held?: return true

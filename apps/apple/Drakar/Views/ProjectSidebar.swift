@@ -944,9 +944,11 @@ private struct SidebarAgents: View {
   let project: Project
   let item: ProjectSession
   @Binding var expanded: Set<UUID>
+  @State private var showsFinished = false
 
   var body: some View {
-    let children = project.children(of: item)
+    // What is over stays in the agent map: here it would be rows nothing opens.
+    let children = project.children(of: item).current
     let summary = item.session.status.agents.adding(children)
     if summary.hasAgents {
       let isOpen = expanded.contains(item.id)
@@ -978,21 +980,7 @@ private struct SidebarAgents: View {
       if isOpen {
         // Hidden tabs pause displayedTranscript while their sidebar rows stay visible.
         let map = item.session.transcript.agentMap
-        ForEach(map.rows(map.agents, depth: 1), id: \.agent.id) { row in
-          let agent = row.agent
-          let title = agent.task.description ?? String(localized: "Agent")
-          entry(title, provider: item.session.agent, status: agent.agentStatus, depth: row.depth) {
-            if let file = item.session.tasks.resolvedTranscriptFile() {
-              project.workspace.openSubagent(
-                .init(
-                  toolUseID: agent.callID, agentID: agent.task.taskID, title: title,
-                  transcriptFile: file, folder: item.session.folder))
-            } else {
-              project.click(item, .plain)
-              item.reveal(call: agent.callID)
-            }
-          }
-        }
+        agentRows(map, map.currentAgents)
         let actions = project.childActions(of: item)
         ForEach(children) { child in
           entry(
@@ -1002,6 +990,35 @@ private struct SidebarAgents: View {
             actions.open(child)
           }
           .disabled(!actions.canOpen(child))
+        }
+        let finished = map.finishedAgents
+        if finished.count > AgentMapPanel.finishedShown {
+          FoldedRowsHeader(
+            title: String(localized: "\(finished.count) agents finished"),
+            isExpanded: $showsFinished
+          )
+          .padding(.leading, 29)
+          if showsFinished { agentRows(map, finished) }
+        } else {
+          agentRows(map, finished)
+        }
+      }
+    }
+  }
+
+  private func agentRows(_ map: AgentMap, _ agents: [AgentMap.Agent]) -> some View {
+    ForEach(map.rows(agents, depth: 1), id: \.agent.id) { row in
+      let agent = row.agent
+      let title = agent.task.description ?? String(localized: "Agent")
+      entry(title, provider: item.session.agent, status: agent.agentStatus, depth: row.depth) {
+        if let file = item.session.tasks.resolvedTranscriptFile() {
+          project.workspace.openSubagent(
+            .init(
+              toolUseID: agent.callID, agentID: agent.task.taskID, title: title,
+              transcriptFile: file, folder: item.session.folder))
+        } else {
+          project.click(item, .plain)
+          item.reveal(call: agent.callID)
         }
       }
     }
