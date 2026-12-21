@@ -1824,11 +1824,9 @@ final class AgentSession {
       return fail(runner != nil ? notFoundOnRunner : backend.notFoundMessage)
     }
     executable = launch.executable
-    // Only this Mac's Claude Code lists go into the account's catalog; a runner's path is not
-    // a file here.
+    // Only this Mac's lists go into the catalog; a runner's path is not a file here.
     modelSource =
-      agent == .claude && runner == nil
-      ? .launched(launch.executable.flatMap(ExecutableStamp.init(of:))) : .reattached
+      runner == nil ? .launched(launch.executable.flatMap(ExecutableStamp.init(of:))) : .reattached
     let history = historyMark()
     // Whose it is, said once at the spawn: this Mac started it and holds it.
     let placement =
@@ -3094,12 +3092,12 @@ final class AgentSession {
       if isOnRunner {
         self.models = models
       } else if agent == .codex {
-        catalog.recordCodex(models)
+        catalog.recordCodex(models, from: modelSource)
       } else if agent == .agy {
-        catalog.recordAgy(models)
+        catalog.recordAgy(models, from: modelSource)
       } else if agent == .grok {
         self.models = models
-        catalog.recordGrok(models)
+        catalog.recordGrok(models, from: modelSource)
       } else if let account {
         catalog.record(models, for: account, from: modelSource)
       }

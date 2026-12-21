@@ -107,7 +107,7 @@ struct ModelCatalogTests {
     catalog.load(folder: folder, account: account)
     try await settle()
     #expect(calls.count == 0)
-    catalog.checkAll(force: true)
+    catalog.check(agent: .claude, force: true)
     try await settle()
     #expect(calls.count == 1)
   }
@@ -127,5 +127,110 @@ struct ModelCatalogTests {
     catalog.load(folder: folder, account: account)
     try await settle()
     #expect(calls.count == 0)
+  }
+
+  /// A catalog whose Codex, Antigravity and Grok binaries on disk are `current`, noting the
+  /// readings it asks for.
+  private func agentCatalog(current: @escaping () -> ExecutableStamp?) -> (
+    ModelCatalog, Readings
+  ) {
+    let catalog = ModelCatalog()
+    let readings = Readings()
+    catalog.currentAgentStamp = { _ in current() }
+    catalog.rereadAgent = { readings.agents.append($0) }
+    // Never a reading of the Mac's own: tests give the lists.
+    catalog.currentStamp = { _, _ in nil }
+    return (catalog, readings)
+  }
+
+  final class Readings { var agents: [AgentKind] = [] }
+
+  @Test(arguments: [AgentKind.codex, .agy, .grok])
+  func anUpdatedAgentIsAskedAgainOnce(agent: AgentKind) async throws {
+    let (catalog, readings) = agentCatalog { self.new }
+    catalog.record(models("old"), for: agent, from: .launched(old))
+    load(agent, in: catalog)
+    try await settle()
+    #expect(readings.agents == [agent])
+    load(agent, in: catalog)
+    catalog.checkAll()
+    try await settle()
+    #expect(readings.agents == [agent])
+  }
+
+  @Test func anAgentListFromTheBinaryOnDiskIsNotReadAgain() async throws {
+    let (catalog, readings) = agentCatalog { self.new }
+    catalog.recordCodex(models("gpt"), from: .launched(new))
+    catalog.loadCodex()
+    try await settle()
+    #expect(readings.agents.isEmpty)
+  }
+
+  @Test func aReattachedAgentListFillsButNeverReplaces() async throws {
+    let (catalog, readings) = agentCatalog { self.new }
+    catalog.recordGrok(models("old"), from: .reattached)
+    #expect(catalog.grokModels == models("old"))
+    catalog.loadGrok()
+    try await settle()
+    #expect(readings.agents == [.grok])
+    catalog.recordGrok(models("new"), from: .launched(new))
+    catalog.recordGrok(models("old"), from: .reattached)
+    #expect(catalog.grokModels == models("new"))
+  }
+
+  @Test func aLateReplyFromTheOldAgentKeepsTheNewList() async throws {
+    let (catalog, _) = agentCatalog { self.new }
+    catalog.recordAgy(models("old"), from: .launched(old))
+    catalog.loadAgy()
+    try await settle()
+    catalog.recordAgy(models("new"), from: .launched(new))
+    catalog.recordAgy(models("old"), from: .launched(old))
+    #expect(catalog.agyModels == models("new"))
+  }
+
+  /// After an update from Settings: only that agent, and only once its list was shown.
+  @Test func anUpdateChecksThatAgentAlone() async throws {
+    let (catalog, readings) = agentCatalog { self.new }
+    catalog.recordCodex(models("gpt"), from: .launched(new))
+    catalog.recordGrok(models("grok"), from: .launched(new))
+    catalog.check(agent: .codex, force: true)
+    try await settle()
+    #expect(readings.agents.isEmpty)
+    catalog.loadCodex()
+    catalog.loadGrok()
+    try await settle()
+    catalog.check(agent: .codex, force: true)
+    try await settle()
+    #expect(readings.agents == [.codex])
+  }
+
+  /// The binary is updated outside Drakar after a check: a session started on the new one
+  /// gives its list before any check sees the disk again.
+  @Test func aNewSessionsListIsTakenBeforeTheDiskIsCheckedAgain() async throws {
+    var current = old
+    let (catalog, _) = agentCatalog { current }
+    catalog.recordCodex(models("old"), from: .launched(old))
+    catalog.loadCodex()
+    try await settle()
+    current = new
+    catalog.recordCodex(models("new"), from: .launched(new))
+    #expect(catalog.codexModels == models("new"))
+  }
+
+  /// Settings updates the agent while its first reading runs: one more is owed.
+  @Test func anUpdateWithNoListYetReadsAgain() async throws {
+    let (catalog, readings) = agentCatalog { self.new }
+    catalog.loadGrok()  // no list: the first reading
+    catalog.check(agent: .grok, force: true)
+    #expect(readings.agents == [.grok, .grok])
+  }
+
+  private func load(_ agent: AgentKind, in catalog: ModelCatalog) {
+    switch agent {
+    case .codex: catalog.loadCodex()
+    case .agy: catalog.loadAgy()
+    case .grok: catalog.loadGrok()
+    case .claude: break
+    }
   }
 }

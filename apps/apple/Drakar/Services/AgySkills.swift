@@ -83,16 +83,14 @@ final class AgySkills {
     else {
       throw NotFound(agent: agent)
     }
+    // The binary as it is before the probe starts: its models are that one's.
+    let stamp = await Task.detached { ExecutableStamp(of: executable) }.value
     let snapshot = try await AgyProbe.read(
       folder: folder,
       configuration: AgyLaunch.configuration(
         executable: executable, environment: environment, folder: folder, agent: agent))
     if !snapshot.models.isEmpty {
-      if agent == .grok {
-        ModelCatalog.shared.recordGrok(snapshot.models)
-      } else {
-        ModelCatalog.shared.recordAgy(snapshot.models)
-      }
+      ModelCatalog.shared.record(snapshot.models, for: agent, from: .launched(stamp))
     }
     return snapshot.commands ?? []
   }

@@ -112,8 +112,8 @@ final class CLIUpdates {
       status.message = Self.message(
         command: command, output: output, before: before, after: after, latest: status.latest)
       statuses[key] = status
-      // A new Claude Code may list new models: the menus read them from it.
-      if agent == .claude { ModelCatalog.shared.checkAll(force: after != before) }
+      // A new CLI may list new models: the menus read them from it.
+      ModelCatalog.shared.check(agent: agent, force: after != before)
     }
   }
 

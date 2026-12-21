@@ -517,13 +517,17 @@ extension SessionMCPSource {
     -> String
   {
     guard session.agent != .claude else { return name }
-    guard let models = SessionPills.models(for: session, account: nil), !models.isEmpty else {
+    // Loads a list not read yet, or checks the one known still comes from the binary on disk.
+    let load = {
       switch session.agent {
       case .codex: ModelCatalog.shared.loadCodex()
       case .agy: ModelCatalog.shared.loadAgy()
       case .grok: ModelCatalog.shared.loadGrok()
       case .claude: break
       }
+    }
+    guard let models = SessionPills.models(for: session, account: nil), !models.isEmpty else {
+      load()
       return name
     }
     let agent = session.agent.name
@@ -535,9 +539,12 @@ extension SessionMCPSource {
         "\"\(name)\" is in several of \(agent)'s models: \(values.joined(separator: ", ")). "
           + "Name one.")
     case .unknown:
+      // An update may have added it: the list is read again if its binary was replaced.
+      load()
       throw SessionError(
         "\(agent) has no model \"\(name)\"; it offers "
-          + models.map(\.value).joined(separator: ", ") + ".")
+          + models.map(\.value).joined(separator: ", ")
+          + ". If \(agent) was just updated, try again in a few seconds.")
     }
   }
 
