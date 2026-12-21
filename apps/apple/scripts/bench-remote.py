@@ -81,7 +81,7 @@ for mode in UI_MODES; do
       multi-*|fixed-*|shell-*)
         export TEST_RUNNER_DRAKAR_PRODUCER="${mode%%-*}"
         export TEST_RUNNER_DRAKAR_CANVAS="${mode#*-}" ;;
-      fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
+      translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
     esac
     case "$mode" in
       *-baseline) export TEST_RUNNER_DRAKAR_JUMP_BASELINE=1 ;;
@@ -361,6 +361,16 @@ def parse_scroll(text, mode):
     if mode == "atlas" and not (result["shown"] > 0 and result["submitted"] == result["shown"] + result["dropped"]):
         raise ValueError(f"atlas submitted/shown/dropped {counts} do not add up")
     return result
+
+
+def buffer_summary(text, mode, result):
+    buffers = re.findall(r"(?m)^BENCH buffers hits=(\d+) submitted=(\d+)$", text)
+    if len(buffers) != 1:
+        raise ValueError("missing or duplicate buffer counters")
+    hit, sent = map(int, buffers[0])
+    if sent != result["submitted"] or hit > sent or (hit > 0) != (mode == "translated"):
+        raise ValueError("inconsistent viewport reuse")
+    return f"buffer hits {hit}/{sent}"
 
 
 def validate_row_cache(text, mode):
@@ -709,14 +719,15 @@ def main():
     producer = viewport or "--producer" in sys.argv
     if producer and len(sys.argv) != 2:
         raise SystemExit("use --producer or --viewport alone")
-    history_gpu = "--history-gpu" in sys.argv
+    translated = "--translated" in sys.argv
+    history_gpu = "--history-gpu" in sys.argv or translated
     history_route = "--history" in sys.argv or history_gpu
     parity = "--parity" in sys.argv
     mixed = "--mixed" in sys.argv
     hybrid = "--hybrid" in sys.argv or mixed
     retained = "--retained" in sys.argv or hybrid or parity or history_route
     if retained and len(sys.argv) != 2:
-        raise SystemExit("use --history-gpu, --history, --retained, --hybrid, --parity or --mixed alone")
+        raise SystemExit("use --translated, --history-gpu, --history, --retained, --hybrid, --parity or --mixed alone")
     row_cache = "--row-cache" in sys.argv
     schedule = "--schedule" in sys.argv
     if row_cache and schedule:
@@ -789,6 +800,8 @@ def main():
                  "retained", "hybrid", "atlas", "retained", "atlas", "hybrid"]
     if history_route:
         modes = ["atlas", "atlas"] if history_gpu else HISTORY_MODES
+    if translated:
+        modes = ["translated" if m == "standard" else m for m in SCROLL_MODES]
     if parity:
         modes = PARITY_MODES
     if schedule:
@@ -905,7 +918,7 @@ def main():
                 continue
             if scroll:
                 try:
-                    renderer = "atlas" if row_cache or schedule else mode
+                    renderer = "atlas" if row_cache or schedule or translated else mode
                     result_row = parse_scroll(result_text, renderer)
                     if mixed:
                         check = re.findall(r"BENCH mixed before=([1-9]\d*) away=0 resumed=([1-9]\d*) reused=([1-9]\d*)", result_text)
@@ -914,12 +927,14 @@ def main():
                         summary.append(f"{number} mixed before/resumed/reused {check[0]}")
                     if retained:
                         for marker in ("streaming:", "navigation:", "idleMoveMS ", "strips "):
-                            if marker == "strips " and mode in ("atlas", "standard"):
+                            if marker == "strips " and renderer in ("atlas", "standard"):
                                 continue
                             matches = re.findall("BENCH " + marker + r"[^\n]*", result_text)
                             if len(matches) != 1:
                                 raise ValueError(f"missing or duplicate {marker}")
                             summary.append(f"{number} {mode} {matches[0]}")
+                    if translated:
+                        summary.append(f"{number} {mode} " + buffer_summary(result_text, mode, result_row))
                     if row_cache:
                         hits, total = validate_row_cache(result_text, mode)
                         summary.append(f"{number} {mode} rows reused {hits}/{total} ({hits/total:.1%})")

@@ -334,6 +334,20 @@ class ScrollTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             report(rounds, bench["PRODUCER_MODES"])
 
+    def test_translation_requires_measured_hits(self):
+        summary = bench["buffer_summary"]
+        control = "BENCH buffers hits=0 submitted=240\n"
+        sample = control.replace("hits=0", "hits=215")
+        result = {"submitted": 240}
+        self.assertEqual(summary(sample, "translated", result), "buffer hits 215/240")
+        self.assertEqual(summary(control, "atlas", result), "buffer hits 0/240")
+        for bad in ("", sample + sample, control, sample.replace("215", "241"),
+                    sample.replace("240", "239")):
+            with self.assertRaises(ValueError):
+                summary(bad, "translated", result)
+        with self.assertRaises(ValueError):
+            summary(sample, "atlas", result)
+
     def test_history_separates_first_visits_and_replay(self):
         report = bench["history_summary"]
         rounds = [f"{mode} idle=99 99\nBENCH resources before=1048576 after=2097152 gpuDelta=0\nBENCH scroll {{}}\n"

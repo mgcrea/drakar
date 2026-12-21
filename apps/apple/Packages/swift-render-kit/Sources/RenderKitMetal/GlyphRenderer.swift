@@ -80,6 +80,57 @@ public final class GlyphRenderer {
   }
   public private(set) var reusedGeometry = false
 
+  /// Benchmark only. Hold one immutable viewport for vertical scrolling.
+  @_spi(CanvasBench) public var translatesViewport = false {
+    didSet { if !translatesViewport { viewport = nil } }
+  }
+  private struct Viewport {
+    let geometry: Geometry
+    let baselines: [[CGPoint]]
+  }
+  private var viewport: Viewport?
+
+  // Only collect metadata on a buffer miss. Store the two operands separately:
+  // preadding them can change rounding near a half pixel. Empty rows contribute
+  // no quads, but their layout identity and order still participate in the key.
+  private func baselines(_ layout: TextLayout, _ origin: CGPoint, _ scale: CGFloat,
+    count: Int) -> [CGPoint]? {
+    if count == 0 { return [] }
+    guard let cached = rowCache[ObjectIdentifier(layout)], cached.row.layout === layout,
+      cached.scale == scale, cached.row.origin.x == origin.x,
+      cached.glyphs.count == count else { return nil }
+    var result: [CGPoint] = []
+    for glyph in cached.glyphs {
+      // Integral offsets plus bounded integer baselines are exact in Float.
+      guard abs(glyph.offsetY) < 65536, glyph.offsetY.rounded() == glyph.offsetY else { return nil }
+      let operands = CGPoint(x: glyph.lineY, y: glyph.pointY)
+      if result.last != operands { result.append(operands) }
+    }
+    return result
+  }
+
+  private func translation(_ candidate: Viewport, _ rows: [(TextLayout, CGPoint)], _ scale: CGFloat) -> Float? {
+    let old = candidate.geometry
+    guard old.scale == scale, old.rows.count == rows.count, let first = rows.first else { return nil }
+    let delta = (first.1.y - old.rows[0].origin.y) * scale
+    guard delta != 0, abs(delta) < 65536, delta == delta.rounded() else { return nil }
+    for i in rows.indices {
+      let prior = old.rows[i]
+      let (layout, point) = rows[i]
+      guard prior.layout === layout, prior.origin.x == point.x,
+        (point.y - prior.origin.y) * scale == delta else { return nil }
+      let from = prior.origin.y + layout.size.height
+      let to = point.y + layout.size.height
+      for operands in candidate.baselines[i] {
+        let y = ((from - operands.x - operands.y) * scale).rounded()
+        let next = ((to - operands.x - operands.y) * scale).rounded()
+        guard abs(y) < 8_000_000, y + delta == next else { return nil }
+      }
+      rowCache[ObjectIdentifier(layout)]?.lastUse = passNumber
+    }
+    return Float(delta)
+  }
+
   private let device: any MTLDevice
   private let queue: any MTLCommandQueue
   private let pipeline: any MTLRenderPipelineState
@@ -91,10 +142,11 @@ public final class GlyphRenderer {
     struct Quad { float4 bounds, uv, color; };
     struct Pixel { float4 position [[position]]; float2 uv; float4 color; uint rgba [[flat]]; };
     vertex Pixel glyphVertex(uint vertexID [[vertex_id]], uint i [[instance_id]],
-        const device Quad *instances [[buffer(0)]], constant float2 &size [[buffer(1)]]) {
+        const device Quad *instances [[buffer(0)]], constant float4 &viewport [[buffer(1)]]) {
       Quad q = instances[i];
       float2 corner = float2(vertexID & 1, vertexID >> 1);
-      float2 p = (q.bounds.xy + corner * q.bounds.zw) / size;
+      q.bounds.y += viewport.z;
+      float2 p = (q.bounds.xy + corner * q.bounds.zw) / viewport.xy;
       return {float4(p.x * 2 - 1, 1 - p.y * 2, 0, 1), q.uv.xy + corner * abs(q.uv.zw), q.color, uint(q.uv.z < 0)};
     }
     fragment float4 glyphFragment(Pixel in [[stage_in]], texture2d<float> atlas [[texture(0)]],
@@ -229,7 +281,13 @@ public final class GlyphRenderer {
     let reuse = reusesGeometry && cacheable
     var instances: (any MTLBuffer)?
     var count = 0
-    if reuse, let index = recent.firstIndex(where: { $0.matches(rows, scale: scale) }) {
+    var shift: Float = 0
+    if translatesViewport, cacheable, let viewport, let delta = translation(viewport, rows, scale) {
+      shift = delta
+      instances = viewport.geometry.instances
+      count = viewport.geometry.count
+      reusedGeometry = true
+    } else if reuse, let index = recent.firstIndex(where: { $0.matches(rows, scale: scale) }) {
       let hit = recent.remove(at: index)
       recent.append(hit)
       instances = hit.instances
@@ -237,10 +295,20 @@ public final class GlyphRenderer {
       reusedGeometry = true
     } else {
       var quads = [Quad]()
+      var lines: [[CGPoint]]?
       // nil when every glyph was placed.
       func build(in page: GlyphAtlas) -> RenderRefusal? {
+        lines = translatesViewport && cacheable && rows.count <= 256 && page === atlas ? [] : nil
         for (layout, origin) in rows {
+          let start = quads.count
           if let refusal = appendRow(layout, origin, scale, &quads, atlas: page) { return refusal }
+          if lines != nil {
+            if let row = baselines(layout, origin, scale, count: quads.count - start) {
+              lines?.append(row)
+            } else {
+              lines = nil
+            }
+          }
         }
         return nil
       }
@@ -264,6 +332,7 @@ public final class GlyphRenderer {
           return refuse(refusal)
         }
         recent.removeAll()
+        viewport = nil
         clearRows()
         atlas = fresh
       }
@@ -274,6 +343,11 @@ public final class GlyphRenderer {
         }) else { return refuse(.instanceBufferAllocation) }
         instances = storage
         let budget = 4 * 1024 * 1024
+        if let lines, storage.allocatedSize <= budget {
+          let geometry = Geometry(rows: rows.map { Row(layout: $0.0, origin: $0.1) },
+            scale: scale, instances: storage, count: count)
+          viewport = Viewport(geometry: geometry, baselines: lines)
+        }
         if reuse, rows.count <= 256, storage.allocatedSize <= budget {
           recent.removeAll { $0.rows.contains { $0.layout == nil } }
           while !recent.isEmpty && (recent.count >= 8 ||
@@ -297,7 +371,7 @@ public final class GlyphRenderer {
       return refuse(.encoderUnavailable)
     }
     if let instances {
-      var size = SIMD2<Float>(Float(texture.width), Float(texture.height))
+      var size = SIMD4<Float>(Float(texture.width), Float(texture.height), shift, 0)
       encoder.setRenderPipelineState(pipeline)
       encoder.setVertexBuffer(instances, offset: 0, index: 0)
       encoder.setVertexBytes(&size, length: MemoryLayout.size(ofValue: size), index: 1)

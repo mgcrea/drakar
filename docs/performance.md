@@ -346,6 +346,23 @@ median command-buffer GPU durations were 0.236 and 0.237 ms (p95 0.876 and
 Both runs dropped only the first drawable. These traces exclude compositor
 GPU cost and cannot establish comparative input-to-screen latency.
 
+### Translating the Metal viewport
+
+Run `--translated` under the Eva lock. This uses the history fixture and frame
+tracing on both sides. Four rounds per variant alternate in balanced order.
+One immutable instance buffer can move by whole device pixels if every row
+still matches and each baseline rounds to the same translated position.
+The benchmark rejects zero reuse in the candidate or any reuse in the control.
+The runtime picker leaves this experiment disabled.
+
+Eva M2 at 60 Hz, 2026-12-21. The candidate reused 187/240 buffers each sweep.
+Across 960 submissions per variant, median geometry time fell from 0.2054 to
+0.0236 ms. Median presentation time went from 31.80 to 31.91 ms and both
+variants dropped four drawables. Median main-thread CPU per four-second sweep
+fell from 603 to 582 ms and process CPU from 830 to 794 ms. Median lifetime
+peak RSS rose from 250.7 to 253.1 MiB. The small CPU differences need wider
+testing. These data show no presentation improvement.
+
 ### Standard and experimental transcript comparison
 
 Reserve the remote host with `ssh eva 'mkdir /tmp/renderkit-eva.lock'` before
@@ -656,7 +673,7 @@ rejects an atlas run with a fallback marker or no submitted frame. All modes sti
 out the changed message in full on the main thread.
 
 The shared package lives in `~/Projects/swift-render-kit`. Until a remote release exists,
-`apps/apple/Packages/swift-render-kit` contains a source snapshot of local prerelease `0.1.2-rows.2`.
+`apps/apple/Packages/swift-render-kit` contains a source snapshot of local prerelease `0.1.2-viewport.1`.
 Its REVISION file pins the commit. Edit the independent repository first. Refresh from
 the tagged Git archive of Sources, Tests, Package.swift, LICENSE and README.md, update
 REVISION and check for deleted files. Run `swift test` in the kit for GPU readback tests.

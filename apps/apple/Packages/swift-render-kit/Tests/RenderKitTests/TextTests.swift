@@ -5,7 +5,7 @@ import Metal
 import RenderKitText
 import Testing
 
-@testable import RenderKitMetal
+@_spi(CanvasBench) @testable import RenderKitMetal
 
 // MARK: - Fixtures
 
@@ -701,6 +701,27 @@ struct RowGeometryTests {
     [(a, CGPoint(x: 4, y: -10)), (b, CGPoint(x: 4, y: 30)), (c, CGPoint(x: 0.25, y: 70))]
   }
 
+  @Test func translatedViewportMatchesFreshPixels() throws {
+    let device = try #require(GPU.device)
+    let renderer = try #require(GlyphRenderer(device: device))
+    let fresh = try #require(GlyphRenderer(device: device))
+    let target = try GPU.makeTexture(width: 420, height: 240)
+    renderer.reusesRowGeometry = true
+    renderer.translatesViewport = true
+    let blank = TextLayout(attributed("   "), width: 180)
+    let scene = self.scene + [(blank, CGPoint(x: 0, y: 100))]
+    for (x, y, hit) in [(0.0, 0.0, false), (0, 0, false), (0, 12, true), (0, -6, true),
+                        (0, 0.25, false), (1, 0.25, false)] {
+      let rows = scene.map { ($0.0, CGPoint(x: $0.1.x + x, y: $0.1.y + y)) }
+      try #require(fresh.renderRows(rows, into: target, scale: 2))
+      let expected = try GPU.read(target)
+      try #require(renderer.renderRows(rows, into: target, scale: 2))
+      #expect(renderer.reusedGeometry == hit)
+      if hit { #expect(renderer.reusedRowCount == 0) }
+      #expect(try GPU.read(target).pixels == expected.pixels)
+    }
+  }
+
   @Test func defaultsToNoRowReuse() throws {
     let device = try #require(GPU.device)
     let renderer = try #require(GlyphRenderer(device: device))
@@ -862,8 +883,10 @@ struct RowGeometryTests {
     let base = layout.size.height - line.origin.y
     // At 2x the first baseline sits at -0.5 device pixels.
     let rows = [(layout, CGPoint(x: 0, y: -base - 0.25)), (a, CGPoint(x: 0, y: 60))]
+    pair.incremental.translatesViewport = true
     #expect(try pair.draw(rows) == 0)
     #expect(try pair.draw(moved(rows, y: 12)) == 2)
+    pair.incremental.translatesViewport = false
     #expect(try pair.draw(moved(rows, y: 0.5)) == 2)
     #expect(try pair.draw(moved(rows, y: -12)) == 2)
   }

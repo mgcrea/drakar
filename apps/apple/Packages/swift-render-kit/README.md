@@ -37,3 +37,9 @@ fractional and integral y translations. Baselines are rounded again at the new
 origin. Transient frames participate even when whole-viewport caching is off.
 reusedRowCount reports hits on the last encode. Repacking or disabling clears
 the row cache.
+
+The CanvasBench SPI translatesViewport experiment requires row geometry reuse.
+It keeps one additional immutable instance buffer (up to 4 MiB) and checks the
+ordered layouts, scale, horizontal positions and baseline rounding before a
+nonzero whole-pixel vertical translation. Pass cacheable: false for unrelated
+surfaces. Disabling translation or replacing the atlas releases that viewport.

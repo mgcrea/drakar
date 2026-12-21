@@ -313,6 +313,9 @@ struct SessionStreamingBench {
           print("BENCH callbacks " + String(decoding: try encoder.encode(driver.callbacks), as: UTF8.self))
           print("BENCH targets " + String(decoding: try encoder.encode(driver.targets), as: UTF8.self))
         }
+        if Self.historyRoute {
+          print("BENCH buffers hits=\(frames.bufferHits) submitted=\(frames.submitted)")
+        }
         try frames.reportFrames(intervals: driver.intervals)
         try #require(frames.settled)
         try #require(frames.submitted > 0 && frames.shown + frames.dropped == frames.submitted)

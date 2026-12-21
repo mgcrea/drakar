@@ -123,6 +123,7 @@ public final class AtlasLabel: NSView {
 public final class CanvasFrameCounts: Sendable {
   @MainActor public fileprivate(set) var submitted = 0
   @MainActor public var tick = 0
+  @MainActor public fileprivate(set) var bufferHits = 0
   @MainActor fileprivate var rowHits = 0
   @MainActor fileprivate var rowTotal = 0
   @MainActor fileprivate var frames: [RenderFrame] = []
@@ -161,9 +162,11 @@ final class AtlasSurface: NSView {
   private static let device = MTLCreateSystemDefaultDevice()
   fileprivate static let rowReuse =
     !benchmarking || ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] != "uncachedRows"
+  private static let translate = benchmarking && ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] == "translated"
   private static let renderer = device.flatMap { device in
     let renderer = GlyphRenderer(device: device)
     renderer?.reusesRowGeometry = rowReuse
+    renderer?.translatesViewport = translate
     renderer?.reusesGeometry = benchmarking && ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] == "geometry"
     return renderer
   }
@@ -515,7 +518,7 @@ final class AtlasSurface: NSView {
       jump?.split = true
       jump?.submit += prepared.encode
     } else if next.map({
-      renderer.present(rows, on: $0, scale: scale, cacheable: cacheableJump, frame: frame,
+      renderer.present(rows, on: $0, scale: scale, cacheable: Self.translate ? !isLabel : cacheableJump, frame: frame,
         onPresented: onPresented)
     }) != true {
       // A drawable that never came while the surface cannot be seen (an occluded window
@@ -537,6 +540,7 @@ final class AtlasSurface: NSView {
     }
     frameCounts?.submitted += 1
     if prepared == nil {
+      if renderer.reusedGeometry { frameCounts?.bufferHits += 1 }
       frameCounts?.rowHits += renderer.reusedRowCount
       frameCounts?.rowTotal += rows.count
     }
