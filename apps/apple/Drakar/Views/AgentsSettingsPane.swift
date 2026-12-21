@@ -186,6 +186,8 @@ private struct ClaudeSection: View {
         }
       }
       .accessibilityIdentifier("settings.claudePath")
+      // Another `claude` may list other models: the menus read them from it.
+      .onChange(of: claudePath) { ModelCatalog.shared.checkAll() }
       VersionRow(
         agent: .claude, executable: effectiveInstall,
         claudeDirectory: accountPath.isEmpty

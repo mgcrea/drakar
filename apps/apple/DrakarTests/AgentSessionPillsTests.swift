@@ -442,7 +442,8 @@ struct AgentSessionPillsTests {
       await fable.loadHistory()
       let fableAccount = try #require(fable.effectiveAccount)
       #expect(fable.continuedModel == nil)  // no list known for the account yet
-      ModelCatalog.shared.record(defaultModel("claude-opus-5-5"), for: fableAccount)
+      ModelCatalog.shared.record(
+        defaultModel("claude-opus-5-5"), for: fableAccount, from: .launched(nil))
       #expect(fable.continuedModel == "claude-fable-5-2")
       #expect(fable.pickedModel == "claude-fable-5-2")
       let listed = defaultModel("claude-opus-5-5")
@@ -452,7 +453,8 @@ struct AgentSessionPillsTests {
         folder: folder, resuming: try conversation(repliedBy: "claude-opus-5-5"))
       await opus.loadHistory()
       ModelCatalog.shared.record(
-        defaultModel("claude-opus-5-5[1m]"), for: try #require(opus.effectiveAccount))
+        defaultModel("claude-opus-5-5[1m]"), for: try #require(opus.effectiveAccount),
+        from: .launched(nil))
       #expect(opus.continuedModel == nil)
       // A pick of the session's own wins.
       fable.setModel("opus")

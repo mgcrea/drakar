@@ -9,6 +9,8 @@ struct ProbeOutcome: Equatable {
   var serversProblem: String?
   /// The end of the CLI's stderr.
   var diagnostics = ""
+  /// The `claude` it ran, as it was on disk then; the model list is that binary's.
+  var executable: ExecutableStamp?
 
   static func failed(_ reason: String) -> ProbeOutcome {
     ProbeOutcome(skillsProblem: reason, serversProblem: reason)
@@ -60,14 +62,18 @@ enum CapabilityProbe {
       folder: folder, account: account, environment: environment,
       executableOverride: executableOverride)
     guard let executable = launch.executable else { return .failed(ClaudeLaunch.notFound) }
+    let stamp = await Task.detached { ExecutableStamp(of: executable) }.value
+    guard !Task.isCancelled else { return .failed(String(localized: "Cancelled.")) }
     let process = AgentProcess(
       .init(
         executable: executable,
         arguments: ClaudeCommand(includesPartialMessages: false).arguments,
         environment: launch.environment, currentDirectory: folder))
     return await withTaskCancellationHandler {
-      await collect(
+      var outcome = await collect(
         from: process, timeout: timeout, grace: grace, connectingLimit: connectingLimit)
+      outcome.executable = stamp
+      return outcome
     } onCancel: {
       release(process, after: grace)
     }

@@ -104,7 +104,7 @@ final class Capabilities {
 
   private func apply(_ outcome: ProbeOutcome) {
     if let models = outcome.capabilities.models, let account {
-      catalog.record(models, for: account)
+      catalog.record(models, for: account, from: .launched(outcome.executable))
     }
     var next = lists
     if let skills = outcome.capabilities.skills { next.skills = skills }

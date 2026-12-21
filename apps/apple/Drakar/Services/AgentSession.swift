@@ -426,6 +426,9 @@ final class AgentSession {
   /// Whether the replay read the process's start. A quit before the host answered the spawn
   /// logged none, and the process is started once live.
   @ObservationIgnored private var replayedStart = false
+  /// Where this process's model list comes from: one this session started, with the `claude`
+  /// it started, or one reattached from the host, which may run a `claude` replaced since.
+  @ObservationIgnored private var modelSource: ModelCatalog.Source = .reattached
   /// The connection to the session host ended under the running process: nothing is sent
   /// until a new one is up and the process attached again (spec §5).
   private(set) var isReconnecting = false {
@@ -600,6 +603,7 @@ final class AgentSession {
     let launch = self.backend.launch(meta.start)
     account = launch.account
     executable = launch.executable
+    modelSource = .reattached
     launchedWithBypass = meta.start.allowsBypass
     if meta.start.readsOnly == true { readsOnly = true }
     if meta.start.reviewerBypass == true { reviewerBypass = true }
@@ -1820,6 +1824,11 @@ final class AgentSession {
       return fail(runner != nil ? notFoundOnRunner : backend.notFoundMessage)
     }
     executable = launch.executable
+    // Only this Mac's Claude Code lists go into the account's catalog; a runner's path is not
+    // a file here.
+    modelSource =
+      agent == .claude && runner == nil
+      ? .launched(launch.executable.flatMap(ExecutableStamp.init(of:))) : .reattached
     let history = historyMark()
     // Whose it is, said once at the spawn: this Mac started it and holds it.
     let placement =
@@ -3092,7 +3101,7 @@ final class AgentSession {
         self.models = models
         catalog.recordGrok(models)
       } else if let account {
-        catalog.record(models, for: account)
+        catalog.record(models, for: account, from: modelSource)
       }
     case .modeAdopted(let mode):
       adopt(mode: mode)
