@@ -595,8 +595,9 @@ struct SessionStreamingBench {
     let clock = ContinuousClock()
     let start = clock.now
     let hybrid = ProcessInfo.processInfo.environment["DRAKAR_CANVAS"] == "hybrid"
-    let measuredCanvas = hybrid ? item.find.canvas : nil
-    let measured = measuredCanvas?.beginLiveMeasurement()
+    let viewport = Self.producer != nil && ProcessInfo.processInfo.environment["DRAKAR_CANVAS"] == "atlas"
+    let measuredCanvas = hybrid || viewport ? item.find.canvas : nil
+    let measured = viewport ? measuredCanvas?.beginFrameCount() : measuredCanvas?.beginLiveMeasurement()
     let cpuStart = Bench.mainThreadCPU()
     let wallStart = Date.now
     try Data().write(to: fake.appendingPathExtension("go"))
@@ -663,16 +664,21 @@ struct SessionStreamingBench {
     try await Task.sleep(for: .milliseconds(500))
     let streaming = Bench.mainThreadCPU() - cpuStart
     let wall = clock.now - start
-    if hybrid {
+    if hybrid || viewport {
       let live = try #require(measured)
       try #require(item.find.canvas === measuredCanvas)
-      measuredCanvas?.endLiveMeasurement()
+      if viewport {
+        try #require(measuredCanvas?.isCountingFrames(live) == true)
+        measuredCanvas?.endFrameCount()
+      } else {
+        measuredCanvas?.endLiveMeasurement()
+      }
       let deadline = clock.now + .seconds(1)
       while live.shown + live.dropped < live.submitted && clock.now < deadline {
         try await Task.sleep(for: .milliseconds(10))
       }
       try #require(live.shown > 1 && live.shown + live.dropped == live.submitted)
-      print("BENCH hybrid live=\(live.submitted) shown=\(live.shown) dropped=\(live.dropped)")
+      print("BENCH \(viewport ? "atlas" : "hybrid") live=\(live.submitted) shown=\(live.shown) dropped=\(live.dropped)")
     }
 
     let entries = item.session.transcript.entries.count

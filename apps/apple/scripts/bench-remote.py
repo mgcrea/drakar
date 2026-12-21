@@ -608,12 +608,15 @@ _PRODUCER_FIRST = ["multi-standard", "fixed-hybrid", "shell-standard",
 PRODUCER_MODES = _PRODUCER_FIRST + _PRODUCER_FIRST[::-1]
 
 
-def producer_summary(rounds):
+VIEWPORT_MODES = [mode.replace("-standard", "-atlas") for mode in PRODUCER_MODES]
+
+
+def producer_summary(rounds, modes=PRODUCER_MODES):
     """Separate producer completion from observing the full displayed model."""
-    if len(rounds) != len(PRODUCER_MODES):
+    if len(rounds) != len(modes):
         raise ValueError("incomplete producer comparison")
     groups = {}
-    for mode, body in zip(PRODUCER_MODES, rounds):
+    for mode, body in zip(modes, rounds):
         kind, renderer = mode.split("-")
         turns = 6 if kind == "multi" else 1
         if not body.startswith(mode + " idle="):
@@ -633,22 +636,29 @@ def producer_summary(rounds):
         start, end = float(writer), float(observed)
         if not (0 < start < 60000 and 0 < end < 60000):
             raise ValueError(f"{mode}: invalid producer times")
-        live = re.findall(r"(?m)^BENCH hybrid live=(\d+) shown=(\d+) dropped=(\d+)", body)
-        if renderer == "hybrid":
-            if len(live) != 1:
-                raise ValueError("missing hybrid live measurement")
-            total, shown, dropped = map(int, live[0])
+        live = re.findall(r"(?m)^BENCH (hybrid|atlas) live=(\d+) shown=(\d+) dropped=(\d+)", body)
+        frames = None
+        if renderer in ("hybrid", "atlas"):
+            if len(live) != 1 or live[0][0] != renderer:
+                raise ValueError(f"missing {renderer} live measurement")
+            frames = tuple(map(int, live[0][1:]))
+            total, shown, dropped = frames
             if shown < 2 or total != shown + dropped:
                 raise ValueError("invalid live counts")
         elif live or fallbacks:
             raise ValueError("unexpected hybrid activity")
-        groups.setdefault(mode, []).append((start, end, end - start, cpu / tokens, len(fallbacks)))
+        groups.setdefault(mode, []).append((start, end, end - start, cpu / tokens, len(fallbacks), frames))
     lines = []
     for mode, samples in groups.items():
         writer, observed, lag, cost = map(statistics.median, zip(*(s[:4] for s in samples)))
+        coverage = ""
+        if samples[0][5]:
+            scope = "viewport" if mode.endswith("-atlas") else "live row"
+            counts = ", ".join("/".join(map(str, sample[5])) for sample in samples)
+            coverage = f", {scope} submitted/shown/dropped per run {counts}"
         lines.append(f"{mode} n={len(samples)} median writer {writer:.1f} ms, observed {observed:.1f} ms, "
                      f"observed minus marker {lag:.1f} ms, main {cost:.3f} ms/token, "
-                     f"indicator fallbacks {sum(s[4] for s in samples)}")
+                     f"indicator fallbacks {sum(s[4] for s in samples)}{coverage}")
     return lines
 
 
@@ -658,9 +668,10 @@ def main():
             raise SystemExit("usage: bench-remote.py --schedule-report FILE")
         print(*schedule_report(Path(sys.argv[2]).read_text()), sep="\n")
         return
-    producer = "--producer" in sys.argv
+    viewport = "--viewport" in sys.argv
+    producer = viewport or "--producer" in sys.argv
     if producer and len(sys.argv) != 2:
-        raise SystemExit("use --producer alone")
+        raise SystemExit("use --producer or --viewport alone")
     parity = "--parity" in sys.argv
     mixed = "--mixed" in sys.argv
     hybrid = "--hybrid" in sys.argv or mixed
@@ -744,7 +755,7 @@ def main():
     if mixed:
         modes = ["hybrid"] * 4
     if producer:
-        modes = PRODUCER_MODES
+        modes = VIEWPORT_MODES if viewport else PRODUCER_MODES
     apple = Path(__file__).resolve().parents[1]
     os.chdir(apple if ui else apple / "Packages")
     host = os.environ.get("BENCH_HOST", "eva")
@@ -928,7 +939,7 @@ def main():
             invalid.extend(problems)
         if producer:
             try:
-                summary.extend(producer_summary(rounds))
+                summary.extend(producer_summary(rounds, modes))
             except ValueError as error:
                 invalid.append(str(error))
         if parity and not invalid:

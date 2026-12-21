@@ -311,6 +311,29 @@ class ScrollTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             report(rounds[:-1])
 
+    def test_viewport_requires_matching_presentations(self):
+        modes = bench["VIEWPORT_MODES"]
+        self.assertEqual(modes, modes[::-1])
+        rounds = []
+        for mode in modes:
+            kind, renderer = mode.split("-")
+            turns = 6 if kind == "multi" else 1
+            rounds.append(f"{mode} idle=99 99\n"
+                          f"BENCH producer mode={kind} turns={turns} writerMS=10020 observedMS=10030\n"
+                          f"BENCH streaming: 1000 tokens over 10.5 s, {61+turns} entries; main thread 2134 ms \n"
+                          f"BENCH {renderer} live=250 shown=249 dropped=1\n")
+        report = bench["producer_summary"]
+        summary = report(rounds, modes)
+        self.assertEqual(len(summary), 6)
+        for scope in ("viewport", "live row"):
+            self.assertIn(f"{scope} submitted/shown/dropped per run 250/249/1, 250/249/1",
+                          " ".join(summary))
+        for replacement in ("hybrid live=", "missing=", "atlas live=1 shown=1 dropped=0\n"):
+            with self.assertRaises(ValueError):
+                report([r.replace("atlas live=", replacement) for r in rounds], modes)
+        with self.assertRaises(ValueError):
+            report(rounds, bench["PRODUCER_MODES"])
+
     def test_parity_requires_matching_workloads(self):
         modes = bench["PARITY_MODES"]
         self.assertEqual(modes.count("standard"), 4)

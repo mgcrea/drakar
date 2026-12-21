@@ -293,6 +293,28 @@ parser rejects transcript or unknown atlas fallbacks. Each hybrid trial
 reported two dropped live updates. Treat these as preliminary app-level
 measurements, including indicator work.
 
+### Hybrid and Metal viewport streaming
+
+Use `--viewport` in place of `--producer` under the same lock. This substitutes
+Metal viewport (atlas) for standard in the mirrored schedule. The counters cover
+the whole viewport for atlas and only the live row for hybrid. Neither measures
+the time to present the final token.
+
+Eva M2, 2026-12-21, working sources `b5f2d2eddc9b`, two trials per cell.
+Pairs give hybrid / viewport medians.
+
+| Producer | Main thread (ms/token) | Full displayed model (s) |
+| --- | --- | --- |
+| Fixed | 2.742 / 2.693 | 10.063 / 10.042 |
+| Multi | 2.781 / 2.825 | 10.064 / 10.073 |
+| Shell | 4.003 / 3.990 | 20.417 / 20.383 |
+
+Each trial dropped two drawables out of 151–154 submissions for fixed or
+multi and 318–322 for shell. Only indicators logged atlas fallbacks (33 hybrid,
+33 viewport). This run predates the viewport counter identity check. CPU
+differences were below 2% and changed direction across workloads. Compare
+cold jumps and scroll behavior separately before changing the default.
+
 ### Standard and experimental transcript comparison
 
 Reserve the remote host with `ssh eva 'mkdir /tmp/renderkit-eva.lock'` before

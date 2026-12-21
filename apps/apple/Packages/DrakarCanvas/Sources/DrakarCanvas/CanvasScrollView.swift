@@ -90,6 +90,11 @@ public final class CanvasScrollView: NSScrollView {
     return counts.submitted > before
   }
 
+  /// A replaced viewport would silently truncate a whole-surface sample.
+  public func isCountingFrames(_ counts: CanvasFrameCounts) -> Bool {
+    surface?.frameCounts === counts
+  }
+
   public func endFrameCount() {
     surface?.frameCounts = nil
   }
