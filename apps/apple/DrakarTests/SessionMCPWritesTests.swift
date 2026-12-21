@@ -1257,6 +1257,30 @@ struct SessionMCPWritesTests {
     #expect(item.session.isProcessRunning)
   }
 
+  /// A message the person queued behind the turn goes back to the composer as the process
+  /// ends: closing the tab would lose it.
+  @Test func endClosingTabRefusedOverAQueuedMessage() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let (item, _) = try await session("s-queued", Self.done, in: project) {
+      $0.transcript.turnEnd != nil
+    }
+    item.session.send("first")
+    item.session.send("second")
+    #expect(item.session.transcript.queuedPrompts.map(\.text) == ["second"])
+
+    await #expect(throws: SessionError.self) {
+      try await source(open).end("s-queued", closingTab: true)
+    }
+    #expect(project.sessions.contains { $0 === item })
+    #expect(item.session.isProcessRunning)
+    try await source(open).end("s-queued", closingTab: false)
+    #expect(item.draft == "second")
+  }
+
   // MARK: - Drakar for iPhone: stop, start mode, row fields, changes, follow
 
   /// Stop is the Stop button's: the turn ends and what was queued goes with it.
