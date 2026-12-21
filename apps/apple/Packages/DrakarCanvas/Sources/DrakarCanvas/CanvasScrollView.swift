@@ -281,7 +281,7 @@ public class CanvasScrollView: NSScrollView {
   private static let variant = benchmarking ? ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] : nil
 
   // Keep the text surface stationary above the clip view outside the placement benchmark.
-  private static let directional = variant == "wheelDirectional"
+  private static let directional = variant == "wheelDirectional" || variant == "wheelEdge"
   private static let overscan = directional || variant == "wheelOverscan"
   static let fixed = variant != "moving" && !overscan
 
@@ -328,7 +328,15 @@ public class CanvasScrollView: NSScrollView {
     let rect = contentView.bounds
     guard !busy, let measure, rect.width > 0, rect.height > 0 else { return }
     busy = true
-    defer { busy = false }
+    let sample = Self.directional ? surface?.frameCounts : nil
+    let startCPU = sample == nil ? 0 : clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+    defer {
+      if let sample {
+        sample.tileNS += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - startCPU
+        sample.tileCalls += 1
+      }
+      busy = false
+    }
     let target = jump.flatMap { index.index(of: $0) }
     let start =
       target != nil && Self.benchmarking ? (benchmarkRequestTime ?? CACurrentMediaTime()) : nil

@@ -632,6 +632,22 @@ layer. The fixture explicitly selects AppleColorEmoji because the pinned
 renderer refuses .AppleColorEmojiUI. This does not verify onscreen
 compositor timing, streaming changes or the fallback renderer.
 
+The `--wheel-edge` probe compares directional full draws with scissored
+draws plus GPU copies, only for the immutable transcript sweep. After the
+first draw each refill restores the overlap from a private texture and
+copies the result back. Only the refill arm requires blit-capable drawables.
+The comparison includes this configuration cost. Never reuse this cache
+across scene changes. The offscreen test also compares GPU refill output
+with a full render.
+
+Eva M2 at 60 Hz (2026-12-21, four 240-event sweeps per arm) presented
+96/96 draws per arm with no long ticks. Every edge sweep had 23 refills.
+Median summed GPU command time per sweep increased from 7.45 to 33.81 ms.
+Median process CPU went from 628.7 to 574.9 ms, with substantial run
+variation. Median tileRows CPU was 76.3 of 556.8 main-thread ms for
+directional and 66.6 of 507.6 ms for edge. Retain directional full draws
+as the experimental baseline. Profile costs outside tileRows next.
+
 ### Incremental geometry and visibility recovery
 
 Run `python3 apps/apple/scripts/bench-remote.py --row-cache` to compare two
@@ -822,7 +838,7 @@ rejects an atlas run with a fallback marker or no submitted frame. All modes sti
 out the changed message in full on the main thread.
 
 The shared package lives in `~/Projects/swift-render-kit`. Until a remote release exists,
-`apps/apple/Packages/swift-render-kit` contains a source snapshot of local prerelease `0.1.2-presentation.1`.
+`apps/apple/Packages/swift-render-kit` contains a source snapshot of local prerelease `0.1.2-edge.1`.
 Its REVISION file pins the commit. Edit the independent repository first. Refresh from
 the tagged Git archive of Sources, Tests, Package.swift, LICENSE and README.md, update
 REVISION and check for deleted files. Run `swift test` in the kit for GPU readback tests.

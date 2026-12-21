@@ -9,6 +9,19 @@ import RenderKitText
 /// One instance per shaped glyph. Positions are top-left device pixels.
 @MainActor
 public final class GlyphRenderer {
+  /// One per immutable scrolling scene. Reset on content or appearance changes.
+  /// Only use with a single renderer queue, in submission order, on blit-capable targets.
+  @_spi(CanvasBench) @MainActor public final class EdgeCache {
+    public init() {}
+    public var originY: CGFloat = 0
+    public fileprivate(set) var refills = 0
+    fileprivate var previousY: CGFloat = 0
+    fileprivate var previousScale: CGFloat = 0
+    fileprivate var texture: (any MTLTexture)?
+  }
+
+  @_spi(CanvasBench) public var edgeCache: EdgeCache?
+
   private struct Quad {
     var bounds: SIMD4<Float>
     // A negative width selects the premultiplied color page without growing each instance.
@@ -375,6 +388,24 @@ public final class GlyphRenderer {
     guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else {
       return refuse(.encoderUnavailable)
     }
+    var shiftPixels = 0
+    if let cache = edgeCache {
+      let delta = (cache.originY - cache.previousY) * scale
+      if let old = cache.texture, old.width == texture.width, old.height == texture.height,
+        cache.previousScale == scale {
+        if delta != 0, delta.rounded() == delta, abs(delta) < CGFloat(texture.height) {
+          shiftPixels = Int(delta)
+          let height = abs(shiftPixels)
+          encoder.setScissorRect(MTLScissorRect(x: 0, y: delta > 0 ? texture.height - height : 0,
+            width: texture.width, height: height))
+        }
+      } else {
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: texture.pixelFormat,
+          width: texture.width, height: texture.height, mipmapped: false)
+        desc.storageMode = .private
+        cache.texture = device.makeTexture(descriptor: desc)
+      }
+    }
     if let instances {
       var size = SIMD4<Float>(Float(texture.width), Float(texture.height), shift, 0)
       encoder.setRenderPipelineState(pipeline)
@@ -386,6 +417,21 @@ public final class GlyphRenderer {
         type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count)
     }
     encoder.endEncoding()
+    if let cache = edgeCache, let old = cache.texture {
+      guard let blit = buffer.makeBlitCommandEncoder() else { return refuse(.encoderUnavailable) }
+      if shiftPixels != 0 {
+        blit.copy(from: old, sourceSlice: 0, sourceLevel: 0,
+          sourceOrigin: MTLOrigin(x: 0, y: max(0, shiftPixels), z: 0),
+          sourceSize: MTLSize(width: texture.width, height: texture.height - abs(shiftPixels), depth: 1),
+          to: texture, destinationSlice: 0, destinationLevel: 0,
+          destinationOrigin: MTLOrigin(x: 0, y: max(0, -shiftPixels), z: 0))
+        cache.refills += 1
+      }
+      blit.copy(from: texture, to: old)
+      blit.endEncoding()
+      cache.previousY = cache.originY
+      cache.previousScale = scale
+    }
     frame?.encoded()
     return buffer
   }

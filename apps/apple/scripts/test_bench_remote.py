@@ -425,6 +425,14 @@ class ScrollTests(unittest.TestCase):
         self.assertEqual(sum("redraw only" in line for line in bench["schedule_report"](directional)), 8)
         with self.assertRaises(ValueError):
             bench["schedule_report"](directional.replace("covered 240", "covered 239"))
+        edge = directional.replace("wheelOverscan", "wheelEdge")
+        for mode, count in (("wheelDirectional", 0), ("wheelEdge", 239)):
+            edge = edge.replace(f"BENCH schedule {mode}",
+                                f"BENCH tiling calls=240 ns=2000000 refills={count}\nBENCH schedule {mode}")
+        self.assertEqual(sum("tileCPUms=2.000" in line for line in bench["schedule_report"](edge)), 8)
+        for value in (0, 1, 240):
+            with self.assertRaises(ValueError):
+                bench["schedule_report"](edge.replace("refills=239", f"refills={value}"))
         for old, new in (("covered 240", "covered 239"), ("moves=240", "moves=239"),
                          ("ticks=[]", "ticks=[1, 2]"), ("flushes=0", "flushes=1")):
             with self.assertRaises(ValueError):
