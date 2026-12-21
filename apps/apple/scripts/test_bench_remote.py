@@ -411,6 +411,25 @@ class ScrollTests(unittest.TestCase):
             rows.append("BENCH render " + json.dumps(frame))
         return "\n".join(rows)
 
+    def test_drawable_depth(self):
+        rounds = []
+        for mode in bench["DEPTH_MODES"]:
+            direct = mode.startswith("wheelDirect")
+            log = self.schedule_fixture().replace("atlas lead=0 flushes=0", f"{mode} lead=0 flushes=2")
+            if direct:
+                log = log.replace(', "scheduleMS": 0.3', '')
+            txn = "false" if direct else "true"
+            rounds.append(f"Round {mode} idle=99 99\nBENCH driver start=9.9 synchronous=2\n"
+                          f"BENCH drawableLimit {mode[-1]}\nBENCH wheel moves=240 ticks=[1, 2]\n"
+                          f"BENCH layer transaction={txn} sync=true\n{log}\n")
+        output = "".join(rounds)
+        report = bench["schedule_report"](output)
+        self.assertEqual(sum("p99=0.100 max=0.100 over budget=0/960" in line for line in report), 4)
+        for old, new in (("drawableLimit 2", "drawableLimit 3"), ("drawableLimit", "missing"),
+                         ('"acquireMS": 0.1', '"acquireMS": -1')):
+            with self.assertRaises(ValueError):
+                bench["schedule_report"](output.replace(old, new, 1))
+
     def test_layer_probe_requires_actual_layer_and_wait_evidence(self):
         rounds = []
         for mode in bench["LAYER_MODES"]:

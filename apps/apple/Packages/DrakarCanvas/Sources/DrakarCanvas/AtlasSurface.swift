@@ -330,13 +330,16 @@ final class AtlasSurface: NSView {
   func configureWheelProbe(_ mode: String?) {
     guard Self.benchmarking, let mode,
       ["wheelTxn", "wheelDirect", "wheelTxnFree", "wheelDirectFree", "wheelDirect4Free", "wheelDirect8Free",
-       "wheelDirectTargetFree", "wheelDirectEarlyFree"].contains(mode)
+       "wheelDirectTargetFree", "wheelDirectEarlyFree", "wheelTxn2", "wheelTxn3", "wheelDirect2", "wheelDirect3"].contains(mode)
     else { return }
+    if mode.hasSuffix("2") { surface.maximumDrawableCount = 2 }
+    if mode.hasSuffix("3") { surface.maximumDrawableCount = 3 }
     surface.presentsWithTransaction = !mode.hasPrefix("wheelDirect")
     surface.displaySyncEnabled = !mode.hasSuffix("Free")
   }
 
   func reportWheelProbe() {
+    print("BENCH drawableLimit \(surface.maximumDrawableCount)")
     print("BENCH layer transaction=\(surface.presentsWithTransaction) sync=\(surface.displaySyncEnabled)")
   }
 
