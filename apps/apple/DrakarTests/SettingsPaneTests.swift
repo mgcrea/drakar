@@ -23,9 +23,12 @@ struct SettingsPaneTests {
     }
     #expect(mode(false) == nil)
     #expect(mode(true) == .hybrid)
-    func viewport(_ enabled: Bool = true, voiceOver: Bool = false,
-      override: CanvasTranscript.Mode? = nil, benchmark: Bool = false) -> CanvasTranscript.Mode? {
-      CanvasTranscript.resolvedMode(enabled: enabled, voiceOver: voiceOver,
+    func viewport(
+      _ enabled: Bool = true, voiceOver: Bool = false,
+      override: CanvasTranscript.Mode? = nil, benchmark: Bool = false
+    ) -> CanvasTranscript.Mode? {
+      CanvasTranscript.resolvedMode(
+        enabled: enabled, voiceOver: voiceOver,
         renderer: .viewport, override: override, benchmark: benchmark)
     }
     #expect(viewport() == .atlas)

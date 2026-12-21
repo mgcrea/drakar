@@ -28,7 +28,9 @@ import SwiftUI
   /// Scroll, navigation and inset changes can reapply the same displayed snapshot.
   /// Avoid scheduling or retaining another copy of it while a refresh is pending.
   @discardableResult
-  func request(_ transcript: Transcript?, source: ProjectSession.ScrollMemory, serial: UInt64) -> Bool {
+  func request(_ transcript: Transcript?, source: ProjectSession.ScrollMemory, serial: UInt64)
+    -> Bool
+  {
     guard self.source !== source || self.serial != serial else { return false }
     if self.source !== source { rowCount = -1 }
     self.source = source
@@ -107,7 +109,8 @@ struct CanvasTranscript: NSViewRepresentable {
   private static let benchmarking = ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
 
   static func resolvedMode(
-    enabled: Bool, voiceOver: Bool, renderer: Renderer = .hybrid, override: Mode? = launchMode, benchmark: Bool = benchmarking
+    enabled: Bool, voiceOver: Bool, renderer: Renderer = .hybrid, override: Mode? = launchMode,
+    benchmark: Bool = benchmarking
   ) -> Mode? {
     guard !voiceOver else { return nil }
     // A baseline benchmark must stay on the standard transcript even on an opted-in Mac.
@@ -124,10 +127,15 @@ struct CanvasTranscript: NSViewRepresentable {
     || (ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
       && ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] == "hosted")
   let fastScrollStart: Bool
-  private static let wheelExperiment = benchmarking &&
-    ["wheelFast", "wheelTxn", "wheelDirect", "wheelTxnFree", "wheelDirectFree", "wheelDirect4Free", "wheelDirect8Free",
-       "wheelDirectTargetFree", "wheelDirectEarlyFree", "wheelTxn2", "wheelTxn3", "wheelDirect2", "wheelDirect3"]
-      .contains(ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] ?? "")
+  private static let wheelExperiment =
+    benchmarking
+    && [
+      "wheelFast", "wheelTxn", "wheelDirect", "wheelTxnFree", "wheelDirectFree", "wheelDirect4Free",
+      "wheelDirect8Free",
+      "wheelDirectTargetFree", "wheelDirectEarlyFree", "wheelTxn2", "wheelTxn3", "wheelDirect2",
+      "wheelDirect3",
+    ]
+    .contains(ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] ?? "")
   @AppStorage(PreferenceKey.showsMessageTimes) private var showsTimes = true
   let transcript: Transcript
   let mode: Mode
@@ -339,7 +347,8 @@ struct CanvasTranscript: NSViewRepresentable {
   func makeCoordinator() -> Coordinator { Coordinator() }
   func makeNSView(context: Context) -> CanvasScrollView {
     let view = CanvasScrollView.make(
-      acceleratingStart: mode == .atlas && (Self.benchmarking ? Self.wheelExperiment : fastScrollStart))
+      acceleratingStart: mode == .atlas
+        && (Self.benchmarking ? Self.wheelExperiment : fastScrollStart))
     NotificationCenter.default.addObserver(
       context.coordinator, selector: #selector(Coordinator.beganScroll(_:)),
       name: NSScrollView.willStartLiveScrollNotification, object: view)
@@ -391,7 +400,8 @@ struct CanvasTranscript: NSViewRepresentable {
     (ids, dayStarts) = coordinator.snapshot(rows, showsTimes: showsTimes)
     rail?.view = view
     rail?.coordinator = coordinator
-    rail?.request(coordinator.hasTurns ? transcript : nil, source: scrollMemory, serial: displaySerial)
+    rail?.request(
+      coordinator.hasTurns ? transcript : nil, source: scrollMemory, serial: displaySerial)
     // Text entries have no per-block completion flag. Route only the running
     // turn's final text through Metal and promote it on append or turn end.
     if mode == .hybrid, transcript.isRunning, let tail = rows.last, case .text = tail.kind {
