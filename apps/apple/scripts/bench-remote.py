@@ -81,7 +81,7 @@ for mode in UI_MODES; do
       multi-*|fixed-*|shell-*)
         export TEST_RUNNER_DRAKAR_PRODUCER="${mode%%-*}"
         export TEST_RUNNER_DRAKAR_CANVAS="${mode#*-}" ;;
-      wheelTxn|wheelDirect|wheelTxnFree|wheelDirectFree|wheelDirect4Free|wheelDirect8Free|wheelDirectTargetFree|wheelDirectEarlyFree|wheelFast|wheelControl|displayOnly|flushOnly|translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
+      wheelTxn2|wheelTxn3|wheelDirect2|wheelDirect3|wheelTxn|wheelDirect|wheelTxnFree|wheelDirectFree|wheelDirect4Free|wheelDirect8Free|wheelDirectTargetFree|wheelDirectEarlyFree|wheelFast|wheelControl|displayOnly|flushOnly|translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
     esac
     case "$mode" in
       *-baseline) export TEST_RUNNER_DRAKAR_JUMP_BASELINE=1 ;;
@@ -486,7 +486,7 @@ def summarize_scroll(rounds):
 
 PACED = {"wheelDirect4Free": 4, "wheelDirect8Free": 8}
 TIMED = {"wheelDirectTargetFree": 0, "wheelDirectEarlyFree": 4}
-DIRECT_MODES = ("wheelDirect", "wheelDirectFree", *PACED, *TIMED)
+DIRECT_MODES = ("wheelDirect2", "wheelDirect3", "wheelDirect", "wheelDirectFree", *PACED, *TIMED)
 LAYER_MODES = [{"atlas": "wheelTxn", "firstFlush": "wheelDirect",
                 "leadIn": "wheelTxnFree", "scrollFlush": "wheelDirectFree"}[m]
                for m in SCHEDULE_MODES]
@@ -494,7 +494,10 @@ PACE_MODES = [{"wheelDirect": "wheelDirect4Free", "wheelTxnFree": "wheelDirect8F
               for m in LAYER_MODES]
 TIME_MODES = [{"wheelDirect": "wheelDirectTargetFree", "wheelTxnFree": "wheelDirectEarlyFree"}.get(m, m)
               for m in LAYER_MODES]
-PROBE_MODES = set(LAYER_MODES + PACE_MODES + TIME_MODES)
+DEPTH_MODES = [{"wheelTxn": "wheelTxn3", "wheelDirect": "wheelDirect2",
+                "wheelTxnFree": "wheelTxn2", "wheelDirectFree": "wheelDirect3"}[m]
+               for m in LAYER_MODES]
+PROBE_MODES = set(LAYER_MODES + PACE_MODES + TIME_MODES + DEPTH_MODES)
 WHEEL_MODES = ["wheelFast" if m == "standard" else "wheelControl" for m in SCROLL_MODES]
 BOUNDARY_MODES = [{"firstFlush": "displayOnly", "leadIn": "flushOnly",
                    "scrollFlush": "twoFlush"}.get(m, m) for m in SCHEDULE_MODES]
@@ -506,6 +509,8 @@ def schedule_round(text, mode, boundary=False):
     summarize_frames(text, result, mode)
     measured_lead = None
     if mode in PROBE_MODES:
+        if mode in DEPTH_MODES and re.findall(r"BENCH drawableLimit (.*)", text) != [mode[-1]]:
+            raise ValueError("unexpected drawable limit")
         if mode in PACED:
             evidence = re.findall(r"BENCH pacing (.*)", text)
             if len(evidence) != 1 or not evidence[0].startswith(f"lead={PACED[mode]} samples=240 overruns=0 median="):
@@ -544,6 +549,13 @@ def schedule_round(text, mode, boundary=False):
         if abs((b - a) * 1000 - delta) > 0.001:
             raise ValueError("callback clock mismatch")
     frames = [json.loads(line) for line in re.findall(r"BENCH render (.*)", text)]
+    acquire = []
+    if mode in DEPTH_MODES:
+        for frame in frames:
+            value = frame.get("acquireMS")
+            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+                raise ValueError("invalid drawable acquisition time")
+            acquire.append(value)
     primary = [f["tick"] for f in frames if not f["retry"]]
     if primary != sorted(set(primary)):
         raise ValueError("duplicate or unordered scroll submissions")
@@ -609,7 +621,7 @@ def schedule_round(text, mode, boundary=False):
     phase = [abs(ms - n * 1000 / result["hz"]) for ms, n in zip(target_ms, refreshes)]
     if not steady:
         raise ValueError("no steady presentations")
-    return result, dict(first=first, measured_lead=measured_lead, gaps=gaps, startup=startup, sync=sync, stages=stages, transition=transition, response=(shown[first] - callbacks[0]) * 1000,
+    return result, dict(first=first, acquire=acquire, measured_lead=measured_lead, gaps=gaps, startup=startup, sync=sync, stages=stages, transition=transition, response=(shown[first] - callbacks[0]) * 1000,
                         steady=steady, refreshes=refreshes, target_ms=target_ms, phase=phase, missing=missing, target=(targets[0] - callbacks[0]) * 1000,
                         dropped=[f["tick"] for f in frames if f["dropped"]])
 
@@ -623,6 +635,8 @@ def schedule_report(output):
     boundary = any(r.startswith(("displayOnly idle=", "flushOnly idle=")) for r in rounds)
     if any(r.startswith("wheel") for r in rounds):
         modes = LAYER_MODES if any(r.startswith(("wheelTxn", "wheelDirect")) for r in rounds) else WHEEL_MODES
+    if any(r.startswith(tuple(DEPTH_MODES)) for r in rounds):
+        modes = DEPTH_MODES
     if any(r.startswith(tuple(TIMED)) for r in rounds):
         modes = TIME_MODES
     if any(r.startswith(tuple(PACED)) for r in rounds):
@@ -665,6 +679,13 @@ def schedule_report(output):
             lines.append(f"{mode} ticks 3-5 n={len(transition)} medianMS={median}")
         offset_report = f"steady refreshes after target={distribution}"
         if mode in PROBE_MODES:
+            if mode in DEPTH_MODES:
+                times = sorted(ms for r in records for ms in r["acquire"])
+                budget = 1000 / rows[0][2]["hz"]
+                lines.append(f"{mode} acquisition ms median={statistics.median(times):.3f} "
+                             f"p95={times[math.ceil(.95 * len(times)) - 1]:.3f} "
+                             f"p99={times[math.ceil(.99 * len(times)) - 1]:.3f} max={times[-1]:.3f} "
+                             f"over budget={sum(ms > budget for ms in times)}/{len(times)}")
             gaps = [gap for r in records for gap in r["gaps"]]
             lines.append(f"{mode} presentation gaps over 1.5 refresh periods "
                          f"{sum(gap > 1.5 for gap in gaps)}/{len(gaps)}")
@@ -837,10 +858,11 @@ def main():
     row_cache = "--row-cache" in sys.argv
     pace = "--wheel-pace" in sys.argv
     timed = "--wheel-time" in sys.argv
-    layer_probe = "--wheel-layer" in sys.argv or pace or timed
+    depth = "--wheel-depth" in sys.argv
+    layer_probe = "--wheel-layer" in sys.argv or pace or timed or depth
     wheel = "--wheel" in sys.argv or layer_probe
     if wheel and len(sys.argv) != 2:
-        raise SystemExit("use --wheel, --wheel-time, --wheel-pace or --wheel-layer alone")
+        raise SystemExit("use --wheel, --wheel-depth, --wheel-time, --wheel-pace or --wheel-layer alone")
     boundary = "--boundary" in sys.argv
     if boundary and len(sys.argv) != 2:
         raise SystemExit("use --boundary alone")
@@ -922,7 +944,7 @@ def main():
     if schedule:
         modes = WHEEL_MODES if wheel else (BOUNDARY_MODES if boundary else TWO_FLUSH_MODES)
     if layer_probe:
-        modes = TIME_MODES if timed else (PACE_MODES if pace else LAYER_MODES)
+        modes = DEPTH_MODES if depth else TIME_MODES if timed else PACE_MODES if pace else LAYER_MODES
     if mixed:
         modes = ["hybrid"] * 4
     if producer:

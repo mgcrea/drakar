@@ -126,7 +126,7 @@ struct CanvasTranscript: NSViewRepresentable {
   let fastScrollStart: Bool
   private static let wheelExperiment = benchmarking &&
     ["wheelFast", "wheelTxn", "wheelDirect", "wheelTxnFree", "wheelDirectFree", "wheelDirect4Free", "wheelDirect8Free",
-       "wheelDirectTargetFree", "wheelDirectEarlyFree"]
+       "wheelDirectTargetFree", "wheelDirectEarlyFree", "wheelTxn2", "wheelTxn3", "wheelDirect2", "wheelDirect3"]
       .contains(ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] ?? "")
   @AppStorage(PreferenceKey.showsMessageTimes) private var showsTimes = true
   let transcript: Transcript

@@ -583,6 +583,24 @@ transactions (zero drops or long gaps) and 9.80 ms for immediate unsynchronized
 presentation (31 drops, 214 long gaps). Keep synchronized transactions.
 These synthetic timings do not establish physical display latency.
 
+The `--wheel-depth` probe sets and verifies the transcript layer drawable
+limit with display sync enabled. Eva M2 at 60 Hz on 2026-12-21, four balanced
+rounds per mode and 240 synthetic wheel events per round, produced these
+callback-to-presentation medians for shown steady ticks. Acquisition includes
+trace setup immediately before nextDrawable and covers all ticks.
+
+| Presentation | Limit | Round medians (ms) | Acquisition p99 (ms) | First tick shown |
+|---|---:|---|---:|---:|
+| Transaction | 3 | 49.46, 32.79, 32.79, 49.46 | 0.109 | 4/4 |
+| Transaction | 2 | 49.46, 32.79, 32.79, 32.79 | 1.088 | 0/4 |
+| Direct | 3 | 49.46, 32.79, 49.45, 49.45 | 0.102 | 4/4 |
+| Direct | 2 | 48.35, 49.45, 49.46, 49.46 | 16.583 | 0/4 |
+
+All eight drops were tick 1. The two transaction limits tied in three
+of four blocks. The pooled 41.04 ms median with three drawables falls
+between two timing clusters. Retain the existing default. The limit
+controls drawable availability and does not measure actual queue occupancy.
+
 ### Incremental geometry and visibility recovery
 
 Run `python3 apps/apple/scripts/bench-remote.py --row-cache` to compare two
