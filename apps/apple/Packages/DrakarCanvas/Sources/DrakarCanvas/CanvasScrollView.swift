@@ -1,0 +1,364 @@
+import AppKit
+
+/// Only opt in for rows whose measure closure validates content and width on reuse.
+/// Cost is an estimate in bytes. Zero opts out (for example rows with GPU textures).
+@MainActor public protocol PreparedCanvasRow: AnyObject {
+  var preparedCost: Int { get }
+}
+
+private final class Document: NSView {
+  override var isFlipped: Bool { true }
+}
+
+/// Owns geometry and mounted views. The client supplies content only for the viewport
+/// and a small margin. Heights include spacing. IDs must be unique.
+public final class CanvasScrollView: NSScrollView {
+  public typealias Measure = (Int, CGFloat, NSView?) -> (NSView, CGFloat)
+  private var surface: AtlasSurface?
+
+  /// Draw row text into retained strips (CALayers holding CGImages, placed in the document)
+  /// instead of the Metal overlay. Set before `apply`; changing it later switches on the next
+  /// tile pass and drops the other path's content.
+  public var usesRetainedStrips = false {
+    didSet { if oldValue != usesRetainedStrips { needsLayout = true } }
+  }
+  /// Set before apply. The selected row stays on the atlas until it settles.
+  /// Only used with retained strips. The row still participates in normal layout.
+  public var liveAtlasID: String?
+  private var liveCounts: CanvasFrameCounts?
+  public var liveSubmissions: Int { liveCounts?.submitted ?? 0 }
+
+  /// Keep one counter across overlay removal and recreation during a stream.
+  public func beginLiveMeasurement() -> CanvasFrameCounts {
+    let counts = CanvasFrameCounts()
+    liveCounts = counts
+    if liveAtlasID != nil { surface?.frameCounts = counts }
+    return counts
+  }
+
+  public func endLiveMeasurement() {
+    if surface?.frameCounts === liveCounts { surface?.frameCounts = nil }
+    liveCounts = nil
+  }
+
+  /// Strips drawn since this view was made.
+  public var retainedDraws: Int { retained?.draws ?? 0 }
+  /// Strips put on a layer from the cache rather than drawn, since this view was made.
+  /// A strip that stays on its layer from one pass to the next counts neither.
+  public var retainedHits: Int { retained?.hits ?? 0 }
+  /// Bytes of strip images held now, on screen and cached.
+  public var retainedBytes: Int { retained?.bytes ?? 0 }
+  private var retained: RetainedSurface?
+  /// Images kept past those on screen. On-screen strips are never evicted.
+  private static let retainedBudget = 8 * 1024 * 1024
+  /// Strips are drawn once one within `retainedNeed` of the viewport is missing, and then
+  /// every strip within `retainedMargin` is drawn, among the rows already mounted (160 pt).
+  private static let retainedNeed: CGFloat = 64
+  private static let retainedMargin: CGFloat = 320
+
+  private func retainedHost() -> RetainedSurface {
+    let host = retained ?? RetainedSurface(budget: Self.retainedBudget)
+    if retained == nil {
+      retained = host
+      host.onInvalidate = { [weak self] in self?.needsLayout = true }
+    }
+    if host.superview !== page { page.addSubview(host, positioned: .above, relativeTo: nil) }
+    return host
+  }
+
+  public func beginFrameCount() -> CanvasFrameCounts? {
+    guard Self.benchmarking, let surface, !surface.cpu else { return nil }
+    let counts = CanvasFrameCounts()
+    surface.frameCounts = counts
+    return counts
+  }
+
+  /// Exercise the ordinary update path while AppKit is suppressing display callbacks.
+  public func benchmarkOccludedUpdate() -> Bool {
+    guard Self.benchmarking, let surface, let window,
+      !window.occlusionState.contains(.visible), !surface.cpu else { return false }
+    surface.updateLayer()
+    return surface.suspended && !surface.cpu
+  }
+
+  /// Called after the clip and its scroller have both moved, outside layout.
+  public func benchmarkFlushScroll() -> Bool {
+    guard Self.benchmarking, let surface, let counts = surface.frameCounts else { return false }
+    let before = counts.submitted
+    surface.displayIfNeeded()
+    CATransaction.flush()
+    return counts.submitted > before
+  }
+
+  public func endFrameCount() {
+    surface?.frameCounts = nil
+  }
+
+  /// Configure before the first apply. Keep room for controls outside the text.
+  public var horizontalMargin: CGFloat = 16
+
+  public func mountedRow(atDocumentY y: CGFloat) -> NSView? {
+    guard let i = index.index(at: y - 16) else { return nil }
+    return mounted[i]
+  }
+
+  private let page = Document()
+  private var index = CanvasIndex()
+  private var ids: [String] = []
+  private var mounted: [Int: NSView] = [:]
+  private var recent: [(id: String, view: NSView, cost: Int)] = []
+  private var retainedCost = 0
+  private let budget = 4 * 1024 * 1024
+
+  private func recycle(_ i: Int) {
+    guard let view = mounted.removeValue(forKey: i) else { return }
+    view.removeFromSuperview()
+    guard !Self.baseline, let cost = (view as? PreparedCanvasRow)?.preparedCost, cost > 0,
+      cost <= budget
+    else { return }
+    while recent.count >= 48 || retainedCost + cost > budget {
+      retainedCost -= recent.removeFirst().cost
+    }
+    recent.append((ids[i], view, cost))
+    retainedCost += cost
+  }
+
+  private func take(_ id: String) -> NSView? {
+    guard let slot = recent.firstIndex(where: { $0.id == id }) else { return nil }
+    let item = recent.remove(at: slot)
+    retainedCost -= item.cost
+    return item.view
+  }
+
+  private var measure: Measure?
+  private var visible: (([String]) -> Void)?
+  private var pendingJump: String?
+  private var busy = false
+  private var lastWidth: CGFloat = 0
+
+  public override init(frame: NSRect) {
+    super.init(frame: frame)
+    drawsBackground = false
+    hasVerticalScroller = true
+    automaticallyAdjustsContentInsets = false
+    documentView = page
+    contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(refresh),
+      name: NSView.boundsDidChangeNotification, object: contentView)
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  public func apply(
+    ids next: [String], jump: String?, measure: @escaping Measure,
+    visible: @escaping ([String]) -> Void
+  ) {
+    self.measure = measure
+    self.visible = visible
+    if next.count < ids.count || !next.starts(with: ids) {
+      let prefix = zip(ids, next).prefix { $0 == $1 }.count
+      for i in mounted.keys where i >= prefix {
+        mounted.removeValue(forKey: i)?.removeFromSuperview()
+      }
+      recent.removeAll { item in
+        if let position = index.index(of: item.id), position < prefix { return false }
+        retainedCost -= item.cost
+        return true
+      }
+      index.truncate(to: prefix)
+    }
+    ids = next
+    for id in ids.dropFirst(index.count) { index.append(id: id, height: 128) }
+    if let jump { pendingJump = jump }
+    refresh()
+  }
+
+  /// Navigate the installed snapshot synchronously. Missing rows use the normal reveal path.
+  @discardableResult
+  public func jump(to id: String) -> Bool {
+    guard !busy, measure != nil, !contentView.bounds.isEmpty, index.index(of: id) != nil else {
+      return false
+    }
+    tileRows(jump: id)
+    surface?.markJumpForReuse()
+    // Benchmark only. Avoid forcing display during layout or sustained key repeat.
+    if Self.benchmarking, ["flush", "whole", "eager", "split"].contains(Self.variant ?? ""),
+      let surface, let window, window.occlusionState.contains(.visible)
+    {
+      let now = CACurrentMediaTime()
+      if now - lastJump > 0.080 {
+        if Self.variant == "whole" { window.displayIfNeeded() }
+        if Self.variant == "split" {
+          surface.benchmarkSubmit()
+        } else if Self.variant == "eager" {
+          surface.benchmarkEagerDisplay()
+        } else {
+          surface.displayIfNeeded()
+          CATransaction.flush()
+        }
+      }
+      lastJump = now
+    }
+    return true
+  }
+
+  private var lastJump: CFTimeInterval = 0
+  private static let variant = benchmarking ? ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] : nil
+
+  // Keep the text surface stationary above the clip view outside the placement benchmark.
+  static let fixed = variant != "moving"
+
+  public static let baseline =
+    benchmarking && ProcessInfo.processInfo.environment["DRAKAR_JUMP_BASELINE"] == "1"
+  public var benchmarkPresentation: CFTimeInterval { surface?.lastJumpPresentation ?? 0 }
+  public var benchmarkRequestTime: CFTimeInterval?
+  private static let benchmarking = ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
+
+  private func dropRetained() {
+    guard let retained, retained.superview != nil else { return }
+    retained.clear()
+    retained.removeFromSuperview()
+  }
+
+  public override func layout() {
+    super.layout()
+    refresh()
+  }
+
+  @objc private func refresh() { tileRows(jump: pendingJump) }
+
+  private func tileRows(jump: String?) {
+    let rect = contentView.bounds
+    guard !busy, let measure, rect.width > 0, rect.height > 0 else { return }
+    busy = true
+    defer { busy = false }
+    let target = jump.flatMap { index.index(of: $0) }
+    let start =
+      target != nil && Self.benchmarking ? (benchmarkRequestTime ?? CACurrentMediaTime()) : nil
+    if target != nil { benchmarkRequestTime = nil }
+    if target != nil { pendingJump = nil }
+    let follow = target == nil && rect.maxY >= page.frame.height - 2
+    let row = index.index(at: max(0, rect.minY - 16)) ?? 0
+    let inset = rect.minY - index.offset(of: row)
+    let width = min(928, max(1, rect.width - 2 * horizontalMargin))
+    if lastWidth != width {
+      lastWidth = width
+      index = CanvasIndex()
+      for id in ids { index.append(id: id, height: 128) }
+    }
+    func origin() -> CGFloat {
+      let bottom = max(0, index.height + 32 - rect.height)
+      if let target { return min(bottom, index.offset(of: target) + 16) }
+      return follow ? bottom : min(bottom, max(0, index.offset(of: row) + inset))
+    }
+    // Measuring short rows can expose more rows. Each pass measures only new indices.
+    let begin = start.map { _ in CACurrentMediaTime() }
+    var swaps = 0
+    var measured = Set<Int>()
+    var range = 0..<0
+    repeat {
+      let y = origin()
+      range = index.range(in: (y - 160)..<(y + rect.height + 160))
+      var donors = Self.variant == "reuseRows" && target != nil
+        ? mounted.keys.filter { !range.contains($0) && !measured.contains($0) && mounted[$0] is AtlasRow }
+        : []
+      var added = false
+      for i in range where measured.insert(i).inserted {
+        let (view, height) = measure(i, width, mounted[i] ?? take(ids[i]))
+        if mounted[i] == nil, let incoming = view as? AtlasRow, incoming.superview == nil,
+          let donor = donors.popLast(), let attached = mounted[donor] as? AtlasRow,
+          attached.exchangeContent(with: incoming)
+        {
+          mounted[i] = attached
+          mounted[donor] = incoming
+          recycle(donor)
+          swaps += 1
+        } else if mounted[i] !== view {
+          mounted[i]?.removeFromSuperview()
+          // Rows stay under the retained strips.
+          if let host = retained, host.superview === page {
+            page.addSubview(view, positioned: .below, relativeTo: host)
+          } else {
+            page.addSubview(view)
+          }
+          mounted[i] = view
+        }
+        index.update(at: i, height: max(1, ceil(height)) + 14)
+        added = true
+      }
+      if !added { break }
+    } while true
+    for i in mounted.keys where !range.contains(i) {
+      recycle(i)
+    }
+    let mountedAt = begin.map { _ in CACurrentMediaTime() }
+    let size = NSSize(width: rect.width, height: max(rect.height, index.height + 32))
+    if page.frame.size != size { page.setFrameSize(size) }
+    for i in range {
+      let y = index.offset(of: i)
+      let frame = NSRect(
+        x: floor((rect.width - width) / 2), y: y + 16, width: width,
+        height: index.offset(of: i + 1) - y - 14)
+      if mounted[i]?.frame != frame { mounted[i]?.frame = frame }
+    }
+    let y = origin()
+    if abs(contentView.bounds.minY - y) > 0.5 {
+      contentView.scroll(to: NSPoint(x: 0, y: y))
+      reflectScrolledClipView(contentView)
+    }
+    let labels = range.compactMap { mounted[$0] as? AtlasRow }.filter { $0.hasText }
+    var overlayRows = labels
+    if usesRetainedStrips, retained?.failed != true {
+      let live = liveAtlasID.flatMap { index.index(of: $0) }.flatMap { mounted[$0] as? AtlasRow }
+      let history = live == nil ? labels : labels.filter { $0 !== live }
+      let host = retainedHost()
+      host.show(
+        history, viewport: contentView.bounds, need: Self.retainedNeed,
+        margin: Self.retainedMargin, documentSize: page.bounds.size)
+      if !host.failed {
+        // Remove the atlas when the live row is outside the viewport. Otherwise even
+        // a scroll entirely through static history can submit transparent frames.
+        if let live, live.hasText, live.frame.intersects(contentView.bounds) {
+          overlayRows = [live]
+        } else {
+          overlayRows = []
+        }
+      }
+    }
+    let fallback = !usesRetainedStrips || retained?.failed == true
+    if fallback { dropRetained() }
+    if !overlayRows.isEmpty {
+      let overlay = surface ?? AtlasSurface(frame: .zero)
+      if surface == nil {
+        surface = overlay
+        if Self.fixed {
+          addSubview(overlay, positioned: .above, relativeTo: contentView)
+        } else {
+          page.addSubview(overlay, positioned: .above, relativeTo: nil)
+        }
+      }
+      if !fallback && Self.benchmarking {
+        if liveCounts == nil { liveCounts = CanvasFrameCounts() }
+        overlay.frameCounts = liveCounts
+      }
+      overlay.show(overlayRows, viewport: contentView.bounds,
+        placement: Self.fixed ? contentView.frame : contentView.bounds,
+        jumpStart: start)
+    } else {
+      surface?.removeFromSuperview()
+      surface = nil
+    }
+    let placed = begin.map { _ in CACurrentMediaTime() }
+    visible?(index.range(in: (y - 16)..<(y + rect.height - 16)).map { ids[$0] })
+    if let start, let begin, let mountedAt, let placed {
+      let end = CACurrentMediaTime()
+      if Self.variant == "profile" {
+        surface?.profileAfterTiling(start)
+        return
+      }
+      print(String(format: "BENCH tile %.6f mount=%.3f layout=%.3f notify=%.3f total=%.3f rows=%d swaps=%d",
+        start, (mountedAt-begin)*1000, (placed-mountedAt)*1000, (end-placed)*1000, (end-start)*1000, range.count, swaps))
+    }
+  }
+}

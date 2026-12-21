@@ -1,5 +1,6 @@
 import AppKit
 import DrakarKit
+import DrakarCanvas
 import Foundation
 import Observation
 import SupportKit
@@ -179,6 +180,12 @@ final class ProjectSession: Identifiable {
   var planFeedback: PlanFeedbackFill?
 
   func reveal(call: String) {
+    if let canvas = find.canvas, canvas.window != nil, !canvas.isHiddenOrHasHiddenAncestor,
+      !CanvasScrollView.baseline, canvas.jump(to: "row:" + call)
+    {
+      if revealRequest != nil { revealRequest = nil }
+      return
+    }
     revealRequest = RevealRequest(
       callID: call, serial: (revealRequest?.serial ?? 0) + 1, at: .now)
   }
@@ -211,7 +218,11 @@ final class ProjectSession: Identifiable {
   var isUnread = false
   /// The entry at the top of the transcript when it was last shown; nil while it followed
   /// the bottom.
-  var scrollAnchor: String?
+  /// Both renderers read this on mount. Saving it must not invalidate the session pane.
+  @MainActor final class ScrollMemory {
+    var top: String?
+  }
+  let scrollMemory = ScrollMemory()
   /// The transcript's summary, read at restore and kept current as the file changes: a row
   /// not shown yet has its title and gauge without its whole history being read, and every
   /// row its last activity.

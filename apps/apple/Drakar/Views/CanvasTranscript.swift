@@ -1,0 +1,862 @@
+import AppKit
+import DrakarCanvas
+import DrakarKit
+import RenderKitText
+import SwiftUI
+
+/// Only the rail observes the visible range. Publish outside AppKit layout and
+/// coalesce live text deltas without delaying structural changes or the final turn.
+@MainActor @Observable final class CanvasRail {
+  private(set) var timeline = TranscriptTimeline()
+  private(set) var onScreen: ClosedRange<Int>?
+  private(set) var shown = false
+  @ObservationIgnored weak var view: CanvasScrollView?
+  @ObservationIgnored weak var coordinator: CanvasTranscript.Coordinator?
+  @ObservationIgnored private var pending: Transcript?
+  @ObservationIgnored private var refresh: Task<Void, Never>?
+  @ObservationIgnored private var visibility: Task<Void, Never>?
+  @ObservationIgnored private var visible: [String] = []
+  @ObservationIgnored private var rowCount = -1
+  @ObservationIgnored private weak var source: ProjectSession.ScrollMemory?
+  @ObservationIgnored private var serial: UInt64 = 0
+
+  func flushUpdates() async {
+    await refresh?.value
+    await visibility?.value
+  }
+
+  /// Scroll, navigation and inset changes can reapply the same displayed snapshot.
+  /// Avoid scheduling or retaining another copy of it while a refresh is pending.
+  @discardableResult
+  func request(_ transcript: Transcript?, source: ProjectSession.ScrollMemory, serial: UInt64) -> Bool {
+    guard self.source !== source || self.serial != serial else { return false }
+    if self.source !== source { rowCount = -1 }
+    self.source = source
+    self.serial = serial
+    update(transcript)
+    return true
+  }
+
+  func update(_ transcript: Transcript?) {
+    if transcript == nil && rowCount == 0 { return }
+    pending = transcript
+    let count = transcript?.entries.count ?? 0
+    let throttle = count == rowCount && transcript?.isRunning == true
+    if throttle && refresh != nil { return }
+    refresh?.cancel()
+    rowCount = count
+    refresh = Task { [weak self] in
+      if throttle { try? await Task.sleep(for: .milliseconds(125)) }
+      guard !Task.isCancelled, let self else { return }
+      self.refresh = nil
+      var next = TranscriptTimeline()
+      if let pending = self.pending {
+        _ = next.appendCurrent(pending)
+        next.settle(pending)
+      }
+      self.pending = nil
+      self.timeline = next
+      let active = next.promptCount >= 2
+      if self.shown != active { self.shown = active }
+      self.publishRange()
+    }
+  }
+
+  func moved(_ ids: [String]) {
+    guard rowCount > 0, visible != ids else { return }
+    visible = ids
+    guard visibility == nil else { return }
+    visibility = Task { [weak self] in
+      self?.visibility = nil
+      self?.publishRange()
+    }
+  }
+
+  private func publishRange() {
+    let range = timeline.turns(onScreen: Set(visible))
+    if onScreen != range { onScreen = range }
+  }
+
+  func jump(_ id: String) {
+    coordinator?.promptCursor = nil
+    _ = view?.jump(to: "row:" + id)
+  }
+}
+
+struct CanvasRailOverlay: View {
+  let rail: CanvasRail
+  var body: some View {
+    TimelineRail(timeline: rail.timeline, onScreen: rail.onScreen, jump: rail.jump)
+      .equatable()
+      .padding(.vertical, 16)
+      .padding(.trailing, TimelineRail.room - 14)
+  }
+}
+
+/// Opt-in rendering experiment for simple conversations. Rich interactive rows stay
+/// with TranscriptView. The runtime picker exposes hybrid and atlas rendering.
+struct CanvasTranscript: NSViewRepresentable {
+  enum Renderer: String { case hybrid, viewport }
+  enum Mode: String {
+    case cpu, metal, atlas, retained, hybrid
+    var usesAtlasLayout: Bool { self == .atlas || self == .retained || self == .hybrid }
+  }
+  static let launchMode = ProcessInfo.processInfo.environment["DRAKAR_CANVAS"].flatMap {
+    Mode(rawValue: $0)
+  }
+  private static let benchmarking = ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
+
+  static func resolvedMode(
+    enabled: Bool, voiceOver: Bool, renderer: Renderer = .hybrid, override: Mode? = launchMode, benchmark: Bool = benchmarking
+  ) -> Mode? {
+    guard !voiceOver else { return nil }
+    // A baseline benchmark must stay on the standard transcript even on an opted-in Mac.
+    if let override { return override }
+    guard enabled, !benchmark else { return nil }
+    return renderer == .viewport ? .atlas : .hybrid
+  }
+
+  private static let rebuildIndicator =
+    ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
+    && ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] == "rebuild"
+  private static let hostedIndicator =
+    rebuildIndicator
+    || (ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
+      && ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] == "hosted")
+  @AppStorage(PreferenceKey.showsMessageTimes) private var showsTimes = true
+  let transcript: Transcript
+  let mode: Mode
+  let reveal: RevealRequest?
+  let find: TranscriptFind?
+  let promptStep: TranscriptFind.PromptStep?
+  let rail: CanvasRail?
+  let railInset: CGFloat
+  let agent: AgentKind
+  let scrollMemory: ProjectSession.ScrollMemory
+  let displaySerial: UInt64
+
+  static func supports(_ transcript: Transcript) -> Bool {
+    guard !transcript.entries.isEmpty, transcript.queuedPrompts.isEmpty,
+      !transcript.isWaitingOnPerson
+    else { return false }
+    return transcript.entries.allSatisfy {
+      switch $0.kind {
+      case .text: return true
+      case .prompt: return $0.attachments.isEmpty && $0.context == nil
+      default: return false
+      }
+    }
+  }
+
+  @MainActor final class Coordinator: NSObject {
+    let selection = CanvasSelection()
+    weak var scroll: CanvasScrollView?
+    private var tracking = false
+    private var button: NSButton?
+    private weak var hovered: CanvasRow?
+
+    @objc func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    @objc func mouseMoved(with event: NSEvent) {
+      tracking = true
+      positionCopy(at: event.locationInWindow)
+    }
+    @objc func mouseExited(with event: NSEvent) {
+      tracking = false
+      hideCopy()
+    }
+
+    @objc func lostKey(_ note: Notification) {
+      guard let window = scroll?.window, note.object as? NSWindow === window else { return }
+      tracking = false
+      hideCopy()
+    }
+
+    private func hideCopy() {
+      hovered = nil
+      button?.isHidden = true
+    }
+
+    func refreshCopy() {
+      if tracking, let window = scroll?.window {
+        positionCopy(at: window.mouseLocationOutsideOfEventStream)
+      }
+    }
+
+    func positionCopy(at location: NSPoint) {
+      guard let scroll, let page = scroll.documentView else { return }
+      let point = page.convert(location, from: nil)
+      let viewport = scroll.contentView.bounds
+      guard viewport.contains(point),
+        let row = scroll.mountedRow(atDocumentY: point.y) as? CanvasRow,
+        row.frame.minX >= 24, row.frame.maxY > viewport.minY,
+        row.frame.minY < viewport.maxY
+      else {
+        hideCopy()
+        return
+      }
+      // A one-line row can be shorter than its button. Only the button itself
+      // remains interactive below the text, never the gap across the column.
+      if point.y >= row.frame.maxY && !(hovered === row && button?.frame.contains(point) == true) {
+        hideCopy()
+        return
+      }
+      let control: NSButton
+      if let button {
+        control = button
+      } else {
+        control = NSButton(
+          image: NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy message")!,
+          target: self, action: #selector(copyHovered))
+        control.isBordered = false
+        control.refusesFirstResponder = true
+        control.toolTip = "Copy message"
+        control.setAccessibilityIdentifier("canvas.copy")
+        page.addSubview(control)
+        button = control
+      }
+      hovered = row
+      let frame = CGRect(
+        x: row.frame.minX - 24, y: max(row.frame.minY, viewport.minY), width: 22, height: 22)
+      if control.frame != frame { control.frame = frame }
+      if control.isHidden { control.isHidden = false }
+    }
+
+    @objc private func copyHovered() {
+      guard let row = hovered, row.superview === scroll?.documentView else { return }
+      row.copyMessage(nil)
+    }
+    var reveal: RevealRequest?
+    var initial = true
+    private var lastStep: TranscriptFind.PromptStep?
+    var promptCursor: String?
+    private(set) var hasTurns = false
+    private var dated: [(String, Date)] = []
+    private var days = Set<String>()
+    private var calendar: Calendar?
+
+    // Compare only prompt IDs and dates while building the required row keys.
+    // Text deltas do not need another calendar pass.
+    func snapshot(_ rows: [Transcript.Entry], showsTimes: Bool) -> (
+      ids: [String], days: Set<String>
+    ) {
+      var prompts = 0
+      var count = 0
+      var changed = false
+      let ids = rows.map { row in
+        if case .prompt = row.kind { prompts += 1 }
+        if showsTimes, case .prompt = row.kind, let date = row.at {
+          if count == dated.count {
+            dated.append((row.id, date))
+            changed = true
+          } else if dated[count] != (row.id, date) {
+            dated[count] = (row.id, date)
+            changed = true
+          }
+          count += 1
+        }
+        return "row:" + row.id
+      }
+      hasTurns = prompts >= 2
+      if dated.count > count {
+        dated.removeLast(dated.count - count)
+        changed = true
+      }
+      let current = Calendar.current
+      if changed || calendar != current {
+        calendar = current
+        var previous: Date?
+        days = count == 0 ? [] : Transcript.dayStarts(in: rows, after: &previous, calendar: current)
+      }
+      return (ids, days)
+    }
+
+    func destination(
+      _ step: TranscriptFind.PromptStep?, transcript: Transcript,
+      visible: [String], following: Bool, reveal next: RevealRequest?, top: String?
+    ) -> String? {
+      defer {
+        initial = false
+        lastStep = step
+        reveal = next
+      }
+      if initial { return top ?? next?.callID }
+      if reveal != next {
+        promptCursor = nil
+        if let next { return next.callID }
+      }
+      guard let step, step != lastStep else { return nil }
+      var timeline = TranscriptTimeline()
+      _ = timeline.appendCurrent(transcript)
+      timeline.settle(transcript)
+      guard
+        let target = timeline.promptDestination(
+          forward: step.forward, cursor: promptCursor,
+          visible: Set(visible), following: following)
+      else { return nil }
+      promptCursor = target
+      return target
+    }
+
+    @objc func beganScroll(_ note: Notification) { promptCursor = nil }
+    var indicator: NSHostingView<WorkingIndicator>?
+    var nativeIndicator: CanvasWorkingIndicator?
+    private(set) var expiry: Task<Void, Never>?
+
+    func clearIndicator() {
+      expiry?.cancel()
+      expiry = nil
+      indicator = nil
+      nativeIndicator?.inViewport = false
+      nativeIndicator = nil
+    }
+
+    // Reuse across rapid jumps and when an append moves the working row.
+    // Repeated layout passes must not extend the lifetime of a detached host.
+    func didTile() {
+      guard let indicator else { return }
+      if indicator.superview != nil {
+        expiry?.cancel()
+        expiry = nil
+      } else if expiry == nil {
+        expiry = Task { [weak self, weak indicator] in
+          do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+          guard let self, self.indicator === indicator else { return }
+          self.expiry = nil
+          if indicator?.superview == nil { self.indicator = nil }
+        }
+      }
+    }
+  }
+  static func dismantleNSView(_ view: CanvasScrollView, coordinator: Coordinator) {
+    coordinator.clearIndicator()
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+  func makeNSView(context: Context) -> CanvasScrollView {
+    let view = CanvasScrollView(frame: .zero)
+    NotificationCenter.default.addObserver(
+      context.coordinator, selector: #selector(Coordinator.beganScroll(_:)),
+      name: NSScrollView.willStartLiveScrollNotification, object: view)
+    if mode.usesAtlasLayout {
+      NotificationCenter.default.addObserver(
+        context.coordinator, selector: #selector(Coordinator.lostKey(_:)),
+        name: NSWindow.didResignKeyNotification, object: nil)
+      context.coordinator.scroll = view
+      view.addTrackingArea(
+        NSTrackingArea(
+          rect: .zero,
+          options: [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited, .mouseMoved],
+          owner: context.coordinator, userInfo: nil))
+    }
+    view.usesRetainedStrips = mode == .retained || mode == .hybrid
+    return view
+  }
+
+  private static let automaticSizing =
+    ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
+    && ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] == "automatic"
+
+  // The pane sets the viewport. Avoid fitting the mounted AppKit subtree
+  // each time the visible rows change, just as SessionDeck does.
+  func sizeThatFits(_ proposal: ProposedViewSize, nsView: CanvasScrollView, context: Context)
+    -> CGSize?
+  {
+    if Self.automaticSizing { return nil }
+    return proposal.replacingUnspecifiedDimensions()
+  }
+
+  func updateNSView(_ view: CanvasScrollView, context: Context) {
+    view.horizontalMargin = mode.usesAtlasLayout ? 28 + railInset : 16
+    find?.canvas = view
+    let rows = transcript.entries
+    find?.setSource { [transcript] in TranscriptView.findSource(earlier: [], transcript: transcript)
+    }
+    let coordinator = context.coordinator
+    if !transcript.isRunning
+      || (coordinator.nativeIndicator?.agent ?? coordinator.indicator?.rootView.agent) != agent
+    {
+      coordinator.clearIndicator()
+    }
+    let jump = coordinator.destination(
+      promptStep, transcript: transcript, visible: find?.visibleRows ?? [],
+      following: scrollMemory.top == nil, reveal: reveal, top: scrollMemory.top)
+    var ids: [String]
+    let dayStarts: Set<String>
+    (ids, dayStarts) = coordinator.snapshot(rows, showsTimes: showsTimes)
+    rail?.view = view
+    rail?.coordinator = coordinator
+    rail?.request(coordinator.hasTurns ? transcript : nil, source: scrollMemory, serial: displaySerial)
+    // Text entries have no per-block completion flag. Route only the running
+    // turn's final text through Metal and promote it on append or turn end.
+    if mode == .hybrid, transcript.isRunning, let tail = rows.last, case .text = tail.kind {
+      view.liveAtlasID = ids.last
+    } else {
+      view.liveAtlasID = nil
+    }
+    if transcript.isRunning { ids.append("working") }
+    let openURL = context.environment.openURL
+    let localFolder =
+      context.environment.runnerName == nil ? context.environment.sessionFolder : nil
+    let selection = coordinator.selection
+    let displayTimes = showsTimes
+    // Mounted rows reconcile their rendered selection synchronously in apply.
+    // Invalidate any remaining stale snapshot (including offscreen edits) afterward.
+    defer { selection.validate(rows, session: scrollMemory) }
+    view.apply(ids: ids, jump: jump.map { "row:" + $0 }) { i, width, old in
+      guard i < rows.count else {
+        if mode.usesAtlasLayout && !Self.hostedIndicator {
+          let row = coordinator.nativeIndicator ?? CanvasWorkingIndicator(agent: agent)
+          row.status = transcript.workingStatus
+          coordinator.nativeIndicator = row
+          return (row, 28)
+        }
+        let status = transcript.workingStatus
+        if let host = old as? NSHostingView<WorkingIndicator> ?? coordinator.indicator,
+          host.rootView.agent == agent
+        {
+          if host.rootView.status != status {
+            host.rootView = WorkingIndicator(agent: agent, status: status)
+          }
+          return (host, 28)
+        }
+        let host = NSHostingView(rootView: WorkingIndicator(agent: agent, status: status))
+        if !Self.rebuildIndicator {
+          host.sizingOptions = []
+          coordinator.indicator = host
+        }
+        return (host, 28)
+      }
+      let row = old as? CanvasRow ?? CanvasRow()
+      row.openURL = openURL
+      row.selection = selection
+      row.position = i
+      return (
+        row,
+        row.update(
+          rows[i], width: width, mode: mode, localFolder: localFolder, showsTimes: displayTimes,
+          startsDay: dayStarts.contains(rows[i].id))
+      )
+    } visible: { [weak find, weak view, weak coordinator] ids in
+      let visible = ids.filter { $0 != "working" }.map { String($0.dropFirst(4)) }
+      find?.visibleRows = visible
+      rail?.moved(visible)
+      if let cursor = coordinator?.promptCursor, !visible.contains(cursor) {
+        coordinator?.promptCursor = nil
+      }
+      guard let view, let page = view.documentView, let coordinator else { return }
+      coordinator.nativeIndicator?.inViewport = ids.contains("working")
+      coordinator.didTile()
+      coordinator.refreshCopy()
+      scrollMemory.top = view.contentView.bounds.maxY >= page.frame.height - 2 ? nil : visible.first
+    }
+  }
+}
+
+/// A single, zero-size responder on the document keeps Copy available after eviction.
+/// Retain only the selected message, never its layout or row.
+final class CanvasSelection: NSView, NSUserInterfaceValidations {
+  private weak var session: ProjectSession.ScrollMemory?
+  weak var owner: CanvasRow?
+  private var saved: (index: Int, entry: Transcript.Entry, text: String, range: NSRange)?
+
+  func validate(_ rows: [Transcript.Entry], session: ProjectSession.ScrollMemory) {
+    if let saved,
+      self.session !== session || !rows.indices.contains(saved.index)
+        || rows[saved.index] != saved.entry
+    {
+      clear()
+    }
+    self.session = session
+  }
+
+  func clear() {
+    saved = nil
+    owner?.clearInteraction()
+    owner = nil
+  }
+
+  func save(_ row: CanvasRow, entry: Transcript.Entry, text: String, range: NSRange) {
+    owner = row
+    saved = (row.position, entry, text, range)
+  }
+
+  func range(at index: Int, entry: Transcript.Entry) -> NSRange? {
+    guard let saved, saved.index == index, saved.entry == entry else { return nil }
+    return saved.range
+  }
+
+  var selectedText: String? {
+    saved.map { ($0.text as NSString).substring(with: $0.range) }
+  }
+
+  override var acceptsFirstResponder: Bool { true }
+  override func resignFirstResponder() -> Bool {
+    clear()
+    return true
+  }
+
+  func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+    item.action != #selector(copy(_:)) || saved != nil
+  }
+
+  @objc func copy(_ sender: Any?) {
+    guard let selectedText else {
+      nextResponder?.tryToPerform(#selector(copy(_:)), with: sender)
+      return
+    }
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(selectedText, forType: .string)
+  }
+}
+
+final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
+  private(set) var preparedCost = 0
+  private lazy var label = MetalTextView(frame: .zero)
+  private var previous: Transcript.Entry?
+  private var styled = NSAttributedString()
+  private var blocks: [MarkdownText.RenderedBlock] = []
+
+  var openURL: OpenURLAction?
+  weak var selection: CanvasSelection?
+  var position = 0
+  private var localFolder: URL?
+  private var showsPromptTime = false
+  private var bodyLength = 0
+  private var headingDay: DateInterval?
+  private var bodyOffset = 0
+  private var bodyText: String {
+    if case .prompt(let text) = previous?.kind { return text }
+    return styled.string
+  }
+  private var anchor: Int?
+  private var pressedLink: URL?
+  private var highlight: Highlight?
+  private var selectedRange: NSRange?
+
+  private final class Highlight: NSView {
+    var rects: [CGRect] = []
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+      NSColor.selectedTextBackgroundColor.setFill()
+      for rect in rects where rect.intersects(dirtyRect) { rect.fill() }
+    }
+  }
+
+  var selectedText: String? {
+    selectedRange.map { (bodyText as NSString).substring(with: $0) }
+  }
+
+  var messageText: String? {
+    switch previous?.kind {
+    case .text(let text), .prompt(let text): CopyText.of(text)
+    default: nil
+    }
+  }
+
+  func link(at point: CGPoint) -> URL? {
+    guard let index = textLayout?.characterIndexOfGlyph(at: point), index < styled.length,
+      let url = styled.attribute(.link, at: index, effectiveRange: nil) as? URL,
+      allowsLink(url)
+    else { return nil }
+    return url
+  }
+
+  private func allowsLink(_ url: URL) -> Bool {
+    if let localFolder, FileLink(url, relativeTo: localFolder) != nil { return true }
+    guard let scheme = url.scheme?.lowercased() else { return false }
+    return (scheme == "https" || scheme == "http") && url.host?.isEmpty == false
+  }
+
+  fileprivate func clearInteraction() {
+    anchor = nil
+    pressedLink = nil
+    selectedRange = nil
+    highlight?.removeFromSuperview()
+    highlight = nil
+  }
+
+  override var acceptsFirstResponder: Bool { textLayout != nil }
+  override func resignFirstResponder() -> Bool {
+    clearInteraction()
+    return true
+  }
+
+  override func viewWillMove(toSuperview newSuperview: NSView?) {
+    if newSuperview == nil {
+      if selection?.owner === self { selection?.owner = nil }
+      clearInteraction()
+    }
+    super.viewWillMove(toSuperview: newSuperview)
+  }
+
+  func beginSelection(at point: CGPoint) {
+    selection?.clear()
+    clearInteraction()
+    anchor = textLayout.map { min(bodyLength, max(0, $0.characterIndex(at: point) - bodyOffset)) }
+    pressedLink = link(at: point)
+  }
+
+  func extendSelection(to point: CGPoint) {
+    guard let anchor, let textLayout else { return }
+    let end = min(bodyLength, max(0, textLayout.characterIndex(at: point) - bodyOffset))
+    guard end != anchor else {
+      let start = anchor
+      selection?.clear()
+      self.anchor = start
+      selectedRange = nil
+      highlight?.removeFromSuperview()
+      highlight = nil
+      return
+    }
+    pressedLink = nil
+    let expanded = (bodyText as NSString).rangeOfComposedCharacterSequences(
+      for: NSRange(location: min(anchor, end), length: abs(end - anchor)))
+    // A final CR can form a single cluster with the clock separator.
+    let range = NSIntersectionRange(expanded, NSRange(location: 0, length: bodyLength))
+    guard range != selectedRange else { return }
+    if let previous { selection?.save(self, entry: previous, text: bodyText, range: range) }
+    show(range)
+  }
+
+  private func show(_ range: NSRange) {
+    guard let textLayout else { return }
+    selectedRange = range
+    let view = highlight ?? Highlight()
+    view.frame = CGRect(origin: .zero, size: textLayout.size)
+    view.rects = textLayout.selectionRects(
+      for: NSRange(location: range.location + bodyOffset, length: range.length))
+    if highlight == nil {
+      addSubview(view)
+      highlight = view
+    }
+    view.needsDisplay = true
+  }
+
+  func endSelection(at point: CGPoint) {
+    defer {
+      pressedLink = nil
+      anchor = nil
+    }
+    if let pressedLink, pressedLink == link(at: point) { openURL?(pressedLink) }
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    if let selection, let superview {
+      if selection.superview !== superview { superview.addSubview(selection) }
+      window?.makeFirstResponder(selection)
+    } else {
+      window?.makeFirstResponder(self)
+    }
+    beginSelection(at: convert(event.locationInWindow, from: nil))
+  }
+  override func mouseDragged(with event: NSEvent) {
+    extendSelection(to: convert(event.locationInWindow, from: nil))
+  }
+  override func mouseUp(with event: NSEvent) {
+    endSelection(at: convert(event.locationInWindow, from: nil))
+  }
+
+  func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+    item.action != #selector(copy(_:)) || selectedRange != nil
+  }
+
+  @objc func copy(_ sender: Any?) {
+    if let selectedText {
+      write(selectedText)
+    } else {
+      nextResponder?.tryToPerform(#selector(copy(_:)), with: sender)
+    }
+  }
+
+  @objc fileprivate func copyMessage(_ sender: Any?) {
+    if let messageText { write(messageText) }
+  }
+
+  private func write(_ text: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+  }
+
+  override func menu(for event: NSEvent) -> NSMenu? {
+    let menu = NSMenu()
+    if selectedRange != nil {
+      menu.addItem(withTitle: "Copy", action: #selector(copy(_:)), keyEquivalent: "c").target = self
+    }
+    if messageText != nil {
+      menu.addItem(withTitle: "Copy Message", action: #selector(copyMessage(_:)), keyEquivalent: "")
+        .target = self
+    }
+    if showsPromptTime, let at = previous?.at {
+      if !menu.items.isEmpty { menu.addItem(.separator()) }
+      menu.addItem(
+        withTitle: at.formatted(date: .complete, time: .standard), action: nil, keyEquivalent: "")
+    }
+    return menu.items.isEmpty ? nil : menu
+  }
+
+  override func exchangeContent(with other: AtlasRow) -> Bool {
+    guard let other = other as? CanvasRow, other !== self, anchor == nil, other.anchor == nil,
+      subviews.isEmpty, other.subviews.isEmpty
+    else { return false }
+    exchangeLayout(with: other)
+    swap(&previous, &other.previous)
+    swap(&position, &other.position)
+    swap(&localFolder, &other.localFolder)
+    swap(&headingDay, &other.headingDay)
+    swap(&bodyOffset, &other.bodyOffset)
+    swap(&bodyLength, &other.bodyLength)
+    swap(&showsPromptTime, &other.showsPromptTime)
+    swap(&openURL, &other.openURL)
+    swap(&styled, &other.styled)
+    swap(&blocks, &other.blocks)
+    swap(&preparedCost, &other.preparedCost)
+    setAccessibilityLabel(styled.string)
+    other.setAccessibilityLabel(other.styled.string)
+    return true
+  }
+
+  func update(
+    _ entry: Transcript.Entry, width: CGFloat, mode: CanvasTranscript.Mode, localFolder: URL? = nil,
+    showsTimes: Bool = false, startsDay: Bool = false, now: Date? = nil
+  ) -> CGFloat {
+    if !mode.usesAtlasLayout && label.superview == nil { addSubview(label) }
+    var timed = false
+    if showsTimes, entry.at != nil, case .prompt = entry.kind { timed = true }
+    let headingDate = timed && startsDay ? (now ?? Date.now) : nil
+    let changed =
+      previous != entry || self.localFolder != localFolder || timed != showsPromptTime
+      || (headingDate != nil) != (bodyOffset > 0)
+      || (headingDate.map { date in
+        guard let headingDay else { return true }
+        return date < headingDay.start || date >= headingDay.end
+      } ?? false)
+    showsPromptTime = timed
+    self.localFolder = localFolder
+    let reflow = changed || textLayout?.width != width
+    let interacting = reflow && (anchor != nil || highlight != nil)
+    let oldText = interacting && previous?.id == entry.id ? bodyText : nil
+    if changed {
+      previous = entry
+      switch entry.kind {
+      case .prompt(let text):
+        styled = NSAttributedString(
+          string: text,
+          attributes: [
+            .font: NSFont.boldSystemFont(ofSize: 14), .foregroundColor: NSColor.labelColor,
+          ])
+      case .text(let text):
+        let parsed = MarkdownBlock.parse(text)
+        if parsed.contains(where: {
+          switch $0 {
+          case .code, .table, .image, .directive, .rule: true
+          default: false
+          }
+        }) {
+          let output = NSMutableAttributedString()
+          for block in parsed {
+            if output.length > 0 { output.append(NSAttributedString(string: "\n")) }
+            switch block {
+            case .code(_, let code):
+              output.append(
+                NSAttributedString(
+                  string: code,
+                  attributes: [
+                    .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
+                    .foregroundColor: NSColor.labelColor,
+                  ]))
+            case .table, .image, .directive, .rule:
+              output.setAttributedString(
+                NSAttributedString(
+                  string: text,
+                  attributes: [
+                    .font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.labelColor,
+                  ]))
+            default: output.append(MarkdownText.attributedString(for: [block]))
+            }
+            if output.string == text { break }
+          }
+          styled = output
+        } else {
+          styled =
+            MarkdownText.attributedString(
+              for: parsed, stripFileLinks: false, folder: nil,
+              reusing: &blocks
+            ).string
+        }
+      default: break
+      }
+      if mode.usesAtlasLayout {
+        var linked: NSMutableAttributedString?
+        styled.enumerateAttribute(.link, in: NSRange(location: 0, length: styled.length)) {
+          value, range, _ in
+          guard let url = value as? URL, allowsLink(url) else { return }
+          if linked == nil { linked = NSMutableAttributedString(attributedString: styled) }
+          linked?.addAttribute(.foregroundColor, value: NSColor.linkColor, range: range)
+        }
+        if let linked { styled = linked }
+      }
+      headingDay = nil
+      bodyOffset = 0
+      bodyLength = styled.length
+      if timed, let at = entry.at {
+        let prompt = NSMutableAttributedString(attributedString: styled)
+        if let headingDate {
+          headingDay = Calendar.current.dateInterval(of: .day, for: headingDate)
+          let paragraph = NSMutableParagraphStyle()
+          paragraph.alignment = .center
+          paragraph.paragraphSpacing = 8
+          let heading = NSAttributedString(
+            string: MessageTime.day(at, now: headingDate) + "\n",
+            attributes: [
+              .font: NSFont.systemFont(ofSize: 11, weight: .medium),
+              .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: paragraph,
+            ])
+          bodyOffset = heading.length
+          prompt.insert(heading, at: 0)
+        }
+        prompt.append(
+          NSAttributedString(
+            string: "\n" + MessageTime.clock(at, launch: ScreenshotMode.fixedNow),
+            attributes: [
+              .font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.secondaryLabelColor,
+            ]))
+        styled = prompt
+      }
+      // Bound the retained text, layout and backing store. Per-row Metal owns
+      // additional drawable resources and deliberately stays out of this cache.
+      preparedCost = mode == .metal ? 0 : 4096 + styled.length * 128
+      setAccessibilityElement(true)
+      setAccessibilityRole(.staticText)
+      setAccessibilityLabel(styled.string)
+    }
+    if mode.usesAtlasLayout {
+      let height = configureAtlas(styled, width: width)
+      if interacting {
+        let end = selectedRange.map { NSMaxRange($0) } ?? anchor ?? 0
+        // A closing Markdown delimiter can rewrite earlier glyphs. Compare exact UTF-16
+        // offsets, including the boundary where a newly appended combining mark can join.
+        if let oldText, end <= bodyLength,
+          oldText.utf16.prefix(end).elementsEqual(bodyText.utf16.prefix(end)),
+          end == 0 || end == bodyLength
+            || NSMaxRange((bodyText as NSString).rangeOfComposedCharacterSequence(at: end - 1))
+              == end
+        {
+          if let selectedRange {
+            selection?.save(self, entry: entry, text: bodyText, range: selectedRange)
+            show(selectedRange)
+          }
+        } else {
+          if selection?.owner === self { selection?.clear() }
+          clearInteraction()
+        }
+      }
+      if highlight == nil, let selection, let range = selection.range(at: position, entry: entry) {
+        selection.owner = self
+        show(range)
+      }
+      return height
+    }
+    if mode == .cpu { label.forceCPU = true }
+    return label.configure(styled, width: width)
+  }
+}

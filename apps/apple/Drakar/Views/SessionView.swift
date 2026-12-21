@@ -58,7 +58,7 @@ struct SessionView: View {
 
   var body: some View {
     LiveTranscript(
-      session: session, earlier: item.earlier, anchor: $item.scrollAnchor,
+      session: session, earlier: item.earlier, scrollMemory: item.scrollMemory,
       reveal: item.revealRequest, find: item.find,
       cancelQueued: session.features.cancelsQueued ? { session.cancelQueued($0) } : nil,
       // As Esc: not while a server's question waits, whose panel lets the turn go on.
@@ -1020,20 +1020,47 @@ private struct StartedLabel: View {
 /// composer, the panels and the footer around it read the session's `status` and are not
 /// rebuilt as text streams in.
 private struct LiveTranscript: View {
+  @State private var canvasRail = CanvasRail()
+  @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
+  @AppStorage(PreferenceKey.experimentalTranscript) private var experimentalTranscript = false
+  @AppStorage(PreferenceKey.transcriptRenderer) private var transcriptRenderer = CanvasTranscript.Renderer.hybrid
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   let session: AgentSession
   var earlier: [EarlierPart] = []
-  @Binding var anchor: String?
+  let scrollMemory: ProjectSession.ScrollMemory
   var reveal: RevealRequest?
   var find: TranscriptFind?
   var cancelQueued: ((QueuedPrompt) -> Void)?
   var sendQueuedNow: (() -> Void)?
 
   var body: some View {
-    TranscriptView(
-      transcript: session.displayedTranscript, agent: session.agent, anchor: $anchor,
-      reveal: reveal, cancelQueued: cancelQueued, sendQueuedNow: sendQueuedNow,
-      earlier: earlier, find: find
-    )
-    .environment(\.promptOrigins, session.promptOrigins)
+    let transcript = session.displayedTranscript
+    if let mode = CanvasTranscript.resolvedMode(
+      enabled: experimentalTranscript, voiceOver: voiceOver, renderer: transcriptRenderer),
+      earlier.isEmpty, find?.state.isPresented != true,
+      CanvasTranscript.supports(transcript)
+    {
+      let enabled = showsTimeline && mode.usesAtlasLayout
+      let inset = enabled && canvasRail.shown ? TimelineRail.room : 0
+      CanvasTranscript(
+        transcript: transcript, mode: mode, reveal: reveal, find: find, promptStep: find?.promptStep,
+        rail: enabled ? canvasRail : nil, railInset: inset, agent: session.agent,
+        scrollMemory: scrollMemory, displaySerial: session.displaySerial)
+        .id(mode)
+        .preference(key: TimelineInset.self, value: inset)
+        .overlay(alignment: .trailing) {
+          if inset > 0 { CanvasRailOverlay(rail: canvasRail) }
+        }
+    } else {
+      TranscriptView(
+        transcript: transcript, agent: session.agent,
+        anchor: Binding(
+          get: { [scrollMemory] in scrollMemory.top },
+          set: { [scrollMemory] in scrollMemory.top = $0 }),
+        reveal: reveal, cancelQueued: cancelQueued, sendQueuedNow: sendQueuedNow,
+        earlier: earlier, find: find
+      )
+      .environment(\.promptOrigins, session.promptOrigins)
+    }
   }
 }

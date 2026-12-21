@@ -76,23 +76,11 @@ struct TranscriptView: View {
   @State private var pendingAnchor: String?
   @State private var promptCursor: String?
 
-  /// What the turn is held up by, said instead of a verb.
-  private var workingStatus: String? {
-    if let retry = transcript.retry {
-      return switch (retry.attempt, retry.maxRetries) {
-      case (let attempt?, let max?): String(localized: "Retrying (\(attempt)/\(max))")
-      default: String(localized: "Retrying")
-      }
-    }
-    return transcript.isCompacting ? String(localized: "Compacting") : nil
-  }
-
   var body: some View {
-    let groups = transcript.grouped()
     // Each earlier part's rows, grouped once for the rows, the rail and the day dividers.
     let earlierGroups = earlier.map { $0.transcript?.grouped() }
     // Built for the bar too, which names the turn being read with or without the rail.
-    let navigation = makeTimeline(groups.top, earlier: earlierGroups)
+    let (navigation, groups) = makeTimeline(earlier: earlierGroups)
     let turns = navigation.promptCount >= 2 ? navigation : nil
     let timeline = showsTimeline ? turns : nil
     let days = showsTimes ? dayStarts(groups.top, earlier: earlierGroups) : [:]
@@ -129,7 +117,7 @@ struct TranscriptView: View {
         // Not while a permission or a question waits on the user: nothing is being worked on
         // then.
         if transcript.isRunning && !transcript.isWaitingOnPerson {
-          WorkingIndicator(agent: agent, status: workingStatus)
+          WorkingIndicator(agent: agent, status: transcript.workingStatus)
         } else if !transcript.isRunning {
           let tasks = transcript.backgroundWork
           if !tasks.isEmpty {
@@ -382,8 +370,8 @@ struct TranscriptView: View {
 
   /// The rail's turns: the earlier parts', under the ids their rows have, then this session's.
   /// A single long turn still has a prompt to jump back to.
-  private func makeTimeline(_ top: [Transcript.Entry], earlier groups: [EarlierGroups?])
-    -> TranscriptTimeline
+  private func makeTimeline(earlier groups: [EarlierGroups?])
+    -> (TranscriptTimeline, EarlierGroups)
   {
     var timeline = TranscriptTimeline()
     for (part, groups) in zip(earlier, groups) {
@@ -392,9 +380,9 @@ struct TranscriptView: View {
         groups.top.filter { $0.id != Transcript.coldCacheNoteID },
         idPrefix: "earlier:\(part.id):", earlierAgent: part.agent.name)
     }
-    timeline.append(top)
+    let current = timeline.appendCurrent(transcript)
     timeline.settle(transcript)
-    return timeline
+    return (timeline, current)
   }
 
   /// Whether the transcript lists a row of this id yet: one of this session's entries, or of
@@ -1621,5 +1609,18 @@ private struct DayDivider: View {
 
   private var line: some View {
     Rectangle().fill(.separator).frame(height: 1)
+  }
+}
+
+extension Transcript {
+  /// What the turn is held up by, said instead of a verb.
+  var workingStatus: String? {
+    if let retry {
+      return switch (retry.attempt, retry.maxRetries) {
+      case (let attempt?, let max?): String(localized: "Retrying (\(attempt)/\(max))")
+      default: String(localized: "Retrying")
+      }
+    }
+    return isCompacting ? String(localized: "Compacting") : nil
   }
 }

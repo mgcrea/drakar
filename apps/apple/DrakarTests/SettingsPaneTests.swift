@@ -13,6 +13,31 @@ import Testing
 /// `settings.pane.*` accessibility identifiers and what a screenshot stage names.
 @Suite("Settings panes")
 struct SettingsPaneTests {
+  @Test @MainActor func experimentalTranscriptRouting() {
+    func mode(
+      _ enabled: Bool, voiceOver: Bool = false, override: CanvasTranscript.Mode? = nil,
+      benchmark: Bool = false
+    ) -> CanvasTranscript.Mode? {
+      CanvasTranscript.resolvedMode(
+        enabled: enabled, voiceOver: voiceOver, override: override, benchmark: benchmark)
+    }
+    #expect(mode(false) == nil)
+    #expect(mode(true) == .hybrid)
+    func viewport(_ enabled: Bool = true, voiceOver: Bool = false,
+      override: CanvasTranscript.Mode? = nil, benchmark: Bool = false) -> CanvasTranscript.Mode? {
+      CanvasTranscript.resolvedMode(enabled: enabled, voiceOver: voiceOver,
+        renderer: .viewport, override: override, benchmark: benchmark)
+    }
+    #expect(viewport() == .atlas)
+    #expect(viewport(false) == nil)
+    #expect(viewport(voiceOver: true) == nil)
+    #expect(viewport(benchmark: true) == nil)
+    #expect(viewport(override: .hybrid) == .hybrid)
+    #expect(mode(true, voiceOver: true) == nil)
+    #expect(mode(true, benchmark: true) == nil)
+    #expect(mode(false, override: .atlas, benchmark: true) == .atlas)
+    #expect(mode(true, override: .retained) == .retained)
+  }
 
   @Test @MainActor func duplicateTeamHasIndependentWorkersAndUniqueName() throws {
     let suite = ScratchDefaults.name()

@@ -1,4 +1,5 @@
 import AppKit
+import DrakarCanvas
 import DrakarKit
 import Observation
 import SwiftUI
@@ -47,6 +48,7 @@ import SwiftUI
       ([], [])
     }
   /// The rows in view, top first, as the transcript last saw them: a new search starts there.
+  @ObservationIgnored weak var canvas: CanvasScrollView?
   @ObservationIgnored var visibleRows: [String] = []
   @ObservationIgnored private var search: Task<Void, Never>?
   /// Which search `search` is, so that a finished one forgets itself and not its successor.

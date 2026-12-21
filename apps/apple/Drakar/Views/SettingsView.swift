@@ -142,6 +142,9 @@ enum PreferenceKey {
   static let pinsLastPrompt = "drakar.pinsLastPrompt"
   /// Whether the transcript shows its timeline rail; on unless turned off.
   static let showsTimeline = "drakar.showsTimeline"
+  /// Local to this Mac while the canvas is experimental.
+  static let transcriptRenderer = "drakar.transcriptRenderer"
+  static let experimentalTranscript = "drakar.experimentalTranscript"
   /// Whether a prompt shows the time it was sent, and the day it starts above it; on unless
   /// turned off.
   static let showsMessageTimes = "drakar.showsMessageTimes"
@@ -625,6 +628,8 @@ struct AppearancePane: View {
   @AppStorage(PreferenceKey.editorLeads) private var editorLeads = false
   @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
   @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
+  @AppStorage(PreferenceKey.experimentalTranscript) private var experimentalTranscript = false
+  @AppStorage(PreferenceKey.transcriptRenderer) private var transcriptRenderer = CanvasTranscript.Renderer.hybrid
   @AppStorage(PreferenceKey.showsMessageTimes) private var showsTimes = true
   @AppStorage(PreferenceKey.contextHighlight) private var contextHighlight =
     ContextGauge.defaultHighlight
@@ -693,6 +698,26 @@ struct AppearancePane: View {
         Text(
           "A rail along the transcript's right edge, from two messages on: your messages and the agent's turns, with file changes, failures and questions marked. Hover to see a turn, click or drag to scroll to it. View › Show Timeline switches it."
         )
+      }
+      Section {
+        Toggle("Use experimental transcript renderer", isOn: $experimentalTranscript)
+          .accessibilityIdentifier("settings.experimentalTranscript")
+          .disabled(CanvasTranscript.launchMode != nil)
+        if experimentalTranscript && CanvasTranscript.launchMode == nil {
+          Picker("Transcript renderer", selection: $transcriptRenderer) {
+            Text("Hybrid").tag(CanvasTranscript.Renderer.hybrid)
+            Text("Metal viewport").tag(CanvasTranscript.Renderer.viewport)
+          }
+          .accessibilityIdentifier("settings.transcriptRenderer")
+        }
+      } footer: {
+        if CanvasTranscript.launchMode != nil {
+          Text("DRAKAR_CANVAS overrides this setting. Remove it and relaunch to use the switch.")
+        } else {
+          Text(
+            "Hybrid caches history and draws live replies with Metal. Metal viewport draws all visible messages with Metal. Search, tool calls and VoiceOver use the standard view."
+          )
+        }
       }
       Section {
         Picker("Highlight context use from", selection: $contextHighlight) {

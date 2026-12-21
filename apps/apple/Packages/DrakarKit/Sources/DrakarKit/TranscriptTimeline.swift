@@ -65,6 +65,30 @@ public struct TranscriptTimeline: Sendable, Equatable {
   private var lastStart: Date?
   /// Every listed row, by the turn it belongs to, so that what is on screen names turns.
   private var turnByRow: [String: Int] = [:]
+  // For a single flat transcript, share its id index and write only consecutive integers.
+  // Streaming changes weights and marks even when every row keeps its place.
+  private var entryByRow: [String: Int] = [:]
+  private var turnByEntry: [Int] = []
+
+  private func turnIndex(_ row: String) -> Int? {
+    turnByRow[row] ?? entryByRow[row].map { turnByEntry[$0] }
+  }
+
+  /// Group once for the view and the rail. Only an unfiltered first part has exactly the
+  /// transcript's offsets. Later appends take precedence if they reuse a row id.
+  public mutating func appendCurrent(_ transcript: Transcript)
+    -> (top: [Transcript.Entry], children: [String: [Transcript.Entry]])
+  {
+    let groups = transcript.grouped()
+    if turns.isEmpty && groups.children.isEmpty {
+      entryByRow = transcript.indexByID
+      turnByEntry.reserveCapacity(groups.top.count)
+      appendRows(groups.top, idPrefix: "", earlierAgent: nil, indexed: true)
+    } else {
+      append(groups.top)
+    }
+    return groups
+  }
 
   public init() {}
 
@@ -76,9 +100,15 @@ public struct TranscriptTimeline: Sendable, Equatable {
   public mutating func append(
     _ entries: [Transcript.Entry], idPrefix: String = "", earlierAgent: String? = nil
   ) {
+    turnByRow.reserveCapacity(turnByRow.count + entries.count)
+    appendRows(entries, idPrefix: idPrefix, earlierAgent: earlierAgent, indexed: false)
+  }
+
+  private mutating func appendRows(
+    _ entries: [Transcript.Entry], idPrefix: String, earlierAgent: String?, indexed: Bool
+  ) {
     // Each part starts a turn of its own: an earlier part's last turn is not this one's.
     var isFirst = true
-    turnByRow.reserveCapacity(turnByRow.count + entries.count)
     for entry in entries {
       let row = idPrefix.isEmpty ? entry.id : idPrefix + entry.id
       let isPrompt = if case .prompt = entry.kind { true } else { false }
@@ -92,7 +122,11 @@ public struct TranscriptTimeline: Sendable, Equatable {
             promptWeight: prompt))
       }
       let index = turns.count - 1
-      turnByRow[row] = index
+      if indexed {
+        turnByEntry.append(index)
+      } else {
+        turnByRow[row] = index
+      }
       add(entry, to: index)
       if let at = entry.at {
         if turns[index].startedAt == nil {
@@ -116,7 +150,7 @@ public struct TranscriptTimeline: Sendable, Equatable {
 
   /// The turns with a row on screen, first to last; nil when none is.
   public func turns(onScreen rows: Set<String>) -> ClosedRange<Int>? {
-    let indices = rows.compactMap { turnByRow[$0] }
+    let indices = rows.compactMap { turnIndex($0) }
     guard let first = indices.min(), let last = indices.max() else { return nil }
     return first...last
   }
@@ -135,7 +169,7 @@ public struct TranscriptTimeline: Sendable, Equatable {
 
   /// The turns holding any of `rows`: those with a find match, for the rail to mark.
   public func turns(containing rows: Set<String>) -> Set<Int> {
-    Set(rows.compactMap { turnByRow[$0] })
+    Set(rows.compactMap { turnIndex($0) })
   }
 
   /// Each turn's span down a column `height` tall, top to bottom: `minimum` each, and what is

@@ -241,6 +241,36 @@ struct TranscriptTimelineTests {
     #expect(timeline.readingTurn(onScreen: ["earlier:X:e1", timeline.turns[1].id]) == 0)
   }
 
+  @Test(arguments: [false, true])
+  func currentRowsMatchExplicitGrouping(withChild: Bool) {
+    var transcript = Transcript()
+    transcript.addPrompt("First")
+    transcript.apply(call("a1", .shell(command: "ls")))
+    if withChild {
+      transcript.apply(.itemStarted(.init(id: "c1", parent: "a1", kind: .text("inside"))))
+    }
+    transcript.apply(.turnEnded(TurnSummary(outcome: .completed)))
+    transcript.addPrompt("Second")
+    transcript.apply(text("r2", "Done"))
+    var expected = TranscriptTimeline()
+    expected.append(transcript.grouped().top)
+    var actual = TranscriptTimeline()
+    let groups = actual.appendCurrent(transcript)
+    #expect(groups.top.map(\.id) == transcript.grouped().top.map(\.id))
+    #expect(groups.children["a1"]?.first?.id == (withChild ? "c1" : nil))
+    #expect(actual.turns == expected.turns)
+    let probes: [Set<String>] = [[], ["a1"], ["c1", "unknown"], ["a1", "r2"], ["prompt#2"]]
+    for rows in probes {
+      #expect(actual.turns(onScreen: rows) == expected.turns(onScreen: rows))
+      #expect(actual.readingTurn(onScreen: rows) == expected.readingTurn(onScreen: rows))
+      #expect(actual.turns(containing: rows) == expected.turns(containing: rows))
+    }
+    let snapshot = actual
+    actual.append(transcript.grouped().top, idPrefix: "next:")
+    #expect(actual.turns(containing: ["a1", "next:r2"]) == [0, 3])
+    #expect(snapshot.turns(containing: ["a1", "next:r2"]) == [0])
+  }
+
   /// Not a test: what `TranscriptView.body` works out from the whole transcript on every
   /// update it draws (20 a second while a reply streams), on a long session: 500 turns of a
   /// prompt, 8 tool calls and a reply, 5,000 rows. `DRAKAR_BENCH=1 swift test -c release
@@ -260,13 +290,50 @@ struct TranscriptTimelineTests {
     let clock = ContinuousClock()
     var groups = transcript.grouped()
     let grouped = clock.measure { for _ in 0..<rounds { groups = transcript.grouped() } }
-    let timeline = clock.measure {
-      for _ in 0..<rounds {
-        var timeline = TranscriptTimeline()
-        timeline.append(groups.top)
-        timeline.settle(transcript)
+    var lookups = 0
+    let rows: [Set<String>] = stride(from: 0, to: groups.top.count, by: 97).map {
+      [groups.top[$0].id]
+    }
+    // Both variants assign `groups`, as the view does, so neither is charged for work the
+    // other skips. DRAKAR_BENCH_REVERSE=1 runs the candidate first, to rule out order effects.
+    func measureBaseline() -> Duration {
+      clock.measure {
+        for _ in 0..<rounds {
+          var timeline = TranscriptTimeline()
+          groups = transcript.grouped()
+          timeline.append(groups.top)
+          timeline.settle(transcript)
+          for r in rows { lookups &+= timeline.turns(containing: r).count }
+        }
       }
     }
+    func measureCandidate() -> Duration {
+      clock.measure {
+        for _ in 0..<rounds {
+          var timeline = TranscriptTimeline()
+          groups = timeline.appendCurrent(transcript)
+          timeline.settle(transcript)
+          for r in rows { lookups &+= timeline.turns(containing: r).count }
+        }
+      }
+    }
+    let timeline: Duration
+    let current: Duration
+    if ProcessInfo.processInfo.environment["DRAKAR_BENCH_REVERSE"] == "1" {
+      current = measureCandidate()
+      timeline = measureBaseline()
+    } else {
+      timeline = measureBaseline()
+      current = measureCandidate()
+    }
+    var a = TranscriptTimeline()
+    a.append(transcript.grouped().top)
+    a.settle(transcript)
+    var b = TranscriptTimeline()
+    _ = b.appendCurrent(transcript)
+    b.settle(transcript)
+    #expect(a.turns == b.turns)
+    for r in rows { #expect(a.turns(containing: r) == b.turns(containing: r)) }
     let days = clock.measure {
       for _ in 0..<rounds {
         var previous: Date?
@@ -280,7 +347,7 @@ struct TranscriptTimelineTests {
           / Double(rounds))
     }
     print(
-      "BENCH body: \(transcript.entries.count) entries; per update grouped \(each(grouped)), timeline \(each(timeline)), day starts \(each(days))"
+      "BENCH body: \(transcript.entries.count) entries; per update grouped \(each(grouped)), grouped + append + lookups \(each(timeline)), appendCurrent + lookups \(each(current)) (\(lookups) hits), day starts \(each(days))"
     )
   }
 }

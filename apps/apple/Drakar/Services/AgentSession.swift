@@ -93,11 +93,17 @@ final class AgentSession {
   /// every `displayInterval` (20 times a second) rather than per token, since each redraw lays
   /// the transcript out again. A new entry or a change of `status` (a turn starting or
   /// ending, a question, a permission) is drawn at once.
+  /// For views only: it stays as it was while the pane is out of sight (`isDisplayPaused`),
+  /// and is empty in a tab never shown. Anything else (MCP, the phone's follow, a session's
+  /// row) reads `transcript`.
   var displayedTranscript: Transcript {
     access(keyPath: \.displayedTranscript)
     return displayed
   }
   @ObservationIgnored var displayInterval = Duration.milliseconds(50)
+  // Identifies the snapshot the pane actually received, including history replacements
+  // whose Transcript.revision can equal the previous history's.
+  @ObservationIgnored private(set) var displaySerial: UInt64 = 0
   @ObservationIgnored private var displayed = Transcript()
   @ObservationIgnored private var pendingDisplay: Task<Void, Never>?
   /// `transcript` changed since `displayed` was taken, while the session was out of sight.
@@ -182,7 +188,10 @@ final class AgentSession {
     pendingDisplay?.cancel()
     pendingDisplay = nil
     isDisplayStale = false
-    withMutation(keyPath: \.displayedTranscript) { displayed = transcript }
+    withMutation(keyPath: \.displayedTranscript) {
+      displayed = transcript
+      displaySerial &+= 1
+    }
   }
   private(set) var phase: Phase = .idle
   /// The binary this session runs, for the footer and for bug reports.

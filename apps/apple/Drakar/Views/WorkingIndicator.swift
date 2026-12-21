@@ -60,23 +60,30 @@ struct WorkingIndicator: View {
   /// A cursor sweeps the line every 40ms, trailed by two scrambled characters before each one
   /// settles; past the end of the new text it blanks what is left of the old.
   private func typeIn(_ text: String) async {
-    let target = Array(
-      text.padding(toLength: max(Self.width, text.count), withPad: " ", startingAt: 0))
-    var line = Array(shown.padding(toLength: target.count, withPad: " ", startingAt: 0))
-    for cursor in 0..<(target.count + 3) {
-      for behind in 0...3 where target.indices.contains(cursor - behind) {
-        let settled = target[cursor - behind]
-        line[cursor - behind] =
-          switch (settled, behind) {
-          case (" ", _): " "
-          case (_, 0): "▌"
-          case (_, 3): settled
-          default: [".", "_", settled].randomElement()!
-          }
-      }
-      shown = String(line)
+    for cursor in 0..<(max(Self.width, text.count) + 3) {
+      shown = Self.step(shown: shown, target: text, cursor: cursor)
       do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
     }
+  }
+
+  /// One 40ms frame of the typewriter: `shown` (the frame before) with the cursor at `cursor`
+  /// over `target` (ellipsis included), both padded to `width`. Cursors run from 0 to the
+  /// padded length + 2, each frame fed the one before.
+  static func step(shown: String, target: String, cursor: Int) -> String {
+    let target = Array(
+      target.padding(toLength: max(width, target.count), withPad: " ", startingAt: 0))
+    var line = Array(shown.padding(toLength: target.count, withPad: " ", startingAt: 0))
+    for behind in 0...3 where target.indices.contains(cursor - behind) {
+      let settled = target[cursor - behind]
+      line[cursor - behind] =
+        switch (settled, behind) {
+        case (" ", _): " "
+        case (_, 0): "▌"
+        case (_, 3): settled
+        default: [".", "_", settled].randomElement()!
+        }
+    }
+    return String(line)
   }
 
   /// Per-provider spinner frames, cadence, colour and verbs.
@@ -123,23 +130,25 @@ struct WorkingIndicator: View {
 
   private static let claudeGlyphs = ["·", "✢", "*", "✶", "✻", "✽"]
   private static let claudeFrames = claudeGlyphs + claudeGlyphs.reversed()
-  private static let claudeClay = Color(red: 0xD9 / 255, green: 0x77 / 255, blue: 0x57 / 255)
+  static let claudeClay = Color(red: 0xD9 / 255, green: 0x77 / 255, blue: 0x57 / 255)
 
   private static let codexFrames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
-  private static let codexEmerald = Color(red: 0x10 / 255, green: 0xA3 / 255, blue: 0x7F / 255)
+  static let codexEmerald = Color(red: 0x10 / 255, green: 0xA3 / 255, blue: 0x7F / 255)
 
   private static let agyGlyphs = ["·", "⋆", "✧", "✦"]
   private static let agyFrames = agyGlyphs + agyGlyphs.reversed()
+  /// Antigravity's blue to violet, top-leading to bottom-trailing.
+  static let agyColors: [Color] = [
+    Color(red: 0x42 / 255, green: 0x85 / 255, blue: 0xF4 / 255),
+    Color(red: 0x9B / 255, green: 0x72 / 255, blue: 0xCB / 255),
+  ]
   private static let agyGradient = LinearGradient(
-    colors: [
-      Color(red: 0x42 / 255, green: 0x85 / 255, blue: 0xF4 / 255),
-      Color(red: 0x9B / 255, green: 0x72 / 255, blue: 0xCB / 255),
-    ],
+    colors: agyColors,
     startPoint: .topLeading,
     endPoint: .bottomTrailing)
 
   /// Room for the longest verb and its ellipsis, so a shorter one wipes the longer before it.
-  private static let width =
+  static let width =
     (sharedVerbs + ["Clauding", "Codexing", "Antigraviting"]).map(\.count).max()! + 3
 
   /// The extension's own list.
