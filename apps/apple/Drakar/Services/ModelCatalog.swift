@@ -39,6 +39,10 @@ final class ModelCatalog {
   /// ticket: a reading that ends after a newer one says nothing of the disk now.
   @ObservationIgnored private var onDisk: [String: (stamp: ExecutableStamp, ticket: Int)] = [:]
   @ObservationIgnored private var diskTickets: [String: Int] = [:]
+  /// The newest reply from each binary, by `key`: of two from one binary waiting on the disk,
+  /// the later is kept.
+  @ObservationIgnored private var replyTurns: [String: [ExecutableStamp: Int]] = [:]
+  @ObservationIgnored private var replyCount = 0
   /// Each key's newest check: an older one that comes back after it reads nothing into the
   /// catalog, since what it found on disk may be out of date.
   @ObservationIgnored private var checkGeneration: [String: Int] = [:]
@@ -111,7 +115,9 @@ final class ModelCatalog {
   /// with an account). Claude's own go by account.
   func record(_ models: [ModelOption], for agent: AgentKind, from source: Source) {
     guard agent != .claude else { return }
-    take(Self.key(agent), from: source) { self.agentLists[agent] = models }
+    take(
+      Self.key(agent), from: source, reader: { await self.currentAgentStamp(agent) },
+      keep: { self.agentLists[agent] = models })
   }
 
   /// The pill lists them before an Antigravity session's first prompt: asks a short-lived
@@ -215,7 +221,11 @@ final class ModelCatalog {
   /// from a `claude` updated since.
   func record(_ models: [ModelOption], for account: ClaudeAccount, from source: Source) {
     let key = account.key
-    take(key, from: source) { self.lists[key] = models }
+    // Which `claude` runs comes from Settings, not the folder: any folder reads it.
+    let folder = folders[key]?.0 ?? FileManager.default.homeDirectoryForCurrentUser
+    take(
+      key, from: source, reader: { await self.currentStamp(folder, account) },
+      keep: { self.lists[key] = models })
   }
 
   /// Keeps a list from `source` for `key` (`keep`) when it is the one to show. A reattached
@@ -223,15 +233,21 @@ final class ModelCatalog {
   /// replaces one from the same binary, or from the binary last found on disk, at once; one
   /// from another binary is a late reply from before an update, or the first from after one,
   /// which only the disk tells apart.
-  private func take(_ key: String, from source: Source, keep: @escaping () -> Void) {
+  private func take(
+    _ key: String, from source: Source, reader: @escaping () async -> ExecutableStamp?,
+    keep: @escaping () -> Void
+  ) {
     guard case .launched(let stamp) = source else {
       guard !launchedKeys.contains(key) else { return }
       stamps[key] = nil
       keep()
       return
     }
+    replyCount += 1
+    let turn = replyCount
+    if let stamp { replyTurns[key, default: [:]][stamp] = turn }
     guard let stamp, launchedKeys.contains(key), stamp != stamps[key],
-      stamp != onDisk[key]?.stamp, let reader = stampReader(key)
+      stamp != onDisk[key]?.stamp
     else {
       kept(stamp, for: key)
       keep()
@@ -239,8 +255,9 @@ final class ModelCatalog {
     }
     Task {
       await readDisk(key, with: reader)
-      // Kept only when it is the binary on disk, as the newest reading found it.
-      guard onDisk[key]?.stamp == stamp, stamps[key] != stamp else { return }
+      // Kept only when it is the binary on disk, as the newest reading found it, and no later
+      // reply from that binary came meanwhile.
+      guard onDisk[key]?.stamp == stamp, replyTurns[key]?[stamp] == turn else { return }
       kept(stamp, for: key)
       keep()
     }

@@ -230,6 +230,26 @@ struct ModelCatalogTests {
     #expect(catalog.codexModels == models("new"))
   }
 
+  /// Sessions report models before the list was ever shown: a late one is checked all the
+  /// same.
+  @Test func aLateReplyBeforeAnyLoadKeepsTheNewList() async throws {
+    let (catalog, _) = agentCatalog { self.new }
+    catalog.recordAgy(models("new"), from: .launched(new))
+    catalog.recordAgy(models("old"), from: .launched(old))
+    try await settle()
+    #expect(catalog.agyModels == models("new"))
+  }
+
+  /// Two replies from the updated binary wait on the disk together: the later one is kept.
+  @Test func theLaterOfTwoRepliesFromOneBinaryIsKept() async throws {
+    let (catalog, _) = agentCatalog { self.new }
+    catalog.recordGrok(models("old"), from: .launched(old))
+    catalog.recordGrok(models("first"), from: .launched(new))
+    catalog.recordGrok(models("second"), from: .launched(new))
+    try await settle()
+    #expect(catalog.grokModels == models("second"))
+  }
+
   /// A list from a binary that could not be read has nothing to compare with the disk.
   @Test func aListWithNoStampIsNotReadAgain() async throws {
     let (catalog, readings) = agentCatalog { self.new }
