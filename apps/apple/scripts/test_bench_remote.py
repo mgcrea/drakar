@@ -427,6 +427,19 @@ class ScrollTests(unittest.TestCase):
         self.assertEqual(sum("presentation gaps over 1.5 refresh periods 0/952" in line for line in report), 4)
         self.assertEqual(sum("target offset median=7.667 ms" in line for line in report), 4)
         self.assertEqual(sum("absolute residual p95=0.667 ms" in line for line in report), 4)
+        timed = []
+        for mode, log in zip(bench["TIME_MODES"], rounds):
+            if mode in bench["TIMED"]:
+                log = log.replace("wheelDirect", mode).replace("wheelTxnFree", mode)
+                log = log.replace("transaction=true", "transaction=false").replace("sync=true", "sync=false")
+                log = log.replace(', "scheduleMS": 0.3', '')
+                requested = [10 + i / 120 - bench["TIMED"][mode] / 1000 for i in range(1, 241)]
+                log += "BENCH requests " + json.dumps(requested) + "\n"
+            timed.append(log)
+        output = "".join(timed)
+        self.assertEqual(sum("minus request" in line for line in bench["schedule_report"](output)), 2)
+        with self.assertRaisesRegex(ValueError, "request mismatch"):
+            bench["schedule_report"](output.replace("BENCH requests [10.", "BENCH requests [11.", 1))
         paced = []
         for mode, log in zip(bench["PACE_MODES"], rounds):
             if mode in bench["PACED"]:
