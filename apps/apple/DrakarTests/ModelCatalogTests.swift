@@ -137,7 +137,7 @@ struct ModelCatalogTests {
     let catalog = ModelCatalog()
     let readings = Readings()
     catalog.currentAgentStamp = { _ in current() }
-    catalog.rereadAgent = { readings.agents.append($0) }
+    catalog.readAgent = { readings.agents.append($0) }
     // Never a reading of the Mac's own: tests give the lists.
     catalog.currentStamp = { _, _ in nil }
     return (catalog, readings)
@@ -214,7 +214,29 @@ struct ModelCatalogTests {
     try await settle()
     current = new
     catalog.recordCodex(models("new"), from: .launched(new))
+    try await settle()  // the disk tells which of the two binaries is current
     #expect(catalog.codexModels == models("new"))
+  }
+
+  /// A session started before the update answers after one started after it, with no check
+  /// in between.
+  @Test func aLateReplyWithNoCheckBetweenKeepsTheNewList() async throws {
+    let (catalog, _) = agentCatalog { self.new }
+    catalog.loadCodex()
+    try await settle()
+    catalog.recordCodex(models("new"), from: .launched(new))
+    catalog.recordCodex(models("old"), from: .launched(old))
+    try await settle()
+    #expect(catalog.codexModels == models("new"))
+  }
+
+  /// A list from a binary that could not be read has nothing to compare with the disk.
+  @Test func aListWithNoStampIsNotReadAgain() async throws {
+    let (catalog, readings) = agentCatalog { self.new }
+    catalog.recordCodex(models("gpt"))
+    catalog.loadCodex()
+    try await settle()
+    #expect(readings.agents.isEmpty)
   }
 
   /// Settings updates the agent while its first reading runs: one more is owed.
@@ -222,6 +244,7 @@ struct ModelCatalogTests {
     let (catalog, readings) = agentCatalog { self.new }
     catalog.loadGrok()  // no list: the first reading
     catalog.check(agent: .grok, force: true)
+    try await settle()
     #expect(readings.agents == [.grok, .grok])
   }
 

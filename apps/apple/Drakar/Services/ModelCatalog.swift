@@ -35,9 +35,12 @@ final class ModelCatalog {
   /// The binary on disk a list was last asked again for, and when: a reading that fails is
   /// tried again only after `retryAfter`, not at every check.
   @ObservationIgnored private var askedFor: [String: (stamp: ExecutableStamp, at: Date)] = [:]
-  /// Binaries a check found replaced on disk: a launched process's list from one is a late
-  /// reply from before an update, never newer than the list known.
+  /// Binaries found replaced on disk: a launched process's list from one is a late reply from
+  /// before an update, never newer than the list known.
   @ObservationIgnored private var superseded: [String: Set<ExecutableStamp>] = [:]
+  /// Each key's newest check: an older one that comes back after it reads nothing into the
+  /// catalog, since what it found on disk may be out of date.
+  @ObservationIgnored private var checkGeneration: [String: Int] = [:]
   static let retryAfter: TimeInterval = 5 * 60
   /// The folder each account's list was last wanted for, which a probe again runs in.
   @ObservationIgnored private var folders: [String: (URL, ClaudeAccount)] = [:]
@@ -70,8 +73,8 @@ final class ModelCatalog {
     }
     return await Task.detached { ExecutableStamp(of: executable) }.value
   }
-  /// Stands in for an agent's own readings, the first one too, in tests.
-  @ObservationIgnored var rereadAgent: ((AgentKind) -> Void)?
+  /// Stands in for an agent's own reading (`readOnce`), in tests.
+  @ObservationIgnored var readAgent: ((AgentKind) async -> Void)?
 
   init(watchesActivation: Bool = false) {
     guard watchesActivation else { return }
@@ -88,7 +91,7 @@ final class ModelCatalog {
   /// Antigravity's models, from the newest `session/new` or `config_option_update`.
   var agyModels: [ModelOption]? { agentLists[.agy] }
 
-  /// Grok's models, from `grok models` or the newest `session/new`.
+  /// Grok's models, from the newest `session/new`, or `grok models` when that fails.
   var grokModels: [ModelOption]? { agentLists[.grok] }
 
   func recordCodex(_ models: [ModelOption], from source: Source = .launched(nil)) {
@@ -106,8 +109,8 @@ final class ModelCatalog {
   /// Codex's, Antigravity's or Grok's list, kept as a Claude account's is (`record(_:for:from:)`
   /// with an account). Claude's own go by account.
   func record(_ models: [ModelOption], for agent: AgentKind, from source: Source) {
-    guard agent != .claude, accepts(Self.key(agent), from: source) else { return }
-    agentLists[agent] = models
+    guard agent != .claude else { return }
+    take(Self.key(agent), from: source) { self.agentLists[agent] = models }
   }
 
   /// The pill lists them before an Antigravity session's first prompt: asks a short-lived
@@ -115,8 +118,9 @@ final class ModelCatalog {
   /// disk.
   func loadAgy() { load(.agy) }
 
-  /// Settings and the pill list them before a Grok session starts: asks `grok models` when
-  /// no list is known yet, else checks the list still comes from the `grok` on disk.
+  /// Settings and the pill list them before a Grok session starts: asks a short-lived
+  /// `grok agent stdio` (else `grok models`) when no list is known yet, else checks the list
+  /// still comes from the `grok` on disk.
   func loadGrok() { load(.grok) }
 
   /// The pill lists them before a Codex session's first prompt: asks a short-lived
@@ -127,15 +131,10 @@ final class ModelCatalog {
   private func load(_ agent: AgentKind) {
     shownAgents.insert(agent)
     guard agentLists[agent] != nil else {
-      startReading(agent, queueing: false)
+      read(agent, queueing: false)
       return
     }
     check(Self.key(agent))
-  }
-
-  /// The agent's own reading, or the tests' stand-in for it.
-  private func startReading(_ agent: AgentKind, queueing: Bool) {
-    if let rereadAgent { rereadAgent(agent) } else { read(agent, queueing: queueing) }
   }
 
   /// Runs the agent's own reading. While one runs, `queueing` owes one more after it: the one
@@ -147,7 +146,7 @@ final class ModelCatalog {
     }
     reading.insert(agent)
     Task {
-      await readOnce(agent)
+      if let readAgent { await readAgent(agent) } else { await readOnce(agent) }
       reading.remove(agent)
       if readingOwed.remove(agent) != nil { read(agent, queueing: false) }
     }
@@ -171,8 +170,8 @@ final class ModelCatalog {
         record(snapshot.models, for: agent, from: .launched(stamp))
         return
       }
-      // `grok models` lists ids alone: only when there is no list at all.
-      guard agent == .grok, agentLists[.grok] == nil,
+      // `grok models` lists ids alone: not over a list from this same `grok`.
+      guard agent == .grok, agentLists[.grok] == nil || stamps[Self.key(.grok)] != stamp,
         let result = try? await ProcessRunner.run(
           executable, ["models"], environment: environment, readsErrors: false,
           currentDirectory: home, timeout: .seconds(10)),
@@ -211,22 +210,45 @@ final class ModelCatalog {
   /// reattached one's fills it only while no launched process has given one: it may come
   /// from a `claude` updated since.
   func record(_ models: [ModelOption], for account: ClaudeAccount, from source: Source) {
-    guard accepts(account.key, from: source) else { return }
-    lists[account.key] = models
+    let key = account.key
+    take(key, from: source) { self.lists[key] = models }
   }
 
-  /// Whether a list from `source` replaces `key`'s, noting where it came from when it does.
-  private func accepts(_ key: String, from source: Source) -> Bool {
-    switch source {
-    case .launched(let stamp):
-      if let stamp, superseded[key]?.contains(stamp) == true { return false }
+  /// Keeps a list from `source` for `key` (`keep`) when it is the one to show. A reattached
+  /// process's fills the slot only while no launched process has given one. A launched one's
+  /// replaces one from the same binary at once; one from another binary is a late reply from
+  /// before an update, or the first from after one, which only the disk tells apart.
+  private func take(_ key: String, from source: Source, keep: @escaping () -> Void) {
+    guard case .launched(let stamp) = source else {
+      guard !launchedKeys.contains(key) else { return }
+      stamps[key] = nil
+      keep()
+      return
+    }
+    if let stamp, superseded[key]?.contains(stamp) == true { return }
+    guard let stamp, let known = stamps[key], known != stamp, launchedKeys.contains(key),
+      superseded[key]?.contains(known) != true, let onDisk = stampReader(key)
+    else {
       stamps[key] = stamp
       launchedKeys.insert(key)
-    case .reattached:
-      guard !launchedKeys.contains(key) else { return false }
-      stamps[key] = nil
+      keep()
+      return
     }
-    return true
+    Task {
+      guard let current = await onDisk() else { return }
+      notice(current, for: key)
+      // Kept only when it is the one on disk; a list from neither is read again by `check`.
+      guard current == stamp, stamps[key] != stamp else { return }
+      stamps[key] = stamp
+      keep()
+    }
+  }
+
+  /// What `current` on disk says of the binaries seen for `key`: the list's own is replaced
+  /// when it is not that one, and `current` never is, even when a downgrade brought it back.
+  private func notice(_ current: ExecutableStamp, for key: String) {
+    if let known = stamps[key], known != current { superseded[key, default: []].insert(known) }
+    superseded[key]?.remove(current)
   }
 
   /// Asks the probe for `folder` under `account` when no list is known for the account yet,
@@ -247,57 +269,68 @@ final class ModelCatalog {
   }
 
   /// Checks `agent`'s lists (every account's, for Claude) after its update. `force` reads
-  /// them again whatever the disk says, when the update moved the version: a binary that is a
-  /// wrapper script stays the same file when what it runs is replaced.
+  /// them again whatever the disk says, when the update moved the version: a binary that is
+  /// a wrapper script stays the same file when what it runs is replaced. Forced, a list not
+  /// read yet is read too: the first reading may have run on the binary just replaced, or
+  /// failed on it.
   func check(agent: AgentKind, force: Bool) {
-    if agent == .claude {
-      for key in folders.keys { check(key, force: force) }
-    } else if shownAgents.contains(agent) {
-      guard agentLists[agent] != nil else {
-        // The first reading may run on the binary just replaced, or have failed on it.
-        startReading(agent, queueing: true)
-        return
+    let keys =
+      agent == .claude
+      ? Array(folders.keys) : shownAgents.contains(agent) ? [Self.key(agent)] : []
+    for key in keys {
+      if force, isUnread(key), let reread = rereader(key) {
+        reread()
+      } else {
+        check(key, force: force)
       }
-      check(Self.key(agent), force: force)
     }
   }
 
-  /// What a check of `key` reads the disk with and runs again: a Claude account's, or an
-  /// agent's. Nil for a list not known, or a folder deleted since (a worktree), which can
-  /// start no probe.
-  private func target(_ key: String) -> (
-    current: () async -> ExecutableStamp?, reread: (_ force: Bool) -> Void
-  )? {
+  private func isUnread(_ key: String) -> Bool {
+    if folders[key] != nil { return lists[key] == nil }
+    return agentLists.keys.first(where: { Self.key($0) == key }) == nil
+  }
+
+  /// Reads the binary on disk for `key`: a Claude account's, or an agent's. Nil when Drakar
+  /// has shown no list for it, so knows no folder to look from.
+  private func stampReader(_ key: String) -> (() async -> ExecutableStamp?)? {
+    if let (folder, account) = folders[key] { return { await self.currentStamp(folder, account) } }
+    guard let agent = shownAgents.first(where: { Self.key($0) == key }) else { return nil }
+    return { await self.currentAgentStamp(agent) }
+  }
+
+  /// Reads `key`'s list again. Nil for a folder deleted since (a worktree), which can start no
+  /// probe.
+  private func rereader(_ key: String) -> (() -> Void)? {
     if let (folder, account) = folders[key] {
-      guard lists[key] != nil,
-        FileManager.default.fileExists(atPath: folder.path(percentEncoded: false))
-      else { return nil }
-      return (
-        { await self.currentStamp(folder, account) }, { _ in self.reread(folder, account) }
-      )
+      guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) else {
+        return nil
+      }
+      return { self.reread(folder, account) }
     }
-    guard let agent = shownAgents.first(where: { Self.key($0) == key }),
-      agentLists[agent] != nil
-    else { return nil }
-    return (
-      { await self.currentAgentStamp(agent) },
-      { _ in self.startReading(agent, queueing: true) }
-    )
+    guard let agent = shownAgents.first(where: { Self.key($0) == key }) else { return nil }
+    return { self.read(agent, queueing: true) }
   }
 
   /// Reads `key`'s list again when the binary a new session would start is not the one it
-  /// came from: once for each binary found, again after `retryAfter` if that failed.
+  /// came from: once for each binary found, again after `retryAfter` if that failed. A list
+  /// from a binary that could not be read (`.launched(nil)`) has nothing to compare.
   private func check(_ key: String, force: Bool = false) {
-    // A check under way reads the disk after this was asked: only a forced one is owed.
-    guard !checking.contains(key) || force, let target = target(key) else { return }
+    guard !isUnread(key), force || stamps[key] != nil || !launchedKeys.contains(key),
+      // A check under way reads the disk after this was asked: only a forced one is owed.
+      force || !checking.contains(key),
+      let onDisk = stampReader(key), let reread = rereader(key)
+    else { return }
+    let generation = (checkGeneration[key] ?? 0) + 1
+    checkGeneration[key] = generation
     checking.insert(key)
     Task {
-      defer { checking.remove(key) }
-      guard let current = await target.current() else { return }
-      // What the list came from is replaced once another is on disk; the one on disk never
-      // is, even after a downgrade brought it back.
-      if let known = stamps[key], known != current { superseded[key, default: []].insert(known) }
-      superseded[key]?.remove(current)
+      let current = await onDisk()
+      // A newer check owns the key now: what this one read may be out of date.
+      guard checkGeneration[key] == generation else { return }
+      checking.remove(key)
+      guard let current else { return }
+      notice(current, for: key)
       if !force {
         guard current != stamps[key] else { return }
         if let asked = askedFor[key], asked.stamp == current,
@@ -307,7 +340,7 @@ final class ModelCatalog {
         }
       }
       askedFor[key] = (current, .now)
-      target.reread(force)
+      reread()
     }
   }
 }
