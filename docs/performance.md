@@ -666,6 +666,21 @@ tiling, 5.3 in visibility work and 13.4 in atlas layer updates. Retain the
 visibility pipeline. Sample main-thread stacks between callbacks before
 assigning the remainder to any framework.
 
+Run `--wheel-trace` alone on a reserved Eva to attach Time Profiler to one
+directional sweep. Replay with `python3 scripts/profile.py --wheel-trace <file.trace>`.
+Each WheelGap begins after synthetic input and ends on the next display callback.
+The analyzer requires 240 complete intervals. Whole samples can straddle
+boundaries. Exclusive groups use the first recognized frame walking from
+the leaf up to the nearest QuartzCore commit. Inclusive stacks overlap.
+
+Eva M2 at 60 Hz on 2026-12-21 yielded 302 ms of sampled main-thread
+weight across 3,803 ms of gaps. Of 204 ms inside commits, 68 ms matched
+SwiftUI or AttributeGraph, 37 tracking areas, 21 layer-tree building,
+14 atlas updates and 64 other work. The remaining 98 ms were outside
+commit. These are stack associations from one profiled run, not savings
+estimates. It showed 24 of 25 submitted drawables with zero long ticks.
+Keep this diagnostic separate from unprofiled performance comparisons.
+
 ### Incremental geometry and visibility recovery
 
 Run `python3 apps/apple/scripts/bench-remote.py --row-cache` to compare two

@@ -110,8 +110,8 @@ def samples(xml_path, intervals=None):
         el.clear()
 
 
-def jump_intervals(xml_path):
-    """Return sorted, nonoverlapping CanvasWait boundaries in trace nanoseconds."""
+def signpost_intervals(xml_path, name, count):
+    """Return sorted, nonoverlapping signpost boundaries in trace nanoseconds."""
     # xctrace can return the same events from two tables, with shared XML IDs.
     root = ET.parse(xml_path)
     refs = {el.get("id"): el.text for el in root.iter() if el.get("id")}
@@ -123,11 +123,31 @@ def jump_intervals(xml_path):
         return refs[el.get("ref")] if el.get("ref") else el.text
 
     edges = sorted({(int(value(row, "event-time")), value(row, "event-type"))
-                    for row in root.iter("row") if value(row, "signpost-name") == "CanvasWait"})
-    if not edges or len(edges) % 2 or any(
+                    for row in root.iter("row") if value(row, "signpost-name") == name})
+    if len(edges) != 2 * count or len({t for t, _ in edges}) != len(edges) or any(
             kind != ("Begin" if i % 2 == 0 else "End") for i, (_, kind) in enumerate(edges)):
-        raise ValueError("Missing or incomplete CanvasWait intervals")
+        raise ValueError(f"Expected {count} complete {name} intervals")
     return [time for time, _ in edges]
+
+
+def commit_bucket(stack):
+    """Classify each stack once, by the nearest recognized work inside commit."""
+    commit = next((i for i, (fn, binary) in enumerate(stack)
+                   if binary == "QuartzCore" and "CA::Transaction::commit(" in fn), None)
+    if commit is None:
+        return "outside commit"
+    for fn, binary in stack[:commit]:
+        if "AtlasSurface.updateLayer" in fn:
+            return "atlas update"
+        if "AtlasRow.viewDidChangeEffectiveAppearance" in fn:
+            return "row appearance"
+        if binary == "AppKit" and "trackingarea" in fn.lower():
+            return "tracking areas"
+        if binary == "AppKit" and "buildLayerTree" in fn:
+            return "layer tree"
+        if binary in ("SwiftUI", "SwiftUICore", "AttributeGraph"):
+            return "SwiftUI or graph"
+    return "other commit"
 
 
 def is_app(binary):
@@ -138,28 +158,30 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--seconds", type=int, default=30)
     parser.add_argument("--pid")
-    parser.add_argument("--jump-trace", help="Analyze CanvasWait intervals in a saved Instruments trace")
+    traces = parser.add_mutually_exclusive_group()
+    traces.add_argument("--wheel-trace", help="Analyze intervals between 240 wheel steps")
+    traces.add_argument("--jump-trace", help="Analyze CanvasWait intervals in a saved Instruments trace")
     parser.add_argument("--top", type=int, default=40)
     parser.add_argument("--keep", action="store_true", help="keep the .trace and print its path")
     args = parser.parse_args()
 
-    pid = None if args.jump_trace else args.pid or running_pid()
+    saved = args.jump_trace or args.wheel_trace
+    pid = None if saved else args.pid or running_pid()
     work = tempfile.mkdtemp(prefix="drakar-profile-")
     trace = os.path.join(work, "drakar.trace")
     xml_path = os.path.join(work, "time-profile.xml")
     try:
         intervals = None
-        if args.jump_trace:
-            trace = args.jump_trace
+        if saved:
+            trace = saved
             points = os.path.join(work, "points.xml")
             with open(points, "wb") as out:
                 subprocess.run(["xcrun", "xctrace", "export", "--input", trace, "--xpath",
                                 '//table[@schema="os-signpost" and @category="PointsOfInterest"]'],
                                check=True, stdout=out)
-            intervals = jump_intervals(points)
-            if len(intervals) != 200:
-                sys.exit(f"Expected 100 CanvasWait intervals, found {len(intervals)//2}")
-            print("100 CanvasWait intervals")
+            marker, expected = ("WheelGap", 240) if args.wheel_trace else ("CanvasWait", 100)
+            intervals = signpost_intervals(points, marker, expected)
+            print(f"{expected} {marker} intervals")
         else:
             print(f"Recording Drakar ({pid}) for {args.seconds} s…", file=sys.stderr)
             record(pid, args.seconds, trace)
@@ -169,12 +191,22 @@ def main():
         inclusive, leaf = Counter(), Counter()
         main_ns = count = 0
         framework = Counter()
+        buckets = Counter()
+        owners = Counter()
+        callers = Counter()
         for thread, w, stack in samples(xml_path, intervals):
             per_thread[thread] += w
             if not thread.startswith("Main Thread"):
                 continue
             main_ns += w
             count += 1
+            if args.wheel_trace:
+                buckets[commit_bucket(stack)] += w
+                owners[(stack[0][1] or "<unknown>") if stack else "<missing stack>"] += w
+                for binary in ("AppKit", "QuartzCore", "SwiftUI", "SwiftUICore", "AttributeGraph"):
+                    caller = next((fn for fn, image in stack if image == binary), None)
+                    if caller:
+                        callers[(binary, caller)] += w
             if intervals:
                 for name in ("GraphHost.flushTransactions", "NSHostingView.layout",
                              "NSHostingView.beginTransaction", "CA::Transaction::commit"):
@@ -182,7 +214,7 @@ def main():
                         framework[name] += w
             if stack:
                 function, binary = stack[0]
-                leaf[f"{function[:110]}  [{binary}]"] += w
+                leaf[f"{function}  [{binary}]"] += w
             seen = set()
             for function, binary in stack:
                 if is_app(binary) and function not in seen:
@@ -193,7 +225,7 @@ def main():
                    if intervals else args.seconds * 1e9)
         if intervals:
             if not count:
-                sys.exit("No main-thread samples inside CanvasWait")
+                sys.exit(f"No main-thread samples inside {marker}")
             print(f"{count} main-thread samples, inclusive stack weights overlap")
             for name, weight in framework.most_common():
                 print(f"  {weight/1e6:.0f} ms {name}")
@@ -202,6 +234,16 @@ def main():
         else:
             print(f"main thread busy: {100 * main_ns / wall_ns:.1f}% "
                   f"({main_ns / 1e6:.0f} ms of {args.seconds} s)")
+        if args.wheel_trace:
+            print("nearest recognized work inside commit (exclusive, plus outside)")
+            for label, weight in buckets.most_common():
+                print(f"  {weight/1e6:.1f} ms {label}")
+            print("main thread by leaf binary (exclusive)")
+            for binary, weight in owners.most_common(15):
+                print(f"  {weight/1e6:.1f} ms {binary}")
+            print("nearest framework frames (inclusive across frameworks)")
+            for (binary, caller), weight in callers.most_common(25):
+                print(f"  {weight/1e6:.1f} ms [{binary}] {caller[:160]}")
         print(f"all threads: {sum(per_thread.values()) / 1e6:.0f} ms CPU")
         print("\nheaviest app functions on the main thread (inclusive):")
         skip = ("main()", "$main()", "entry_point")
@@ -216,7 +258,7 @@ def main():
         print("\nheaviest leaves on the main thread (self):")
         for function, w in leaf.most_common(20):
             print(f"  {w / 1e6:8.0f} ms {100 * w / max(main_ns, 1):5.1f}%  {function}")
-        if args.keep and not args.jump_trace:
+        if args.keep and not saved:
             kept = os.path.join(tempfile.gettempdir(), f"drakar-{pid}-{os.getpid()}.trace")
             shutil.move(trace, kept)
             print(f"\ntrace: {kept}")

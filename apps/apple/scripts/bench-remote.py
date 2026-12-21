@@ -87,7 +87,7 @@ for mode in UI_MODES; do
       *-baseline) export TEST_RUNNER_DRAKAR_JUMP_BASELINE=1 ;;
       *) export TEST_RUNNER_DRAKAR_JUMP_BASELINE=0 ;;
     esac
-    if [ "$mode" = profile ]; then
+    if [ "$mode" = profile ] || [ "${wheel_trace:-0}" = 1 ]; then
         trace_dir=$(mktemp -d /tmp/drakar-profile.XXXXXXXX)
         echo "Trace $trace_dir"
         export TEST_RUNNER_DRAKAR_PROFILE_PID="$work/host.pid"
@@ -922,11 +922,12 @@ def main():
     layer_probe = "--wheel-layer" in sys.argv or pace or timed or depth
     cpu_probe = "--wheel-cpu" in sys.argv
     edge = "--wheel-edge" in sys.argv
-    directional = "--wheel-directional" in sys.argv or edge or cpu_probe
+    wheel_trace = "--wheel-trace" in sys.argv
+    directional = wheel_trace or "--wheel-directional" in sys.argv or edge or cpu_probe
     overscan = "--wheel-overscan" in sys.argv or directional
     wheel = "--wheel" in sys.argv or layer_probe or overscan
     if wheel and len(sys.argv) != 2:
-        raise SystemExit("use --wheel, --wheel-cpu, --wheel-edge, --wheel-directional, --wheel-overscan, --wheel-depth, --wheel-time, --wheel-pace or --wheel-layer alone")
+        raise SystemExit("use --wheel, --wheel-trace, --wheel-cpu, --wheel-edge, --wheel-directional, --wheel-overscan, --wheel-depth, --wheel-time, --wheel-pace or --wheel-layer alone")
     boundary = "--boundary" in sys.argv
     if boundary and len(sys.argv) != 2:
         raise SystemExit("use --boundary alone")
@@ -1009,6 +1010,8 @@ def main():
         modes = WHEEL_MODES if wheel else (BOUNDARY_MODES if boundary else TWO_FLUSH_MODES)
     if overscan:
         modes = CPU_MODES if cpu_probe else EDGE_MODES if edge else DIRECTION_MODES if directional else OVERSCAN_MODES
+    if wheel_trace:
+        modes = ["wheelDirectional"]
     if layer_probe:
         modes = DEPTH_MODES if depth else TIME_MODES if timed else PACE_MODES if pace else LAYER_MODES
     if mixed:
@@ -1080,6 +1083,8 @@ def main():
     metadata = f"{start.isoformat()} {host} HEAD {revision} working sources {digest.hexdigest()}"
     print(metadata, flush=True)
     ui_script = UI.replace("STAGGER_FLAG", "1" if paired else "0").replace("UI_MODES", " ".join(modes))
+    if wheel_trace:
+        ui_script = "wheel_trace=1\n" + ui_script
     if mixed:
         ui_script = "export TEST_RUNNER_DRAKAR_MIXED=1\n" + ui_script
     if dispatch:
@@ -1195,7 +1200,12 @@ def main():
                     invalid.append(f"{number} {mode} {error}")
         if schedule and not invalid:
             try:
-                summary.extend(schedule_report(output))
+                if wheel_trace:
+                    schedule_round(output, "wheelDirectional")
+                    if re.findall(r"BENCH covered (.*)", output) != ["240"]:
+                        raise ValueError("invalid trace geometry coverage")
+                else:
+                    summary.extend(schedule_report(output))
             except ValueError as error:
                 invalid.append(str(error))
         if scrolled:
@@ -1246,18 +1256,18 @@ def main():
         if producer:
             raise SystemExit("Incomplete producer comparison")
         raise SystemExit("Incomplete scroll comparison" if scroll else "Incomplete paced presentation comparison")
-    if profile:
-        analyze_trace(host, output, report)
+    if profile or wheel_trace:
+        analyze_trace(host, output, report, wheel_trace)
 
 
-def analyze_trace(host, output, report):
+def analyze_trace(host, output, report, wheel_trace=False):
     paths = re.findall(r"^Trace (/tmp/drakar-profile\.[A-Za-z0-9]{8})$", output, re.M)
     if len(paths) != 1:
-        raise SystemExit("Expected one remote jump trace")
+        raise SystemExit("Expected one remote trace")
     trace = report.with_suffix(".trace")
     subprocess.run(["scp", "-B", "-r", "--", f"{host}:{paths[0]}/Jump.trace", str(trace)], check=True)
     analysis = subprocess.check_output(
-        [sys.executable, str(Path(__file__).with_name("profile.py")), "--jump-trace", str(trace)], text=True)
+        [sys.executable, str(Path(__file__).with_name("profile.py")), "--wheel-trace" if wheel_trace else "--jump-trace", str(trace)], text=True)
     with report.open("a") as out:
         out.write(analysis)
     print(f"Trace: {trace}\n{analysis}")
