@@ -1,6 +1,6 @@
 import AppKit
-import DrakarKit
 import DrakarCanvas
+import DrakarKit
 import Foundation
 import Observation
 import SupportKit
@@ -245,8 +245,15 @@ final class ProjectSession: Identifiable {
   /// asks on every draw, and a reply can be long.
   @ObservationIgnored private var detected: [String: ClosingAsk?] = [:]
 
+  /// Names the draft of a tab with no session id of its own, an unsent fork
+  /// (`StoredFork.draftID`) or a new session, the same after a relaunch.
+  @ObservationIgnored var draftID = UUID()
+
   init(session: AgentSession) {
     self.session = session
+    session.onQueuedLost = { [weak self] in self?.takeBackUnsentQueued() }
+    // A process that died while the app was away said so before the row was made.
+    takeBackUnsentQueued()
   }
 
   var sessionID: String? { session.sessionID }
@@ -558,7 +565,8 @@ final class ProjectSession: Identifiable {
 
   /// Holds `text` until a minute after `reset`, then sends it, unless the session moved on
   /// meanwhile: a reply came, a turn runs, or it can no longer take a prompt. `sent` is
-  /// told it went. Not kept across launches.
+  /// told it went. Not kept across launches, where the person's own words come back as a draft
+  /// (`unsentText`).
   func holdResume(_ text: String, until reset: Date, sent: @escaping @MainActor () -> Void) {
     cancelHeldResume()
     let held = HeldResume(text: text, at: reset.addingTimeInterval(60))
@@ -587,9 +595,13 @@ final class ProjectSession: Identifiable {
   func cancelHeldResume(restoring: Bool = false) {
     heldResumeTask?.cancel()
     heldResumeTask = nil
-    if restoring, let text = heldResume?.text, text != Self.resumeText {
-      draft = draft.isEmpty ? text : "\(text)\n\n\(draft)"
-    }
+    if restoring { draft = unsentText }
     heldResume = nil
+  }
+
+  /// The draft, after the person's own words a held resume waits to send.
+  var unsentText: String {
+    guard let text = heldResume?.text, text != Self.resumeText else { return draft }
+    return draft.isEmpty ? text : "\(text)\n\n\(draft)"
   }
 }

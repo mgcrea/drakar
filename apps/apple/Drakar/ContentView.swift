@@ -429,7 +429,8 @@ struct ContentView: View {
       // came back paired with another window's route after a crash, and its sessions showed
       // under the wrong project.
       let stored = ProjectMemory.stored(for: folder, runner: runner)
-      let project = Project(folder: folder, runner: runner, restoring: stored)
+      let project = Project(
+        folder: folder, runner: runner, restoring: stored, drafts: .shared)
       resetTerminal()
       self.project = project
       OpenSessions.shared.register(project, window: windowID)

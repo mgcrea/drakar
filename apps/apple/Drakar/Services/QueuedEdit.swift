@@ -43,9 +43,18 @@ extension ProjectSession {
   func editQueued(_ prompt: QueuedPrompt) {
     session.editQueued(prompt) { [weak self] taken in
       guard let self else { return }
-      draft = taken.text(before: draft)
-      attachments = taken.attachments + attachments
+      putBack([taken])
       focusRequest += 1
+    }
+  }
+
+  /// What the agent's process died without taking, ahead of what was typed since.
+  func takeBackUnsentQueued() { putBack(session.takeUnsentQueued()) }
+
+  private func putBack(_ prompts: [QueuedDraft]) {
+    for prompt in prompts.reversed() {
+      draft = prompt.text(before: draft)
+      attachments = prompt.attachments + attachments
     }
   }
 }

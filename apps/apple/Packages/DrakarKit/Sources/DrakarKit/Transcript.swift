@@ -478,8 +478,10 @@ public struct Transcript: Sendable, Equatable {
   }
 
   /// The process died. Nothing is running any more and nothing can still be answered,
-  /// whatever the last line said.
-  public mutating func processExited() {
+  /// whatever the last line said. `returned` of the prompts queued behind its turn go back to
+  /// the composer, and the notice says so. `queueLives`: the process runs on out of reach and
+  /// still takes them, so nothing says they were not sent.
+  public mutating func processExited(returned: Int = 0, queueLives: Bool = false) {
     revision += 1
     historyDate = nil
     isRunning = false
@@ -503,13 +505,21 @@ public struct Transcript: Sendable, Equatable {
     alwaysDeliver = nil
     stopThinking()
     // What waited behind its turn will never run.
-    if !queuedPrompts.isEmpty {
-      let count = queuedPrompts.count
-      queuedPrompts.removeAll()
+    let returned = min(returned, queuedPrompts.count)
+    let lost = queuedPrompts.count - returned
+    queuedPrompts.removeAll()
+    if lost > 0, !queueLives {
       addNotice(
-        count == 1
+        lost == 1
           ? String(localized: "1 queued message was not sent")
-          : String(localized: "\(count) queued messages were not sent"))
+          : String(localized: "\(lost) queued messages were not sent"))
+    }
+    if returned > 0 {
+      addNotice(
+        returned == 1
+          ? String(localized: "1 queued message was not sent. It's back in the composer.")
+          : String(
+            localized: "\(returned) queued messages were not sent. They're back in the composer."))
     }
     // Its subagents went with it; no notification will say so.
     for (call, task) in agentTasks where task.status == .running {
@@ -959,15 +969,20 @@ public struct QueuedPrompt: Codable, Sendable, Equatable, Identifiable {
   /// What the editor attached, labelled as on a prompt.
   public var context: String?
   public var attachments: [AttachmentPreview]
+  /// Another agent sent it, not the person; nil for theirs. In the session host's log with the
+  /// rest, so that a replay still knows. Optional, as notes from before have none.
+  public var fromAgent: Bool?
 
   public var id: String { uuid }
 
   public init(
-    uuid: String, text: String, context: String? = nil, attachments: [AttachmentPreview] = []
+    uuid: String, text: String, context: String? = nil, attachments: [AttachmentPreview] = [],
+    fromAgent: Bool? = nil
   ) {
     self.uuid = uuid
     self.text = text
     self.context = context
     self.attachments = attachments
+    self.fromAgent = fromAgent
   }
 }

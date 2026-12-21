@@ -102,6 +102,30 @@ struct QueuedPromptTests {
     #expect(transcript.entries.last?.kind == .notice("2 queued messages were not sent"))
   }
 
+  @Test func aProcessThatRunsOnStillHasItsQueue() {
+    var transcript = Transcript()
+    transcript.addPrompt("Go")
+    transcript.queue(QueuedPrompt(uuid: banana, text: "One"))
+    let entries = transcript.entries.count
+    transcript.processExited(queueLives: true)
+    #expect(transcript.queuedPrompts.isEmpty)
+    #expect(transcript.entries.count == entries)
+  }
+
+  @Test func anEndedProcessSaysWhatWentBackToTheComposer() {
+    var transcript = Transcript()
+    transcript.addPrompt("Go")
+    transcript.queue(QueuedPrompt(uuid: banana, text: "One"))
+    transcript.queue(QueuedPrompt(uuid: cherry, text: "Two"))
+    transcript.processExited(returned: 1)
+    #expect(transcript.queuedPrompts.isEmpty)
+    #expect(
+      transcript.entries.suffix(2).map(\.kind) == [
+        .notice("1 queued message was not sent"),
+        .notice("1 queued message was not sent. It's back in the composer."),
+      ])
+  }
+
   @Test func writesThePromptsUUIDAndTheCancels() throws {
     func text(_ message: ClientMessage) throws -> String {
       String(decoding: try message.line(), as: UTF8.self)

@@ -86,6 +86,8 @@ struct StoredFork: Codable, Equatable {
   var isStarred: Bool?
   /// An unsent fork shares its source ID, so keep its selection on the fork itself.
   var teamSelection: StoredTeamSelection?
+  /// Names its attachments in the `DraftStore`, forks of one session having only its id.
+  var draftID: UUID?
 }
 
 /// Never reuse a previous tab's delegation ID or inbox.
@@ -125,7 +127,7 @@ enum ProjectMemory {
   }
 
   /// A runner's folder under its runner's id, which no path of this Mac's starts with.
-  private static func path(of folder: URL, runner: String?) -> String {
+  static func path(of folder: URL, runner: String?) -> String {
     let path = ProjectPath.normalize(folder)
     return runner.map { "\($0):\(path)" } ?? path
   }

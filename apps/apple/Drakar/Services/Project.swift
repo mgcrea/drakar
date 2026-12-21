@@ -138,10 +138,14 @@ final class Project {
   @ObservationIgnored private var restoresSidebarFocus = false
   /// The teams set up in Settings, and the one new sessions lead.
   @ObservationIgnored let teamStore: TeamStore
+  /// Drafts kept for sessions with no tab here yet, by session id (`claimDraft`).
+  @ObservationIgnored var unclaimedDrafts: [String: StoredDraft] = [:]
+  @ObservationIgnored private var draftKeeper: DraftKeeper?
 
+  /// `drafts`: where what is typed and not sent is kept, and comes back from; nil keeps none.
   init(
     folder: URL, runner: String? = nil, restoring stored: StoredProject? = nil,
-    teamStore: TeamStore = .shared
+    teamStore: TeamStore = .shared, drafts: DraftStore? = nil
   ) {
     self.folder = folder
     self.runner = runner
@@ -154,6 +158,10 @@ final class Project {
       ? CapabilityStore.shared.capabilities(
         for: folder, account: AccountStore.shared.windowAccount(for: folder))
       : Capabilities.onRunner(folder: folder)
+    let draftsKey = ProjectMemory.path(of: folder, runner: runner)
+    let keptDrafts = drafts?.drafts(for: draftsKey) ?? StoredDrafts()
+    // Each claimed as its row is made.
+    unclaimedDrafts = keptDrafts.sessions
     for target in stored?.sessions ?? [] {
       guard !sessions.contains(where: { $0.sessionID == target.sessionID }) else { continue }
       let folder = URL(filePath: target.cwd, directoryHint: .isDirectory)
@@ -176,8 +184,28 @@ final class Project {
       item.isStarred = fork.isStarred == true
       if runner == nil { item.restoreTeam(fork.teamSelection, store: teamStore) }
       item.draft = fork.draft
+      if let id = fork.draftID {
+        item.draftID = id
+        // Its text is the fork's own, above.
+        item.attachments =
+          unclaimedDrafts.removeValue(forKey: StoredDrafts.forkKey(id))?.attachments ?? []
+      }
       if fork.name == nil { item.restoredTitle = stored?.titles?[fork.target.sessionID] }
       sessions.append(item)
+    }
+    // A fork's whose tab is gone has no session to come back to.
+    unclaimedDrafts = unclaimedDrafts.filter { !$0.key.hasPrefix("fork:") }
+      .compactMapValues { draft in
+        var draft = draft
+        let since = draft.waitingSince ?? .now
+        draft.waitingSince = since
+        return -since.timeIntervalSinceNow > StoredDraft.longestWait ? nil : draft
+      }
+    var selectedNew: ProjectSession.ID?
+    for new in keptDrafts.new {
+      let item = restored(new)
+      sessions.append(item)
+      if new.isSelected == true { selectedNew = item.id }
     }
     // No fan-out runs on a runner's folder (remote sessions spec §4).
     storedFanOuts = runner == nil ? stored?.fanOuts ?? [] : []
@@ -186,7 +214,8 @@ final class Project {
     let own = Set(sessions.compactMap(\.sessionID))
     dismissedElsewhere = (stored?.dismissedQuestions ?? [:]).filter { !own.contains($0.key) }
     selectedID =
-      sessions.first { $0.sessionID == stored?.selected }?.id ?? sessions.first?.id
+      selectedNew ?? sessions.first { $0.sessionID == stored?.selected }?.id
+      ?? sessions.first?.id
     if let selected { load(selected) }
     for item in sessions { readPreview(item) }
     waitingReviews = stored?.reviews ?? []
@@ -211,6 +240,9 @@ final class Project {
     workspace.onCapabilityFilesChanged = { [weak self] in self?.capabilityFilesChanged() }
     workspace.onCodexSkillFilesChanged = { [weak self] in self?.codexSkillFilesChanged() }
     workspace.shownTranscriptFind = { [weak self] in self?.selected?.find }
+    if let drafts {
+      draftKeeper = DraftKeeper(project: self, store: drafts, key: draftsKey, kept: keptDrafts)
+    }
   }
 
   /// What to call a runner project's runner: its name as set up now, or that it is no longer
@@ -1442,9 +1474,10 @@ final class Project {
     return place
   }
 
-  /// Something typed or attached in `item` and not sent.
+  /// Something typed or attached in `item` and not sent, words a held resume waits to send
+  /// among them.
   func hasUnsent(_ item: ProjectSession) -> Bool {
-    !item.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    !item.unsentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       || !item.attachments.isEmpty
   }
 
@@ -2411,7 +2444,7 @@ final class Project {
       takenOver = true
     }
     guard !isStopped else {
-      session.stop()
+      session.stop(handingOver: true)
       return nil
     }
     adopt(session, replacing: process.id)
@@ -2432,7 +2465,7 @@ final class Project {
         reattaching: process, client: client, throughRunner: host.isRunner, accounts: accounts)
     else { return nil }
     if isStopped {
-      session.stop()
+      session.stop(handingOver: true)
       return nil
     }
     return session
@@ -2534,8 +2567,9 @@ final class Project {
     if let replaced {
       let row = sessions[replaced]
       item.isStarred = row.isStarred
-      item.draft = row.draft
-      item.attachments = row.attachments
+      // After what its process died without taking, if any (`takeBackUnsentQueued`).
+      item.draft = QueuedDraft(text: item.draft).text(before: row.draft)
+      item.attachments += row.attachments
       item.dismissedAsk = row.dismissedAsk
       item.preview = row.preview
       item.restoredTitle = row.restoredTitle
@@ -2783,6 +2817,8 @@ final class Project {
   func stopAll(handingOver: Bool = false) {
     isStopped = true
     for item in sessions { item.session.stop(handingOver: handingOver) }
+    // After the stops: a queued prompt that went with its process is a draft now.
+    draftKeeper?.close()
     releaseCapabilities()
   }
 
@@ -2815,7 +2851,8 @@ final class Project {
       } + dismissedElsewhere.filter { !ended.contains($0.key) }.map { ($0.key, $0.value) }
     // Batches not yet restored are kept as they were stored.
     let batches = fanOuts.map(storedFanOut) + storedFanOuts
-    // Only an unsent fork's draft is read, so only typing there writes the window again.
+    // Only an unsent fork's draft is read, so only typing there writes the window again: the
+    // others are the `DraftKeeper`'s.
     let forks = held.compactMap { item -> StoredFork? in
       let session = item.session
       guard session.savedTarget == nil, session.status.session == nil,
@@ -2823,7 +2860,8 @@ final class Project {
       else { return nil }
       return StoredFork(
         target: target, name: session.name, draft: item.draft, movedFrom: session.movedFrom,
-        isStarred: item.isStarred ? true : nil, teamSelection: item.storedTeamSelection)
+        isStarred: item.isStarred ? true : nil, teamSelection: item.storedTeamSelection,
+        draftID: item.draftID)
     }
     let starred = Set(held.compactMap { $0.isStarred ? $0.session.savedTarget?.sessionID : nil })
     let reviews = storedReviews
@@ -2981,6 +3019,7 @@ final class Project {
     if let id = session.resuming?.sessionID ?? session.sessionID, let link = closedStartedBy[id] {
       item.startedBy = link
     }
+    claimDraft(for: item)
     session.onTurnEnded = { [weak self, weak item] in
       guard let self, let item else { return }
       self.turnEnded(item)
