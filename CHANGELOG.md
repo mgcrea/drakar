@@ -20,6 +20,10 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 
 - **Soonest reset picks the account whose week runs out first again, at that account's own pace.** Drakar assumed every plan spends at the same rate, so a few sessions on a large plan seemed to fill the rest of its week, and workers went to an account that resets days later. Each account's pace is now learned from its own usage. A model's own weekly limit, such as Fable's, counts too: a Fable session no longer goes to an account whose Fable allowance is nearly gone, and `drakar_list_accounts` shows these limits under `models`.
 - **A Codex session leading a team no longer reports Drakar as unavailable when it reaches it through Bastion.** Leads and workers are now told how to find Drakar's tools behind a gateway, and to quote the error when a call really fails.
+- **Unsent text and attachments survive a quit or a crash.** What you typed or attached in a session's composer, a new session's included, comes back when the project opens again. Drafts stay on this Mac, in Drakar's Application Support folder, and go once sent or emptied.
+- **Queued messages are no longer lost when Claude Code stops.** Messages still waiting behind a turn when its process ends go back to the composer, attachments included.
+- **Stop ends the turn, not the background agents.** They run on and report when done; each still has its own Stop.
+- **The context gauge knows which models have a 1M window.** For a session not running, Opus 4.7 and later, Sonnet 5, Haiku 5.5 and Fable were measured against 200K, so the gauge read up to five times too full.
 
 ## [1.26.0] - 2026-12-20
 
