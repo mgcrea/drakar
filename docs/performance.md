@@ -559,6 +559,19 @@ target offsets because unsynchronized frames can fall between refresh boundaries
 Only transaction modes record `scheduleMS` because direct submission skips the
 blocking scheduling wait.
 
+The follow-up `--wheel-pace` delays synthetic wheel delivery on the main queue
+until 4 or 8 ms before the display target. It keeps the original callback as
+time zero, including the delay. It does not schedule Metal submission directly.
+Reject a replay if a step crosses the next tick or the round median lead
+differs from its request by more than 1.5 ms.
+
+On Eva on 2026-12-21 one 4 ms round achieved only 1.91 ms, invalidating the
+full comparison. As exploratory data, all four 8 ms rounds achieved 6.92–6.94 ms
+and together had 11 long gaps and 6 drops versus 213 gaps and 24 drops for
+immediate unsynchronized submission. Median callback to presentation rose
+from 9.74 to 32.81 ms. Synchronized transactions had no gaps or drops, but
+their median shifted to 49.45 ms. Compare within runs and retain the default.
+
 ### Incremental geometry and visibility recovery
 
 Run `python3 apps/apple/scripts/bench-remote.py --row-cache` to compare two

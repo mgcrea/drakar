@@ -19,6 +19,10 @@ struct SessionStreamingBench {
   @MainActor private final class ScrollDriver: NSObject {
     var step: (Int) -> Void = { _ in }
     private(set) var intervals: [Double] = []
+    var targetLead: Double?
+    var pending: Int?
+    var overruns = 0
+    var leads: [Double] = []
     var leadIn = 0
     var traceSchedule = false {
       didSet {
@@ -58,7 +62,24 @@ struct SessionStreamingBench {
         cpuMS = Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - cpu) / 1e6
         link.invalidate()
       }
-      step(intervals.count)
+      if let pending {
+        overruns += 1
+        self.pending = nil
+        step(pending)
+      }
+      let index = intervals.count
+      guard let targetLead, index < 240 else {
+        step(index)
+        return
+      }
+      let target = link.targetTimestamp
+      pending = index
+      DispatchQueue.main.asyncAfter(deadline: .now() + max(0, target - CACurrentMediaTime() - targetLead)) { [weak self] in
+        guard let self, self.pending == index else { return }
+        self.pending = nil
+        self.leads.append((target - CACurrentMediaTime()) * 1000)
+        self.step(index)
+      }
     }
   }
 
@@ -252,6 +273,8 @@ struct SessionStreamingBench {
       let schedule = env["DRAKAR_SCHEDULE"] == "1" ? env["DRAKAR_PRESENT"] : nil
       let leadIn = schedule == "leadIn" ? 8 : 0
       driver.leadIn = leadIn
+      if schedule == "wheelDirect4Free" { driver.targetLead = 0.004 }
+      if schedule == "wheelDirect8Free" { driver.targetLead = 0.008 }
       driver.traceSchedule = schedule != nil
       let boundary = env["DRAKAR_BOUNDARY"] == "1"
       let wheel = schedule?.hasPrefix("wheel") == true
@@ -328,6 +351,10 @@ struct SessionStreamingBench {
         try await Task.sleep(for: .milliseconds(50))
       }
       try #require(driver.intervals.count == 240)
+      if let lead = driver.targetLead {
+        let sorted = driver.leads.sorted()
+        print("BENCH pacing lead=\(Int(lead * 1000)) samples=\(sorted.count) overruns=\(driver.overruns) median=\(sorted.isEmpty ? 0 : sorted[sorted.count / 2])")
+      }
       try #require(visible)
       print("BENCH travel \(origin) \(midpoint) \(clip.bounds.minY) distance \(distance)")
       try #require(origin - midpoint > 1350 && clip.bounds.minY - midpoint > 1350)
