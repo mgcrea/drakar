@@ -1,0 +1,518 @@
+import AppKit
+import DrakarCanvas
+import DrakarKit
+import Foundation
+import SwiftUI
+import Testing
+
+@testable import Drakar
+
+/// Sessions shaped like real ones (tool cards, thinking, prose, a few tables and images),
+/// scrolled in the pane on screen. Not a test: it prints figures and asserts only that the
+/// run measured what it says. `scripts/bench-mixed.py` runs it.
+@MainActor
+@Suite(
+  "Mixed transcript benchmark",
+  .enabled(if: ProcessInfo.processInfo.environment["DRAKAR_BENCH_MIXED"] != nil),
+  .serialized)
+struct MixedTranscriptBench {
+  private static let environment = ProcessInfo.processInfo.environment
+  private static let turns = 12
+
+  private let folder: URL
+  private var fake: URL { folder.appending(path: "claude") }
+
+  init() throws {
+    folder = FileManager.default.temporaryDirectory.appending(
+      path: "drakar-mixed-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  }
+
+  // MARK: Fixture
+
+  private static func line(_ object: [String: Any]) throws -> String {
+    String(
+      decoding: try JSONSerialization.data(withJSONObject: object, options: .sortedKeys),
+      as: UTF8.self)
+  }
+
+  private static func assistant(_ id: String, _ content: [String: Any]) throws -> String {
+    try line([
+      "type": "assistant", "parent_tool_use_id": NSNull(), "session_id": "s-mixed",
+      "message": [
+        "id": id, "type": "message", "role": "assistant", "model": "m", "content": [content],
+        "stop_reason": NSNull(),
+      ],
+    ])
+  }
+
+  private static func result(_ id: String, _ content: Any) throws -> String {
+    try line([
+      "type": "user", "parent_tool_use_id": NSNull(), "session_id": "s-mixed",
+      "message": [
+        "role": "user",
+        "content": [["type": "tool_result", "tool_use_id": id, "content": content]],
+      ],
+    ])
+  }
+
+  private static func picture(_ seed: Int) throws -> String {
+    let context = CGContext(
+      data: nil, width: 1200, height: 800, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    for i in 0..<60 {
+      context.setFillColor(
+        CGColor(
+          srgbRed: CGFloat((i * 37 + seed * 11) % 100) / 100, green: CGFloat(i % 10) / 10,
+          blue: 0.5, alpha: 1))
+      context.fill(CGRect(x: i * 20, y: (i * 53) % 700, width: 120, height: 100))
+    }
+    let image = NSBitmapImageRep(cgImage: context.makeImage()!)
+    return try #require(image.representation(using: .png, properties: [:])).base64EncodedString()
+  }
+
+  /// One turn's lines after its prompt: 10 tool calls, 6 blocks of thinking and 3 replies,
+  /// the mix of 60 real sessions read on 2026-12-22 (49 % calls, 31 % thinking, 14 % replies,
+  /// 96 % of those prose alone).
+  private static func turn(_ t: Int) throws -> [String] {
+    var lines: [String] = []
+    func prose(_ n: Int) -> String {
+      "The change in `Sources/Module\(n).swift` keeps the **old order** and reads each entry once, so a later pass has nothing left to redo. It is the same path the first version took, without the copy.\n\n- the index is built where the rows are made\n- a row that did not change is left alone\n- turn \(t), reply \(n)\n\nThe next step is to run it against the longer file and compare both passes."
+    }
+    func add(_ kind: Int, _ n: Int) throws {
+      let id = "t\(t)-\(n)"
+      switch kind {
+      case 0:
+        let text =
+          n % 3 == 0
+          ? "" : "Weighing whether item \(n) needs the second pass, and what it would cost."
+        lines.append(
+          try assistant("m-" + id, ["type": "thinking", "thinking": text, "signature": "s"]))
+      case 1:
+        var text = prose(n)
+        if t % 4 == 1, n == 19 {
+          text +=
+            "\n\n| File | Before | After |\n|---|---:|---:|\n| one.swift | 12 | 9 |\n| two.swift | 40 | 31 |\n"
+        }
+        lines.append(try assistant("m-" + id, ["type": "text", "text": text]))
+      default:
+        let name = ["Bash", "Read", "Edit", "Grep"][n % 4]
+        let input: [String: Any] =
+          switch name {
+          case "Bash":
+            ["command": "swift test --filter Module\(n) | tail -20", "description": "Run"]
+          case "Read":
+            ["file_path": "/tmp/project/Sources/Module\(n).swift", "offset": 10, "limit": 40]
+          case "Edit":
+            [
+              "file_path": "/tmp/project/Sources/Module\(n).swift",
+              "old_string": "let a = \(n)\nlet b = 2\nreturn a + b",
+              "new_string": "let a = \(n)\nreturn a + 2",
+            ]
+          default: ["pattern": "Module\(n)", "path": "/tmp/project/Sources"]
+          }
+        lines.append(
+          try assistant("m-" + id, ["type": "tool_use", "id": id, "name": name, "input": input]))
+        let output = (0..<12).map {
+          "Sources/Module\(n).swift:\($0 * 7): checked item \($0) of \(t)"
+        }
+        .joined(separator: "\n")
+        if t % 3 == 0, n == 4 {
+          lines.append(
+            try result(
+              id,
+              [
+                [
+                  "type": "image",
+                  "source": ["type": "base64", "media_type": "image/png", "data": try picture(t)],
+                ]
+              ]))
+        } else {
+          lines.append(try result(id, output))
+        }
+      }
+    }
+    for (n, kind) in [0, 2, 2, 0, 2, 1, 2, 0, 2, 2, 0, 2, 1, 0, 2, 2, 0, 2, 2, 1].enumerated() {
+      try add(kind, n)
+    }
+    lines.append(
+      try line([
+        "type": "result", "subtype": "success", "is_error": false, "session_id": "s-mixed",
+      ]))
+    return lines
+  }
+
+  /// Rows of a turn: its prompt, and one for each block above.
+  private static let rowsPerTurn = 21
+
+  private func writeStandIn() throws {
+    for t in 0..<Self.turns {
+      try Data((try Self.turn(t).joined(separator: "\n") + "\n").utf8)
+        .write(to: folder.appending(path: "turn\(t)"))
+    }
+    let script = """
+      #!/bin/sh
+      dir=$(dirname "$0")
+      read -r line
+      printf '%s\\n' '{"type":"system","subtype":"init","cwd":"/tmp","session_id":"s-mixed","model":"m","permissionMode":"default"}'
+      t=0
+      while read -r line; do
+        case "$line" in *'"type":"user"'*) ;; *) continue;; esac
+        cat "$dir/turn$t"
+        t=$((t + 1))
+      done
+      """
+    try Data(script.utf8).write(to: fake)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o755], ofItemAtPath: fake.path(percentEncoded: false))
+  }
+
+  // MARK: Window
+
+  private static func window(_ content: NSView) -> NSWindow {
+    let window = NSWindow(
+      contentRect: NSRect(x: 80, y: 80, width: 900, height: 900),
+      styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = content
+    window.level = .floating
+    window.orderFrontRegardless()
+    return window
+  }
+
+  private static func transcript(in window: NSWindow) -> NSScrollView? {
+    var found: [NSScrollView] = []
+    func walk(_ view: NSView) {
+      if view.isHidden { return }
+      if let scroll = view as? NSScrollView, let document = scroll.documentView,
+        document.frame.height > scroll.contentView.bounds.height * 2
+      {
+        found.append(scroll)
+      }
+      view.subviews.forEach(walk)
+    }
+    if let content = window.contentView { walk(content) }
+    return found.max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }
+  }
+
+  private static func hosts(in view: NSView) -> Int {
+    (String(describing: type(of: view)).contains("HostingView") ? 1 : 0)
+      + view.subviews.reduce(0) { $0 + hosts(in: $1) }
+  }
+
+  private static func checkers() -> Int {
+    (0..<_dyld_image_count()).count { index in
+      guard let name = _dyld_get_image_name(index).map({ String(cString: $0) }) else {
+        return false
+      }
+      return name.contains("libMainThreadChecker") || name.contains("libRPAC")
+    }
+  }
+
+  private static func footprint() throws -> Double {
+    var info = task_vm_info_data_t()
+    let capacity = MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size
+    var count = mach_msg_type_number_t(capacity)
+    let status = withUnsafeMutablePointer(to: &info) { pointer in
+      pointer.withMemoryRebound(to: integer_t.self, capacity: capacity) {
+        task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+      }
+    }
+    try #require(status == KERN_SUCCESS)
+    return Double(info.phys_footprint) / 1_048_576
+  }
+
+  private static func wheel(_ delta: Int32) throws -> NSEvent {
+    let cg = try #require(
+      CGEvent(
+        scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: delta, wheel2: 0,
+        wheel3: 0))
+    let event = try #require(NSEvent(cgEvent: cg))
+    try #require(event.hasPreciseScrollingDeltas && event.scrollingDeltaY == CGFloat(delta))
+    return event
+  }
+
+  /// A session with the whole history in, on screen.
+  private func open() async throws -> (Project, ProjectSession, NSWindow, NSScrollView) {
+    try writeStandIn()
+    let project = Project(folder: folder)
+    let item = project.newSession(agent: .claude, select: true)
+    item.session.executableOverride = fake
+    item.session.accounts = { [] }
+    item.session.makeTransport = { AgentProcess($0) }
+    let window = Self.window(NSHostingView(rootView: SelectedSessionPane(project: project)))
+    for turn in 0..<Self.turns {
+      item.session.send("Please look at part \(turn) next, and keep the other parts as they are.")
+      let deadline = ContinuousClock.now + .seconds(20)
+      while !item.session.canSend
+        || item.session.transcript.grouped().top.count < (turn + 1) * Self.rowsPerTurn
+      {
+        try #require(ContinuousClock.now < deadline, "turn \(turn) stalled")
+        try await Task.sleep(for: .milliseconds(20))
+      }
+    }
+    try await Task.sleep(for: .seconds(2))
+    let scroll = try #require(Self.transcript(in: window))
+    let size = try #require(window.contentView).bounds.size
+    window.setContentSize(
+      NSSize(width: size.width, height: size.height + 760 - scroll.contentView.bounds.height))
+    try await Task.sleep(for: .milliseconds(700))
+    try #require(scroll.contentView.bounds.height == 760)
+    let canvas = Self.environment["DRAKAR_CANVAS"] == "mixed"
+    try #require((item.find.canvas === scroll) == canvas)
+    try #require(window.screen?.backingScaleFactor != nil)
+    return (project, item, window, scroll)
+  }
+
+  // MARK: Sweep
+
+  @MainActor private final class Sweep: NSObject {
+    let count: Int
+    let step: (Int) -> Void
+    private(set) var intervals: [Double] = []
+    private(set) var mainMS = 0.0
+    private(set) var cpuMS = 0.0
+    var done: Bool { intervals.count >= count }
+    private var last: Double?
+    private var main = Duration.zero
+    private var cpu: UInt64 = 0
+
+    init(count: Int, step: @escaping (Int) -> Void) {
+      self.count = count
+      self.step = step
+    }
+
+    @objc func tick(_ link: CADisplayLink) {
+      let now = CACurrentMediaTime()
+      if let last {
+        intervals.append((now - last) * 1000)
+      } else {
+        cpu = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
+        main = Bench.mainThreadCPU()
+      }
+      last = now
+      if done {
+        mainMS = Bench.ms(Bench.mainThreadCPU() - main)
+        cpuMS = Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - cpu) / 1e6
+        link.invalidate()
+        return
+      }
+      step(intervals.count)
+    }
+  }
+
+  /// Up through rows not yet seen, back down the same way, then both again.
+  @Test func scrolling() async throws {
+    guard Self.environment["DRAKAR_BENCH_MIXED"] == "scroll" else { return }
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (_, item, window, scroll) = try await open()
+    defer {
+      item.session.stop()
+      window.close()
+    }
+    let clip = scroll.contentView
+    let hz = try #require(window.screen).maximumFramesPerSecond
+    print(
+      "BENCH mixed-open rows=\(item.session.transcript.grouped().top.count) checkers=\(Self.checkers()) hz=\(hz) mib=\(try Self.footprint())"
+    )
+    for (name, direction, delta) in [
+      ("coldUp", 1, 36), ("warmDown", -1, 36), ("warmUp", 1, 36), ("slowDown", -1, 12),
+    ] {
+      let event = Int32(direction * delta)
+      var bad = 0
+      let from = clip.bounds.minY
+      var travel = 0.0
+      var hosts = 0
+      let sweep = Sweep(count: 240) { index in
+        guard let wheel = try? Self.wheel(event) else {
+          bad += 1
+          return
+        }
+        let before = clip.bounds.minY
+        scroll.scrollWheel(with: wheel)
+        travel += abs(clip.bounds.minY - before)
+        if index == 120 { hosts = Self.hosts(in: scroll) }
+      }
+      let link = scroll.displayLink(target: sweep, selector: #selector(Sweep.tick(_:)))
+      link.add(to: .main, forMode: .common)
+      let deadline = ContinuousClock.now + .seconds(20)
+      while !sweep.done, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(50))
+      }
+      link.invalidate()
+      try #require(sweep.done && bad == 0)
+      try #require(window.occlusionState.contains(.visible))
+      let sorted = sweep.intervals.sorted()
+      let row: [String: Any] = [
+        "sweep": name, "mainMS": sweep.mainMS, "cpuMS": sweep.cpuMS,
+        "elapsed": sweep.intervals.reduce(0, +),
+        "long": sorted.count { $0 > 1500 / Double(hz) }, "p99": sorted[237], "max": sorted[239],
+        "travel": travel, "moved": abs(clip.bounds.minY - from), "hosts": hosts,
+        "mib": try Self.footprint(),
+      ]
+      print(
+        "BENCH mixed-scroll "
+          + String(
+            decoding: try JSONSerialization.data(withJSONObject: row, options: .sortedKeys),
+            as: UTF8.self))
+      try await Task.sleep(for: .milliseconds(600))
+    }
+  }
+
+  // MARK: Scroll start
+
+  @MainActor private final class Sent { var times: [Double] = [] }
+
+  /// Cold scrolls whose events come at a fixed point of the refresh, from a thread of their
+  /// own: a display link driving them would itself put AppKit on the display's pace, which is
+  /// what the comparison is about. Every step leaves the drawn text, so each asks for a frame.
+  @Test func scrollStart() async throws {
+    guard Self.environment["DRAKAR_BENCH_MIXED"] == "start" else { return }
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (_, item, window, scroll) = try await open()
+    defer {
+      item.session.stop()
+      window.close()
+    }
+    let canvas = try #require(item.find.canvas)
+    let clip = scroll.contentView
+    let period = 1 / Double(try #require(window.screen).maximumFramesPerSecond)
+    // Measure the rows on the way once, so no pass builds them.
+    for direction in [1, -1] {
+      for _ in 0..<40 {
+        scroll.scrollWheel(with: try Self.wheel(Int32(direction * 96)))
+        try await Task.sleep(for: .milliseconds(30))
+      }
+    }
+    final class Phase: NSObject {
+      var last: CFTimeInterval = 0
+      @objc func tick(_ link: CADisplayLink) { last = link.timestamp }
+    }
+    let offsets = [0.0, 0.25, 0.35, 0.5, 0.62, 0.75]
+    var up = true
+    for round in 0..<Int(Self.environment["DRAKAR_ROUNDS"] ?? "4")! {
+      for (slot, offset) in (round % 2 == 0 ? offsets : offsets.reversed()).enumerated() {
+        // Off first, then on, swapped from one offset and one round to the next.
+        let first = (slot + round / 2) % 2 == 0
+        for paced in [first, !first] {
+          for _ in 0..<2 {
+            canvas.keepsPace = false
+            let phase = Phase()
+            let link = scroll.displayLink(target: phase, selector: #selector(Phase.tick(_:)))
+            link.add(to: .main, forMode: .common)
+            try await Task.sleep(for: .milliseconds(80))
+            link.invalidate()
+            try #require(phase.last > 0)
+            canvas.keepsPace = paced
+            try await Task.sleep(for: .milliseconds(500))
+            let counts = try #require(canvas.beginFrameCount())
+            let now = CACurrentMediaTime()
+            let start = phase.last + (ceil((now + 0.05 - phase.last) / period) + offset) * period
+            let delta: Int32 = up ? 96 : -96
+            let sent = Sent()
+            let steps = 30
+            await withCheckedContinuation { (resume: CheckedContinuation<Void, Never>) in
+              Thread.detachNewThread {
+                Thread.current.qualityOfService = .userInteractive
+                for step in 0..<steps {
+                  let due = start + Double(step) * period
+                  let wait = due - CACurrentMediaTime()
+                  if wait > 0 {
+                    var base = mach_timebase_info_data_t()
+                    mach_timebase_info(&base)
+                    mach_wait_until(
+                      mach_absolute_time() + UInt64(wait * 1e9) * UInt64(base.denom)
+                        / UInt64(base.numer))
+                  }
+                  DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                      counts.tick = step + 1
+                      sent.times.append(CACurrentMediaTime())
+                      if let event = try? Self.wheel(delta) { scroll.scrollWheel(with: event) }
+                    }
+                  }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { resume.resume() }
+              }
+            }
+            let deadline = ContinuousClock.now + .seconds(1)
+            while !counts.settled, ContinuousClock.now < deadline {
+              try await Task.sleep(for: .milliseconds(5))
+            }
+            canvas.endFrameCount()
+            try #require(sent.times.count == steps && counts.settled)
+            try #require(window.occlusionState.contains(.visible))
+            up.toggle()
+            let pass: [String: Any] = [
+              "offset": offset, "paced": paced, "start": start, "period": period,
+              "sent": sent.times,
+              "frames": counts.presentations.map { [Double($0.tick), $0.time] },
+              "submitted": counts.submitted,
+            ]
+            print(
+              "BENCH start "
+                + String(
+                  decoding: try JSONSerialization.data(withJSONObject: pass, options: .sortedKeys),
+                  as: UTF8.self))
+          }
+        }
+      }
+    }
+    print("BENCH start-end checkers=\(Self.checkers()) clip=\(clip.bounds.height)")
+  }
+
+  // MARK: Streaming
+
+  /// A reply streamed below the whole history.
+  @Test func streaming() async throws {
+    guard Self.environment["DRAKAR_BENCH_MIXED"] == "scroll" else { return }
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (_, item, window, scroll) = try await open()
+    defer {
+      item.session.stop()
+      window.close()
+    }
+    let tokens = 400
+    let done = folder.appending(path: "claude.done")
+    let script = """
+      import json, pathlib, sys, time
+      def out(e): print(json.dumps({"type": "stream_event", "event": e}), flush=True)
+      out({"type": "message_start", "message": {"id": "live"}})
+      out({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
+      start = time.monotonic()
+      for i in range(\(tokens)):
+          word = "\\n\\n**Point** " if i % 40 == 0 else "word "
+          out({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": word}})
+          time.sleep(max(0, start + (i + 1) * 0.01 - time.monotonic()))
+      pathlib.Path(sys.argv[1]).touch()
+      """
+    try Data(script.utf8).write(to: folder.appending(path: "live.py"))
+    // The next prompt reads its turn from a pipe the live reply is written to.
+    let runner = folder.appending(path: "turn\(Self.turns)")
+    _ = mkfifo(runner.path(percentEncoded: false), 0o600)
+    let process = Process()
+    process.executableURL = URL(filePath: "/bin/sh")
+    process.arguments = [
+      "-c", "/usr/bin/python3 -I -u \"$1\" \"$2\" > \"$3\"", "sh",
+      folder.appending(path: "live.py").path(percentEncoded: false),
+      done.path(percentEncoded: false), runner.path(percentEncoded: false),
+    ]
+    let cpu = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
+    let main = Bench.mainThreadCPU()
+    item.session.send("go")
+    try process.run()
+    try await Bench.wait(for: done)
+    try await Task.sleep(for: .milliseconds(300))
+    let clip = scroll.contentView
+    let height = try #require(scroll.documentView).frame.height
+    guard case .text(let text)? = item.session.displayedTranscript.entries.last?.kind else {
+      Issue.record("no streamed reply")
+      return
+    }
+    try #require(text.count > tokens * 4)
+    print(
+      "BENCH mixed-stream mainPerToken=\(Bench.ms(Bench.mainThreadCPU() - main) / Double(tokens)) cpuPerToken=\(Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - cpu) / 1e6 / Double(tokens)) following=\(clip.bounds.maxY >= height - 60)"
+    )
+  }
+}

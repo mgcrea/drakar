@@ -1508,7 +1508,7 @@ private struct PromptBubble: View {
 
 /// A prompt sent while a turn ran, waiting for the CLI to take it: dimmed, labelled, and
 /// taken back with ×, or sent at once with ↑, which stops the turn.
-private struct QueuedPromptView: View {
+struct QueuedPromptView: View {
   @Environment(\.promptOrigins) private var origins
   let prompt: QueuedPrompt
   let cancel: (() -> Void)?

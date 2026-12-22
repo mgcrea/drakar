@@ -98,10 +98,12 @@ struct CanvasRailOverlay: View {
 /// Opt-in rendering experiment for simple conversations. Rich interactive rows stay
 /// with TranscriptView. The runtime picker exposes hybrid and atlas rendering.
 struct CanvasTranscript: NSViewRepresentable {
-  enum Renderer: String { case hybrid, viewport }
+  enum Renderer: String { case hybrid, viewport, mixed }
   enum Mode: String {
-    case cpu, metal, atlas, retained, hybrid
-    var usesAtlasLayout: Bool { self == .atlas || self == .retained || self == .hybrid }
+    case cpu, metal, atlas, retained, hybrid, mixed
+    var usesAtlasLayout: Bool { self != .cpu && self != .metal }
+    /// All text in one Metal surface over the viewport.
+    var usesViewport: Bool { self == .atlas || self == .mixed }
   }
   static let launchMode = ProcessInfo.processInfo.environment["DRAKAR_CANVAS"].flatMap {
     Mode(rawValue: $0)
@@ -116,12 +118,16 @@ struct CanvasTranscript: NSViewRepresentable {
     // A baseline benchmark must stay on the standard transcript even on an opted-in Mac.
     if let override { return override }
     guard enabled, !benchmark else { return nil }
-    return renderer == .viewport ? .atlas : .hybrid
+    switch renderer {
+    case .hybrid: return .hybrid
+    case .viewport: return .atlas
+    case .mixed: return .mixed
+    }
   }
 
   /// Benchmark arms choose their own placement: the viewport people run is `wheelFlat`.
   static func drawsAhead(_ mode: Mode, benchmark: Bool = benchmarking) -> Bool {
-    mode == .atlas && !benchmark
+    mode == .mixed || (mode == .atlas && !benchmark)
   }
 
   private static let rebuildIndicator =
@@ -152,8 +158,13 @@ struct CanvasTranscript: NSViewRepresentable {
   let agent: AgentKind
   let scrollMemory: ProjectSession.ScrollMemory
   let displaySerial: UInt64
+  var environment = CanvasEnvironment()
+  var cancelQueued: ((QueuedPrompt) -> Void)?
+  var sendQueuedNow: (() -> Void)?
 
-  static func supports(_ transcript: Transcript) -> Bool {
+  static func supports(_ transcript: Transcript, mode: Mode = .atlas) -> Bool {
+    // Rows the canvas can't draw are hosted, so only an empty transcript is left out.
+    if mode == .mixed { return !transcript.entries.isEmpty }
     guard !transcript.entries.isEmpty, transcript.queuedPrompts.isEmpty,
       !transcript.isWaitingOnPerson
     else { return false }
@@ -168,6 +179,9 @@ struct CanvasTranscript: NSViewRepresentable {
 
   @MainActor final class Coordinator: NSObject {
     let selection = CanvasSelection()
+    let hosted = CanvasHostedRows()
+    var prose = CanvasProse()
+    var listed: [String] = []
     weak var scroll: CanvasScrollView?
     private var tracking = false
     private var button: NSButton?
@@ -354,7 +368,7 @@ struct CanvasTranscript: NSViewRepresentable {
   func makeCoordinator() -> Coordinator { Coordinator() }
   func makeNSView(context: Context) -> CanvasScrollView {
     let view = CanvasScrollView.make(
-      acceleratingStart: mode == .atlas
+      acceleratingStart: mode.usesViewport
         && (Self.benchmarking ? Self.wheelExperiment : fastScrollStart))
     NotificationCenter.default.addObserver(
       context.coordinator, selector: #selector(Coordinator.beganScroll(_:)),
@@ -375,6 +389,13 @@ struct CanvasTranscript: NSViewRepresentable {
       view.drawsAhead = true
       view.detachesRows = true
     }
+    if mode == .mixed {
+      let hosted = context.coordinator.hosted
+      hosted.environment = environment
+      environment.seed(context.environment)
+      hosted.needsTiling = { [weak view] in view?.needsLayout = true }
+      hosted.actions.show = { [weak view] in _ = view?.jump(to: "row:" + $0) }
+    }
     return view
   }
 
@@ -394,7 +415,9 @@ struct CanvasTranscript: NSViewRepresentable {
   func updateNSView(_ view: CanvasScrollView, context: Context) {
     view.horizontalMargin = mode.usesAtlasLayout ? 28 + railInset : 16
     find?.canvas = view
-    let rows = transcript.entries
+    let mixed = mode == .mixed
+    let groups = mixed ? transcript.grouped() : nil
+    let rows = groups?.top ?? transcript.entries
     find?.setSource { [transcript] in TranscriptView.findSource(earlier: [], transcript: transcript)
     }
     let coordinator = context.coordinator
@@ -403,9 +426,10 @@ struct CanvasTranscript: NSViewRepresentable {
     {
       coordinator.clearIndicator()
     }
+    let revealed = mixed ? reveal.flatMap { revealTarget($0, coordinator) } : nil
     let jump = coordinator.destination(
       promptStep, transcript: transcript, visible: find?.visibleRows ?? [],
-      following: scrollMemory.top == nil, reveal: reveal, top: scrollMemory.top)
+      following: scrollMemory.top == nil, reveal: revealed ?? reveal, top: scrollMemory.top)
     var ids: [String]
     let dayStarts: Set<String>
     (ids, dayStarts) = coordinator.snapshot(rows, showsTimes: showsTimes)
@@ -420,7 +444,38 @@ struct CanvasTranscript: NSViewRepresentable {
     } else {
       view.liveAtlasID = nil
     }
-    if transcript.isRunning { ids.append("working") }
+    var extras: [CanvasItem] = []
+    if transcript.isRunning && !(mixed && transcript.isWaitingOnPerson) {
+      ids.append("working")
+    } else if mixed, !transcript.isRunning, !transcript.backgroundWork.isEmpty {
+      ids.append("background")
+      extras.append(.background(transcript.backgroundWork))
+    }
+    let indicated = ids.count > rows.count && extras.isEmpty
+    if mixed {
+      let first = transcript.queuedPrompts.first?.id
+      for prompt in transcript.queuedPrompts {
+        ids.append("queued:\(prompt.id)")
+        extras.append(.queued(prompt, isFirst: prompt.id == first))
+      }
+    }
+    let asked = Set(mixed ? transcript.pendingPermissions.compactMap(\.request.toolUseID) : [])
+    let hosted = coordinator.hosted
+    if mixed {
+      hosted.actions.set(cancelQueued: cancelQueued, sendQueuedNow: sendQueuedNow)
+      hosted.actions.thinking.setOrder { [transcript] in
+        TranscriptView.thinkingOrder(earlier: [], transcript: transcript)
+      }
+      if coordinator.listed != ids {
+        coordinator.listed = ids
+        let listed = Set(ids)
+        hosted.keep { listed.contains($0) }
+      }
+    }
+    func host(_ id: String, _ inputs: CanvasRowInputs, _ width: CGFloat) -> (NSView, CGFloat) {
+      let row = hosted.row(id, inputs, agentName: agent.shortName)
+      return (row.view, row.update(inputs, width: width))
+    }
     let openURL = context.environment.openURL
     let localFolder =
       context.environment.runnerName == nil ? context.environment.sessionFolder : nil
@@ -430,6 +485,10 @@ struct CanvasTranscript: NSViewRepresentable {
     // Invalidate any remaining stale snapshot (including offscreen edits) afterward.
     defer { selection.validate(rows, session: scrollMemory) }
     view.apply(ids: ids, jump: jump.map { "row:" + $0 }) { i, width, old in
+      if i >= rows.count + (indicated ? 1 : 0) {
+        let item = extras[i - rows.count - (indicated ? 1 : 0)]
+        return host(ids[i], CanvasRowInputs(item: item), width)
+      }
       guard i < rows.count else {
         if mode.usesAtlasLayout && !Self.hostedIndicator {
           let row = coordinator.nativeIndicator ?? CanvasWorkingIndicator(agent: agent)
@@ -453,6 +512,21 @@ struct CanvasTranscript: NSViewRepresentable {
         }
         return (host, 28)
       }
+      if mixed {
+        let entry = rows[i]
+        var drawn = false
+        if case .text(let text) = entry.kind { drawn = coordinator.prose.isProse(entry.id, text) }
+        if !drawn {
+          let children = groups?.children[entry.id] ?? []
+          let inputs = CanvasRowInputs(
+            item: .entry(entry), children: children, task: transcript.agentTasks[entry.id],
+            childTasks: EntryView.tasks(of: children, in: transcript.agentTasks),
+            subagentModel: transcript.subagentModels[entry.id],
+            isAsked: asked.contains(entry.id), showsTime: displayTimes,
+            startsDay: dayStarts.contains(entry.id))
+          return host(ids[i], inputs, width)
+        }
+      }
       let row = old as? CanvasRow ?? CanvasRow()
       row.openURL = openURL
       row.selection = selection
@@ -464,7 +538,7 @@ struct CanvasTranscript: NSViewRepresentable {
           startsDay: dayStarts.contains(rows[i].id))
       )
     } visible: { [weak find, weak view, weak coordinator] ids in
-      let visible = ids.filter { $0 != "working" }.map { String($0.dropFirst(4)) }
+      let visible = ids.filter { $0.hasPrefix("row:") }.map { String($0.dropFirst(4)) }
       find?.visibleRows = visible
       rail?.moved(visible)
       if let cursor = coordinator?.promptCursor, !visible.contains(cursor) {
@@ -476,6 +550,28 @@ struct CanvasTranscript: NSViewRepresentable {
       coordinator.refreshCopy()
       scrollMemory.top = view.contentView.bounds.maxY >= page.frame.height - 2 ? nil : visible.first
     }
+  }
+}
+
+extension CanvasTranscript {
+  /// The row that shows a call: its own, or the card it sits in when that card is itself a
+  /// row. Opens both, as the standard transcript does.
+  fileprivate func revealTarget(_ request: RevealRequest, _ coordinator: Coordinator)
+    -> RevealRequest?
+  {
+    guard let entry = transcript.entry(withID: request.callID) else { return nil }
+    var calls: Set<String> = [request.callID]
+    var target = request
+    if let parent = entry.parentToolUseID, let card = transcript.entry(withID: parent),
+      card.parentToolUseID == nil, case .tool = card.kind
+    {
+      calls.insert(parent)
+      target.callID = parent
+    }
+    let revealed = TranscriptReveal(callIDs: calls, at: request.at)
+    let actions = coordinator.hosted.actions
+    if actions.revealed != revealed { actions.revealed = revealed }
+    return target
   }
 }
 

@@ -477,6 +477,7 @@ public class CanvasScrollView: NSScrollView {
 
   @objc private func clipMoved() {
     let moved = pendingWheel.map { $0.y != contentView.bounds.minY } ?? false
+    if keepsPace, !busy { keepPace() }
     guard drawsAhead, moveWithinDrawnRows() else { return refresh() }
     if moved { scheduleStartIfNeeded() }
   }
@@ -484,6 +485,9 @@ public class CanvasScrollView: NSScrollView {
   private static let skipsCoveredMoves = variant == "wheelCovered" || variant == "fixed-ahead" || flat
   private static let flat = variant == "wheelFlat" || variant == "fixed-detached"
   private var tiledSize = NSSize.zero
+  /// What the last tile pass drew ahead to. The surface's frame while it shows text; it
+  /// still counts where only client views are in sight and there is no text to draw.
+  private var drawn = CGRect.zero
 
   /// A clip that moved inside the drawn overscan needs no measuring, mounting or drawing:
   /// every row the surface shows was mounted when it was drawn. Content, width and height
@@ -491,9 +495,9 @@ public class CanvasScrollView: NSScrollView {
   private func moveWithinDrawnRows() -> Bool {
     let clip = contentView.bounds
     // Past either end, tiling puts the clip back.
-    guard overscans, !busy, pendingJump == nil, clip.minY >= 0, clip.maxY <= page.frame.height, clip.size == tiledSize, let surface,
-      surface.superview === page, surface.frame.contains(clip),
-      Self.aligned(surface.frame, to: clip, scale: pixelScale) else { return false }
+    guard overscans, !busy, pendingJump == nil, clip.minY >= 0, clip.maxY <= page.frame.height, clip.size == tiledSize,
+      surface.map({ $0.superview === page }) ?? true, drawn.contains(clip),
+      Self.aligned(drawn, to: clip, scale: pixelScale) else { return false }
     coveredMoves += 1
     notifyVisible(clip)
     return true
@@ -501,6 +505,39 @@ public class CanvasScrollView: NSScrollView {
 
   /// Clip moves answered without tiling since this view was made. Benchmark evidence.
   public private(set) var coveredMoves = 0
+
+  /// Run a display link that draws nothing from the first clip move until a moment after the
+  /// last. After a rest AppKit draws a scroll's first frames as each event comes; with a link
+  /// running it draws them right after a refresh, as it does the rest (docs/performance.md).
+  public var keepsPace = CanvasScrollView.benchmarking
+    && ProcessInfo.processInfo.environment["DRAKAR_KEEPS_PACE"] == "1"
+  private var paceLink: CADisplayLink?
+  private var lastMove: CFTimeInterval = 0
+  public var isKeepingPace: Bool { paceLink != nil }
+
+  private func keepPace() {
+    guard window != nil else { return }
+    lastMove = CACurrentMediaTime()
+    guard paceLink == nil else { return }
+    let link = displayLink(target: self, selector: #selector(paceTick(_:)))
+    link.add(to: .main, forMode: .common)
+    paceLink = link
+  }
+
+  @objc private func paceTick(_ link: CADisplayLink) {
+    if CACurrentMediaTime() - lastMove > 0.25 { stopPace() }
+  }
+
+  private func stopPace() {
+    paceLink?.invalidate()
+    paceLink = nil
+  }
+
+  /// The link holds its target and doesn't tick off screen.
+  public override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window == nil { stopPace() }
+  }
 
   private func notifyVisible(_ clip: CGRect) {
     // Measure the entire visibility pipeline, including range lookup and ID mapping.
@@ -659,12 +696,19 @@ public class CanvasScrollView: NSScrollView {
         overlay.frameCounts = liveCounts
       }
       let viewport = overscans
-        ? Self.overscanFrame(clip: contentView.bounds, previous: overlay.frame, directional: leads,
+        ? Self.overscanFrame(clip: contentView.bounds, previous: drawn, directional: leads,
           scale: pixelScale)
         : contentView.bounds
+      drawn = viewport
+      if overlay.isHidden { overlay.isHidden = false }
       overlay.show(overlayRows, viewport: viewport,
         placement: fixesOverlay ? contentView.frame : viewport,
         jumpStart: start)
+    } else if overscans {
+      drawn = Self.overscanFrame(
+        clip: contentView.bounds, previous: drawn, directional: leads, scale: pixelScale)
+      // Text is likely to come back within a few rows. Keep the layer and its drawables.
+      surface?.isHidden = true
     } else {
       surface?.removeFromSuperview()
       surface = nil

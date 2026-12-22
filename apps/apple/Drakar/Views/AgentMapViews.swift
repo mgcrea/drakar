@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A call the agent map asked the transcript to scroll to and open.
 struct RevealRequest: Equatable {
-  let callID: String
+  var callID: String
   let serial: Int
   let at: Date
 }

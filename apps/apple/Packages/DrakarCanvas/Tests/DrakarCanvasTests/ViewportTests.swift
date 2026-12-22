@@ -693,3 +693,56 @@ extension ViewportTests {
     }
   }
 }
+
+extension ViewportTests {
+  /// A long run of client views has no text to draw. Its small moves skip tiling all the same,
+  /// and text that comes back is drawn again.
+  @Test func movesStayCoveredWhereThereIsNoText() throws {
+    let scroll = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
+    scroll.drawsAhead = true
+    scroll.detachesRows = true
+    var visible: [String] = []
+    scroll.apply(ids: (0..<60).map(String.init), jump: "0") { i, width, old in
+      guard i < 10 else { return (old ?? NSView(), 60) }
+      let row = old as? AtlasRow ?? AtlasRow(frame: .zero)
+      return (row, row.configureAtlas(NSAttributedString(string: "row \(i)"), width: width))
+    } visible: { visible = $0 }
+    let page = try #require(scroll.documentView)
+    let surface = try #require(page.subviews.compactMap { $0 as? AtlasSurface }.first)
+    func move(to y: CGFloat) {
+      scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+      scroll.reflectScrolledClipView(scroll.contentView)
+    }
+    move(to: 1500)
+    #expect(surface.isHidden)
+    let covered = scroll.coveredMoves
+    let first = visible.first
+    // Rows measured on the way moved the clip, so step from where it is.
+    for _ in 1...5 { move(to: scroll.contentView.bounds.minY + 12) }
+    #expect(scroll.coveredMoves == covered + 5)
+    #expect(visible.first != first)
+    move(to: 0)
+    #expect(!surface.isHidden && surface.superview === page)
+    #expect(surface.rows.contains { $0.0.attributedString.string == "row 0" })
+  }
+
+  @Test func theDisplayLinkRunsOnlyAroundAScroll() async throws {
+    let view = Ahead()
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = view.scroll
+    view.apply(jump: "60")
+    #expect(!view.scroll.isKeepingPace)
+    view.clip.scroll(to: NSPoint(x: 0, y: view.clip.bounds.minY + 12))
+    #expect(!view.scroll.isKeepingPace, "Off unless asked")
+    view.scroll.keepsPace = true
+    // Jumps and following output are not scrolls.
+    view.apply(jump: "20")
+    #expect(!view.scroll.isKeepingPace)
+    view.clip.scroll(to: NSPoint(x: 0, y: view.clip.bounds.minY + 12))
+    #expect(view.scroll.isKeepingPace)
+    window.contentView = nil
+    #expect(!view.scroll.isKeepingPace, "Leaving the window ends it")
+  }
+}

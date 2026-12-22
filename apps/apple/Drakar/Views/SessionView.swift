@@ -1021,6 +1021,7 @@ private struct StartedLabel: View {
 /// rebuilt as text streams in.
 private struct LiveTranscript: View {
   @State private var canvasRail = CanvasRail()
+  @State private var canvasEnvironment = CanvasEnvironment()
   @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
   @AppStorage(PreferenceKey.experimentalTranscript) private var experimentalTranscript = false
   @AppStorage(PreferenceKey.fastScrollStart) private var fastScrollStart = false
@@ -1040,7 +1041,7 @@ private struct LiveTranscript: View {
     if let mode = CanvasTranscript.resolvedMode(
       enabled: experimentalTranscript, voiceOver: voiceOver, renderer: transcriptRenderer),
       earlier.isEmpty, find?.state.isPresented != true,
-      CanvasTranscript.supports(transcript)
+      CanvasTranscript.supports(transcript, mode: mode)
     {
       let enabled = showsTimeline && mode.usesAtlasLayout
       let inset = enabled && canvasRail.shown ? TimelineRail.room : 0
@@ -1048,10 +1049,15 @@ private struct LiveTranscript: View {
         fastScrollStart: fastScrollStart, transcript: transcript, mode: mode, reveal: reveal,
         find: find, promptStep: find?.promptStep,
         rail: enabled ? canvasRail : nil, railInset: inset, agent: session.agent,
-        scrollMemory: scrollMemory, displaySerial: session.displaySerial
+        scrollMemory: scrollMemory, displaySerial: session.displaySerial,
+        environment: canvasEnvironment, cancelQueued: cancelQueued, sendQueuedNow: sendQueuedNow
       )
+      .background {
+        if mode == .mixed { CanvasEnvironmentRelay(environment: canvasEnvironment).equatable() }
+      }
+      .environment(\.promptOrigins, session.promptOrigins)
       .id(mode)
-      .id(mode == .atlas && fastScrollStart)
+      .id(mode.usesViewport && fastScrollStart)
       .preference(key: TimelineInset.self, value: inset)
       .overlay(alignment: .trailing) {
         if inset > 0 { CanvasRailOverlay(rail: canvasRail) }

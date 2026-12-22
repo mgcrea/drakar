@@ -118,7 +118,7 @@ test: ## Run the DrakarKit, DrakarMCP and DrakarRemote tests (offline, no Xcode)
 # the window server; only that call is let through there.
 hosted-windows-check: ## Fail on a hosted test that would draw on screen
 	@bad=$$(grep -nE 'NSWindow\(|NSPanel\(|openUntitledDocumentAndDisplay\(true\)|showWindows\(\)|makeKeyAndOrderFront|orderFrontRegardless' \
-		DrakarTests/*.swift | grep -vE '^DrakarTests/(SessionStreaming|ProjectWindow)Bench\.swift:' \
+		DrakarTests/*.swift | grep -vE '^DrakarTests/(SessionStreaming|ProjectWindow|MixedTranscript)Bench\.swift:' \
 		| grep -vE '^DrakarTests/MCPWindowsTests\.swift:[0-9]+:[^(]*makeKeyAndOrderFront\((_ sender: Any\?|nil)\)'); \
 	if [ -n "$$bad" ]; then echo "$$bad"; echo "Use HostedWindow (SupportKitTestHost)." >&2; exit 1; fi
 

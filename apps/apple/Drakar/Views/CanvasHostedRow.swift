@@ -1,0 +1,282 @@
+import AppKit
+import DrakarKit
+import SwiftUI
+
+/// What the canvas draws below the conversation's own entries.
+enum CanvasItem: Equatable {
+  case entry(Transcript.Entry)
+  case background([AgentMap.Task])
+  case queued(QueuedPrompt, isFirst: Bool)
+}
+
+/// The SwiftUI environment around the canvas, handed to the rows it hosts: a hosting view
+/// starts from an empty one.
+@Observable final class CanvasEnvironment {
+  var values = EnvironmentValues()
+  @ObservationIgnored fileprivate(set) var isSet = false
+
+  func seed(_ values: EnvironmentValues) {
+    if !isSet { set(values) }
+  }
+
+  func set(_ values: EnvironmentValues) {
+    isSet = true
+    self.values = values
+  }
+}
+
+/// Follows the environment without following the transcript. The canvas is updated for every
+/// token; this view has no input that changes, so SwiftUI updates it for the environment only.
+struct CanvasEnvironmentRelay: NSViewRepresentable, Equatable {
+  let environment: CanvasEnvironment
+  nonisolated static func == (a: Self, b: Self) -> Bool { a.environment === b.environment }
+
+  final class Marker: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  }
+  func makeNSView(context: Context) -> Marker { Marker() }
+  func updateNSView(_ view: Marker, context: Context) { environment.set(context.environment) }
+}
+
+/// What a hosted row shows. Equal inputs leave the row alone.
+struct CanvasRowInputs: Equatable {
+  var item: CanvasItem
+  var children: [Transcript.Entry] = []
+  var task: AgentTask?
+  var childTasks: [String: AgentTask] = [:]
+  var subagentModel: String?
+  var isAsked = false
+  var showsTime = false
+  var startsDay = false
+}
+
+/// The callbacks the rows below the conversation need. Not part of a row's inputs: closures
+/// don't compare.
+@Observable final class CanvasRowActions {
+  @ObservationIgnored var cancelQueued: ((QueuedPrompt) -> Void)?
+  @ObservationIgnored var sendQueuedNow: (() -> Void)?
+  @ObservationIgnored var show: (String) -> Void = { _ in }
+  /// Whether the queue's buttons show at all, which rows do have to redraw for.
+  var canCancel = false
+  var canSendNow = false
+  let thinking = ThinkingDisclosure()
+  var revealed: TranscriptReveal?
+
+  func set(cancelQueued: ((QueuedPrompt) -> Void)?, sendQueuedNow: (() -> Void)?) {
+    self.cancelQueued = cancelQueued
+    self.sendQueuedNow = sendQueuedNow
+    if canCancel != (cancelQueued != nil) { canCancel = cancelQueued != nil }
+    if canSendNow != (sendQueuedNow != nil) { canSendNow = sendQueuedNow != nil }
+  }
+}
+
+/// Fills the height it is given with its content at the top. The canvas learns a row's new
+/// height a moment after the row has it; centered, the content would jump in between.
+private struct TopAligned: Layout {
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let size = natural(proposal.width, subviews)
+    guard let height = proposal.height, height > 0, height < CanvasHostedRow.unbounded else {
+      return size
+    }
+    return CGSize(width: size.width, height: height)
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    subviews.first?.place(
+      at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
+  }
+
+  private func natural(_ width: CGFloat?, _ subviews: Subviews) -> CGSize {
+    let size = subviews.first?.sizeThatFits(ProposedViewSize(width: width, height: nil)) ?? .zero
+    return CGSize(width: width ?? size.width, height: size.height)
+  }
+}
+
+struct CanvasHostedContent: View {
+  let inputs: CanvasRowInputs
+  let agentName: String
+  let environment: CanvasEnvironment
+  let actions: CanvasRowActions
+  let resized: (CGFloat) -> Void
+
+  var body: some View {
+    TopAligned {
+      row
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) {
+          $0.size.height
+        } action: {
+          resized($0)
+        }
+    }
+    .environment(\.thinkingDisclosure, actions.thinking)
+    .environment(\.transcriptReveal, actions.revealed)
+    .environment(\.agentName, agentName)
+    .environment(\.self, environment.values)
+  }
+
+  @ViewBuilder private var row: some View {
+    switch inputs.item {
+    case .entry(let entry):
+      EntryView(
+        entry: entry, children: inputs.children, task: inputs.task,
+        childTasks: inputs.childTasks, subagentModel: inputs.subagentModel,
+        isAsked: inputs.isAsked, showsTime: inputs.showsTime, startsDay: inputs.startsDay
+      )
+      .equatable()
+      .padding(.top, isPrompt(entry) ? 12 : 0)
+    case .background(let tasks):
+      BackgroundTasksIndicator(tasks: tasks) { actions.show($0) }
+    case .queued(let prompt, let isFirst):
+      QueuedPromptView(
+        prompt: prompt,
+        cancel: actions.canCancel ? { actions.cancelQueued?(prompt) } : nil,
+        sendNow: actions.canSendNow && isFirst ? { actions.sendQueuedNow?() } : nil)
+    }
+  }
+
+  private func isPrompt(_ entry: Transcript.Entry) -> Bool {
+    if case .prompt = entry.kind { return true }
+    return false
+  }
+}
+
+/// A row the canvas does not draw itself: the standard transcript's own view, in a hosting
+/// view the canvas places. Its buttons, menus, selection and accessibility are SwiftUI's.
+@MainActor final class CanvasHostedRow {
+  /// Asks for a row's own height. Anything lower is a frame to fill.
+  nonisolated static let unbounded: CGFloat = 1_000_000
+  let controller: NSHostingController<CanvasHostedContent>
+  var view: NSView { controller.view }
+  private(set) var inputs: CanvasRowInputs
+  private(set) var height: CGFloat = 0
+  private var width: CGFloat = 0
+  /// It changed height with the same content: a card or a block of thinking was opened, and
+  /// closing it because it scrolled away would lose the reader's place.
+  private(set) var keepsState = false
+  /// Asks the canvas to lay out again. Set while the row is in it.
+  var needsTiling: () -> Void = {}
+
+  init(
+    _ inputs: CanvasRowInputs, agentName: String, environment: CanvasEnvironment,
+    actions: CanvasRowActions
+  ) {
+    self.inputs = inputs
+    controller = NSHostingController(
+      rootView: CanvasHostedContent(
+        inputs: inputs, agentName: agentName, environment: environment, actions: actions,
+        resized: { _ in }))
+    // The canvas sets the frame. Without these the host adds constraints to the window, and
+    // insets its content under the toolbar.
+    controller.sizingOptions = []
+    controller.safeAreaRegions = []
+    controller.rootView = content(agentName, environment, actions)
+  }
+
+  private func content(
+    _ agentName: String, _ environment: CanvasEnvironment, _ actions: CanvasRowActions
+  ) -> CanvasHostedContent {
+    CanvasHostedContent(
+      inputs: inputs, agentName: agentName, environment: environment, actions: actions,
+      resized: { [weak self] in self?.resized($0) })
+  }
+
+  /// Returns the height at `width`, measuring only when something that could change it did.
+  func update(_ next: CanvasRowInputs, width: CGFloat) -> CGFloat {
+    let changed = next != inputs
+    if changed {
+      inputs = next
+      let old = controller.rootView
+      controller.rootView = content(old.agentName, old.environment, old.actions)
+    }
+    if changed || width != self.width || height == 0 {
+      self.width = width
+      height = ceil(
+        controller.sizeThatFits(in: CGSize(width: width, height: Self.unbounded)).height)
+    }
+    return height
+  }
+
+  private func resized(_ next: CGFloat) {
+    let next = ceil(next)
+    // Laid out at another width, before the canvas placed it.
+    guard next > 0, abs(view.frame.width - width) < 0.5, abs(next - height) > 0.5 else { return }
+    height = next
+    keepsState = true
+    // Reported from inside the row's own layout, which must finish first.
+    RunLoop.main.perform(inModes: [.common]) { [weak self] in
+      MainActor.assumeIsolated { self?.needsTiling() }
+    }
+  }
+}
+
+/// The hosted rows of one canvas, on screen and recently off it.
+@MainActor final class CanvasHostedRows {
+  static let limit = 64
+  /// Shared with the relay beside the canvas. Set before the first row.
+  var environment = CanvasEnvironment()
+  let actions = CanvasRowActions()
+  private var rows: [String: CanvasHostedRow] = [:]
+  /// Oldest first.
+  private var used: [String] = []
+  private(set) var made = 0
+  var needsTiling: () -> Void = {}
+  var count: Int { rows.count }
+
+  func row(_ id: String, _ inputs: CanvasRowInputs, agentName: String) -> CanvasHostedRow {
+    if let slot = used.lastIndex(of: id) { used.remove(at: slot) }
+    used.append(id)
+    if let row = rows[id] { return row }
+    made += 1
+    let row = CanvasHostedRow(
+      inputs, agentName: agentName, environment: environment, actions: actions)
+    row.needsTiling = { [weak self] in self?.needsTiling() }
+    rows[id] = row
+    evict(keeping: id)
+    return row
+  }
+
+  /// Drops the rows no longer listed.
+  func keep(listed: (String) -> Bool) {
+    for id in used where !listed(id) { drop(id) }
+  }
+
+  /// Drops the least recently shown past the limit. Rows on screen and rows the reader opened
+  /// stay.
+  private func evict(keeping new: String) {
+    for id in used where id != new {
+      guard rows.count > Self.limit else { return }
+      guard let row = rows[id], row.view.superview == nil, !row.keepsState else { continue }
+      drop(id)
+    }
+  }
+
+  private func drop(_ id: String) {
+    rows.removeValue(forKey: id)
+    used.removeAll { $0 == id }
+  }
+}
+
+/// Which replies the canvas can draw as they are: prose alone. Code, tables, images, rules and
+/// directives have layouts and buttons of their own.
+struct CanvasProse {
+  private var known: [String: (text: String, isProse: Bool)] = [:]
+
+  mutating func isProse(_ id: String, _ text: String) -> Bool {
+    if let hit = known[id], hit.text == text { return hit.isProse }
+    let result = Self.isProse(text)
+    known[id] = (text, result)
+    return result
+  }
+
+  static func isProse(_ text: String) -> Bool {
+    MarkdownBlock.parse(text).allSatisfy {
+      switch $0 {
+      case .code, .table, .image, .directive, .rule: false
+      default: true
+      }
+    }
+  }
+}
