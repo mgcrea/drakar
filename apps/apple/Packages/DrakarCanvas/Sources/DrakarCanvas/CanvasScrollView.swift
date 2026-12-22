@@ -234,6 +234,10 @@ public class CanvasScrollView: NSScrollView {
 
   private func recycle(_ i: Int) {
     guard let view = mounted.removeValue(forKey: i) else { return }
+    release(view, id: ids[i])
+  }
+
+  private func release(_ view: NSView, id: String) {
     view.removeFromSuperview()
     guard !Self.baseline, let cost = (view as? PreparedCanvasRow)?.preparedCost, cost > 0,
       cost <= budget
@@ -241,7 +245,7 @@ public class CanvasScrollView: NSScrollView {
     while recent.count >= 48 || retainedCost + cost > budget {
       retainedCost -= recent.removeFirst().cost
     }
-    recent.append((ids[i], view, cost))
+    recent.append((id, view, cost))
     retainedCost += cost
   }
 
@@ -293,6 +297,8 @@ public class CanvasScrollView: NSScrollView {
       for i in mounted.keys where i >= prefix {
         mounted.removeValue(forKey: i)?.removeFromSuperview()
       }
+      for view in prepared.values { view.removeFromSuperview() }
+      prepared.removeAll()
       recent.removeAll { item in
         if let position = index.index(of: item.id), position < prefix { return false }
         retainedCost -= item.cost
@@ -529,6 +535,7 @@ public class CanvasScrollView: NSScrollView {
     defer { lastClip = clip }
     // A resize moves the clip too, and nobody asked to leave the end.
     guard !busy, clip.size == tiledSize else { return }
+    if clip.minY != lastClip.minY { headsDown = clip.minY > lastClip.minY }
     if clip.maxY >= page.frame.height - 2 {
       isFollowing = true
     } else if clip.minY < lastClip.minY {
@@ -576,7 +583,54 @@ public class CanvasScrollView: NSScrollView {
     else { return false }
     coveredMoves += 1
     notifyVisible(clip)
+    if spreadsMounts { prepareRow() }
     return true
+  }
+
+  /// Mount rows the client draws itself one at a time, on the moves that need nothing else,
+  /// rather than all those of the next tile pass in one frame.
+  public var spreadsMounts = false
+  /// Rows past the mounted ones, by ID: in the tree and measured, out of sight, and not yet in
+  /// the index. A height learned above the viewport moves everything, which takes a tile pass.
+  private var prepared: [String: NSView] = [:]
+  private var headsDown = true
+  private static let preparedLimit = 4
+  public var preparedIDs: Set<String> { Set(prepared.keys) }
+
+  private func prepareRow() {
+    guard let measure, let width = lastWidth > 0 ? lastWidth : nil,
+      let edge = headsDown ? mounted.keys.max() : mounted.keys.min()
+    else { return }
+    let step = headsDown ? 1 : -1
+    let next = (1...Self.preparedLimit).map { edge + step * $0 }
+      .first { !ids.indices.contains($0) || prepared[ids[$0]] == nil }
+    guard let next, ids.indices.contains(next) else { return }
+    busy = true
+    defer { busy = false }
+    let reused = take(ids[next])
+    if keepsRowsDetached, let row = reused as? AtlasRow { row.appearance = effectiveAppearance }
+    let (view, height) = measure(next, width, reused)
+    prepared[ids[next]] = view
+    // Where it will be, or near: the pass that mounts it only moves it.
+    let extent = max(1, ceil(height))
+    view.frame = NSRect(
+      x: floor((contentView.bounds.width - width) / 2),
+      y: headsDown ? index.offset(of: next) + 16 : index.offset(of: next + 1) + 2 - extent,
+      width: width, height: extent)
+    if let row = view as? AtlasRow, keepsRowsDetached {
+      if row.appearance !== effectiveAppearance { row.appearance = effectiveAppearance }
+    } else if view.superview !== page {
+      attach(view)
+    }
+  }
+
+  private func dropPrepared(around range: Range<Int>) {
+    guard !prepared.isEmpty else { return }
+    let near = (range.lowerBound - Self.preparedLimit)..<(range.upperBound + Self.preparedLimit)
+    for (id, view) in prepared where !(index.index(of: id).map(near.contains) ?? false) {
+      prepared.removeValue(forKey: id)
+      release(view, id: id)
+    }
   }
 
   /// Clip moves answered without tiling since this view was made. Benchmark evidence.
@@ -684,7 +738,7 @@ public class CanvasScrollView: NSScrollView {
         : []
       var added = false
       for i in range where measured.insert(i).inserted {
-        let reused = mounted[i] ?? take(ids[i])
+        let reused = mounted[i] ?? prepared.removeValue(forKey: ids[i]) ?? take(ids[i])
         // Before measuring, or a theme change lays the text out twice.
         if keepsRowsDetached, let row = reused as? AtlasRow, row.appearance !== effectiveAppearance
         {
@@ -723,6 +777,7 @@ public class CanvasScrollView: NSScrollView {
     for i in mounted.keys where !range.contains(i) {
       recycle(i)
     }
+    dropPrepared(around: range)
     let mountedAt = begin.map { _ in CACurrentMediaTime() }
     let size = NSSize(width: rect.width, height: max(rect.height, index.height + 32))
     if page.frame.size != size { page.setFrameSize(size) }

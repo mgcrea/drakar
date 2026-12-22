@@ -396,6 +396,7 @@ struct CanvasTranscript: NSViewRepresentable {
     if mode == .mixed {
       let hosted = context.coordinator.hosted
       view.clientReveals = true
+      view.spreadsMounts = true
       hosted.environment = environment
       environment.seed(context.environment)
       hosted.needsTiling = { [weak view] in view?.needsLayout = true }

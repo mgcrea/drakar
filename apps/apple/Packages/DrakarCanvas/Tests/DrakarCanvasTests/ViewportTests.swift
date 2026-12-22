@@ -760,6 +760,70 @@ extension ViewportTests {
     #expect(surface.rows.contains { $0.0.attributedString.string == "row 0" })
   }
 
+  /// Each move that needs no tiling mounts one row the next pass will want, out of sight, and
+  /// changes nothing about where the rows on screen are.
+  @Test func coveredMovesPrepareTheRowsAhead() throws {
+    let scroll = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
+    scroll.drawsAhead = true
+    scroll.detachesRows = true
+    scroll.spreadsMounts = true
+    var asked: [Int] = []
+    var views: [Int: NSView] = [:]
+    func apply(_ ids: [String], jump: String?) {
+      scroll.apply(ids: ids, jump: jump) { i, _, _ in
+        asked.append(i)
+        let view = views[i] ?? NSView()
+        views[i] = view
+        return (view, 46)
+      } visible: { _ in
+      }
+    }
+    let ids = (0..<200).map(String.init)
+    apply(ids, jump: "100")
+    func move(by y: CGFloat) {
+      scroll.contentView.scroll(to: NSPoint(x: 0, y: scroll.contentView.bounds.minY + y))
+    }
+    for heading in [1, -1] {
+      // Settle on a fresh pass, then step inside what it drew.
+      move(by: CGFloat(heading) * 200)
+      let mounted = scroll.mountedIDs
+      let numbers = mounted.compactMap(Int.init)
+      let edge = try #require(heading > 0 ? numbers.max() : numbers.min())
+      let on = try #require(scroll.mountedRow(atDocumentY: scroll.contentView.bounds.midY))
+      let frame = on.frame
+      asked = []
+      let covered = scroll.coveredMoves
+      move(by: CGFloat(heading) * 4)
+      move(by: CGFloat(heading) * 4)
+      #expect(scroll.coveredMoves == covered + 2)
+      #expect(asked == [edge + heading, edge + 2 * heading])
+      #expect(scroll.mountedIDs == mounted && on.frame == frame)
+      for i in asked {
+        let view = try #require(views[i])
+        #expect(view.superview === scroll.documentView)
+        #expect(!view.frame.intersects(scroll.contentView.bounds))
+        #expect(scroll.preparedIDs.contains("\(i)"))
+      }
+      // The pass that needs them takes them as they are.
+      let ready = asked
+      move(by: CGFloat(heading) * 200)
+      #expect(ready.allSatisfy { scroll.mountedIDs.contains("\($0)") })
+      #expect(scroll.preparedIDs.isDisjoint(with: scroll.mountedIDs))
+    }
+    // No more than a few, and none kept once the reader is elsewhere.
+    for _ in 0..<12 { move(by: -1) }
+    #expect(scroll.preparedIDs.count <= 4)
+    let left = scroll.preparedIDs.compactMap { views[Int($0)!] }
+    apply(ids, jump: "20")
+    #expect(scroll.preparedIDs.isEmpty)
+    #expect(left.allSatisfy { $0.superview == nil })
+    // Rows that go away take their prepared views with them.
+    move(by: 4)
+    #expect(!scroll.preparedIDs.isEmpty)
+    apply(["0"], jump: nil)
+    #expect(scroll.preparedIDs.isEmpty)
+  }
+
   @Test func theDisplayLinkRunsOnlyAroundAScroll() async throws {
     let view = Ahead()
     let window = NSWindow(
