@@ -1,5 +1,6 @@
 import AppKit
 @testable import DrakarCanvas
+import RenderKitText
 import Testing
 
 @MainActor
@@ -325,5 +326,107 @@ extension ViewportTests {
     scroll.liveAtlasID = nil
     apply("done")
     #expect(overlays().isEmpty)
+  }
+}
+
+/// A document drawn ahead of the viewport, and what a person sees of it.
+@MainActor private final class Ahead {
+  let scroll = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
+  var visible: [String] = []
+  var texts = (0..<120).map { "Row \($0) " + String(repeating: "word ", count: ($0 * 37) % 160) }
+  var clip: NSClipView { scroll.contentView }
+
+  init() { scroll.drawsAhead = true }
+
+  func apply(jump: String? = nil) {
+    scroll.apply(ids: texts.indices.map(String.init), jump: jump) { [texts] i, width, old in
+      let row = old as? AtlasRow ?? AtlasRow(frame: .zero)
+      let text = NSAttributedString(
+        string: texts[i], attributes: [.font: NSFont.systemFont(ofSize: 14)])
+      return (row, row.configureAtlas(text, width: width))
+    } visible: { [weak self] in self?.visible = $0 }
+  }
+
+  func move(by delta: CGFloat) {
+    let limit = max(0, scroll.documentView!.frame.height - clip.bounds.height)
+    clip.scroll(to: NSPoint(x: 0, y: min(limit, max(0, clip.bounds.minY + delta))))
+    scroll.reflectScrolledClipView(clip)
+  }
+
+  var surface: AtlasSurface? {
+    scroll.documentView!.subviews.compactMap { $0 as? AtlasSurface }.first
+  }
+
+  /// Each line block the surface draws in the viewport, and where it sits in the window.
+  var drawn: [String] {
+    guard let surface else { return [] }
+    return onScreen(surface.rows.map { ($0.0, $0.1.y + surface.frame.minY) })
+  }
+
+  /// The same for the rows that take clicks and speak to accessibility.
+  var mounted: [String] {
+    let rows = scroll.documentView!.subviews.compactMap { $0 as? AtlasRow }
+    return onScreen(rows.compactMap { row in row.textLayout.map { ($0, row.frame.minY) } }
+      .sorted { $0.1 < $1.1 })
+  }
+
+  private func onScreen(_ rows: [(TextLayout, CGFloat)]) -> [String] {
+    rows.compactMap { layout, y in
+      let y = y - clip.bounds.minY
+      guard y < clip.bounds.height, y + layout.size.height > 0 else { return nil }
+      return "\(layout.attributedString.string)@\((y * 100).rounded() / 100)"
+    }
+  }
+}
+
+extension ViewportTests {
+  /// Tiling again must never change the picture, or a skipped tile showed something stale.
+  @Test func drawingAheadIsNeverStale() {
+    let view = Ahead()
+    view.apply(jump: "60")
+    var seed: UInt64 = 7
+    func random(_ count: Int) -> Int {
+      seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+      return Int(seed >> 33) % count
+    }
+    for step in 0..<1500 {
+      switch random(24) {
+      case 0: view.texts[random(view.texts.count)] += " edited \(step)"; view.apply()
+      case 1:
+        // The reply being read grows, as it does while it streams.
+        if let id = view.visible.last, let i = Int(id) { view.texts[i] += " streamed \(step)" }
+        view.apply()
+      case 2: view.texts.append("Appended \(step)"); view.apply()
+      case 3: view.apply(jump: String(random(view.texts.count)))
+      case 4:
+        view.scroll.setFrameSize(NSSize(width: 560 + random(5) * 20, height: 400 + random(5) * 20))
+        view.scroll.layoutSubtreeIfNeeded()
+      default: view.move(by: CGFloat(random(90) - 45) * (random(8) == 0 ? 20 : 1))
+      }
+      #expect(!view.drawn.isEmpty && view.drawn == view.mounted, "step \(step)")
+      #expect(view.surface?.frame.contains(view.clip.bounds) == true, "step \(step)")
+      if random(6) == 0 {
+        let (drawn, visible) = (view.drawn, view.visible)
+        view.scroll.needsLayout = true
+        view.scroll.layoutSubtreeIfNeeded()
+        #expect(view.drawn == drawn && view.visible == visible, "step \(step)")
+      }
+    }
+    #expect(view.scroll.coveredMoves > 500)
+  }
+
+  @Test func drawingAheadKeepsTextOverRowHighlights() throws {
+    let view = Ahead()
+    view.apply(jump: "60")
+    view.move(by: 900)
+    let page = try #require(view.scroll.documentView)
+    let surface = try #require(view.surface)
+    let position = try #require(page.subviews.firstIndex(of: surface))
+    let rows = page.subviews.indices.filter { page.subviews[$0] is AtlasRow }
+    #expect(!rows.isEmpty && rows.allSatisfy { $0 < position })
+  }
+
+  @Test func drawingAheadIsOffUnlessAsked() {
+    #expect(!CanvasScrollView(frame: .zero).drawsAhead)
   }
 }

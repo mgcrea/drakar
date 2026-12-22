@@ -285,10 +285,18 @@ public class CanvasScrollView: NSScrollView {
   private static let directional = ["wheelDirectional", "wheelEdge", "wheelQuiet",
     "wheelUnchecked", "wheelBare", "wheelLazy", "wheelCovered", "wheelFlat"].contains(variant ?? "")
   private static let overscan = directional || variant == "wheelOverscan"
-  static let fixed = variant != "moving" && !overscan
+  private static let moving = variant == "moving"
+
+  /// Draw past the viewport into a surface that scrolls with the document, further ahead than
+  /// behind, and answer clip moves inside it without tiling. Set before the first `apply`.
+  /// Retained strips place their own live row and ignore it.
+  public var drawsAhead = CanvasScrollView.skipsCoveredMoves
+  private var overscans: Bool { !usesRetainedStrips && (drawsAhead || Self.overscan) }
+  private var leads: Bool { drawsAhead || Self.directional }
+  private var fixesOverlay: Bool { !Self.moving && !overscans }
 
   public var benchmarkOverscanCovered: Bool {
-    guard Self.overscan, let surface, surface.superview === page else { return false }
+    guard overscans, let surface, surface.superview === page else { return false }
     return surface.frame.contains(contentView.bounds.offsetBy(dx: 0, dy: layerOffset))
   }
 
@@ -361,8 +369,9 @@ public class CanvasScrollView: NSScrollView {
   }
 
   @objc private func clipMoved() {
-    if Self.skipsCoveredMoves, moveWithinDrawnRows() { return }
-    refresh()
+    let moved = pendingWheel.map { $0.y != contentView.bounds.minY } ?? false
+    guard drawsAhead, moveWithinDrawnRows() else { return refresh() }
+    if moved { scheduleStartIfNeeded() }
   }
 
   private static let skipsCoveredMoves = variant == "wheelCovered" || variant == "wheelFlat"
@@ -376,7 +385,7 @@ public class CanvasScrollView: NSScrollView {
   /// changes come through `apply` and `layout`, which always tile.
   private func moveWithinDrawnRows() -> Bool {
     let clip = contentView.bounds
-    guard Self.overscan, !busy, pendingJump == nil, clip.size == tiledSize, let surface,
+    guard overscans, !busy, pendingJump == nil, clip.size == tiledSize, let surface,
       surface.superview === page, surface.frame.contains(clip) else { return false }
     coveredMoves += 1
     notifyVisible(clip)
@@ -451,6 +460,9 @@ public class CanvasScrollView: NSScrollView {
             view.removeFromSuperview()
           } else if let host = retained, host.superview === page {
             page.addSubview(view, positioned: .below, relativeTo: host)
+          } else if let surface, surface.superview === page {
+            // A row draws its selection highlight. Text goes over it.
+            page.addSubview(view, positioned: .below, relativeTo: surface)
           } else {
             page.addSubview(view)
           }
@@ -506,7 +518,7 @@ public class CanvasScrollView: NSScrollView {
       if surface == nil {
         if Self.benchmarking { overlay.configureWheelProbe(Self.variant) }
         surface = overlay
-        if Self.fixed {
+        if fixesOverlay {
           addSubview(overlay, positioned: .above, relativeTo: contentView)
         } else {
           page.addSubview(overlay, positioned: .above, relativeTo: nil)
@@ -516,11 +528,11 @@ public class CanvasScrollView: NSScrollView {
         if liveCounts == nil { liveCounts = CanvasFrameCounts() }
         overlay.frameCounts = liveCounts
       }
-      let viewport = Self.overscan
-        ? Self.overscanFrame(clip: contentView.bounds, previous: overlay.frame, directional: Self.directional)
+      let viewport = overscans
+        ? Self.overscanFrame(clip: contentView.bounds, previous: overlay.frame, directional: leads)
         : contentView.bounds
       overlay.show(overlayRows, viewport: viewport,
-        placement: Self.fixed ? contentView.frame : viewport,
+        placement: fixesOverlay ? contentView.frame : viewport,
         jumpStart: start)
     } else {
       surface?.removeFromSuperview()
