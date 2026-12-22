@@ -296,7 +296,9 @@ public class CanvasScrollView: NSScrollView {
   private var fixesOverlay: Bool { !Self.moving && !overscans }
 
   public var benchmarkOverscanCovered: Bool {
-    guard overscans, let surface, surface.superview === page else { return false }
+    // The layer must really have moved: the offset alone would count a scroll nobody saw.
+    guard overscans, let surface, surface.superview === page,
+      abs((page.layer?.transform.m42 ?? 0) + layerOffset) < 0.01 else { return false }
     return surface.frame.contains(contentView.bounds.offsetBy(dx: 0, dy: layerOffset))
   }
 
@@ -307,7 +309,7 @@ public class CanvasScrollView: NSScrollView {
 
   /// Move the drawn document without telling AppKit, as long as cached pixels cover the
   /// clip. Returns false when the clip has to move for real.
-  fileprivate func moveLayer(by delta: CGFloat) -> Bool {
+  func moveLayer(by delta: CGFloat) -> Bool {
     guard let surface, surface.superview === page, let layer = page.layer else { return false }
     let limit = max(0, page.frame.height - contentView.bounds.height)
     let offset = layerOffset + delta
@@ -374,6 +376,12 @@ public class CanvasScrollView: NSScrollView {
     refresh()
   }
 
+  public override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    // Pixels that lined up at the old scale may fall between pixels at the new one.
+    if overscans { needsLayout = true }
+  }
+
   @objc private func refresh() {
     // A follow or height correction inside tileRows is not user input.
     let moved = pendingWheel.map { $0.y != contentView.bounds.minY } ?? false
@@ -398,7 +406,8 @@ public class CanvasScrollView: NSScrollView {
   /// changes come through `apply` and `layout`, which always tile.
   private func moveWithinDrawnRows() -> Bool {
     let clip = contentView.bounds
-    guard overscans, !busy, pendingJump == nil, clip.size == tiledSize, let surface,
+    // Past either end, tiling puts the clip back.
+    guard overscans, !busy, pendingJump == nil, clip.minY >= 0, clip.maxY <= page.frame.height, clip.size == tiledSize, let surface,
       surface.superview === page, surface.frame.contains(clip),
       Self.aligned(surface.frame, to: clip, scale: pixelScale) else { return false }
     coveredMoves += 1
@@ -410,7 +419,15 @@ public class CanvasScrollView: NSScrollView {
   public private(set) var coveredMoves = 0
 
   private func notifyVisible(_ clip: CGRect) {
+    // Measure the entire visibility pipeline, including range lookup and ID mapping.
+    let sample = Self.benchmarking && Self.directional && CanvasFrameCounts.profileCPU
+      ? surface?.frameCounts : nil
+    let before = sample == nil ? 0 : clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
     visible?(index.range(in: (clip.minY - 16)..<(clip.maxY - 16)).map { ids[$0] })
+    if let sample {
+      sample.visibleNS += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - before
+      sample.visibleCalls += 1
+    }
   }
 
   private func tileRows(jump: String?) {
@@ -559,15 +576,8 @@ public class CanvasScrollView: NSScrollView {
     }
     tiledSize = contentView.bounds.size
     let placed = begin.map { _ in CACurrentMediaTime() }
-    // Measure the entire visibility pipeline, including range lookup and ID mapping.
-    let visibilitySample = Self.benchmarking && CanvasFrameCounts.profileCPU ? sample : nil
-    if visibilitySample == nil || Self.variant != "wheelQuiet" {
-      let before = visibilitySample == nil ? 0 : clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+    if sample == nil || !CanvasFrameCounts.profileCPU || Self.variant != "wheelQuiet" {
       notifyVisible(CGRect(x: rect.minX, y: y, width: rect.width, height: rect.height))
-      if let sample = visibilitySample {
-        sample.visibleNS += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - before
-        sample.visibleCalls += 1
-      }
     }
     if let start, let begin, let mountedAt, let placed {
       let end = CACurrentMediaTime()

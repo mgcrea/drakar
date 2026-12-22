@@ -458,12 +458,12 @@ class ScrollTests(unittest.TestCase):
             log = self.schedule_fixture().replace("atlas lead=", f"{mode} lead=")
             rounds.append(
                 f"Round {mode} idle=99 99\nBENCH driver start=9.9 synchronous=0\n"
-                f"BENCH census checker={int(mode == 'wheelDirectional')} views=90 hidden=0 "
+                f"BENCH census mainChecker={int(mode == 'wheelDirectional')} performanceChecker={int(mode == 'wheelDirectional')} views=90 hidden=0 "
                 f"hosting={0 if mode == 'wheelBare' else 4} areas=5 hiddenAreas=0\n"
                 f"BENCH cpu step=4000000 event=1000000 wheel=2500000\nBENCH covered 240\n"
-                f"BENCH isolation bare={int(mode == 'wheelBare')} syncs={syncs} covered={covered}\n"
+                f"BENCH isolation bare={int(mode == 'wheelBare')} syncs={syncs} covered={covered} rows={0 if mode == 'wheelFlat' else 6}\n"
                 f"BENCH wheel moves=240 ticks=[]\n"
-                f"BENCH components visible={calls} ns=100 update=3000000\n"
+                f"BENCH components visible={calls + covered} ns=100 update=3000000\n"
                 f"BENCH tiling calls={calls} ns=2000000 refills=0\n{log}\n")
         return "".join(rounds)
 
@@ -474,11 +474,13 @@ class ScrollTests(unittest.TestCase):
             self.assertEqual(modes.count(arm), 4)
         log = self.isolated_log(modes)
         lines = bench["schedule_report"](log)
-        self.assertEqual(sum("checker=" in line for line in lines), 24)
+        self.assertEqual(sum("checkers=" in line for line in lines), 24)
         self.assertEqual(sum(line.startswith("Pooled ") for line in lines), 6)
         for old, new in (("covered 240", "covered 239"), ("moves=240", "moves=239"), ("bare=1", "bare=0"),
                          ("hosting=0", "hosting=2"), ("census", "other"), ("syncs=24", "syncs=0"),
-                         ("checker=1", "checker=0"), ("checker=0", "checker=1"), ("covered=200", "covered=0")):
+                         ("mainChecker=1", "mainChecker=0"), ("performanceChecker=1", "performanceChecker=0"),
+                         ("mainChecker=0", "mainChecker=1"), ("covered=200", "covered=0"),
+                         ("rows=0", "rows=6"), ("rows=6", "rows=0"), ("visible=240", "visible=40")):
             with self.subTest(old=old), self.assertRaises(ValueError):
                 bench["schedule_report"](log.replace(old, new, 1))
 

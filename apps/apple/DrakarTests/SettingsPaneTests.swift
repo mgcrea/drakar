@@ -31,6 +31,11 @@ struct SettingsPaneTests {
     #expect(viewport() == .atlas)
     #expect(viewport(false) == nil)
     #expect(viewport(voiceOver: true) == nil)
+    // Only the viewport draws ahead, and never over a benchmark arm's own placement.
+    #expect(CanvasTranscript.drawsAhead(.atlas, benchmark: false))
+    #expect(!CanvasTranscript.drawsAhead(.hybrid, benchmark: false))
+    #expect(!CanvasTranscript.drawsAhead(.retained, benchmark: false))
+    #expect(!CanvasTranscript.drawsAhead(.atlas, benchmark: true))
     #expect(viewport(benchmark: true) == nil)
     #expect(viewport(override: .hybrid) == .hybrid)
     #expect(mode(true, voiceOver: true) == nil)

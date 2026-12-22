@@ -116,6 +116,11 @@ struct CanvasTranscript: NSViewRepresentable {
     return renderer == .viewport ? .atlas : .hybrid
   }
 
+  /// Benchmark arms choose their own placement: the viewport people run is `wheelCovered`.
+  static func drawsAhead(_ mode: Mode, benchmark: Bool = benchmarking) -> Bool {
+    mode == .atlas && !benchmark
+  }
+
   private static let rebuildIndicator =
     ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
     && ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] == "rebuild"
@@ -355,6 +360,7 @@ struct CanvasTranscript: NSViewRepresentable {
           owner: context.coordinator, userInfo: nil))
     }
     view.usesRetainedStrips = mode == .retained || mode == .hybrid
+    if Self.drawsAhead(mode) { view.drawsAhead = true }
     return view
   }
 

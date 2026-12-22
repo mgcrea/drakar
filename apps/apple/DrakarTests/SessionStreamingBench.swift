@@ -424,7 +424,8 @@ struct SessionStreamingBench {
             if profileCPU { print("BENCH cpu step=\(stepNS) event=\(eventNS) wheel=\(wheelNS)") }
             if overscan {
               print("BENCH covered \(covered)")
-              print("BENCH isolation bare=\(scroll.window !== window ? 1 : 0) syncs=\((canvas?.benchmarkClipSyncs ?? 0) - syncs) covered=\((canvas?.coveredMoves ?? 0) - skipped)")
+              let rows = scroll.documentView?.subviews.count { $0 is AtlasRow } ?? 0
+              print("BENCH isolation bare=\(scroll.window !== window ? 1 : 0) syncs=\((canvas?.benchmarkClipSyncs ?? 0) - syncs) covered=\((canvas?.coveredMoves ?? 0) - skipped) rows=\(rows)")
             }
             print("BENCH wheel moves=\(wheelMoves) ticks=\(ticks)")
             // Keep the remaining rounds if one fails. The report validates all 240 moves and exact ticks.
@@ -710,11 +711,10 @@ struct SessionStreamingBench {
       view.subviews.forEach { walk($0, concealed) }
     }
     if let content = window.contentView { walk(content, false) }
-    let checker = (0..<_dyld_image_count()).contains {
-      guard let name = _dyld_get_image_name($0).map({ String(cString: $0) }) else { return false }
-      return name.contains("libMainThreadChecker") || name.contains("libRPAC")
-    }
-    print("BENCH census checker=\(checker ? 1 : 0) views=\(views) hidden=\(hidden) hosting=\(hosting) areas=\(areas) hiddenAreas=\(hiddenAreas)")
+    let images = (0..<_dyld_image_count()).compactMap { _dyld_get_image_name($0).map { String(cString: $0) } }
+    let main = images.contains { $0.contains("libMainThreadChecker") }
+    let performance = images.contains { $0.contains("libRPAC") }
+    print("BENCH census mainChecker=\(main ? 1 : 0) performanceChecker=\(performance ? 1 : 0) views=\(views) hidden=\(hidden) hosting=\(hosting) areas=\(areas) hiddenAreas=\(hiddenAreas)")
   }
 
   private func streaming(in project: Project, shown: Bool = true, fake: URL? = nil)

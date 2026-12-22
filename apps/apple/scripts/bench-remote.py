@@ -667,29 +667,31 @@ TWO_FLUSH_MODES = ["twoFlush" if mode == "leadIn" else mode for mode in SCHEDULE
 
 
 def isolation(body):
-    """(bare, clip synchronizations, covered moves) of one round."""
-    found = re.findall(r"(?m)^BENCH isolation bare=([01]) syncs=(\d+)(?: covered=(\d+))?$", body)
+    """(bare, clip synchronizations, covered moves, attached rows) of one round."""
+    found = re.findall(r"(?m)^BENCH isolation bare=([01]) syncs=(\d+) covered=(\d+) rows=(\d+)$", body)
     if len(found) != 1:
         raise ValueError("missing or duplicate isolation evidence")
-    return tuple(int(v or 0) for v in found[0])
+    return tuple(map(int, found[0]))
 
 
 def isolation_evidence(body, mode):
     """Each arm must prove its condition held. A silent no-op would read as a null result."""
-    census = re.findall(r"(?m)^BENCH census checker=([01]) (views=\d+ hidden=\d+ hosting=(\d+) .*)$", body)
-    bare, syncs, covered = isolation(body)
+    census = re.findall(r"(?m)^BENCH census mainChecker=([01]) performanceChecker=([01]) (views=\d+ hidden=\d+ hosting=(\d+) .*)$", body)
+    bare, syncs, covered, rows = isolation(body)
     if len(census) != 1:
         raise ValueError(f"{mode} missing or duplicate isolation evidence")
-    checker, description, hosting = census[0]
-    if checker != ("1" if mode == "wheelDirectional" else "0"):
-        raise ValueError(f"{mode} unexpected runtime checker state {checker}")
+    main, performance, description, hosting = census[0]
+    if {main, performance} != {"1" if mode == "wheelDirectional" else "0"}:
+        raise ValueError(f"{mode} unexpected runtime checkers {main} {performance}")
+    if (rows == 0) != (mode == "wheelFlat"):
+        raise ValueError(f"{mode} unexpected attached rows {rows}")
     if bare != (mode == "wheelBare") or (mode == "wheelBare") != (hosting == "0"):
         raise ValueError(f"{mode} unexpected window")
     if (0 < syncs < SCROLL_TICKS) != (mode == "wheelLazy"):
         raise ValueError(f"{mode} unexpected clip synchronizations {syncs}")
     if (0 < covered < SCROLL_TICKS) != (mode in ("wheelCovered", "wheelFlat")):
         raise ValueError(f"{mode} unexpected covered moves {covered}")
-    return f"checker={checker} {description} syncs={syncs} covered={covered}"
+    return f"checkers={main}{performance} {description} syncs={syncs} covered={covered} rows={rows}"
 
 
 def wheel_cpu_summary(body, mode, result):
@@ -702,12 +704,13 @@ def wheel_cpu_summary(body, mode, result):
     step, event, wheel = metrics(r"cpu step=(\d+) event=(\d+) wheel=(\d+)")
     calls, tile = metrics(r"tiling calls=(\d+) ns=(\d+) refills=0")
     notified, visible, update = metrics(r"components visible=(\d+) ns=(\d+) update=(\d+)")
-    expected = SCROLL_TICKS
+    expected, covered = SCROLL_TICKS, 0
     if mode in ("wheelLazy", "wheelCovered", "wheelFlat"):
-        _, syncs, covered = isolation(body)
+        _, syncs, covered, _ = isolation(body)
         expected = syncs or SCROLL_TICKS - covered
-    if (calls != expected or notified != (0 if mode == "wheelQuiet" else calls)
-            or bool(notified) != bool(visible) or visible > tile or event + wheel > step
+    # A covered move reports the visible rows without tiling.
+    if (calls != expected or notified != (0 if mode == "wheelQuiet" else calls + covered)
+            or bool(notified) != bool(visible) or visible > (step if covered else tile) or event + wheel > step
             or not min(event, wheel, tile, update)):
         raise ValueError(f"{mode} inconsistent CPU counters")
     # These are inclusive scopes. Updates and tiling can occur inside dispatch.

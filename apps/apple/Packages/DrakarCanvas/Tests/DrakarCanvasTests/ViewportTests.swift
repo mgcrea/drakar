@@ -455,6 +455,55 @@ extension ViewportTests {
     #expect(view.scroll.coveredMoves == before + 2)
   }
 
+  @Test func drawingAheadStaysInsideTheDocument() throws {
+    let view = Ahead()
+    for (jump, past) in [("0", -10.0), ("119", 10.0)] {
+      view.apply(jump: jump)
+      view.move(by: jump == "0" ? -1e6 : 1e6)
+      let edge = view.clip.bounds.minY
+      view.clip.scroll(to: NSPoint(x: 0, y: edge + past))
+      #expect(view.surface?.frame.contains(view.clip.bounds.offsetBy(dx: 0, dy: past)) == true)
+      #expect(view.clip.bounds.minY == edge, "past row \(jump)")
+      #expect(view.drawn == view.mounted)
+    }
+  }
+
+  @Test func drawingAheadChecksItsPixelsAfterAScaleChange() {
+    let view = Ahead()
+    view.apply(jump: "60")
+    view.scroll.layoutSubtreeIfNeeded()
+    view.scroll.needsLayout = false
+    view.scroll.viewDidChangeBackingProperties()
+    #expect(view.scroll.needsLayout)
+  }
+
+  /// The benchmark's ceiling arm moves only a layer. It must put the text exactly where a
+  /// real scroll does, or it measures a scroll nobody sees.
+  @Test func movingTheLayerMatchesARealScroll() throws {
+    let view = Ahead()
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = view.scroll
+    view.scroll.wantsLayer = true
+    view.apply(jump: "60")
+    window.displayIfNeeded()
+    let page = try #require(view.scroll.documentView?.layer)
+    let clip = try #require(view.clip.layer)
+    let scroll = try #require(view.scroll.layer)
+    let point = CGPoint(x: 0, y: view.clip.bounds.minY + 100)
+    let start = page.convert(point, to: scroll).y
+    #expect(view.scroll.moveLayer(by: 12))
+    #expect(view.scroll.benchmarkOverscanCovered)
+    let moved = page.convert(point, to: scroll).y - start
+    page.transform = CATransform3DIdentity
+    #expect(!view.scroll.benchmarkOverscanCovered)
+    view.clip.scroll(to: NSPoint(x: 0, y: view.clip.bounds.minY + 12))
+    window.displayIfNeeded()
+    #expect(clip.bounds.minY == view.clip.bounds.minY)
+    #expect(abs(moved) == 12 && moved == page.convert(point, to: scroll).y - start)
+  }
+
   @Test func drawingAheadIsOffUnlessAsked() {
     #expect(!CanvasScrollView(frame: .zero).drawsAhead)
   }
