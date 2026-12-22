@@ -158,6 +158,17 @@ struct CanvasPromptBar: View {
   }
 }
 
+/// The canvas mode drawing the pane's transcript, for the footer. Nil for the standard one,
+/// which a conversation falls back to at its first tool call or thinking.
+struct DrawnCanvasMode: SwiftUI.PreferenceKey {
+  static let defaultValue: CanvasTranscript.Mode? = nil
+  static func reduce(
+    value: inout CanvasTranscript.Mode?, nextValue: () -> CanvasTranscript.Mode?
+  ) {
+    value = value ?? nextValue()
+  }
+}
+
 /// Opt-in rendering experiment for simple conversations. Rich interactive rows stay
 /// with TranscriptView. The runtime picker exposes hybrid and atlas rendering.
 struct CanvasTranscript: NSViewRepresentable {
@@ -167,6 +178,26 @@ struct CanvasTranscript: NSViewRepresentable {
     var usesAtlasLayout: Bool { self != .cpu && self != .metal }
     /// All text in one Metal surface over the viewport.
     var usesViewport: Bool { self == .atlas || self == .mixed }
+    /// What Metal draws, for the footer's mark. Nil where Core Graphics draws everything.
+    var metalUse: String? {
+      switch self {
+      case .cpu, .retained: nil
+      case .hybrid:
+        String(
+          localized:
+            "Experimental transcript renderer: Hybrid. Metal draws the reply being written; the rest is cached images."
+        )
+      case .metal, .atlas:
+        String(
+          localized:
+            "Experimental transcript renderer: Metal viewport. Metal draws the visible messages.")
+      case .mixed:
+        String(
+          localized:
+            "Experimental transcript renderer: Mixed. Metal draws the text of replies; the rest is standard views."
+        )
+      }
+    }
   }
   static let launchMode = ProcessInfo.processInfo.environment["DRAKAR_CANVAS"].flatMap {
     Mode(rawValue: $0)
@@ -1038,6 +1069,11 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
     return true
   }
 
+  /// The standard transcript's sizes: a conversation moves to it at its first tool call, and
+  /// text that changed size there would jump.
+  static let textSize = NSFont.systemFontSize
+  static let codeSize = NSFont.preferredFont(forTextStyle: .callout).pointSize
+
   func update(
     _ entry: Transcript.Entry, width: CGFloat, mode: CanvasTranscript.Mode, localFolder: URL? = nil,
     showsTimes: Bool = false, startsDay: Bool = false, now: Date? = nil
@@ -1065,7 +1101,8 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
         styled = NSAttributedString(
           string: text,
           attributes: [
-            .font: NSFont.boldSystemFont(ofSize: 14), .foregroundColor: NSColor.labelColor,
+            .font: NSFont.boldSystemFont(ofSize: Self.textSize),
+            .foregroundColor: NSColor.labelColor,
           ])
       case .text(let text):
         let parsed = MarkdownBlock.parse(text)
@@ -1084,7 +1121,7 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
                 NSAttributedString(
                   string: code,
                   attributes: [
-                    .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
+                    .font: NSFont.monospacedSystemFont(ofSize: Self.codeSize, weight: .regular),
                     .foregroundColor: NSColor.labelColor,
                   ]))
             case .table, .image, .directive, .rule:
@@ -1092,7 +1129,8 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
                 NSAttributedString(
                   string: text,
                   attributes: [
-                    .font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.labelColor,
+                    .font: NSFont.systemFont(ofSize: Self.textSize),
+                    .foregroundColor: NSColor.labelColor,
                   ]))
             default: output.append(MarkdownText.attributedString(for: [block]))
             }

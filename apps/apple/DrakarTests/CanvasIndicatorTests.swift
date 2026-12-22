@@ -162,6 +162,39 @@ struct CanvasIndicatorTests {
     #expect(selection.selectedText == "hello")
   }
 
+  /// A conversation moves to the standard transcript at its first tool call or thinking: text
+  /// of another size would jump there.
+  @Test func textHasTheStandardTranscriptsSizes() throws {
+    func sizes(_ kind: Transcript.Kind) throws -> Set<CGFloat> {
+      let row = CanvasRow()
+      let entry = Transcript.Entry(
+        id: "a", kind: kind, parentToolUseID: nil, context: nil, messageID: nil,
+        thinkingSince: nil, thinkingDuration: nil)
+      _ = row.update(entry, width: 320, mode: .hybrid)
+      let text = try #require(row.textLayout?.attributedString)
+      var found = Set<CGFloat>()
+      text.enumerateAttribute(.font, in: NSRange(location: 0, length: text.length)) { font, _, _ in
+        if let font = font as? NSFont { found.insert(font.pointSize) }
+      }
+      return found
+    }
+    let body = NSFont.systemFontSize
+    let code = NSFont.preferredFont(forTextStyle: .callout).pointSize
+    #expect(try sizes(.prompt("hello")) == [body])
+    #expect(try sizes(.text("hello")) == [body])
+    #expect(try sizes(.text("hello\n\n```\nlet a = 1\n```")) == [body, code])
+    #expect(try sizes(.text("| a | b |\n| --- | --- |\n| 1 | 2 |")) == [body])
+  }
+
+  @Test func onlyModesThatUseMetalAreMarked() {
+    #expect(CanvasTranscript.Mode.hybrid.metalUse != nil)
+    #expect(CanvasTranscript.Mode.atlas.metalUse != nil)
+    #expect(CanvasTranscript.Mode.mixed.metalUse != nil)
+    #expect(CanvasTranscript.Mode.retained.metalUse == nil)
+    #expect(CanvasTranscript.Mode.cpu.metalUse == nil)
+    #expect(DrawnCanvasMode.defaultValue == nil)
+  }
+
   @Test func promptTimeIsExcludedFromCopy() throws {
     let row = CanvasRow()
     let selection = CanvasSelection()

@@ -12,6 +12,8 @@ struct SessionView: View {
   /// Room the timeline rail takes on each side of the column, so the composer stays centred
   /// on the transcript. Zero while the rail is hidden.
   @State private var timelineInset: CGFloat = 0
+  /// The experimental renderer showing the transcript now, for the footer.
+  @State private var canvasMode: CanvasTranscript.Mode?
   @AppStorage(PreferenceKey.newSessionAccount) private var settingsAccount = ""
 
   /// How far above the bottom bar the transcript starts fading out.
@@ -70,6 +72,7 @@ struct SessionView: View {
         } : nil
     )
     .onPreferenceChange(TimelineInset.self) { timelineInset = $0 }
+    .onPreferenceChange(DrawnCanvasMode.self) { canvasMode = $0 }
     .environment(\.workerContext, WorkerContext(project: project, parent: item))
     .environment(\.askedQuestion, askedQuestion)
     .environment(\.taskControls, session.tasks)
@@ -358,6 +361,7 @@ struct SessionView: View {
           windowAccount: session.isOnRunner
             ? nil : AccountStore.shared.windowAccount(for: project.folder),
           elsewhere: session.isReadOnly ? elsewhere : nil,
+          metalUse: canvasMode?.metalUse,
           start: { project.start(item) })
       }
       // What scrolls under fades out above the card, and is gone by the footer's line.
@@ -785,6 +789,8 @@ private struct SessionFooter: View {
   let windowAccount: ClaudeAccount?
   /// Set for a session another process runs: its state comes from there.
   let elsewhere: (status: ElsewhereStatus, host: String)?
+  /// What Metal draws of the transcript now; nil when the standard one is shown.
+  let metalUse: String?
   let start: () -> Void
   @State private var isStartHovered = false
 
@@ -802,6 +808,11 @@ private struct SessionFooter: View {
   var body: some View {
     HStack(spacing: 12) {
       status
+      if let metalUse {
+        Label("Metal", systemImage: "m.square.fill")
+          .help(metalUse)
+          .accessibilityIdentifier("session.metal")
+      }
       // No session host took it (spec §5): it is the app's own child.
       if elsewhere == nil, session.isProcessRunning, !session.isHosted {
         Text("Stops when Drakar quits.")
@@ -1068,6 +1079,7 @@ private struct LiveTranscript: View {
       .id(mode)
       .id(mode.usesViewport && fastScrollStart)
       .preference(key: TimelineInset.self, value: inset)
+      .preference(key: DrawnCanvasMode.self, value: mode)
       .overlay(alignment: .trailing) {
         if inset > 0 { CanvasRailOverlay(rail: canvasRail) }
       }

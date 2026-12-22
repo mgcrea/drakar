@@ -10,6 +10,16 @@ from this file, which is the curated summary. `### Internal` sections are left o
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
+## [Unreleased]
+
+### Added
+
+- **The session's footer says Metal while the experimental transcript renderer draws the conversation.** The mark goes when the conversation falls back to the standard view, at its first tool call or thinking for instance. Hover it to see which renderer is on.
+
+### Fixed
+
+- **Text no longer changes size when a new conversation leaves the experimental transcript renderer.** Your messages, and replies holding a table or code, were drawn larger there than in the standard view.
+
 ## [1.27.0] - 2026-12-22
 
 **Your drafts and queued messages stay safe.** What you typed or attached comes back after a quit or a crash, and messages still waiting when Claude Code stops return to the composer. Agent lists put those at work first and fold away the ended ones.

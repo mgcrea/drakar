@@ -723,7 +723,7 @@ struct AppearancePane: View {
           Text("DRAKAR_CANVAS overrides this setting. Remove it and relaunch to use the switch.")
         } else {
           Text(
-            "Hybrid caches history and draws live replies with Metal. Metal viewport draws all visible messages with Metal. Search, tool calls and VoiceOver use the standard view."
+            "Hybrid caches history and draws live replies with Metal. Metal viewport draws all visible messages with Metal. Search, tool calls and VoiceOver use the standard view. The session's footer says Metal while it is in use."
           )
         }
       }
