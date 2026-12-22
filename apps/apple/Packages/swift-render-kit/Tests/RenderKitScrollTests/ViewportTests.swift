@@ -1001,10 +1001,14 @@ extension ViewportTests {
     var asked: [Int] = []
     var views: [Int: NSView] = [:]
     let ids = (0..<200).map(String.init)
+    var attachedWhenAsked: Bool?
     scroll.apply(ids: ids, jump: "100") { i, _, _ in
       asked.append(i)
       let view = views[i] ?? NSView()
       views[i] = view
+      if view.identifier != nil, attachedWhenAsked == nil {
+        attachedWhenAsked = view.superview != nil
+      }
       return (view, 46)
     } visible: { _ in
     }
@@ -1022,8 +1026,10 @@ extension ViewportTests {
     move(by: 1)
     #expect(asked == [edge + 1, edge + 2] && views[edge + 2]?.superview == nil)
     #expect(scroll.coveredMoves == covered + 3)
-    // A pass shows it before its turn came.
+    // A pass shows it before its turn came, in the tree by the time it is asked for again.
+    views[edge + 2]?.identifier = .init("waiting")
     move(by: 200)
+    #expect(attachedWhenAsked == true)
     #expect(scroll.mountedIDs.contains("\(edge + 2)"))
     #expect(views[edge + 2]?.superview === scroll.documentView)
     // Its turn, when it comes, is another row's.

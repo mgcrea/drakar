@@ -1,3 +1,4 @@
+import SupportKitTestHost
 import SwiftUI
 import Testing
 
@@ -76,6 +77,51 @@ import Testing
     #expect(item.draft == "from a field" && value.wrappedValue == "from a field")
     value.wrappedValue = "from code"
     #expect(value.projectedValue.wrappedValue == "from code")
+  }
+
+  @Observable final class Shown {
+    var item: ProjectSession
+    init(_ item: ProjectSession) { self.item = item }
+  }
+  private struct Field: View {
+    @SessionValue var text: String
+    var body: some View { TextField("", text: $text) }
+  }
+  private struct Switcher: View {
+    let shown: Shown
+    var body: some View { Field(text: SessionValue(shown.item, \.draft)) }
+  }
+
+  /// The pane shows another session in the same view: what is typed goes to the new one, though
+  /// both drafts were equal at the switch.
+  @Test func aMountedFieldFollowsTheSession() async throws {
+    let items = (0..<2).map { _ in
+      ProjectSession(session: AgentSession(folder: URL(filePath: "/tmp")))
+    }
+    let shown = Shown(items[0])
+    let view = NSHostingView(rootView: Switcher(shown: shown))
+    view.frame = NSRect(x: 0, y: 0, width: 200, height: 80)
+    let window = HostedWindow(contentRect: view.frame)
+    window.isReleasedWhenClosed = false
+    window.contentView = view
+    view.layoutSubtreeIfNeeded()
+    func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+    let field = try #require(all(view).compactMap { $0 as? NSTextField }.first)
+    shown.item = items[1]
+    await settle(view)
+    #expect(all(view).contains { $0 === field })
+    items[1].draft = "of the second"
+    await settle(view)
+    #expect(field.stringValue == "of the second")
+    items[0].draft = "of the first"
+    await settle(view)
+    #expect(field.stringValue == "of the second")
+    #expect(window.makeFirstResponder(field))
+    let editor = try #require(field.currentEditor() as? NSTextView)
+    editor.selectAll(nil)
+    editor.insertText("typed", replacementRange: editor.selectedRange())
+    await settle(view)
+    #expect(items[1].draft == "typed" && items[0].draft == "of the first")
   }
 
   /// Why it exists. If this fails, SwiftUI compares bindings now and a plain one will do.

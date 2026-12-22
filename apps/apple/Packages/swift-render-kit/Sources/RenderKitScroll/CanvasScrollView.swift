@@ -773,10 +773,20 @@ public class CanvasScrollView: NSScrollView {
     }
   }
 
+  /// Made for the first row that asks about the pointer.
+  private var hoverTracker: HoverTracker?
+  var hover: HoverTracker {
+    if let hoverTracker { return hoverTracker }
+    let made = HoverTracker(self)
+    hoverTracker = made
+    return made
+  }
+
   /// Clip moves answered without tiling since this view was made. Benchmark evidence.
   public private(set) var coveredMoves = 0
 
   private func notifyVisible(_ clip: CGRect) {
+    hoverTracker?.rowsMoved()
     // Measure the entire visibility pipeline, including range lookup and ID mapping.
     let sample =
       Self.benchmarking && Self.directional && CanvasFrameCounts.profileCPU
@@ -804,6 +814,7 @@ public class CanvasScrollView: NSScrollView {
         sample.tileCalls += 1
       }
       busy = false
+      hoverTracker?.rowsMoved()
     }
     let target = jump.flatMap { index.index(of: $0) }
     let start =
@@ -836,6 +847,12 @@ public class CanvasScrollView: NSScrollView {
       let bottom = max(0, index.height + 2 * verticalMargin + topInset - rect.height)
       if let target { return min(bottom, index.offset(of: target) + verticalMargin) }
       return follow ? bottom : min(bottom, max(0, index.offset(of: row) + inset))
+    }
+    // Into the tree before the pass asks for rows: out of it, one is measured again when its
+    // turn comes, and may be dropped to make another.
+    if let id = unattached {
+      unattached = nil
+      if let view = prepared[id], view.superview !== page { attach(view) }
     }
     // Measuring short rows can expose more rows. Each pass measures only new indices.
     let begin = start.map { _ in CACurrentMediaTime() }
