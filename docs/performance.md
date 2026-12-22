@@ -811,7 +811,8 @@ range of the four rounds:
   rows, each of the 18 long frames followed the mounting of two or three rows, with 17 to
   23 ms of main thread (37 to 41 for a table and a diff). None was an image. The cause was
   drawing ahead: the covered moves mount nothing, and the next one mounted all they put off.
-- **It uses 40 MiB more at rest and about 70 after a few sweeps**, 202 against 129.
+- **It uses about 30 MiB more**, 177 against 147 after ten sweeps (see the memory table below).
+  The 40 to 70 first reported here came from the benchmark.
 
 **Mounting one row at a time removed most of the long frames.** `CanvasScrollView.spreadsMounts`
 prepares one row past the edge on each covered move, up to four. Same benchmark at `df38e94a`,
@@ -826,7 +827,7 @@ four rounds per arm:
 
 A round went from about nine long frames to two. Each of those left is one expensive row, mostly
 a table or a Bash card at 18 to 21 ms. It costs 10 to 28% more main thread than mounting late (the
-standard arm also ran 3 to 5% higher in this run), and mixed ended at 204 MiB against 131.
+standard arm also ran 3 to 5% higher in this run).
 
 **Handing an off-screen card's view to the next card of its kind: no gain, removed.** Alone in a
 Debug build, giving a hosting controller another row of the same kind costs under half of a new
@@ -840,10 +841,50 @@ main-thread ms per sweep:
 | Again | 1,051 | 1,055 | 1,043 | 1,069 |
 | Slow | 720 | 982 | 995 | 974 |
 | Long frames, all four rounds | 8 | 4 | 14 | 5 |
-| MiB at the end | 204 | 169 | 157 | 155 |
 
 The slow sweep goes back over rows just seen: kept, they cost nothing, and given away, they are
-made again. It did use 35 to 49 MiB less.
+made again. It also ended 35 to 49 MiB lower, a figure to disregard: this benchmark kept every
+card ever made (below), and reuse makes fewer.
+
+**The memory that seemed to leak was the benchmark's.** Over ten sweeps of the same rows the
+mixed canvas grew from 176 to 372 MiB with 24 cards kept, and every card that had left it was
+still allocated. `leaks --traceTree` found them in an autorelease pool: the one around a test
+empties only when the test ends. Posting an event at each step changed nothing. Laying out and
+drawing inside a pool of the benchmark's own did, and `memory` now does that. In the app itself,
+driven over about 200 cards, 64 were alive for 64 kept. Footprint in MiB, Eva, `71d01359`, two
+runs per arm in balanced order:
+
+| | Standard | Mixed, 64 cards kept | Mixed, 24 kept |
+| --- | ---: | ---: | ---: |
+| First sweep | 132, 133 | 172, 172 | 157, 159 |
+| Tenth sweep | 147, 148 | 177, 178 | 166, 166 |
+
+The MiB that `scroll`, `limit` and `shapes` print still include that pool: don't compare them.
+
+**Keeping fewer cards: not worth it.** Eva, `57510023`, four rounds per arm, main-thread ms:
+
+| Sweep | 64 kept | 40 | 24 |
+| --- | ---: | ---: | ---: |
+| First pass | 1,074 | 1,114 | 1,126 |
+| Back | 977 | 977 | 1,008 |
+| Again | 1,028 | 1,048 | 1,061 |
+| Slow | 871 | 835 | 669 |
+| Long frames, all four rounds | 2 | 8 | 10 |
+
+24 saves 11 MiB and a quarter of the slow sweep, and drops more frames at speed.
+
+**The gain holds on other sessions.** Eva, `8e6bfdb4`, two rounds per arm, main-thread ms,
+standard then mixed:
+
+| Sweep | Calls alone | Many images | Four times as long |
+| --- | ---: | ---: | ---: |
+| First pass | 1,632 / 1,109 | 1,668 / 1,081 | 1,702 / 1,053 |
+| Back | 1,715 / 1,013 | 1,695 / 984 | 1,821 / 977 |
+| Again | 1,621 / 1,097 | 1,636 / 1,031 | 1,711 / 1,024 |
+| Slow | 1,424 / 894 | 1,422 / 819 | 1,488 / 865 |
+| A streamed token | 3.1 / 2.1 | 3.1 / 2.0 | 3.3 / 2.2 |
+
+32 to 46% less. Either renderer has at most one long frame a sweep.
 
 **The display link at scroll start: no gain here.** Carbone saw fewer uneven first frames
 with a display link running that draws nothing. Tried here on cold scrolls after half a second
