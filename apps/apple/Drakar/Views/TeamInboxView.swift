@@ -118,6 +118,11 @@ private struct TeamInboxPanel: View {
               ForEach(pending) { note in
                 PendingNoteCard(
                   note: note, answer: answer(to: note),
+                  isPastReading: members.first { $0.id == note.sender }?.isPastReadingNotes == true,
+                  dismiss: {
+                    project.dismissTeamNote(note, of: lead)
+                    drafts.answers[note.id] = nil
+                  },
                   send: { text in
                     try project.postTeamNote(
                       from: lead, to: note.sender, text: text, replyingTo: note.id)
@@ -229,6 +234,9 @@ private struct TeamInboxPanel: View {
 private struct PendingNoteCard: View {
   let note: TeamNote
   @Binding var answer: String
+  /// Its sender's turn is over, so an answer waits for the next one.
+  let isPastReading: Bool
+  let dismiss: () -> Void
   let send: (String) throws -> Void
   @State private var problem: String?
 
@@ -247,6 +255,11 @@ private struct PendingNoteCard: View {
       .accessibilityElement(children: .combine)
       Text(note.text).font(.callout).textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
+      if isPastReading {
+        Text("Its turn is over. It reads an answer only once it is sent another message.")
+          .font(.caption).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
       NoteField(
         prompt: "Answer \(note.senderName)…", sendLabel: "Send Answer", text: $answer,
         canSend: !text.isEmpty, identifier: "teamInbox.answer"
@@ -259,6 +272,10 @@ private struct PendingNoteCard: View {
         }
       }
       if let problem { ProblemText(problem) }
+      Button("Dismiss", action: dismiss)
+        .buttonStyle(.borderless).font(.caption)
+        .help("Stop waiting for an answer and tell the team none is coming")
+        .accessibilityIdentifier("teamInbox.dismiss")
     }
     .padding(8)
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -307,9 +324,17 @@ private struct TeamNoteRow: View {
           .accessibilityHidden(true)
         Text("\(note.senderName) to \(recipients)").fontWeight(.medium).lineLimit(1)
         Text(TeamNoteKind.title(of: note.kind)).foregroundStyle(.secondary)
-        if note.resolved {
+        switch note.outcome {
+        case .answered:
           Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
             .help("Answered").accessibilityLabel("Answered")
+        case .dismissed:
+          Image(systemName: "minus.circle").foregroundStyle(.secondary)
+            .help("Dismissed").accessibilityLabel("Dismissed")
+        case .left:
+          Image(systemName: "minus.circle").foregroundStyle(.secondary)
+            .help("Closed: the member left").accessibilityLabel("Closed: the member left")
+        case nil: EmptyView()
         }
         Spacer(minLength: 4)
         NoteTime(date: note.date)

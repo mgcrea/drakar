@@ -642,6 +642,7 @@ final class Project {
     }
     let wasSelected = selectedID == item.id
     let wasMarked = marked.remove(item.id) != nil
+    leaveTeam(item)
     sessions[index] = replacement
     if wasMarked { marked.insert(replacement.id) }
     if wasSelected { select(replacement) }
@@ -2576,6 +2577,7 @@ final class Project {
       session.restoredModel = session.restoredModel ?? row.session.restoredModel
       item.carryTeam(from: row)
       carryReview(from: row, to: item)
+      leaveTeam(row)
       sessions[replaced] = item
       marked.remove(row.id)
       if selectedID == row.id { selectedID = item.id }
@@ -2804,6 +2806,7 @@ final class Project {
     if selectedID == item.id {
       if let next = neighbour(of: item) { show(next) } else { selectedID = nil }
     }
+    leaveTeam(item)
     sessions.removeAll { $0.id == item.id }
     marked.remove(item.id)
     fanOutFinished(item)

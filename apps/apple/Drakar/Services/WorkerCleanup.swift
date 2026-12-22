@@ -31,7 +31,7 @@ extension Project {
     if let lead = sessions.first(where: { $0.id == item.teamLeadTab }),
       lead.teamActivity.needsWorker(item.id)
     {
-      return "its team still needs it"
+      return "a question to or from it has no answer yet"
     }
     if isInPersonsHands(item) {
       return "the person has it shown, marked or pinned"
