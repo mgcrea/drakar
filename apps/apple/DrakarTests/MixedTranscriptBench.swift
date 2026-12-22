@@ -404,6 +404,11 @@ struct MixedTranscriptBench {
 
   /// The same rows gone over again and again. What is allocated should settle, whatever the
   /// number of rows made. `DRAKAR_HEAP` names a prefix for a `heap` listing before and after.
+  private static func turnRunLoop(for seconds: Double) {
+    let end = Date(timeIntervalSinceNow: seconds)
+    while end.timeIntervalSinceNow > 0, RunLoop.main.run(mode: .default, before: end) {}
+  }
+
   @Test func memory() async throws {
     guard Self.environment["DRAKAR_BENCH_MIXED"] == "memory" else { return }
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -444,6 +449,7 @@ struct MixedTranscriptBench {
     }
     let clip = scroll.contentView
     let sweeps = Self.environment["DRAKAR_SWEEPS"].flatMap(Int.init) ?? 10
+    let pools = Self.environment["DRAKAR_POOL"] != "0"
     for sweep in 0..<sweeps {
       for _ in 0..<100 {
         autoreleasepool {
@@ -451,16 +457,11 @@ struct MixedTranscriptBench {
           clip.scroll(to: NSPoint(x: 0, y: max(0, y)))
           scroll.reflectScrolledClipView(clip)
           note(scroll, sweep)
+          // Lay out and draw in here too. The pool around a test empties only at its end, and
+          // would keep every row that left the canvas.
+          if pools { Self.turnRunLoop(for: 0.016) }
         }
-        // AppKit empties its autorelease pool after each event. Without one, every row that
-        // left the canvas would look leaked.
-        if Self.environment["DRAKAR_EVENTS"] != "0" {
-          NSApp.postEvent(
-            NSEvent.otherEvent(
-              with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
-              windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: false)
-        }
-        try await Task.sleep(for: .milliseconds(16))
+        if !pools { try await Task.sleep(for: .milliseconds(16)) }
       }
       try await Task.sleep(for: .milliseconds(400))
       var stats = malloc_statistics_t()
