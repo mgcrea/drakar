@@ -195,9 +195,7 @@ struct CanvasIndicatorTests {
     let session = ProjectSession.ScrollMemory()
     let selection = CanvasSelection()
     selection.validate([entry], session: session)
-    let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 320, height: 100),
-      styleMask: .titled, backing: .buffered, defer: false)
+    let window = HostedWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 100))
     let page = try #require(window.contentView)
     let row = CanvasRow()
     row.selection = selection
