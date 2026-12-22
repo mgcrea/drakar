@@ -58,6 +58,10 @@ The copy's `cwd` is rewritten to `home/Projects/longread`, so the driven copy li
 project and never opens the real folder. The original is only read. Its tool cards still name the
 person's real paths: don't click one, it would open the real file in the editor.
 
+A transcript written by hand works too, as compact JSON (`"cwd":"…"`, no space after the colon;
+Python's `separators=(",", ":")`), as Claude Code writes it. The script rewrites only that form:
+with spaces the `cwd` stays as it was, and the project showed "No sessions" (2026-12-22).
+
 The fixture's fake `claude` (`home/bin/claude`, a Perl script) answers every control request
 with an empty success, so `initialize` lists no commands and the composer's `/` menu stays empty.
 A `seed/bin/claude` replaces it: copy the fixture's and have it answer `initialize` with
