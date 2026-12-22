@@ -29,6 +29,7 @@ MEMORY = ["mixed,HOST_LIMIT=24", "standard"]
 PAIR = ["standard", "mixed", "mixed", "standard"]
 ARMS = {"scroll": PAIR, "limit": LIMIT + LIMIT[::-1],
         "memory": MEMORY,
+        "leak": [f"mixed,HOST_LIMIT=24,SWEEPS=4{probe}" for probe in ("", ",PROBE=noenv", ",PROBE=blank")],
         "shapes": [f"{arm},SHAPE={shape}" for arm in PAIR for shape in ("tools", "images", "long")]}
 
 RUN = r"""
@@ -66,8 +67,11 @@ for arm in @arms@; do
              }
              END { for (k in c) if (c[k] - b[k] > 20000) printf "HEAP %d %d %s\n", m[k] - n[k], (c[k] - b[k]) / 1024, k }' \
             "$work/heap-first.txt" "$work/heap-last.txt" | sort -k3 -rn | head -30
-        for trace in "$work"/heap-trace*.txt; do
-            [ -f "$trace" ] && { echo "TRACE"; grep -v '^$' "$trace" | cut -c1-260 | head -70; }
+        for i in 0 1; do
+            [ -f "$work/heap-trace$i.txt" ] || continue
+            # The owners. Below them the trace wanders through type metadata.
+            echo "TRACE"
+            grep -vE '^$|Swift Metadata|Region ' "$work/heap-trace$i.txt" | cut -c1-260 | head -120
         done
         rm "$work"/heap-*.txt
     fi
@@ -121,7 +125,7 @@ def scroll_report(text):
 
 
 def script_for(kind, rounds):
-    return RUN.replace("@arms@", " ".join(ARMS[kind] * rounds)).replace("@mode@", "memory" if kind == "memory" else "scroll")
+    return RUN.replace("@arms@", " ".join(ARMS[kind] * rounds)).replace("@mode@", "memory" if kind in ("memory", "leak") else "scroll")
 
 
 def main():
@@ -162,7 +166,7 @@ def main():
     path.write_text(text)
     if result.returncode:
         raise SystemExit(f"Benchmark failed ({result.returncode}); see {path}")
-    print(path, *([text] if kind == "memory" else scroll_report(text)), sep="\n")
+    print(path, *([text] if kind in ("memory", "leak") else scroll_report(text)), sep="\n")
 
 
 if __name__ == "__main__":

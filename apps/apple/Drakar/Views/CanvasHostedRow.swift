@@ -108,8 +108,20 @@ struct CanvasHostedContent: View {
   /// before a row off screen is measured.
   let serial: Int
   let resized: (CGFloat) -> Void
+  var isBlank = false
+  static let probe = ProcessInfo.processInfo.environment["DRAKAR_PROBE"] ?? ""
 
-  var body: some View {
+  @ViewBuilder var body: some View {
+    if isBlank {
+      EmptyView()
+    } else if Self.probe == "noenv" {
+      content
+    } else {
+      content.environment(\.self, environment.values)
+    }
+  }
+
+  private var content: some View {
     TopAligned {
       row
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -123,7 +135,6 @@ struct CanvasHostedContent: View {
     .environment(\.transcriptReveal, actions.revealed)
     .environment(\.agentName, agentName)
     .supportDefaults()
-    .environment(\.self, environment.values)
   }
 
   @ViewBuilder private var row: some View {
@@ -269,7 +280,11 @@ struct CanvasHostedContent: View {
   }
 
   private func drop(_ id: String) {
-    rows.removeValue(forKey: id)
+    let row = rows.removeValue(forKey: id)
+    if CanvasHostedContent.probe == "blank", let row {
+      row.controller.rootView.isBlank = true
+      _ = row.controller.sizeThatFits(in: CGSize(width: 100, height: 100))
+    }
     used.removeAll { $0 == id }
   }
 }

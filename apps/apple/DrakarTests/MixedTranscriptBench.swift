@@ -443,7 +443,8 @@ struct MixedTranscriptBench {
       view.subviews.forEach { note($0, sweep) }
     }
     let clip = scroll.contentView
-    for sweep in 0..<10 {
+    let sweeps = Self.environment["DRAKAR_SWEEPS"].flatMap(Int.init) ?? 10
+    for sweep in 0..<sweeps {
       for _ in 0..<100 {
         autoreleasepool {
           let y = clip.bounds.minY + (sweep % 2 == 0 ? -90 : 90)
@@ -460,7 +461,7 @@ struct MixedTranscriptBench {
         "BENCH mixed-memory sweep=\(sweep) hosts=\(Self.hosts(in: scroll)) mib=\(try Self.footprint()) used=\(Double(stats.size_in_use) / 1_048_576) held=\(Double(stats.size_allocated) / 1_048_576)"
       )
       if sweep == 1 { try await heap("-first.txt") }
-      if sweep == 9 { try await heap("-last.txt") }
+      if sweep == sweeps - 1 { try await heap("-last.txt") }
     }
     var kinds: [String: Int] = [:]
     var old: [UnsafeMutableRawPointer] = []
@@ -468,7 +469,7 @@ struct MixedTranscriptBench {
       let name = seen.object(forKey: row)! as String
       kinds[name, default: 0] += 1
       // Not one of the rows kept: those are from the last passes.
-      if name.first == "2" { old.append(Unmanaged.passUnretained(row).toOpaque()) }
+      if name.first == "1" { old.append(Unmanaged.passUnretained(row).toOpaque()) }
     }
     print("BENCH mixed-alive \(kinds.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" })")
     for (i, row) in old.prefix(2).enumerated() {
