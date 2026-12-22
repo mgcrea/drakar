@@ -49,6 +49,10 @@ class Report(unittest.TestCase):
         text = self.scroll().replace('"sweep": "coldUp"', '"sweep": "coldUp", "slowest": '
                                      '[{"tick": 7, "ms": 33.3, "mainMS": 21, "mounted": ["image"]}]')
         self.assertIn("tick=7 33.3 ms, main 21.0: image", bench.scroll_report(text)[-1])
+        # Slow is relative to the display.
+        text = text.replace("33.3", "15.0")
+        self.assertNotIn("slow", " ".join(bench.scroll_report(text)))
+        self.assertIn("tick=7 15.0 ms", bench.scroll_report(text.replace("hz=60", "hz=120"))[-1])
 
 
 if __name__ == "__main__":

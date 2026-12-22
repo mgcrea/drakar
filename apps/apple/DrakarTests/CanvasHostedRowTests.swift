@@ -36,6 +36,34 @@ struct CanvasHostedRowTests {
     #expect(narrow > wide * 1.5)
     #expect(row.update(inputs, width: 800) == wide)
     #expect(row.view.constraints.isEmpty)
+    // In the canvas, only a change measures again.
+    let canvas = NSView()
+    canvas.addSubview(row.view)
+    let before = row.measurements
+    for _ in 0..<3 { _ = row.update(inputs, width: 800) }
+    #expect(row.measurements == before)
+    _ = row.update(inputs, width: 700)
+    #expect(row.measurements == before + 1)
+    var timed = inputs
+    timed.showsTime = true
+    _ = row.update(timed, width: 700)
+    #expect(row.measurements == before + 2)
+  }
+
+  /// Every card built reads its own state in its body: opening one must not redraw the others.
+  @Test func openingACardLeavesTheOthersAlone() {
+    let cards = CardDisclosure()
+    var redrawn: [String] = []
+    for id in ["a", "b"] {
+      withObservationTracking {
+        _ = cards.isOpen(id)
+      } onChange: {
+        MainActor.assumeIsolated { redrawn.append(id) }
+      }
+    }
+    cards.set("a", open: true)
+    #expect(redrawn == ["a"])
+    #expect(cards.isOpen("a") && !cards.isOpen("b"))
   }
 
   @Test func rowsComeBackAsTheyWereUntilTheLimit() {
@@ -178,6 +206,24 @@ struct CanvasHostedRowTests {
     #expect(rows.row("q", asked, agentName: "Claude") !== first)
   }
 
+  /// A question asked again after its process ended has a result, and still takes an answer.
+  @Test func aQuestionAskedAgainKeepsItsRow() throws {
+    var transcript = Transcript()
+    transcript.apply(
+      .itemStarted(
+        .init(
+          id: "q", parent: nil,
+          kind: .tool(.init(id: "q", name: "AskUserQuestion", input: .object([:]), kind: .question))
+        )))
+    #expect(CanvasTranscript.isUnanswered(row: "row:q", in: transcript))
+    let ended = try #require(Transcript.ToolCall.sessionEndedPrefixes.first)
+    transcript.apply(.toolResult(callID: "q", .init(content: ended, isError: true)))
+    #expect(transcript.unansweredQuestion?.id == "q")
+    #expect(CanvasTranscript.isUnanswered(row: "row:q", in: transcript))
+    transcript.addPrompt("something else")
+    #expect(!CanvasTranscript.isUnanswered(row: "row:q", in: transcript))
+  }
+
   private func calls(_ count: Int) throws -> [Transcript.Entry] {
     let pixel = try #require(
       Data(
@@ -256,6 +302,89 @@ struct CanvasHostedRowTests {
       try await Task.sleep(for: .milliseconds(20))
     }
     #expect(scroll.contentView.bounds.minY > before)
+  }
+
+  /// A row mounted ahead, above the first one shown, grows upward, not over what is read.
+  @Test func aRowPreparedAboveGrowsAwayFromTheReader() async throws {
+    let window = HostedWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 300))
+    defer { window.close() }
+    let scroll = CanvasScrollView(frame: CGRect(x: 0, y: 0, width: 600, height: 300))
+    scroll.drawsAhead = true
+    scroll.detachesRows = true
+    scroll.spreadsMounts = true
+    window.contentView = scroll
+    var transcript = Transcript()
+    let long = (0..<30).map { "line \($0)" }.joined(separator: "\n")
+    transcript.apply(.itemStarted(.init(id: "t", parent: nil, kind: .thinking(long))))
+    for i in 0..<40 { transcript.addPrompt("prompt \(i)") }
+    let entries = transcript.entries
+    let rows = CanvasHostedRows()
+    rows.actions.thinking.setOrder { [entries[0].id] }
+    rows.needsTiling = { [weak scroll] in scroll?.needsLayout = true }
+    scroll.apply(ids: entries.map(\.id), jump: nil) { i, width, _ in
+      let inputs = CanvasRowInputs(item: .entry(entries[i]))
+      let row = rows.row(entries[i].id, inputs, agentName: "Claude")
+      return (row.view, row.update(inputs, width: width))
+    } visible: { _ in
+    }
+    let clip = scroll.contentView
+    for _ in 0..<2000 where !scroll.preparedIDs.contains(entries[0].id) {
+      clip.scroll(to: NSPoint(x: 0, y: max(0, clip.bounds.minY - 4)))
+      window.layoutIfNeeded()
+    }
+    try #require(scroll.preparedIDs.contains(entries[0].id))
+    let row = rows.row(entries[0].id, .init(item: .entry(entries[0])), agentName: "Claude")
+    let next = rows.row(entries[1].id, .init(item: .entry(entries[1])), agentName: "Claude")
+    let closed = row.height
+    rows.actions.thinking.setAll(expanded: true)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while row.height <= closed || scroll.needsLayout {
+      try #require(ContinuousClock.now < deadline, "the row never grew")
+      try await Task.sleep(for: .milliseconds(20))
+      window.layoutIfNeeded()
+    }
+    #expect(row.view.frame.height == row.height)
+    #expect(row.view.frame.maxY <= next.view.frame.minY)
+  }
+
+  /// Rows past the limit are freed, not only forgotten. The run loop turns in a pool of its own:
+  /// the one around a test empties only when the test ends, and holds every view until then.
+  @Test func evictedRowsAreFreed() throws {
+    var views: [() -> NSView?] = []
+    let window = HostedWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 300))
+    defer { window.close() }
+    let scroll = CanvasScrollView(frame: CGRect(x: 0, y: 0, width: 600, height: 300))
+    scroll.drawsAhead = true
+    scroll.detachesRows = true
+    window.contentView = scroll
+    let entries = try calls(60)
+    let rows = CanvasHostedRows()
+    rows.limit = 8
+    func turn() {
+      autoreleasepool {
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: .now + 0.02)
+      }
+    }
+    autoreleasepool {
+      scroll.apply(ids: entries.map(\.id), jump: nil) { i, width, _ in
+        let inputs = CanvasRowInputs(item: .entry(entries[i]))
+        let before = rows.made
+        let row = rows.row(entries[i].id, inputs, agentName: "Claude")
+        if rows.made > before { views.append { [weak view = row.view] in view } }
+        return (row.view, row.update(inputs, width: width))
+      } visible: { _ in
+      }
+    }
+    for entry in entries {
+      autoreleasepool { _ = scroll.jump(to: entry.id) }
+      turn()
+    }
+    func alive() -> Int { autoreleasepool { views.filter { $0() != nil }.count } }
+    #expect(rows.made > 40)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while alive() > rows.count, ContinuousClock.now < deadline { turn() }
+    #expect(alive() <= rows.count, "\(alive()) views alive for \(rows.count) kept")
   }
 
   @Test func theMixedModeTakesAnyTranscriptAndDrawsAhead() throws {

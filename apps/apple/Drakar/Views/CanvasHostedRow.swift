@@ -162,6 +162,7 @@ struct CanvasHostedContent: View {
   private(set) var inputs: CanvasRowInputs
   private(set) var height: CGFloat = 0
   private var width: CGFloat = 0
+  private(set) var measurements = 0
   /// Asks the canvas to lay out again. Set while the row is in it.
   var needsTiling: () -> Void = {}
 
@@ -202,6 +203,7 @@ struct CanvasHostedContent: View {
       || view.superview == nil
     {
       self.width = width
+      measurements += 1
       height = ceil(
         controller.sizeThatFits(in: CGSize(width: width, height: Self.unbounded)).height)
     }
@@ -215,7 +217,12 @@ struct CanvasHostedContent: View {
     height = next
     // Reported from inside the row's own layout, which must finish first.
     RunLoop.main.perform(inModes: [.common]) { [weak self] in
-      MainActor.assumeIsolated { self?.needsTiling() }
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        // A row mounted ahead of the reader is stacked by its frame, which no pass sets.
+        self.view.setFrameSize(NSSize(width: self.view.frame.width, height: self.height))
+        self.needsTiling()
+      }
     }
   }
 }

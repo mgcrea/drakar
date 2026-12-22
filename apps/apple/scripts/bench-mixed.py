@@ -98,10 +98,11 @@ def scroll_report(text):
     for part in text.split("Round ")[1:]:
         arm = part.split()[0]
         checked += "checkers=0 " in part
+        hz = float(re.search(r"mixed-open .*?hz=(\d+)", part)[1]) if "hz=" in part else 60
         for line in re.findall(r"BENCH mixed-scroll (\{.*\})", part):
             row = json.loads(line)
             for frame in row.get("slowest", []):
-                if not arm.startswith("standard") and frame["ms"] > 1500 / 60:
+                if not arm.startswith("standard") and frame["ms"] > 1500 / hz:
                     slow.append(f"slow {arm} {row['sweep']} tick={frame['tick']} {frame['ms']:.1f} ms, "
                                 f"main {frame['mainMS']:.1f}: {', '.join(frame['mounted']) or 'nothing mounted'}")
             for key, value in row.items():

@@ -237,6 +237,62 @@ extension ViewportTests {
 }
 
 extension ViewportTests {
+  /// A new width keeps the reader in the row they are in, as far through it as they were.
+  @Test func resizingInsideATallRowStaysInIt() throws {
+    let scroll = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 632, height: 400))
+    scroll.layoutSubtreeIfNeeded()
+    // Text's area is kept: twice as wide is half as tall.
+    func height(_ i: Int, _ width: CGFloat) -> CGFloat { (i == 20 ? 1_200_000 : 60_000) / width }
+    var tall: NSView?
+    scroll.apply(ids: (0..<60).map(String.init), jump: "20") { i, width, old in
+      let view = old ?? NSView()
+      if i == 20 { tall = view }
+      return (view, height(i, width))
+    } visible: { _ in
+    }
+    func through() throws -> CGFloat {
+      let row = try #require(tall)
+      try #require(row.superview === scroll.documentView, "the row left the canvas")
+      return (scroll.contentView.bounds.minY - row.frame.minY) / row.frame.height
+    }
+    let y = scroll.contentView.bounds.minY
+    scroll.contentView.scroll(to: NSPoint(x: 0, y: y + 1000))
+    scroll.layoutSubtreeIfNeeded()
+    let before = try through()
+    #expect(before > 0.4 && before < 0.6)
+    for width in [832.0, 532, 432, 632] {
+      scroll.setFrameSize(NSSize(width: width, height: 400))
+      scroll.needsLayout = true
+      scroll.layoutSubtreeIfNeeded()
+      #expect(abs(try through() - before) < 0.01, "at \(width)")
+    }
+  }
+}
+
+extension ViewportTests {
+  /// A jump to a row not listed yet waits for it, but not once the reader has scrolled.
+  @Test(arguments: [false, true]) func aWaitingJumpGivesWayToAScroll(scrolls: Bool) {
+    let scroll = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 632, height: 400))
+    scroll.layoutSubtreeIfNeeded()
+    func apply(_ count: Int, jump: String?) {
+      scroll.apply(ids: (0..<count).map(String.init), jump: jump) { _, _, old in
+        (old ?? NSView(), 60)
+      } visible: { _ in
+      }
+    }
+    apply(60, jump: "80")
+    scroll.layoutSubtreeIfNeeded()
+    if scrolls {
+      scroll.contentView.scroll(to: NSPoint(x: 0, y: 500))
+      scroll.layoutSubtreeIfNeeded()
+    }
+    let before = scroll.contentView.bounds.minY
+    apply(120, jump: nil)
+    #expect((scroll.contentView.bounds.minY == before) == scrolls)
+  }
+}
+
+extension ViewportTests {
   @Test func indicatorBackoffExpiresWithoutExtendingOnTicks() {
     var backoff = IndicatorBackoff()
     #expect(!backoff.active(at: 0))

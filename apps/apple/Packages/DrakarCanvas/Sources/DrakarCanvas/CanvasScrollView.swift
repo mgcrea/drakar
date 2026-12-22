@@ -554,7 +554,11 @@ public class CanvasScrollView: NSScrollView {
     defer { lastClip = clip }
     // A resize moves the clip too, and nobody asked to leave the end.
     guard !busy, clip.size == tiledSize else { return }
-    if clip.minY != lastClip.minY { headsDown = clip.minY > lastClip.minY }
+    if clip.minY != lastClip.minY {
+      headsDown = clip.minY > lastClip.minY
+      // Still waiting for its row: the reader has gone elsewhere since.
+      pendingJump = nil
+    }
     if clip.maxY >= page.frame.height - 2 {
       isFollowing = true
     } else if clip.minY < lastClip.minY {
@@ -722,12 +726,16 @@ public class CanvasScrollView: NSScrollView {
       mounted[top] != nil
       ? top
       : mounted.keys.filter { $0 > top && index.offset(of: $0) + self.top < rect.maxY }.min() ?? top
-    let inset = rect.minY - index.offset(of: row)
+    var inset = rect.minY - index.offset(of: row)
     let width = min(928, max(1, rect.width - 2 * horizontalMargin))
+    // The height of the row the top of the view is inside, when the width changes. The old
+    // heights stand in for the new ones until each row is measured, so that row stays in range.
+    var outgrown: CGFloat?
     if lastWidth != width {
+      if lastWidth > 0, inset > 0, index.count > row {
+        outgrown = index.offset(of: row + 1) - index.offset(of: row)
+      }
       lastWidth = width
-      index = CanvasIndex()
-      for id in ids { index.append(id: id, height: 128) }
       // Measured at the old width.
       dropPrepared()
     }
@@ -786,6 +794,11 @@ public class CanvasScrollView: NSScrollView {
           }
         }
         index.update(at: i, height: max(1, ceil(height)) + 14)
+        if i == row, let old = outgrown {
+          // As far through the row as before, now that its text wraps elsewhere.
+          inset *= (index.offset(of: row + 1) - index.offset(of: row)) / old
+          outgrown = nil
+        }
         added = true
       }
       if !added { break }

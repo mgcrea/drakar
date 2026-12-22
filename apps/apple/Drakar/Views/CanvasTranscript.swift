@@ -228,6 +228,14 @@ struct CanvasTranscript: NSViewRepresentable {
   var cancelQueued: ((QueuedPrompt) -> Void)?
   var sendQueuedNow: (() -> Void)?
 
+  /// Whether a row's card may hold an answer half written. A question whose process ended
+  /// before the answer is asked again, though it has a result.
+  static func isUnanswered(row id: String, in transcript: Transcript) -> Bool {
+    guard case .tool(let call)? = transcript.entry(withID: String(id.dropFirst(4)))?.kind
+    else { return false }
+    return call.result == nil || transcript.unansweredQuestion?.id == call.id
+  }
+
   static func supports(_ transcript: Transcript, mode: Mode = .atlas) -> Bool {
     // Rows the canvas can't draw are hosted, so only an empty transcript is left out.
     if mode == .mixed { return !transcript.entries.isEmpty }
@@ -545,11 +553,7 @@ struct CanvasTranscript: NSViewRepresentable {
       if hosted.actions.thinking !== scrollMemory.thinking {
         hosted.actions.thinking = scrollMemory.thinking
       }
-      hosted.isUnanswered = { [transcript] id in
-        guard case .tool(let call)? = transcript.entry(withID: String(id.dropFirst(4)))?.kind
-        else { return false }
-        return call.result == nil
-      }
+      hosted.isUnanswered = { [transcript] in Self.isUnanswered(row: $0, in: transcript) }
       hosted.actions.thinking.setOrder { [transcript] in
         TranscriptView.thinkingOrder(earlier: [], transcript: transcript)
       }
@@ -844,7 +848,13 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
   }
 
   func beginSelection(at point: CGPoint, clicks: Int = 1, extending: Bool = false) {
-    let old = extending ? previous.flatMap { selection?.range(at: position, entry: $0) } : nil
+    // A caret outlives edits to its message, which can leave it past the end: markup that
+    // closes as a reply streams is drawn no longer.
+    let old = (extending ? previous.flatMap { selection?.range(at: position, entry: $0) } : nil)
+      .map {
+        let start = min($0.location, bodyLength)
+        return NSRange(location: start, length: min($0.length, bodyLength - start))
+      }
     selection?.clear()
     clearInteraction()
     self.clicks = min(max(clicks, 1), 3)

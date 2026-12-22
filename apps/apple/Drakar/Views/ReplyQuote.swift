@@ -130,11 +130,11 @@ enum ReplyQuote {
 
   /// The same for text `source` draws itself.
   func addItem(to menu: NSMenu, quoting selected: String, from source: NSView) {
-    guard let block = ReplyQuote.block(selected), target(for: source) != nil else { return }
+    guard let block = ReplyQuote.block(selected), let take = target(for: source) else { return }
     let item = NSMenuItem(
       title: ReplyQuote.menuTitle, action: #selector(QuoteMenuTarget.quote(_:)),
       keyEquivalent: "")
-    let target = QuoteMenuTarget(block: block, source: source, router: self)
+    let target = QuoteMenuTarget(block: block, take: take)
     item.target = target
     item.representedObject = target  // NSMenuItem holds its target weakly.
     item.image = NSImage(systemSymbolName: "text.quote", accessibilityDescription: nil)
@@ -145,19 +145,16 @@ enum ReplyQuote {
 
 @MainActor private final class QuoteMenuTarget: NSObject {
   let block: String
-  weak var source: NSView?
-  let router: ReplyQuoteRouter
+  /// Found when the menu opened: a streaming reply can push the row off the canvas while
+  /// the menu is up, and a row out of its window leads to no composer.
+  let take: (String) -> Void
 
-  init(block: String, source: NSView, router: ReplyQuoteRouter) {
+  init(block: String, take: @escaping (String) -> Void) {
     self.block = block
-    self.source = source
-    self.router = router
+    self.take = take
   }
 
-  @objc func quote(_ sender: Any?) {
-    guard let source else { return }
-    router.target(for: source)?(block)
-  }
+  @objc func quote(_ sender: Any?) { take(block) }
 }
 
 /// A view in the composer that tells `ReplyQuoteRouter` where it is, and hands it `take`.

@@ -157,6 +157,8 @@ enum FindRouting {
     let responder = window.firstResponder
     if responder is CodeNSTextView { return hasEditor ? .editor : nil }
     if responder is PreviewWebView { return hasHTML ? .html : nil }
+    // A selection in the transcript's canvas, which is no text view.
+    if responder is CanvasSelection { return hasTranscript ? .transcript : nil }
     // A terminal keeps its keys.
     if responder is TerminalView { return nil }
     // The page lost the keys to nothing that takes text, its tab still the editor's.

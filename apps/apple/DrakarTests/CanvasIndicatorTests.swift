@@ -153,6 +153,13 @@ struct CanvasIndicatorTests {
     render("**hello**")
     #expect(row.selectedText == nil)
     #expect(selection.selectedText == nil)
+    // A caret past the end of what the text became, its markup now closed.
+    render("**hello")
+    row.beginSelection(at: end)
+    row.endSelection(at: end)
+    render("**hello**")
+    row.beginSelection(at: start, extending: true)
+    #expect(selection.selectedText == "hello")
   }
 
   @Test func promptTimeIsExcludedFromCopy() throws {

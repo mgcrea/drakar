@@ -3,16 +3,28 @@ import SwiftUI
 /// Which cards of a transcript the reader opened or closed, by call. Kept with the session
 /// rather than in each card, so a card keeps it when its row is dropped far off screen, and
 /// when a search or VoiceOver changes which view draws the transcript.
-@MainActor @Observable final class CardDisclosure {
-  private var changed: [String: Bool] = [:]
+@MainActor final class CardDisclosure {
+  /// Observed one by one: opening a card redraws that card, not every one built.
+  @Observable final class Card {
+    fileprivate(set) var open: Bool?
+  }
+  private var cards: [String: Card] = [:]
+
+  private func card(_ id: String) -> Card {
+    if let card = cards[id] { return card }
+    let card = Card()
+    cards[id] = card
+    return card
+  }
 
   /// For a card outside any session's transcript. Call IDs are unique across sessions.
   static let shared = CardDisclosure()
 
-  func isOpen(_ id: String, initially: Bool = false) -> Bool { changed[id] ?? initially }
+  func isOpen(_ id: String, initially: Bool = false) -> Bool { card(id).open ?? initially }
 
   func set(_ id: String, open: Bool) {
-    if changed[id] != open { changed[id] = open }
+    let card = card(id)
+    if card.open != open { card.open = open }
   }
 
   func binding(_ id: String, initially: Bool = false) -> Binding<Bool> {

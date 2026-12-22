@@ -110,8 +110,16 @@ struct RenderedMarkdownTests {
     #expect(workspace.renderedFind.state.isPresented)
     #expect(!workspace.editorFind.state.isPresented)
 
+    // The transcript's canvas has the keys: its selection is no text view, and the editor
+    // stays the focused pane.
     workspace.toggleSource()
     #expect(!workspace.renderedFind.state.isPresented)
+    workspace.toggleSource()
+    workspace.focusedPane = .editor
+    let selection = CanvasSelection()
+    window.contentView?.addSubview(selection)
+    #expect(window.makeFirstResponder(selection))
+    #expect(FindRouting.pane(in: workspace, window: window) != .rendered)
   }
 
   @Test func headingAnchorsAreGitHubs() throws {

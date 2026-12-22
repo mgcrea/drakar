@@ -352,11 +352,13 @@ struct MixedTranscriptBench {
       }
       var mounted = built() ?? []
       var arrivals: [[String]] = []
+      func arrive() {
+        guard let now = built() else { return }
+        arrivals.append(now.subtracting(mounted).map { kinds[$0] ?? $0 }.sorted())
+        mounted = now
+      }
       let sweep = Sweep(count: 240) { index in
-        if let now = built() {
-          arrivals.append(now.subtracting(mounted).map { kinds[$0] ?? $0 }.sorted())
-          mounted = now
-        }
+        arrive()
         guard let wheel = try? Self.wheel(event) else {
           bad += 1
           return
@@ -373,8 +375,11 @@ struct MixedTranscriptBench {
         try await Task.sleep(for: .milliseconds(50))
       }
       link.invalidate()
+      arrive()
       try #require(sweep.done && bad == 0)
       try #require(window.occlusionState.contains(.visible))
+      // A renderer that drops the wheel, or a sweep stopped at an end, would look cheap.
+      try #require(abs(clip.bounds.minY - from) >= 0.9 * 240 * Double(delta), "it barely moved")
       let sorted = sweep.intervals.sorted()
       // Interval n runs from step n to step n + 1, whose arrivals it mounted.
       let slowest = sweep.work.indices.sorted { sweep.work[$0] > sweep.work[$1] }.prefix(8).map {
@@ -449,11 +454,13 @@ struct MixedTranscriptBench {
         }
         seen.setObject("\(sweep) \(name)" as NSString, forKey: row)
       }
-      view.subviews.forEach { note($0, sweep) }
+      for child in view.subviews { note(child, sweep) }
     }
     let clip = scroll.contentView
     let sweeps = Self.environment["DRAKAR_SWEEPS"].flatMap(Int.init) ?? 10
+    try #require(Self.checkers() == 0)
     for sweep in 0..<sweeps {
+      let from = clip.bounds.minY
       for _ in 0..<100 {
         autoreleasepool {
           let y = clip.bounds.minY + (sweep % 2 == 0 ? -90 : 90)
@@ -464,6 +471,8 @@ struct MixedTranscriptBench {
         Self.turnRunLoop(for: 0.016)
       }
       Self.turnRunLoop(for: 0.4)
+      try #require(window.occlusionState.contains(.visible))
+      try #require(abs(clip.bounds.minY - from) >= 0.9 * 9000, "it barely moved")
       var stats = malloc_statistics_t()
       malloc_zone_statistics(nil, &stats)
       print(
