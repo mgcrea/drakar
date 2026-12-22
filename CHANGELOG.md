@@ -4,13 +4,19 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.26.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.27.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
-## [Unreleased]
+## [1.27.0] - 2026-12-22
+
+**Your drafts and queued messages stay safe.** What you typed or attached comes back after a quit or a crash, and messages still waiting when Claude Code stops return to the composer. Agent lists put those at work first and fold away the ended ones.
+
+### Added
+
+- **An experimental transcript renderer**, drawn with Metal, to try in Settings › Appearance. Hybrid caches the history and draws live replies with Metal; Metal viewport draws every visible message with it. Search, tool calls and VoiceOver keep the standard view. Off until you turn it on.
 
 ### Changed
 
@@ -24,6 +30,10 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 - **Unsent text and attachments survive a quit or a crash.** What you typed or attached in a session's composer, a new session's included, comes back when the project opens again. Drafts stay on this Mac, in Drakar's Application Support folder, and go once sent or emptied.
 - **Queued messages are no longer lost when Claude Code stops.** Messages still waiting behind a turn when its process ends go back to the composer, attachments included.
 - **Stop ends the turn, not the background agents.** They run on and report when done; each still has its own Stop.
+- **New models show up once an agent's CLI is updated.** The model menus kept the list read when Drakar started, so a model that came with a Claude Code, Codex, Antigravity or Grok update stayed missing until the next launch.
+- **A restored tab resumes on the model it ran.** A Fable session brought back when Drakar opened could continue on Claude Code's default model instead.
+- **A reviewer's report no longer reads as a question to you.** Code quoted in its findings could mark the reviewer as waiting for an answer and stop its lead from closing it. When a lead may not close a worker, it is now told why.
+- **Less work on each redraw with several projects open**, or with a lead that has many child sessions.
 - **The context gauge knows which models have a 1M window.** For a session not running, Opus 4.7 and later, Sonnet 5, Haiku 5.5 and Fable were measured against 200K, so the gauge read up to five times too full.
 
 ## [1.26.0] - 2026-12-20
