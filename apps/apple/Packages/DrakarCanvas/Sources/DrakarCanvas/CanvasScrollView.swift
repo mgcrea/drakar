@@ -557,7 +557,6 @@ public class CanvasScrollView: NSScrollView {
   @objc private func clipMoved() {
     noteMove()
     let moved = pendingWheel.map { $0.y != contentView.bounds.minY } ?? false
-    if keepsPace, !busy { keepPace() }
     guard drawsAhead, moveWithinDrawnRows() else { return refresh() }
     if moved { scheduleStartIfNeeded() }
   }
@@ -635,40 +634,6 @@ public class CanvasScrollView: NSScrollView {
 
   /// Clip moves answered without tiling since this view was made. Benchmark evidence.
   public private(set) var coveredMoves = 0
-
-  /// Run a display link that draws nothing from the first clip move until a moment after the
-  /// last. After a rest AppKit draws a scroll's first frames as each event comes; with a link
-  /// running it draws them right after a refresh, as it does the rest (docs/performance.md).
-  public var keepsPace =
-    CanvasScrollView.benchmarking
-    && ProcessInfo.processInfo.environment["DRAKAR_KEEPS_PACE"] == "1"
-  private var paceLink: CADisplayLink?
-  private var lastMove: CFTimeInterval = 0
-  public var isKeepingPace: Bool { paceLink != nil }
-
-  private func keepPace() {
-    guard window != nil else { return }
-    lastMove = CACurrentMediaTime()
-    guard paceLink == nil else { return }
-    let link = displayLink(target: self, selector: #selector(paceTick(_:)))
-    link.add(to: .main, forMode: .common)
-    paceLink = link
-  }
-
-  @objc private func paceTick(_ link: CADisplayLink) {
-    if CACurrentMediaTime() - lastMove > 0.25 { stopPace() }
-  }
-
-  private func stopPace() {
-    paceLink?.invalidate()
-    paceLink = nil
-  }
-
-  /// The link holds its target and doesn't tick off screen.
-  public override func viewDidMoveToWindow() {
-    super.viewDidMoveToWindow()
-    if window == nil { stopPace() }
-  }
 
   private func notifyVisible(_ clip: CGRect) {
     // Measure the entire visibility pipeline, including range lookup and ID mapping.

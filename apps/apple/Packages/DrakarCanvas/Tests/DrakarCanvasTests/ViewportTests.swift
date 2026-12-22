@@ -823,27 +823,6 @@ extension ViewportTests {
     apply(["0"], jump: nil)
     #expect(scroll.preparedIDs.isEmpty)
   }
-
-  @Test func theDisplayLinkRunsOnlyAroundAScroll() async throws {
-    let view = Ahead()
-    let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
-      styleMask: [.borderless], backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    window.contentView = view.scroll
-    view.apply(jump: "60")
-    #expect(!view.scroll.isKeepingPace)
-    view.clip.scroll(to: NSPoint(x: 0, y: view.clip.bounds.minY + 12))
-    #expect(!view.scroll.isKeepingPace, "Off unless asked")
-    view.scroll.keepsPace = true
-    // Jumps and following output are not scrolls.
-    view.apply(jump: "20")
-    #expect(!view.scroll.isKeepingPace)
-    view.clip.scroll(to: NSPoint(x: 0, y: view.clip.bounds.minY + 12))
-    #expect(view.scroll.isKeepingPace)
-    window.contentView = nil
-    #expect(!view.scroll.isKeepingPace, "Leaving the window ends it")
-  }
 }
 
 extension ViewportTests {

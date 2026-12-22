@@ -136,14 +136,6 @@ public final class CanvasFrameCounts: Sendable {
   @MainActor fileprivate var rowHits = 0
   @MainActor fileprivate var rowTotal = 0
   @MainActor fileprivate var frames: [RenderFrame] = []
-  /// Frames that reached the screen: the tick that asked for each, and when it showed.
-  @MainActor public var presentations: [(tick: Int, time: CFTimeInterval)] {
-    frames.compactMap { frame in
-      let sample = frame.sample
-      guard let time = sample.presentedTime, time > 0 else { return nil }
-      return (sample.tick, time)
-    }
-  }
   @MainActor public var settled: Bool { frames.allSatisfy { $0.sample.settled } }
 
   @MainActor public func reportFrames(intervals: [Double]) throws {

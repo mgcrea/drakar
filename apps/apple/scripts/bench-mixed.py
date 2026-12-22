@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Scroll session-shaped transcripts on the benchmark Mac: the standard view against the mixed
-canvas, or a scroll's first frames with and without a display link running.
+canvas.
 
-usage: bench-mixed.py scroll [ROUNDS] | start [ROUNDS] | report FILE
+usage: bench-mixed.py scroll [ROUNDS] | report FILE
 """
 from collections import defaultdict
 import importlib.util
@@ -41,7 +41,7 @@ sleep 10
 for arm in @arms@; do
     wait_idle "$arm"
     check_desktop
-    TEST_RUNNER_DRAKAR_BENCH=1 TEST_RUNNER_DRAKAR_FRAMES=@frames@ TEST_RUNNER_DRAKAR_BENCH_MIXED=@kind@ \
+    TEST_RUNNER_DRAKAR_BENCH=1 TEST_RUNNER_DRAKAR_BENCH_MIXED=@kind@ \
     TEST_RUNNER_DRAKAR_ROUNDS=2 TEST_RUNNER_DRAKAR_CANVAS="$arm" \
         xcodebuild test-without-building -xctestrun "$products/unchecked.xctestrun" -destination platform=macOS \
         -only-testing:DrakarTests/MixedTranscriptBench > "$work/log" 2>&1 ||
@@ -52,7 +52,9 @@ done
 
 LOCK = r"""
 mkdir /tmp/renderkit-eva.lock 2>/dev/null || { echo "The benchmark Mac is in use" >&2; exit 75; }
-trap 'rmdir /tmp/renderkit-eva.lock; rm -rf "$work"' EXIT
+# Its desktop locks after ten idle minutes, which a build outlasts.
+caffeinate -di & awake=$!
+trap 'kill $awake; rmdir /tmp/renderkit-eva.lock; rm -rf "$work"' EXIT
 """
 
 
@@ -94,61 +96,15 @@ def scroll_report(text):
     return out + slow
 
 
-def start_report(text, first=16):
-    """Gaps between shown frames, over the first steps of a scroll and the rest."""
-    cells = defaultdict(lambda: defaultdict(list))
-    for line in re.findall(r"BENCH start (\{.*\})", text):
-        p = json.loads(line)
-        shown = {}
-        for tick, time in p["frames"]:
-            shown[int(tick)] = min(time, shown.get(int(tick), time))
-        times = sorted((time, tick) for tick, time in shown.items())
-        # Two events in one refresh are a miss to count. Half the steps are a broken run.
-        if p["submitted"] < 0.7 * len(p["sent"]) or len(shown) < len(p["sent"]) // 2:
-            raise ValueError(f"{len(p['sent'])} steps, {p['submitted']} submitted, {len(shown)} shown: "
-                             "not a measure of the display")
-        cell = cells[p["offset"], p["paced"]]
-        early = late = 0
-        for (a, _), (b, tick) in zip(times, times[1:]):
-            if b - a > 1.5 * p["period"]:
-                if tick <= first: early += 1
-                else: late += 1
-        cell["early"].append(early)
-        cell["late"].append(late)
-        cell["shown"].append(len(shown))
-        cell["steps"].append(len(p["sent"]))
-        cell["latency"].append(statistics.median((t - p["sent"][k - 1]) * 1000 for k, t in shown.items()))
-        cell["phase"].append(statistics.mean(((s - p["start"]) / p["period"] + p["offset"]) % 1 for s in p["sent"]))
-    out = []
-    for (offset, paced), c in sorted(cells.items()):
-        out.append(f"offset={offset:.2f} link={'on ' if paced else 'off'} passes={len(c['early'])} "
-                   f"gaps first {first}={sum(c['early'])} later={sum(c['late'])} shown={sum(c['shown'])}/{sum(c['steps'])} "
-                   f"latency={spread(c['latency'])} phase={statistics.mean(c['phase']):.2f}")
-    for paced in (False, True):
-        rows = [c for (_, p), c in cells.items() if p == paced]
-        if rows:
-            out.append(f"all link={'on ' if paced else 'off'} gaps first {first}={sum(sum(c['early']) for c in rows)} "
-                       f"later={sum(sum(c['late']) for c in rows)} "
-                       f"shown={sum(sum(c['shown']) for c in rows)}/{sum(sum(c['steps']) for c in rows)} "
-                       f"latency={spread([x for c in rows for x in c['latency']])}")
-    return out
-
-
-def report(text):
-    return start_report(text) if "BENCH start " in text else scroll_report(text)
-
-
 def script_for(kind, rounds):
-    arms = ARMS * rounds if kind == "scroll" else ["mixed"] * (2 * rounds)
-    return (RUN.replace("@arms@", " ".join(arms)).replace("@kind@", kind)
-            .replace("@frames@", "1" if kind == "start" else "0"))
+    return RUN.replace("@arms@", " ".join(ARMS * rounds)).replace("@kind@", kind)
 
 
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "report":
-        print(*report(Path(sys.argv[2]).read_text()), sep="\n")
+        print(*scroll_report(Path(sys.argv[2]).read_text()), sep="\n")
         return
-    if len(sys.argv) not in (2, 3) or sys.argv[1] not in ("scroll", "start"):
+    if len(sys.argv) not in (2, 3) or sys.argv[1] != "scroll":
         raise SystemExit(__doc__)
     kind = sys.argv[1]
     rounds = int(sys.argv[2]) if len(sys.argv) == 3 else 1
@@ -181,7 +137,7 @@ def main():
     path.write_text(text)
     if result.returncode:
         raise SystemExit(f"Benchmark failed ({result.returncode}); see {path}")
-    print(path, *report(text), sep="\n")
+    print(path, *scroll_report(text), sep="\n")
 
 
 if __name__ == "__main__":
