@@ -902,6 +902,28 @@ first run only the printed totals are left: the second overwrote its file). The 
 from the main queue, so a cause in the window server's event delivery would not show here, and
 120 Hz was not tried.
 
+**At 120 Hz mixed does less work and is late more often.** M5 Max, built-in display at 120 Hz,
+2026-12-22, commit `4152c9e3`, four passes per renderer in balanced order (240 steps a sweep, main-thread
+ms as median and range, a late frame being over 12.5 ms between display-link callbacks):
+
+| Sweep | Standard | Mixed | Late, standard | Late, mixed |
+| --- | ---: | ---: | ---: | ---: |
+| Up, first time | 936 (923–1,039) | 578 (542–694) | 11 of 960 | 15 of 960 |
+| Back down | 935 (853–959) | 492 (466–560) | 7 | 24 |
+| Up again | 917 (752–966) | 499 (455–522) | 5 | 11 |
+| Slow, down | 581 (462–590) | 264 (212–279) | 2 | 0 |
+
+The fast sweeps go 36 pt a step, so 4,320 pt/s, twice Eva's speed. Most of mixed's late frames
+mount one hosted row that takes 8 to 14 ms of main thread (a table, Edit, Read or Bash card):
+within a frame at 60 Hz, over the 8.3 ms of one here. `spreadsMounts` gives each its own
+frame and cannot split it. Making such a row cheaper to mount is what stands between mixed and
+being a default on these displays. A Time Machine backup ended during the first of the eight
+passes, a mixed one, which has 13 of the 50 late frames. Other agents were at work on the Mac,
+and its owner says they were using it, so take the counts of late frames as rough.
+These are callbacks, not presentation times, and the scrolls were made by the driver. For
+fingers and momentum, `DRAKAR_BENCH_MIXED=hand` opens a window to scroll by hand and counts the
+frames the text moved in. Nobody has scrolled it yet.
+
 ### Incremental geometry and visibility recovery
 
 Run `python3 apps/apple/scripts/bench-remote.py --row-cache` to compare two
@@ -1217,6 +1239,14 @@ Bastion’s `bench-log.sh eva` acquires the lock itself.
   calls, the rail's turns, the day dividers) on every update it draws:
   `DRAKAR_BENCH=1 swift test -c release --filter TranscriptTimelineTests/bodyDerivationCost`
   in DrakarKit, on 5,000 rows, prints `BENCH body: …`.
+- **A memory probe in a hosted test must turn the run loop inside a pool of its own**
+  (`MixedTranscriptBench.turnRunLoop`). The pool around a test empties only when the test ends,
+  so after an `await Task.sleep` every view that left the window still looks leaked. An
+  `autoreleasepool` around the scroll alone, or posting events, does not help (2026-12-22, *Mixed
+  transcripts*). Before hunting a leak, look for `@autoreleasepool content` among the owners in
+  `leaks --traceTree=<address> <pid>`; most of what it lists above them is type metadata matched
+  by chance. In `heap -s`, count a hosting view's `NSKVONotifying__TtGC7SwiftUI13NSHostingView…`
+  class too: views on screen are listed under it.
 - **The SwiftUI Instruments template's timings are wrong.** It records a backtrace on every
   observation `willSet`, so its own symbolication (`dyld findClosestDefinedSymbol`) shows up
   as the app's cost: one run blamed 17% of the main thread on `AgentSession.transcript.modify`

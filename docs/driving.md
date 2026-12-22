@@ -92,7 +92,10 @@ all reopened.
   `defaults write io.mgcrea.Drakar.driven drakar.transcriptRenderer mixed` (or `viewport`,
   `hybrid`). A session already open keeps its renderer, and the next launch empties both. In
   mixed mode, unlike the standard transcript, the cards are listed by accessibility
-  (`tool.<call id>.output`, `.image.0`): press them and read their positions back.
+  (`tool.<call id>.output`, `.image.0`): press them and read their positions back. The Metal
+  canvas takes a first click in a driven copy (`CanvasScrollView.takesFirstMouse`), and two
+  `click` steps on it are two single clicks: ask for a double click with `count: 2`. It keeps 64
+  cards, so a check of what it frees needs a session with far more than that.
 - **Composer**: `composer.field`, `composer.send`, `composer.mode`, `session.start`.
 - **HTML preview** (2026-12-13): an `.html` file opened from the Files pane (`files.header`,
   then `file.<name>`) shows its page. Unlike the transcript, WebKit lists the page's
