@@ -92,6 +92,41 @@ struct CanvasHostedRowTests {
     }
     #expect(top.keepsState)
     #expect(below.view.frame.minY - before == top.height - closed)
+    // Closed again, it is a row like any other.
+    rows.actions.thinking.setAll(expanded: false)
+    while top.height > closed {
+      try #require(ContinuousClock.now < deadline, "the row never closed")
+      try await Task.sleep(for: .milliseconds(20))
+      window.contentView?.layoutSubtreeIfNeeded()
+    }
+    #expect(!top.keepsState)
+  }
+
+  @Test func aNewEnvironmentMeasuresTheRowAgain() {
+    var transcript = Transcript()
+    transcript.addPrompt(String(repeating: "a prompt that wraps ", count: 30))
+    let inputs = CanvasRowInputs(item: .entry(transcript.entries[0]))
+    let rows = CanvasHostedRows()
+    let row = rows.row("a", inputs, agentName: "Claude")
+    let before = row.update(inputs, width: 600)
+    var values = EnvironmentValues()
+    values.lineSpacing = 20
+    rows.environment.set(values)
+    #expect(row.update(inputs, width: 600) > before)
+    #expect(!row.keepsState)
+  }
+
+  @Test func onlyAFreshRevealMovesACanvasShownAgain() {
+    var transcript = Transcript()
+    transcript.addPrompt("one")
+    let id = transcript.entries[0].id
+    func opened(_ at: Date) -> String? {
+      CanvasTranscript.Coordinator().destination(
+        nil, transcript: transcript, visible: [], following: true,
+        reveal: RevealRequest(callID: id, serial: 1, at: at), top: nil)
+    }
+    #expect(opened(.now) == id)
+    #expect(opened(.now.addingTimeInterval(-60)) == nil)
   }
 
   @Test func theMixedModeTakesAnyTranscriptAndDrawsAhead() throws {

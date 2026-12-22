@@ -14,6 +14,8 @@ enum CanvasItem: Equatable {
 @Observable final class CanvasEnvironment {
   var values = EnvironmentValues()
   @ObservationIgnored fileprivate(set) var isSet = false
+  /// Counts the changes, so a height measured under older values is measured again.
+  @ObservationIgnored fileprivate(set) var serial = 0
 
   func seed(_ values: EnvironmentValues) {
     if !isSet { set(values) }
@@ -21,6 +23,7 @@ enum CanvasItem: Equatable {
 
   func set(_ values: EnvironmentValues) {
     isSet = true
+    serial += 1
     self.values = values
   }
 }
@@ -153,9 +156,12 @@ struct CanvasHostedContent: View {
   private(set) var inputs: CanvasRowInputs
   private(set) var height: CGFloat = 0
   private var width: CGFloat = 0
-  /// It changed height with the same content: a card or a block of thinking was opened, and
-  /// closing it because it scrolled away would lose the reader's place.
-  private(set) var keepsState = false
+  private var measuredSerial = -1
+  /// The height as made, before the reader opened anything in it.
+  private var closedHeight: CGFloat = 0
+  /// It is taller than the same content was at first: a card or a block of thinking is open,
+  /// and closing it because it scrolled away would lose the reader's place.
+  var keepsState: Bool { height > closedHeight + 0.5 }
   /// Asks the canvas to lay out again. Set while the row is in it.
   var needsTiling: () -> Void = {}
 
@@ -191,10 +197,15 @@ struct CanvasHostedContent: View {
       let old = controller.rootView
       controller.rootView = content(old.agentName, old.environment, old.actions)
     }
-    if changed || width != self.width || height == 0 {
+    let serial = controller.rootView.environment.serial
+    if changed || width != self.width || height == 0 || serial != measuredSerial {
+      let wasOpen = keepsState
       self.width = width
+      measuredSerial = serial
       height = ceil(
         controller.sizeThatFits(in: CGSize(width: width, height: Self.unbounded)).height)
+      // Measured open, there is no telling how tall it would be closed: it stays open.
+      if !wasOpen { closedHeight = height }
     }
     return height
   }
@@ -204,7 +215,6 @@ struct CanvasHostedContent: View {
     // Laid out at another width, before the canvas placed it.
     guard next > 0, abs(view.frame.width - width) < 0.5, abs(next - height) > 0.5 else { return }
     height = next
-    keepsState = true
     // Reported from inside the row's own layout, which must finish first.
     RunLoop.main.perform(inModes: [.common]) { [weak self] in
       MainActor.assumeIsolated { self?.needsTiling() }
@@ -269,6 +279,10 @@ struct CanvasProse {
     let result = Self.isProse(text)
     known[id] = (text, result)
     return result
+  }
+
+  mutating func keep(listed: (String) -> Bool) {
+    known = known.filter { listed($0.key) }
   }
 
   static func isProse(_ text: String) -> Bool {

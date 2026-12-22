@@ -313,7 +313,10 @@ struct CanvasTranscript: NSViewRepresentable {
         lastStep = step
         reveal = next
       }
-      if initial { return top ?? next?.callID }
+      // Shown again later (a search closed), it must not go back to an old request.
+      if initial {
+        return top ?? next.flatMap { $0.at.timeIntervalSinceNow > -2 ? $0.callID : nil }
+      }
       if reveal != next {
         promptCursor = nil
         if let next { return next.callID }
@@ -429,7 +432,7 @@ struct CanvasTranscript: NSViewRepresentable {
     let revealed = mixed ? reveal.flatMap { revealTarget($0, coordinator) } : nil
     let jump = coordinator.destination(
       promptStep, transcript: transcript, visible: find?.visibleRows ?? [],
-      following: scrollMemory.top == nil, reveal: revealed ?? reveal, top: scrollMemory.top)
+      following: scrollMemory.top == nil, reveal: mixed ? revealed : reveal, top: scrollMemory.top)
     var ids: [String]
     let dayStarts: Set<String>
     (ids, dayStarts) = coordinator.snapshot(rows, showsTimes: showsTimes)
@@ -470,6 +473,7 @@ struct CanvasTranscript: NSViewRepresentable {
         coordinator.listed = ids
         let listed = Set(ids)
         hosted.keep { listed.contains($0) }
+        coordinator.prose.keep { listed.contains("row:" + $0) }
       }
     }
     func host(_ id: String, _ inputs: CanvasRowInputs, _ width: CGFloat) -> (NSView, CGFloat) {
