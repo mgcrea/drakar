@@ -57,14 +57,14 @@ import Testing
   }
 
   /// Settings › MCP Server follows Runner; Settings › iPhone, which reads through it, closes
-  /// the configuration section.
+  /// the connections section.
   @Test func settingsPaneListed() throws {
     let panes = SettingsPane.allCases
     let mcp = try #require(panes.firstIndex(of: .mcp))
     let runner = try #require(panes.firstIndex(of: .runner))
     #expect(mcp == runner + 1)
-    #expect(SettingsPane.mcp.group == .configuration)
-    #expect(panes.last { $0.group == .configuration } == .iphone)
+    #expect(SettingsPane.mcp.group == .connections)
+    #expect(panes.last { $0.group == .connections } == .iphone)
     #expect(panes.firstIndex(of: .iphone) == mcp + 1)
     #expect(SettingsPane.mcp.title == "MCP Server")
     #expect(SettingsPane.mcp.systemImage == "point.3.connected.trianglepath.dotted")

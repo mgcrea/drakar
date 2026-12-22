@@ -87,6 +87,12 @@ all reopened.
 - **Transcript**: `transcript`, an `AXScrollArea` whose rows are behind SwiftUI's opaque list
   provider: accessibility lists none of them. Read it by picture (below). Scrolling it through the
   channel works, in lines or pixels; positive `dy` goes up.
+- **Experimental transcripts** (2026-12-22): once the copy runs, and before opening a session,
+  `defaults write io.mgcrea.Drakar.driven drakar.experimentalTranscript -bool YES` and
+  `defaults write io.mgcrea.Drakar.driven drakar.transcriptRenderer mixed` (or `viewport`,
+  `hybrid`). A session already open keeps its renderer, and the next launch empties both. In
+  mixed mode, unlike the standard transcript, the cards are listed by accessibility
+  (`tool.<call id>.output`, `.image.0`): press them and read their positions back.
 - **Composer**: `composer.field`, `composer.send`, `composer.mode`, `session.start`.
 - **HTML preview** (2026-12-13): an `.html` file opened from the Files pane (`files.header`,
   then `file.<name>`) shows its page. Unlike the transcript, WebKit lists the page's
