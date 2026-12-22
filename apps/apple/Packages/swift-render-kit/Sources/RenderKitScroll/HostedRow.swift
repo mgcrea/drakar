@@ -87,6 +87,7 @@ public struct HostedRowContent<Content: View>: View {
           resized($0)
         }
     }
+    .environment(\.isHostedRow, true)
     .environment(\.self, environment.values)
   }
 }

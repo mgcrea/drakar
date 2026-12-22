@@ -1,6 +1,6 @@
 #if os(macOS)
 import AppKit
-import RenderKitScroll
+@testable import RenderKitScroll
 import SwiftUI
 import Testing
 
@@ -51,6 +51,54 @@ import Testing
     values.lineSpacing = 5
     environment.seed(values)
     #expect(environment.values.lineSpacing == 3)
+  }
+
+  private struct HoverCard: View {
+    let changed: (Bool) -> Void
+    var body: some View {
+      Text("row").frame(width: 80, height: 30).onRowHover(perform: changed).padding(10)
+    }
+  }
+
+  /// In a hosted row the pointer is watched by a view of the content's size, which tells the
+  /// row once when it comes, goes, or loses the window it was over.
+  @Test func aHostedRowTracksThePointerWithoutSwiftUI() throws {
+    var seen: [Bool] = []
+    let rows = HostedRows<Int, HoverCard> { _ in HoverCard { seen.append($0) } }
+    let row = rows.row("a", 0)
+    let height = row.update(0, width: 300)
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.titled],
+      backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    row.view.frame = NSRect(x: 0, y: 0, width: 300, height: height)
+    window.contentView?.addSubview(row.view)
+    window.contentView?.layoutSubtreeIfNeeded()
+    func areas(_ view: NSView) -> [HoverAreaView] {
+      ((view as? HoverAreaView).map { [$0] } ?? []) + view.subviews.flatMap(areas)
+    }
+    let area = try #require(areas(row.view).first)
+    #expect(area.bounds.size == CGSize(width: 80, height: 30))
+    #expect(area.hitTest(.zero) == nil)
+    let event = try #require(
+      NSEvent.enterExitEvent(
+        with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0,
+        userData: nil))
+    area.mouseEntered(with: event)
+    area.mouseEntered(with: event)
+    #expect(seen == [true])
+    area.mouseExited(with: event)
+    #expect(seen == [true, false])
+    area.mouseEntered(with: event)
+    row.view.removeFromSuperview()
+    #expect(seen == [true, false, true, false])
+    // Outside a canvas it is SwiftUI's own.
+    let plain = NSHostingView(rootView: HoverCard { _ in })
+    plain.frame = NSRect(x: 0, y: 0, width: 300, height: 50)
+    window.contentView?.addSubview(plain)
+    plain.layoutSubtreeIfNeeded()
+    #expect(areas(plain).isEmpty)
   }
 
   @Test func theLimitDropsTheLeastRecentAndSparesWhatIsKept() {

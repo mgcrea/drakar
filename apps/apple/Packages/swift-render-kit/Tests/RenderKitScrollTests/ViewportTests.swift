@@ -883,11 +883,12 @@ extension ViewportTests {
 
   /// Rows taller than the index's estimate, a row that grows, a new width and a row that
   /// changes renderer: none may leave a prepared view on screen, or in the tree unowned.
-  @Test func preparedRowsStayOutOfSight() throws {
+  @Test(arguments: [0, Double.infinity]) func preparedRowsStayOutOfSight(split: Double) throws {
     let scroll = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
     scroll.drawsAhead = true
     scroll.detachesRows = true
     scroll.spreadsMounts = true
+    scroll.splitsMountsOver = split
     var heights: [Int: CGFloat] = [:]
     var views: [Int: NSView] = [:]
     let ids = (0..<120).map(String.init)
@@ -987,6 +988,48 @@ extension ViewportTests {
     apply(50)
     post(NSScrollView.didEndLiveScrollNotification)
     #expect(!scroll.isFollowing)
+  }
+
+  /// A row slow to measure goes into the tree on the move after, which measures nothing, and
+  /// a pass that needs it first takes it as it is.
+  @Test func aSlowRowIsMeasuredAndMountedOnDifferentMoves() throws {
+    let scroll = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
+    scroll.drawsAhead = true
+    scroll.detachesRows = true
+    scroll.spreadsMounts = true
+    scroll.splitsMountsOver = 0
+    var asked: [Int] = []
+    var views: [Int: NSView] = [:]
+    let ids = (0..<200).map(String.init)
+    scroll.apply(ids: ids, jump: "100") { i, _, _ in
+      asked.append(i)
+      let view = views[i] ?? NSView()
+      views[i] = view
+      return (view, 46)
+    } visible: { _ in
+    }
+    func move(by y: CGFloat) {
+      scroll.contentView.scroll(to: NSPoint(x: 0, y: scroll.contentView.bounds.minY + y))
+    }
+    move(by: 200)
+    let edge = try #require(scroll.mountedIDs.compactMap(Int.init).max())
+    asked = []
+    let covered = scroll.coveredMoves
+    move(by: 1)
+    #expect(asked == [edge + 1] && views[edge + 1]?.superview == nil)
+    move(by: 1)
+    #expect(asked == [edge + 1] && views[edge + 1]?.superview === scroll.documentView)
+    move(by: 1)
+    #expect(asked == [edge + 1, edge + 2] && views[edge + 2]?.superview == nil)
+    #expect(scroll.coveredMoves == covered + 3)
+    // A pass shows it before its turn came.
+    move(by: 200)
+    #expect(scroll.mountedIDs.contains("\(edge + 2)"))
+    #expect(views[edge + 2]?.superview === scroll.documentView)
+    // Its turn, when it comes, is another row's.
+    asked = []
+    move(by: 1)
+    #expect(asked.count == 1)
   }
 
   /// Each move that needs no tiling mounts one row the next pass will want, out of sight, and

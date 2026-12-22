@@ -1,4 +1,5 @@
 import Foundation
+import RenderKitScroll
 import SwiftUI
 
 /// Whether this launch is a screenshot capture, asked from anywhere.
@@ -122,6 +123,11 @@ extension View {
   /// through here.
   func hoverTracked(perform action: @escaping (Bool) -> Void) -> some View {
     onHover { if !ScreenshotMode.isEnabled { action($0) } }
+  }
+
+  /// `hoverTracked` for what a transcript row holds, cheap in a row the canvas hosts too.
+  func rowHoverTracked(perform action: @escaping (Bool) -> Void) -> some View {
+    onRowHover { if !ScreenshotMode.isEnabled { action($0) } }
   }
 
   /// `onContinuousHover`, held off in a capture for `hoverTracked`'s reason.

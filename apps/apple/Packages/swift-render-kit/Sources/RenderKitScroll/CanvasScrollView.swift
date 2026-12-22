@@ -694,11 +694,24 @@ public class CanvasScrollView: NSScrollView {
   /// Rows past the mounted ones, by ID: in the tree and measured, out of sight, and not yet in
   /// the index. A height learned above the viewport moves everything, which takes a tile pass.
   private var prepared: [String: NSView] = [:]
+  /// A prepared row that took this long to measure, in seconds, goes into the tree on the next
+  /// move instead of this one: its layout there takes about as long again.
+  public var splitsMountsOver: Double = 0.002
+  /// Measured, and waiting to go into the tree.
+  private var unattached: String?
   private var headsDown = true
   private static let preparedLimit = 4
   public var preparedIDs: Set<String> { Set(prepared.keys) }
 
   private func prepareRow() {
+    if let id = unattached {
+      unattached = nil
+      if let view = prepared[id], view.superview !== page {
+        busy = true
+        defer { busy = false }
+        return attach(view)
+      }
+    }
     guard let measure, lastWidth > 0,
       let edge = headsDown ? mounted.keys.max() : mounted.keys.min()
     else { return }
@@ -710,7 +723,9 @@ public class CanvasScrollView: NSScrollView {
     defer { busy = false }
     let reused = take(ids[next])
     if keepsRowsDetached, let row = reused as? AtlasRow { row.appearance = effectiveAppearance }
+    let start = CACurrentMediaTime()
     let (view, height) = measure(next, lastWidth, reused)
+    let isSlow = CACurrentMediaTime() - start > splitsMountsOver
     if reused !== view { reused?.removeFromSuperview() }
     view.frame.size = NSSize(width: lastWidth, height: max(1, ceil(height)))
     prepared[ids[next]] = view
@@ -718,7 +733,7 @@ public class CanvasScrollView: NSScrollView {
     if let row = view as? AtlasRow, keepsRowsDetached {
       if row.appearance !== effectiveAppearance { row.appearance = effectiveAppearance }
     } else if view.superview !== page {
-      attach(view)
+      if isSlow { unattached = ids[next] } else { attach(view) }
     }
   }
 

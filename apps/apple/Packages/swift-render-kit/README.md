@@ -79,7 +79,11 @@ listed keeps its place: older rows can be loaded above the reader.
 A row is either an AtlasRow, whose text all rows draw together in one Metal surface, or
 any other NSView. HostedRows makes the second kind from SwiftUI views and keeps the last
 64, plus those isKept answers for, whose state only their view holds. Hosted rows cost a few
-milliseconds of main thread each to mount: give plain text an AtlasRow. Selection, links and
+milliseconds of main thread each to mount: give plain text an AtlasRow. One that takes over
+splitsMountsOver (2 ms) to measure goes into the view tree on the next move, so that no frame
+pays for both. Once mounted, a hosted row is cheap to scroll unless it holds an onHover, which
+makes SwiftUI update the row at every move: use onRowHover(perform:) in hosted rows. An
+NSTextView in one costs about as much and has no such way out. Selection, links and
 accessibility of an AtlasRow belong to the client.
 
 A hosted row starts from an empty SwiftUI environment. To give it the canvas's, share one

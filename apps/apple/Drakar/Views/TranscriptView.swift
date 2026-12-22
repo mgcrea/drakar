@@ -1303,7 +1303,7 @@ private struct CopyOnHover: ViewModifier {
         .overlay(alignment: .topTrailing) {
           if let text { CopyIconButton(text: text, label: label, isHovering: isHovering) }
         }
-        .hoverTracked { isHovering = $0 }
+        .rowHoverTracked { isHovering = $0 }
     case .beside:
       if let text {
         HStack(alignment: .bottom, spacing: 6) {
@@ -1314,7 +1314,7 @@ private struct CopyOnHover: ViewModifier {
           )
           .padding(.bottom, 4)
         }
-        .hoverTracked { isHovering = $0 }
+        .rowHoverTracked { isHovering = $0 }
       } else {
         content
       }
@@ -1456,7 +1456,7 @@ private struct ToolPathLink: View {
     }
     .buttonStyle(.plain)
     .pointerStyle(.link)
-    .onHover { isHovered = $0 }
+    .rowHoverTracked { isHovered = $0 }
     .help("Open \(text) in the editor")
   }
 }
