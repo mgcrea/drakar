@@ -358,3 +358,12 @@ struct CanvasProse {
     }
   }
 }
+
+extension View {
+  @ViewBuilder func probeSelection() -> some View {
+    if CanvasHostedContent.probe.contains("noselect") { self } else { textSelection(.enabled) }
+  }
+  @ViewBuilder func probeMenu<M: View>(@ViewBuilder _ menu: @escaping () -> M) -> some View {
+    if CanvasHostedContent.probe.contains("nomenu") { self } else { contextMenu(menuItems: menu) }
+  }
+}

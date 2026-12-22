@@ -29,7 +29,7 @@ MEMORY = ["mixed,HOST_LIMIT=24", "standard"]
 PAIR = ["standard", "mixed", "mixed", "standard"]
 ARMS = {"scroll": PAIR, "limit": LIMIT + LIMIT[::-1],
         "memory": MEMORY,
-        "leak": [f"mixed,HOST_LIMIT=24,SWEEPS=4{probe}" for probe in ("", ",PROBE=noenv", ",PROBE=blank")],
+        "leak": [f"mixed,HOST_LIMIT=24,SWEEPS=3{probe}" for probe in ("", ",PROBE=noselect", ",PROBE=nomenu")],
         "shapes": [f"{arm},SHAPE={shape}" for arm in PAIR for shape in ("tools", "images", "long")]}
 
 RUN = r"""
@@ -71,7 +71,9 @@ for arm in @arms@; do
             [ -f "$work/heap-trace$i.txt" ] || continue
             # The owners. Below them the trace wanders through type metadata.
             echo "TRACE"
-            grep -vE '^$|Swift Metadata|Region ' "$work/heap-trace$i.txt" | cut -c1-260 | head -120
+            grep -vE '^$|Swift Metadata|Region ' "$work/heap-trace$i.txt" |
+                awk 'match($0, /[0-9]+ (<|0x)/) { if (RSTART == 7) skip = /NSView _commonAwake/; if (!skip && RSTART < 34) print }' |
+                cut -c1-260 | head -150
         done
         rm "$work"/heap-*.txt
     fi
