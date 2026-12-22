@@ -681,6 +681,107 @@ commit. These are stack associations from one profiled run, not savings
 estimates. It showed 24 of 25 submitted drawables with zero long ticks.
 Keep this diagnostic separate from unprofiled performance comparisons.
 
+### Isolating scroll cost, and drawing ahead
+
+`--wheel-isolate` runs six arms over the same 240-event sweep, four rounds each, with
+the same mean position in the run for every arm. Each round has to prove its condition
+held, or the report refuses it: which checkers were loaded, whether SwiftUI hosted the
+transcript, how often the clip really moved, how many moves were answered without tiling
+and how many text rows were attached.
+
+| Arm | What changes |
+| --- | --- |
+| `wheelDirectional` | The directional overscan, in the test host as Xcode launches it |
+| `wheelUnchecked` | The same, without Main Thread Checker and Thread Performance Checker |
+| `wheelCovered` | Unchecked. A move inside drawn pixels skips tiling (`drawsAhead`) |
+| `wheelFlat` | Covered, with the text rows kept out of the view tree |
+| `wheelBare` | Unchecked, the scroll view alone in a plain window without SwiftUI |
+| `wheelLazy` | Unchecked. Only the document's layer moves between refills |
+
+`wheelLazy` leaves hit testing, hover,
+the scroller and accessibility stale between refills and has no elasticity. It bounds
+what a design could save and may not ship. `wheelFlat` did the same in this run, by
+dropping hit testing and accessibility. It is now the shipped `detachesRows` path below.
+
+Eva M2 at 60 Hz, 900 × 760 points at 2×, December 22 2026, working sources `418657e1e7cb`.
+Median and range of the four rounds, CPU ms per four-second sweep:
+
+| Arm | Main thread | Range | Process | Tiling | Outside the event steps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `wheelDirectional` | 545.4 | 448–569 | 610.4 | 76.7 | 326.7 |
+| `wheelUnchecked` | 478.7 | 463–530 | 538.5 | 65.0 | 291.6 |
+| `wheelCovered` | 423.0 | 402–430 | 491.6 | 16.7 | 264.6 |
+| `wheelFlat` | 370.3 | 341–472 | 438.5 | 8.9 | 216.1 |
+| `wheelBare` | 426.7 | 399–461 | 497.9 | 73.6 | 222.6 |
+| `wheelLazy` | 273.4 | 265–278 | 348.5 | 19.7 | 183.8 |
+
+Every arm presented 96 of 96 redraws. There was one long tick, in a `wheelLazy` round.
+
+- **Covered moves pay.** 216 of 240 moves skipped tiling, and main-thread CPU fell 12%.
+  The covered and unchecked rounds don't overlap.
+- **The checkers cost about 67 ms at the median**, but round 1 ran faster with them than
+  any unchecked round, so read that as a direction and not a size.
+- **SwiftUI above the scroll view costs about 52 ms.** The bare and unchecked ranges
+  touch only at their ends (461 and 463). Most of the sweep remains without it.
+- **Row views look worth another 50 ms**, but one flat round took 472 ms. The repeat
+  below settles it.
+- **The floor is about 273 ms.** Even when only a layer moves, the event, the display
+  cycle and the commit remain. Atlas updates are 12 to 14 ms in every arm: drawing
+  faster cannot make scrolling much cheaper.
+- **Hidden tabs are not the cost.** The window held 73 views, 17 of them hidden, and no
+  tracking area in a hidden one.
+
+Not measured: 120 Hz, trackpad momentum, and long or image-heavy transcripts.
+
+**Detached rows.** `--wheel-rows` repeats covered against flat, eight rounds each at the
+same mean position. Same Mac and day, commit `784b6beb`:
+
+| Rows | Main thread | Range | Process | Tiling | Outside the event steps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| In the view tree | 404.3 | 392–466 | 469.2 | 16.1 | 253.4 |
+| Detached | 368.4 | 335–419 | 438.1 | 9.2 | 216.0 |
+
+Main-thread CPU fell 9%, and seven of the eight detached rounds beat every attached one.
+Both presented 192 of 192 redraws with no long ticks. The saving is almost all outside
+the event, where AppKit walks the tree. The driver calls `scrollWheel` directly, so
+neither figure includes the window's own event routing.
+
+So `CanvasScrollView.detachesRows` keeps text rows out of the view tree. The surface
+draws their text anyway. A row joins the tree when it is pressed or asked for a menu,
+when it has a selection to draw, and for good once accessibility reads the document.
+The document forwards that first press, its drag and its release. Hit testing itself
+attaches nothing. A detached view inherits no appearance, so tiling hands each row the
+scroll view's. Don't leave that set on a row that goes back to being an ordinary view.
+
+**Streaming.** `--ahead` streams 1,000 tokens at a steady pace into the viewport, four
+rounds per arm: 2.721 ms a token with the fixed overlay (2.695–2.769), 2.748 drawing
+ahead (2.614–2.754), 2.728 with detached rows too (2.700–2.827). No difference to act
+on: the larger surface costs nothing measurable, and detached rows save nothing here.
+
+Every hosted figure recorded before this section includes both runtime checkers, which
+a shipped app never loads. Comparisons within one of those runs stand. Their absolute
+milliseconds overstate the app. The scheme's `disableMainThreadChecker` does nothing for
+a prebuilt test bundle: the libraries come from `DYLD_INSERT_LIBRARIES` in the
+`.xctestrun`, which the runner edits for the unchecked arms.
+
+`DRAKAR_BENCH_REUSE_BUILD=1` keeps the build in `~/Library/Caches/drakar-bench-tree` on
+the remote Mac and builds incrementally.
+
+The Metal viewport picker (`Mode.atlas`) now sets `CanvasScrollView.drawsAhead` and `detachesRows`,
+which is the `wheelFlat` path. The plain `atlas` benchmark arm keeps the fixed overlay, so older
+reports stay comparable. Hybrid and the standard transcript don't change. What holds it
+together, each covered by a test in ViewportTests:
+
+- A move is covered only while the whole clip is inside the drawn surface, inside the
+  document and on the same device pixels. A programmatic scroll can stop between pixels,
+  where moving cached text would blur it.
+- Content, width and height changes always tile. A display with another scale does too.
+- Text rows sit below the surface, so a selection highlight never covers text.
+- Clicks land on the row whose text is drawn under them, including after covered moves.
+- A wheel step over 160 pt could land in a row whose height was only an estimate, and the
+  text on screen jumped by the estimate's error (56 and 97 pt in the test). Tiling now
+  holds the first measured row in view. This affected every canvas mode.
+
 ### Incremental geometry and visibility recovery
 
 Run `python3 apps/apple/scripts/bench-remote.py --row-cache` to compare two
