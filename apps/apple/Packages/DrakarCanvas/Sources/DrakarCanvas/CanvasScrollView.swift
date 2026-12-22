@@ -549,6 +549,11 @@ public class CanvasScrollView: NSScrollView {
     let fallback = !usesRetainedStrips || retained?.failed == true
     if fallback { dropRetained() }
     if !overlayRows.isEmpty {
+      // A mode change moves the text between the document and the scroll view.
+      if let placed = surface, placed.superview !== (fixesOverlay ? self : page) {
+        placed.removeFromSuperview()
+        surface = nil
+      }
       let overlay = surface ?? AtlasSurface(frame: .zero)
       if surface == nil {
         if Self.benchmarking { overlay.configureWheelProbe(Self.variant) }

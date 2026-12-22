@@ -295,6 +295,7 @@ struct SessionStreamingBench {
         scroll.autoresizingMask = [.width, .height]
         scroll.frame = try #require(host.contentView).bounds
         host.contentView?.addSubview(scroll)
+        window.orderOut(nil)
         try await Task.sleep(for: .milliseconds(500))
         try #require(scroll.window === host && clip.bounds.height == desiredHeight)
         try #require(abs(clip.bounds.minY - origin) < 0.5)

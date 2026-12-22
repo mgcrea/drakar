@@ -468,6 +468,21 @@ extension ViewportTests {
     }
   }
 
+  @Test func switchingModesMovesTheTextToItsNewParent() throws {
+    let view = Ahead()
+    view.apply(jump: "60")
+    view.scroll.liveAtlasID = view.visible.first
+    view.scroll.usesRetainedStrips = true
+    view.scroll.layoutSubtreeIfNeeded()
+    #expect(view.surface == nil)
+    let overlay = try #require(view.scroll.subviews.compactMap { $0 as? AtlasSurface }.first)
+    #expect(overlay.frame == view.clip.frame)
+    view.scroll.usesRetainedStrips = false
+    view.scroll.layoutSubtreeIfNeeded()
+    #expect(!view.scroll.subviews.contains { $0 is AtlasSurface })
+    #expect(!view.drawn.isEmpty && view.drawn == view.mounted)
+  }
+
   @Test func drawingAheadChecksItsPixelsAfterAScaleChange() {
     let view = Ahead()
     view.apply(jump: "60")
