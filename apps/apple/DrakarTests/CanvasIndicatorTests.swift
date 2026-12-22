@@ -188,6 +188,91 @@ struct CanvasIndicatorTests {
     #expect(selection.selectedText == nil)
   }
 
+  /// The viewport keeps its rows out of the view tree. Selecting, copying, following a link and
+  /// hovering must work as if they were in it.
+  @Test func detachedRowsSelectLinkAndCopy() throws {
+    let entries = (0..<60).map { i in
+      Transcript.Entry(
+        id: "\(i)", kind: .text(i == 31 ? "[Site](https://example.com)" : "Reply \(i) hello"),
+        parentToolUseID: nil, context: nil, messageID: nil, thinkingSince: nil,
+        thinkingDuration: nil)
+    }
+    let coordinator = CanvasTranscript.Coordinator()
+    let selection = coordinator.selection
+    selection.validate(entries, session: ProjectSession.ScrollMemory())
+    let view = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 300))
+    view.horizontalMargin = 28
+    view.drawsAhead = true
+    view.detachesRows = true
+    coordinator.scroll = view
+    let window = HostedWindow(contentRect: view.frame)
+    window.contentView = view
+    var opened: URL?
+    func show(_ jump: String) {
+      view.apply(ids: entries.map(\.id), jump: jump) { i, width, old in
+        let row = old as? CanvasRow ?? CanvasRow()
+        row.selection = selection
+        row.position = i
+        row.openURL = OpenURLAction {
+          opened = $0
+          return .handled
+        }
+        return (row, row.update(entries[i], width: width, mode: .atlas))
+      } visible: { _ in
+      }
+    }
+    show("30")
+    let page = try #require(view.documentView)
+    func row(_ text: String) throws -> CanvasRow {
+      let rows = stride(from: view.contentView.bounds.minY, to: view.contentView.bounds.maxY, by: 4)
+        .compactMap { view.mountedRow(atDocumentY: $0) as? CanvasRow }
+      return try #require(rows.first { $0.messageText?.contains(text) == true })
+    }
+    func send(_ type: NSEvent.EventType, _ point: CGPoint) throws {
+      let location = page.convert(point, to: nil)
+      let event = try #require(
+        NSEvent.mouseEvent(
+          with: type, location: location, modifierFlags: [], timestamp: 0,
+          windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1,
+          pressure: 1))
+      switch type {
+      case .leftMouseDown: page.mouseDown(with: event)
+      case .leftMouseDragged: page.mouseDragged(with: event)
+      default: page.mouseUp(with: event)
+      }
+    }
+    let first = try row("Reply 30")
+    #expect(first.superview == nil)
+    // Hovering offers Copy without attaching the row.
+    coordinator.positionCopy(
+      at: page.convert(CGPoint(x: first.frame.midX, y: first.frame.midY), to: nil))
+    let button = try #require(page.subviews.compactMap { $0 as? NSButton }.first)
+    #expect(!button.isHidden && first.superview == nil)
+    // Drag across the line.
+    let y = first.frame.minY + 6
+    try send(.leftMouseDown, CGPoint(x: first.frame.minX, y: y))
+    try send(.leftMouseDragged, CGPoint(x: first.frame.maxX - 1, y: y))
+    try send(.leftMouseUp, CGPoint(x: first.frame.maxX - 1, y: y))
+    #expect(selection.selectedText == "Reply 30 hello")
+    #expect(window.firstResponder === selection)
+    #expect(first.superview === page && !first.subviews.isEmpty)
+    // The selection leaves with its row and is drawn again when the row comes back.
+    show("0")
+    #expect(first.superview == nil)
+    show("30")
+    let again = try row("Reply 30")
+    #expect(again.selectedText == "Reply 30 hello")
+    #expect(again.superview === page && !again.subviews.isEmpty)
+    // One click on a detached row follows its link.
+    let link = try row("Site")
+    #expect(link.superview == nil)
+    let point = CGPoint(x: link.frame.minX + 6, y: link.frame.minY + 6)
+    try send(.leftMouseDown, point)
+    try send(.leftMouseUp, point)
+    #expect(opened?.absoluteString == "https://example.com")
+    #expect(selection.selectedText == nil)
+  }
+
   @Test func selectionSurvivesEvictionAndReflow() throws {
     let entry = Transcript.Entry(
       id: "a", kind: .text("[Source](src/main.swift#L8)"),
