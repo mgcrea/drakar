@@ -2,10 +2,11 @@
 """Scroll session-shaped transcripts on the benchmark Mac: the standard view against the mixed
 canvas.
 
-usage: bench-mixed.py scroll [ROUNDS] | limit [ROUNDS] | shapes [ROUNDS] | report FILE
+usage: bench-mixed.py scroll [ROUNDS] | limit [ROUNDS] | shapes [ROUNDS] | memory | report FILE
 
 `limit` compares how many hosted rows the mixed canvas keeps, `shapes` the two renderers on sessions of
-calls alone, of many images, and four times as long. An arm is a renderer, then what it sets.
+calls alone, of many images, and four times as long. `memory` goes
+over the same rows ten times and lists what stays allocated. An arm is a renderer, then what it sets.
 """
 from collections import defaultdict
 from datetime import datetime
@@ -24,8 +25,10 @@ HERE = Path(__file__).resolve().parent
 PATHS = ["Drakar", "DrakarHost", "DrakarTests/BenchSupport.swift", "DrakarTests/MixedTranscriptBench.swift",
          "Drakar.xcodeproj", "Drakar-Info.plist", "Drakar.entitlements", "Packages", "Makefile", "EULA"]
 LIMIT = ["mixed", "mixed,HOST_LIMIT=24", "mixed,HOST_LIMIT=40"]
+MEMORY = ["mixed,HOST_LIMIT=24", "mixed", "standard"]
 PAIR = ["standard", "mixed", "mixed", "standard"]
 ARMS = {"scroll": PAIR, "limit": LIMIT + LIMIT[::-1],
+        "memory": MEMORY,
         "shapes": [f"{arm},SHAPE={shape}" for arm in PAIR for shape in ("tools", "images", "long")]}
 
 RUN = r"""
@@ -49,12 +52,22 @@ for arm in @arms@; do
     wait_idle "$arm"
     check_desktop
     env $(echo "$arm" | tr , '\n' | sed -e 1d -e 's/^/TEST_RUNNER_DRAKAR_/') \
-    TEST_RUNNER_DRAKAR_BENCH=1 TEST_RUNNER_DRAKAR_BENCH_MIXED=scroll \
+    TEST_RUNNER_DRAKAR_BENCH=1 TEST_RUNNER_DRAKAR_BENCH_MIXED=@mode@ TEST_RUNNER_DRAKAR_HEAP="$work/heap" \
     TEST_RUNNER_DRAKAR_ROUNDS=2 TEST_RUNNER_DRAKAR_CANVAS="${arm%%,*}" \
         xcodebuild test-without-building -xctestrun "$products/unchecked.xctestrun" -destination platform=macOS \
         -only-testing:DrakarTests/MixedTranscriptBench > "$work/log" 2>&1 ||
         { grep -E 'error:|failed|BENCH mixed' "$work/log" >&2; tail -20 "$work/log" >&2; exit 1; }
     grep -E 'BENCH (mixed|start)' "$work/log"
+    if [ -f "$work/heap-last.txt" ]; then
+        # What the last sweep holds over the second, by class: count, KiB, name.
+        awk 'NF >= 4 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {
+                name = $4; for (i = 5; i <= NF; i++) name = name " " $i
+                if (FNR == NR) { n[name] += $1; b[name] += $2 } else { m[name] += $1; c[name] += $2 }
+             }
+             END { for (k in c) if (c[k] - b[k] > 20000) printf "HEAP %d %d %s\n", m[k] - n[k], (c[k] - b[k]) / 1024, k }' \
+            "$work/heap-first.txt" "$work/heap-last.txt" | sort -k3 -rn | head -30
+        rm "$work"/heap-*.txt
+    fi
 done
 """
 
@@ -105,7 +118,7 @@ def scroll_report(text):
 
 
 def script_for(kind, rounds):
-    return RUN.replace("@arms@", " ".join(ARMS[kind] * rounds))
+    return RUN.replace("@arms@", " ".join(ARMS[kind] * rounds)).replace("@mode@", "memory" if kind == "memory" else "scroll")
 
 
 def main():
@@ -146,7 +159,7 @@ def main():
     path.write_text(text)
     if result.returncode:
         raise SystemExit(f"Benchmark failed ({result.returncode}); see {path}")
-    print(path, *scroll_report(text), sep="\n")
+    print(path, *([text] if kind == "memory" else scroll_report(text)), sep="\n")
 
 
 if __name__ == "__main__":

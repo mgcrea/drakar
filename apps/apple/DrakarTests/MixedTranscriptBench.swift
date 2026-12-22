@@ -400,6 +400,50 @@ struct MixedTranscriptBench {
     }
   }
 
+  // MARK: Memory
+
+  /// The same rows gone over again and again. What is allocated should settle, whatever the
+  /// number of rows made. `DRAKAR_HEAP` names a prefix for a `heap` listing before and after.
+  @Test func memory() async throws {
+    guard Self.environment["DRAKAR_BENCH_MIXED"] == "memory" else { return }
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (_, item, window, scroll) = try await open()
+    defer {
+      item.session.stop()
+      window.close()
+    }
+    func heap(_ name: String) async throws {
+      guard let prefix = Self.environment["DRAKAR_HEAP"] else { return }
+      let process = Process()
+      process.executableURL = URL(filePath: "/usr/bin/heap")
+      process.arguments = ["-s", "\(getpid())"]
+      let file = URL(filePath: prefix + name)
+      FileManager.default.createFile(atPath: file.path, contents: nil)
+      process.standardOutput = try FileHandle(forWritingTo: file)
+      try process.run()
+      while process.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+    }
+    let clip = scroll.contentView
+    for sweep in 0..<10 {
+      for _ in 0..<100 {
+        autoreleasepool {
+          let y = clip.bounds.minY + (sweep % 2 == 0 ? -90 : 90)
+          clip.scroll(to: NSPoint(x: 0, y: max(0, y)))
+          scroll.reflectScrolledClipView(clip)
+        }
+        try await Task.sleep(for: .milliseconds(16))
+      }
+      try await Task.sleep(for: .milliseconds(400))
+      var stats = malloc_statistics_t()
+      malloc_zone_statistics(nil, &stats)
+      print(
+        "BENCH mixed-memory sweep=\(sweep) hosts=\(Self.hosts(in: scroll)) mib=\(try Self.footprint()) used=\(Double(stats.size_in_use) / 1_048_576) held=\(Double(stats.size_allocated) / 1_048_576)"
+      )
+      if sweep == 1 { try await heap("-first.txt") }
+      if sweep == 9 { try await heap("-last.txt") }
+    }
+  }
+
   // MARK: Streaming
 
   /// A reply streamed below the whole history.
