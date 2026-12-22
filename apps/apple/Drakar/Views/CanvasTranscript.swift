@@ -308,7 +308,7 @@ struct CanvasTranscript: NSViewRepresentable {
     }
 
     @objc func beganScroll(_ note: Notification) { promptCursor = nil }
-    var indicator: NSHostingView<WorkingIndicator>?
+    var indicator: NSHostingView<HostedIndicator>?
     var nativeIndicator: CanvasWorkingIndicator?
     private(set) var expiry: Task<Void, Never>?
 
@@ -423,15 +423,15 @@ struct CanvasTranscript: NSViewRepresentable {
           return (row, 28)
         }
         let status = transcript.workingStatus
-        if let host = old as? NSHostingView<WorkingIndicator> ?? coordinator.indicator,
+        if let host = old as? NSHostingView<HostedIndicator> ?? coordinator.indicator,
           host.rootView.agent == agent
         {
           if host.rootView.status != status {
-            host.rootView = WorkingIndicator(agent: agent, status: status)
+            host.rootView = HostedIndicator(agent: agent, status: status)
           }
           return (host, 28)
         }
-        let host = NSHostingView(rootView: WorkingIndicator(agent: agent, status: status))
+        let host = NSHostingView(rootView: HostedIndicator(agent: agent, status: status))
         if !Self.rebuildIndicator {
           host.sizingOptions = []
           coordinator.indicator = host
@@ -462,6 +462,13 @@ struct CanvasTranscript: NSViewRepresentable {
       scrollMemory.top = view.contentView.bounds.maxY >= page.frame.height - 2 ? nil : visible.first
     }
   }
+}
+
+/// The working line, hosted from AppKit: it starts an environment of its own.
+struct HostedIndicator: View {
+  var agent: AgentKind = .claude
+  var status: String?
+  var body: some View { WorkingIndicator(agent: agent, status: status).themed() }
 }
 
 /// A single, zero-size responder on the document keeps Copy available after eviction.

@@ -321,7 +321,7 @@ struct CanvasIndicatorTests {
 
   @Test func detachedIndicatorExpiresAndReattachmentCancelsExpiry() async throws {
     let coordinator = CanvasTranscript.Coordinator()
-    let host = NSHostingView(rootView: WorkingIndicator())
+    let host = NSHostingView(rootView: HostedIndicator())
     let page = NSView()
     coordinator.indicator = host
     coordinator.didTile()
@@ -339,12 +339,12 @@ struct CanvasIndicatorTests {
 
   @Test func clearingAnOldTurnDoesNotExpireTheNextIndicator() async throws {
     let coordinator = CanvasTranscript.Coordinator()
-    coordinator.indicator = NSHostingView(rootView: WorkingIndicator())
+    coordinator.indicator = NSHostingView(rootView: HostedIndicator())
     coordinator.didTile()
     let old = try #require(coordinator.expiry)
     coordinator.clearIndicator()
     #expect(coordinator.indicator == nil)
-    let replacement = NSHostingView(rootView: WorkingIndicator())
+    let replacement = NSHostingView(rootView: HostedIndicator())
     coordinator.indicator = replacement
     await old.value
     #expect(coordinator.indicator === replacement)

@@ -81,6 +81,7 @@ struct DrivenDefaultsTests {
           code.contains(".themed()") || code.contains(".supportDefaults()")
           // Themed where it is built.
           || code.contains("SessionDeck.root(")
+          || code.contains("HostedIndicator(")
         if !rooted { found.append("\(path):\(index + 1)") }
       }
     }
