@@ -28,8 +28,8 @@ extension Project {
 
   /// The first thing that keeps `item` open, in words for the lead.
   private func closeWithLeadRefusal(_ item: ProjectSession) -> String? {
-    if let lead = sessions.first(where: { $0.id == item.teamLeadTab }),
-      lead.teamActivity.needsWorker(item.id)
+    if let lead = sessions.first(where: { $0.memberID == item.teamLeadTab }),
+      lead.teamActivity.needsWorker(item.memberID)
     {
       return "a question to or from it has no answer yet"
     }

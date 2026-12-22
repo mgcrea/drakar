@@ -118,7 +118,8 @@ private struct TeamInboxPanel: View {
               ForEach(pending) { note in
                 PendingNoteCard(
                   note: note, answer: answer(to: note),
-                  isPastReading: members.first { $0.id == note.sender }?.isPastReadingNotes == true,
+                  isPastReading: members.first { $0.memberID == note.sender }?.isPastReadingNotes
+                    == true,
                   dismiss: {
                     project.dismissTeamNote(note, of: lead)
                     drafts.answers[note.id] = nil
@@ -186,21 +187,21 @@ private struct TeamInboxPanel: View {
     guard note.recipients.count == 1, let id = note.recipients.first else {
       return String(localized: "\(note.recipients.count) members")
     }
-    if id == lead.id { return String(localized: "Lead") }
-    return members.first { $0.id == id }?.displayTitle ?? String(localized: "a former member")
+    if id == lead.memberID { return String(localized: "Lead") }
+    return members.first { $0.memberID == id }?.displayTitle ?? String(localized: "a former member")
   }
 
   private func composer(_ members: [ProjectSession]) -> some View {
     // A teammate gone since it was picked stays picked, and nothing can be sent: falling back
     // to everyone would broadcast what was meant for one.
-    let isGone = drafts.target.map { id in !members.contains { $0.id == id } } ?? false
+    let isGone = drafts.target.map { id in !members.contains { $0.memberID == id } } ?? false
     let text = drafts.message.trimmingCharacters(in: .whitespacesAndNewlines)
     let canSend = !text.isEmpty && !members.isEmpty && !isGone
     return VStack(alignment: .leading, spacing: 6) {
       Picker("To", selection: $drafts.target) {
         Text("Everyone").tag(UUID?.none)
         ForEach(members) { member in
-          Text(member.displayTitle).tag(UUID?.some(member.id))
+          Text(member.displayTitle).tag(UUID?.some(member.memberID))
         }
         if isGone, let target = drafts.target {
           Text("No longer on the team").tag(UUID?.some(target))

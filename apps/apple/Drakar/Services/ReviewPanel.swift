@@ -85,6 +85,17 @@ extension TeamWorker {
       id: UUID(), prompt: prompt, started: .now, workers: choices.map { Worker(requested: $0) })
   }
 
+  /// The panel `stored` names, read back from its file; nil when that is gone.
+  init?(_ stored: StoredReviewPanel) {
+    let directory = URL(filePath: stored.directory, directoryHint: .isDirectory)
+    guard
+      let data = try? Data(contentsOf: directory.appending(path: "\(stored.id.uuidString).json")),
+      let record = try? JSONDecoder().decode(Record.self, from: data)
+    else { return nil }
+    self.directory = directory
+    self.record = record
+  }
+
   func launchReport() throws -> String {
     struct Report: Encodable {
       let panel: UUID

@@ -107,6 +107,12 @@ final class Project {
   /// The reviews the window was stored with whose tabs are not back yet, until `takeBackHeld`
   /// has brought what the host held (`linkWaitingReviews`).
   @ObservationIgnored var waitingReviews: [StoredReview] = []
+  /// The seats whose tabs are not back yet, a session in its first turn having no row until
+  /// the host gives it back; and the panels those back share (`claimTeamSeat`).
+  @ObservationIgnored var waitingSeats: [StoredTeamSeat] = []
+  @ObservationIgnored var restoredPanels: [UUID: ReviewPanel] = [:]
+  /// From the launch until the teams are whole again (`settleTeamsTakenBack`).
+  @ObservationIgnored var isTakingTeamsBack = false
   /// The Run in Each Subfolder sheet, while shown.
   var fanOutRequest: FanOutRequest?
   /// Rows marked with ⌘- or ⇧-click: the composer's prompt goes to each of them.
@@ -162,6 +168,7 @@ final class Project {
     let keptDrafts = drafts?.drafts(for: draftsKey) ?? StoredDrafts()
     // Each claimed as its row is made.
     unclaimedDrafts = keptDrafts.sessions
+    waitingSeats = runner == nil ? stored?.teamSeats ?? [] : []
     for target in stored?.sessions ?? [] {
       guard !sessions.contains(where: { $0.sessionID == target.sessionID }) else { continue }
       let folder = URL(filePath: target.cwd, directoryHint: .isDirectory)
@@ -170,7 +177,7 @@ final class Project {
       item.dismissedAsk = stored?.dismissedQuestions?[target.sessionID]
       item.restoredTitle = stored?.titles?[target.sessionID]
       item.session.restoredModel = stored?.models?[target.sessionID]
-      item.startedBy = stored?.startedBy?[target.sessionID]
+      item.startedBy = stored?.startedBy?[target.sessionID] ?? item.startedBy
       sessions.append(item)
     }
     // Each its own row, though it shares its original's session id until its first turn.
@@ -1545,7 +1552,7 @@ final class Project {
     var pending = Set<UUID>()
     for tab in sessions where tab.workerRole != nil {
       guard let leadID = tab.teamLeadTab,
-        sessions.contains(where: { $0.id == leadID && $0.session.isAtWork })
+        sessions.contains(where: { $0.memberID == leadID && $0.session.isAtWork })
       else { continue }
       pending.insert(tab.id)
     }
@@ -2215,10 +2222,11 @@ final class Project {
   @discardableResult func takeBackHeld() -> Task<Void, Never> {
     let waiting = sessions.filter { $0.session.resuming != nil && !$0.session.isProcessRunning }
     for item in waiting { item.session.waitsForHost = true }
+    isTakingTeamsBack = true
     let host = sessionHost
     return Task {
       // A runner's out of reach is no runner holding nothing: taken back once it is reached.
-      let listed = host?.isRunner == true ? await host?.listed() : await host?.heldIfRunning()
+      let listed = await host?.listedIfRunning()
       let held = listed ?? []
       // The window closed meanwhile: no row is made and nothing is sent, and the batches
       // stay as stored for the next launch.
@@ -2229,6 +2237,12 @@ final class Project {
       restoreFanOuts()
       for item in waiting { item.session.waitsForHost = false }
       settleReviewsTakenBack()
+      // A host that did not answer may hold them all: the seats stay for the next launch.
+      if host == nil || listed != nil {
+        settleTeamsTakenBack()
+      } else {
+        isTakingTeamsBack = false
+      }
     }
   }
 
@@ -2558,7 +2572,9 @@ final class Project {
   /// `replacing`: the host's id for the process a read-only row shows, which the session
   /// takes the place of.
   private func adopt(_ session: AgentSession, replacing hostID: String? = nil) {
+    let waiting = waitingSeats.count
     let item = make(session)
+    let hasOwnSeat = waitingSeats.count < waiting
     let replaced = sessions.firstIndex { row in
       if let hostID, row.session.heldElsewhere == hostID { return true }
       guard !row.session.isProcessRunning else { return false }
@@ -2575,9 +2591,11 @@ final class Project {
       item.preview = row.preview
       item.restoredTitle = row.restoredTitle
       session.restoredModel = session.restoredModel ?? row.session.restoredModel
-      item.carryTeam(from: row)
-      carryReview(from: row, to: item)
-      leaveTeam(row)
+      // Neither from the blank row a window opens with, which leads the default team at most.
+      if !hasOwnSeat {
+        item.carryTeam(from: row)
+        carryReview(from: row, to: item)
+      }
       sessions[replaced] = item
       marked.remove(row.id)
       if selectedID == row.id { selectedID = item.id }
@@ -2655,7 +2673,7 @@ final class Project {
     let closed = sessionID.map { ClosedTab(item, sessionID: $0) }
     // Close descendants first so Reopen Closed Tab restores the lead first.
     for child in sessions
-    where child.closeWithLeadID == item.id && child.id != keptID && canCloseWithLead(child) {
+    where child.closeWithLeadID == item.memberID && child.id != keptID && canCloseWithLead(child) {
       closingTab(child, keeping: keptID)
     }
     if let sessionID, let link = item.startedBy { closedStartedBy[sessionID] = link }
@@ -2869,6 +2887,7 @@ final class Project {
     let starred = Set(held.compactMap { $0.isStarred ? $0.session.savedTarget?.sessionID : nil })
     let reviews = storedReviews
     let startedBy = storedStartedBy
+    let seats = storedTeamSeats
     var selections: [String: StoredTeamSelection] = [:]
     for item in held {
       guard let id = item.session.savedTarget?.sessionID else { continue }
@@ -2906,6 +2925,7 @@ final class Project {
       reviews: reviews.isEmpty ? nil : reviews,
       startedBy: startedBy.isEmpty ? nil : startedBy,
       teamSelections: selections.isEmpty ? nil : selections,
+      teamSeats: seats.isEmpty ? nil : seats,
       models: models.isEmpty ? nil : Dictionary(models, uniquingKeysWith: { first, _ in first }))
   }
 
@@ -2929,7 +2949,9 @@ final class Project {
   /// One sweep per lead turn, including workers a lead forgot to close after review.
   /// A skipped worker belongs to the person from now on, even if a later turn succeeds.
   func finishDelegations(of lead: ProjectSession, successful: Bool) {
-    for worker in sessions where worker.cleanupLeadID == lead.id {
+    // Its workers cannot be judged yet: `settleTeamsTakenBack` sweeps once they can.
+    guard !isTakingTeamsBack else { return }
+    for worker in sessions where worker.cleanupLeadID == lead.memberID {
       worker.cleanupLeadID = nil
       guard successful, let policy = worker.workerCleanup, policy != .manual,
         canCleanUpWorker(worker)
@@ -2964,20 +2986,8 @@ final class Project {
       return
     }
     item.turnEndAwaitsTasks = false
-    if let (panel, index) = item.panelSeat {
-      panel.finish(item, index: index)
-      item.panelSeat = nil
-    }
-    for panel in item.pendingPanels {
-      panel.consolidation = item.session.transcript.closingText?.text
-      panel.persist()
-    }
-    item.pendingPanels.removeAll()
-    let status = item.session.status
-    finishDelegations(
-      of: item,
-      successful: status.turnEnd == .completed && status.usageLimit == nil
-        && status.signInFailure == nil)
+    settlePanels(of: item)
+    finishDelegations(of: item)
     fanOutFinished(item)
     if autoCloseIfNeeded(item) { return }
     if item.id != selectedID { item.isUnread = true }
@@ -3022,6 +3032,7 @@ final class Project {
     if let id = session.resuming?.sessionID ?? session.sessionID, let link = closedStartedBy[id] {
       item.startedBy = link
     }
+    claimTeamSeat(for: item)
     claimDraft(for: item)
     session.onTurnEnded = { [weak self, weak item] in
       guard let self, let item else { return }

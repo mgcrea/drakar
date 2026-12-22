@@ -214,6 +214,13 @@ also tells the members that were asked, dismiss a question or
 send a note to one worker or all workers. Viewing a note clears the badge without
 changing the agent’s cursor. Use `drakar_send_message` for a new turn.
 
+A team survives a relaunch of Drakar, and its window closing and opening again. Every tab
+answers to the UUID its agent was given, with the same roles, cleanup policy and review
+panel, so an agent still at work in the session host goes on calling as before. Kept with
+the window are each inbox's cursor and latest 16 notes (`Earlier notes unavailable` says
+when an agent asks for older ones), and the questions, blockers and directives still open.
+Closing a tab ends its membership: opened again, it has a new UUID.
+
 ### Waiting for team notes
 
 Pass your own tab UUID as `member` to `drakar_wait` with `after` set to the last

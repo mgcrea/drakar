@@ -61,6 +61,9 @@ struct StoredProject: Codable, Equatable {
 
   /// Local lead selections by session ID. Older windows have no team information.
   var teamSelections: [String: StoredTeamSelection]?
+  /// The places of its teams' members (`StoredTeamSeat`). Optional so that a window stored
+  /// before they were kept still decodes.
+  var teamSeats: [StoredTeamSeat]? = nil
   /// The model each session's last process ran (`AgentSession.restoredModel`), by session id,
   /// so that a restored tab resumes on it rather than on Claude Code's default. Optional so
   /// that a window stored before it existed still decodes.
@@ -90,7 +93,8 @@ struct StoredFork: Codable, Equatable {
   var draftID: UUID?
 }
 
-/// Never reuse a previous tab's delegation ID or inbox.
+/// The team a tab leads. Its member ID and inbox are its seat's (`StoredTeamSeat`), which an
+/// unsent fork has none of.
 struct StoredTeamSelection: Codable, Equatable {
   /// Nil keeps a pending Solo notice until the next eligible prompt.
   var teamID: UUID?

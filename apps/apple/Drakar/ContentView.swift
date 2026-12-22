@@ -80,6 +80,8 @@ struct ContentView: View {
         // The window is gone: its sessions at work carry on in the session host, for the
         // project's next window; the others stop.
         terminal.stop()
+        // What the window keeps, while its sessions still have their processes to be found by.
+        StoredProjectTracker.flushAll()
         project?.stopAll(handingOver: true)
         OpenSessions.shared.unregister(window: windowID)
       }
@@ -494,6 +496,7 @@ struct ContentView: View {
 
   private func leaveProject() {
     resetTerminal()
+    StoredProjectTracker.flushAll()
     project?.stopAll(handingOver: true)
     project?.workspace.window?.isDocumentEdited = false
     // The window shows Home now: nothing of the project's answers for it, ⌘F among them.
@@ -761,6 +764,7 @@ private struct StoredProjectWriter: View {
   }
 
   func stop() {
+    flush()
     isStopped = true
     pending?.cancel()
     pending = nil
