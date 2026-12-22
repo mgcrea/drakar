@@ -1100,5 +1100,48 @@ extension ViewportTests {
     scroll.layoutSubtreeIfNeeded()
     #expect(scroll.isFollowing && clip.bounds.maxY == end())
   }
+
+  /// A log or a list rather than a conversation: rows edge to edge, opened at the top.
+  @Test func aListFillsTheWidthAndDoesNotFollow() throws {
+    let scroll = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 1200, height: 400))
+    scroll.horizontalMargin = 0
+    scroll.verticalMargin = 0
+    scroll.maximumRowWidth = .infinity
+    scroll.rowSpacing = 0
+    scroll.followsEnd = false
+    let clip = scroll.contentView
+    var visible: [String] = []
+    var asked: Set<CGFloat> = []
+    func show(_ count: Int, jump: String? = nil) {
+      scroll.apply(ids: (0..<count).map(String.init), jump: jump) { _, width, old in
+        asked.insert(width)
+        return (old ?? NSView(), 20)
+      } visible: {
+        visible = $0
+      }
+    }
+    func end() -> CGFloat { scroll.documentView!.frame.height }
+    show(100)
+    #expect(asked == [clip.bounds.width])
+    #expect(clip.bounds.minY == 0 && visible.first == "0" && visible.count == 20)
+    #expect(
+      try #require(scroll.mountedRow(atDocumentY: 45)).frame
+        == NSRect(x: 0, y: 40, width: clip.bounds.width, height: 20))
+    show(100, jump: "50")
+    #expect(visible.first == "50")
+    #expect(scroll.mountedRow(atDocumentY: clip.bounds.minY)?.frame.minY == clip.bounds.minY)
+    // At the end, by hand or by request, new rows leave the reader there.
+    clip.scroll(to: NSPoint(x: 0, y: end() - 400))
+    #expect(visible.last == "99" && !scroll.isFollowing)
+    var last = visible
+    show(110)
+    #expect(visible == last)
+    scroll.followEnd()
+    #expect(clip.bounds.maxY == end() && !scroll.isFollowing)
+    #expect(visible.last == "109")
+    last = visible
+    show(120)
+    #expect(visible == last)
+  }
 }
 #endif

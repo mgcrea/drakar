@@ -225,17 +225,25 @@ public class CanvasScrollView: NSScrollView {
 
   /// Configure before the first apply. Keep room for controls outside the text.
   public var horizontalMargin: CGFloat = 16
+  /// Rows are centered past this width. Configure before the first apply, as the two below.
+  public var maximumRowWidth: CGFloat = 928
+  /// Between a row and the next.
+  public var rowSpacing: CGFloat = 14
+  /// Over the first row and under the last.
+  public var verticalMargin: CGFloat = 16
 
   /// Room over the first row, for a bar floating at the top. A jump stops below it.
   public var topInset: CGFloat = 0 {
     didSet { if topInset != oldValue { needsLayout = true } }
   }
   /// Where the first row starts.
-  private var top: CGFloat { 16 + topInset }
+  private var top: CGFloat { verticalMargin + topInset }
 
   /// The rows laid out now, for a benchmark to name what a slow frame mounted.
   public var mountedIDs: Set<String> { Set(mounted.keys.map { ids[$0] }) }
 
+  /// The space under a row counts as that row's, as it does for `visible`. Check the view's
+  /// frame where that matters.
   public func mountedRow(atDocumentY y: CGFloat) -> NSView? {
     guard let i = index.index(at: y - top) else { return nil }
     return mounted[i]
@@ -536,6 +544,11 @@ public class CanvasScrollView: NSScrollView {
   /// it; a jump stops it even when it lands at the end. Kept rather than read off the clip,
   /// which a shorter viewport leaves above the end without anyone having scrolled.
   public private(set) var isFollowing = true
+  /// Whether the canvas opens at its end and follows it, as a conversation does. Off, it opens
+  /// at the first row and new rows never move it. Set before the first apply.
+  public var followsEnd = true {
+    didSet { if !followsEnd { isFollowing = false } }
+  }
   /// Near enough to the end to count as there once a scroll rests, as in the standard view.
   public static let restingDistance: CGFloat = 40
   public var isNearEnd: Bool {
@@ -549,6 +562,7 @@ public class CanvasScrollView: NSScrollView {
     pendingJump = nil
     isFollowing = true
     tileRows(jump: nil)
+    if !followsEnd { isFollowing = false }
   }
 
   private func noteMove() {
@@ -562,11 +576,11 @@ public class CanvasScrollView: NSScrollView {
       pendingJump = nil
     }
     if clip.maxY >= page.frame.height - 2 {
-      isFollowing = true
+      isFollowing = followsEnd
     } else if clip.minY < lastClip.minY {
       isFollowing = false
     } else if clip.minY > lastClip.minY, !isLiveScrolling, isNearEnd {
-      isFollowing = true
+      isFollowing = followsEnd
     }
   }
 
@@ -576,7 +590,7 @@ public class CanvasScrollView: NSScrollView {
     isLiveScrolling = false
     // Leaving the end already stopped it. Output that arrived during the scroll was held back,
     // and may have put the end further away than the reader ever went.
-    if isNearEnd { isFollowing = true }
+    if isNearEnd { isFollowing = followsEnd }
     if isFollowing { needsLayout = true }
   }
 
@@ -659,7 +673,7 @@ public class CanvasScrollView: NSScrollView {
       for i in (last + 1)..<(last + 1 + Self.preparedLimit) {
         guard ids.indices.contains(i), let view = prepared[ids[i]] else { break }
         view.setFrameOrigin(NSPoint(x: x, y: y))
-        y += view.frame.height + 14
+        y += view.frame.height + rowSpacing
         kept.insert(ids[i])
       }
     }
@@ -667,7 +681,7 @@ public class CanvasScrollView: NSScrollView {
       var y = index.offset(of: first) + top
       for i in (first - Self.preparedLimit..<first).reversed() {
         guard ids.indices.contains(i), let view = prepared[ids[i]] else { break }
-        y -= view.frame.height + 14
+        y -= view.frame.height + rowSpacing
         view.setFrameOrigin(NSPoint(x: x, y: y))
         kept.insert(ids[i])
       }
@@ -692,7 +706,7 @@ public class CanvasScrollView: NSScrollView {
       ? surface?.frameCounts : nil
     let before = sample == nil ? 0 : clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
     // Shorter than the room over the first row, the view shows none.
-    let from = clip.minY - 16
+    let from = clip.minY - verticalMargin
     let to = clip.maxY - top
     visible?(to > from ? index.range(in: from..<to).map { ids[$0] } : [])
     if let sample {
@@ -721,7 +735,7 @@ public class CanvasScrollView: NSScrollView {
     if target != nil { pendingJump = nil }
     if target != nil { isFollowing = false }
     let follow = target == nil && isFollowing && !isLiveScrolling
-    let top = index.index(at: max(0, rect.minY - 16)) ?? 0
+    let top = index.index(at: max(0, rect.minY - verticalMargin)) ?? 0
     // A large wheel step can land inside a row that only has an estimated height. Hold the
     // first measured row still in view instead, so the text already on screen doesn't jump.
     let row =
@@ -729,7 +743,7 @@ public class CanvasScrollView: NSScrollView {
       ? top
       : mounted.keys.filter { $0 > top && index.offset(of: $0) + self.top < rect.maxY }.min() ?? top
     var inset = rect.minY - index.offset(of: row)
-    let width = min(928, max(1, rect.width - 2 * horizontalMargin))
+    let width = min(maximumRowWidth, max(1, rect.width - 2 * horizontalMargin))
     // The height of the row the top of the view is inside, when the width changes. The old
     // heights stand in for the new ones until each row is measured, so that row stays in range.
     var outgrown: CGFloat?
@@ -742,8 +756,8 @@ public class CanvasScrollView: NSScrollView {
       dropPrepared()
     }
     func origin() -> CGFloat {
-      let bottom = max(0, index.height + 32 + topInset - rect.height)
-      if let target { return min(bottom, index.offset(of: target) + 16) }
+      let bottom = max(0, index.height + 2 * verticalMargin + topInset - rect.height)
+      if let target { return min(bottom, index.offset(of: target) + verticalMargin) }
       return follow ? bottom : min(bottom, max(0, index.offset(of: row) + inset))
     }
     // Measuring short rows can expose more rows. Each pass measures only new indices.
@@ -795,7 +809,7 @@ public class CanvasScrollView: NSScrollView {
             row.appearance = nil
           }
         }
-        index.update(at: i, height: max(1, ceil(height)) + 14)
+        index.update(at: i, height: max(1, ceil(height)) + rowSpacing)
         if i == row, let old = outgrown {
           // As far through the row as before, now that its text wraps elsewhere.
           inset *= (index.offset(of: row + 1) - index.offset(of: row)) / old
@@ -809,13 +823,13 @@ public class CanvasScrollView: NSScrollView {
       recycle(i)
     }
     let mountedAt = begin.map { _ in CACurrentMediaTime() }
-    let size = NSSize(width: rect.width, height: max(rect.height, index.height + 32 + topInset))
+    let size = NSSize(width: rect.width, height: max(rect.height, index.height + 2 * verticalMargin + topInset))
     if page.frame.size != size { page.setFrameSize(size) }
     for i in range {
       let y = index.offset(of: i)
       let frame = NSRect(
         x: floor((rect.width - width) / 2), y: y + self.top, width: width,
-        height: index.offset(of: i + 1) - y - 14)
+        height: index.offset(of: i + 1) - y - rowSpacing)
       if mounted[i]?.frame != frame { mounted[i]?.frame = frame }
     }
     placePrepared()

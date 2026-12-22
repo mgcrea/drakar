@@ -58,21 +58,26 @@ row IDs and a closure that returns a view and its height at a width:
     scroll.drawsAhead = true      // draw past the viewport, so most moves need no layout
     scroll.detachesRows = true    // keep Metal rows out of the view tree until needed
     scroll.spreadsMounts = true   // mount hosted rows one per frame, ahead of the reader
+    rows.keep { listed.contains($0) }   // whenever ids changed: drops the views of rows gone
     scroll.apply(ids: ids, jump: nil) { i, width, old in
       let row = rows.row(ids[i], inputs[i])
       return (row.view, row.update(inputs[i], width: width))
     } visible: { _ in }
 
-Set the three switches before the first apply. It follows new content at the end until
-the reader scrolls up, keeps the row being read in place when heights change, and jumps
-to a row with jump(to:).
+Set the three switches before the first apply, and maximumRowWidth (928), rowSpacing (14),
+horizontalMargin and verticalMargin (16) where a transcript's column is not what you want.
+Like a transcript, it opens at the last row unless given a jump, and follows new content at
+the end until the reader scrolls up. followsEnd = false opens at the first row and never
+follows. It keeps the row being read in place when heights change, and jumps to a row with
+jump(to:).
 
 A row is either an AtlasRow, whose text all rows draw together in one Metal surface, or
 any other NSView. HostedRows makes the second kind from SwiftUI views and keeps the last
-64. Set needsTiling to `{ [weak scroll] in scroll?.needsLayout = true }`, and put a
-HostedRowEnvironmentRelay beside the canvas so rows see the SwiftUI environment. Hosted
-rows cost a few milliseconds of main thread each to mount: give plain text an AtlasRow.
-Selection, links and accessibility of an AtlasRow belong to the client.
+64, plus those isKept answers for, whose state only their view holds. Set needsTiling to
+`{ [weak scroll] in scroll?.needsLayout = true }`, and put a HostedRowEnvironmentRelay
+beside the canvas so rows see the SwiftUI environment. Hosted rows cost a few milliseconds
+of main thread each to mount: give plain text an AtlasRow. Selection, links and
+accessibility of an AtlasRow belong to the client.
 
 Benchmark switches are read from the environment under ScrollBenchmark.prefix.
 The module started as Drakar's transcript canvas, whose docs/performance.md holds the

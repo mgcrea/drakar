@@ -186,7 +186,8 @@ public struct HostedRowContent<Content: View>: View {
   public private(set) var made = 0
   public var count: Int { rows.count }
 
-  public init(@ViewBuilder content: @escaping (Inputs) -> Content) { self.content = content }
+  /// `content` returns one view. It is no view builder: of several, only the first would show.
+  public init(content: @escaping (Inputs) -> Content) { self.content = content }
 
   public func row(_ id: String, _ inputs: Inputs) -> HostedRow<Inputs, Content> {
     if let slot = used.lastIndex(of: id) { used.remove(at: slot) }
