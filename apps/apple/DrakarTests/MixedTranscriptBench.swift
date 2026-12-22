@@ -402,13 +402,17 @@ struct MixedTranscriptBench {
 
   // MARK: Memory
 
-  /// The same rows gone over again and again. What is allocated should settle, whatever the
-  /// number of rows made. `DRAKAR_HEAP` names a prefix for a `heap` listing before and after.
+  /// Lays out and draws inside a pool of its own. The one around a test empties only at its
+  /// end, and keeps every row that left the canvas until then.
   private static func turnRunLoop(for seconds: Double) {
-    let end = Date(timeIntervalSinceNow: seconds)
-    while end.timeIntervalSinceNow > 0, RunLoop.main.run(mode: .default, before: end) {}
+    autoreleasepool {
+      let end = Date(timeIntervalSinceNow: seconds)
+      while end.timeIntervalSinceNow > 0, RunLoop.main.run(mode: .default, before: end) {}
+    }
   }
 
+  /// The same rows gone over again and again. What is allocated should settle, whatever the
+  /// number of rows made. `DRAKAR_HEAP` names a prefix for a `heap` listing before and after.
   @Test func memory() async throws {
     guard Self.environment["DRAKAR_BENCH_MIXED"] == "memory" else { return }
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -426,7 +430,7 @@ struct MixedTranscriptBench {
       FileManager.default.createFile(atPath: file.path, contents: nil)
       process.standardOutput = try FileHandle(forWritingTo: file)
       try process.run()
-      while process.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+      while process.isRunning { Self.turnRunLoop(for: 0.05) }
     }
     func heap(_ name: String) async throws { try await run("heap", ["-s"], to: name) }
     // Every row view seen, held weakly, with the pass that first showed it.
@@ -449,7 +453,6 @@ struct MixedTranscriptBench {
     }
     let clip = scroll.contentView
     let sweeps = Self.environment["DRAKAR_SWEEPS"].flatMap(Int.init) ?? 10
-    let pools = Self.environment["DRAKAR_POOL"] != "0"
     for sweep in 0..<sweeps {
       for _ in 0..<100 {
         autoreleasepool {
@@ -457,13 +460,10 @@ struct MixedTranscriptBench {
           clip.scroll(to: NSPoint(x: 0, y: max(0, y)))
           scroll.reflectScrolledClipView(clip)
           note(scroll, sweep)
-          // Lay out and draw in here too. The pool around a test empties only at its end, and
-          // would keep every row that left the canvas.
-          if pools { Self.turnRunLoop(for: 0.016) }
         }
-        if !pools { try await Task.sleep(for: .milliseconds(16)) }
+        Self.turnRunLoop(for: 0.016)
       }
-      try await Task.sleep(for: .milliseconds(400))
+      Self.turnRunLoop(for: 0.4)
       var stats = malloc_statistics_t()
       malloc_zone_statistics(nil, &stats)
       print(
