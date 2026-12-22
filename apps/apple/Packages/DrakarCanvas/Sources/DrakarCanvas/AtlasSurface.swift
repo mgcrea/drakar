@@ -14,6 +14,9 @@ open class AtlasRow: NSView {
   private static let trackColors = ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
     && ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] == "reuseRows"
   public private(set) var textLayout: TextLayout?
+  open override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+    CanvasScrollView.takesFirstMouse
+  }
   var hasText: Bool { source != nil }
 
   // Benchmark only. Subclasses must also exchange all app-specific content.

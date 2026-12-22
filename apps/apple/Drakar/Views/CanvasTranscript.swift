@@ -450,6 +450,9 @@ struct CanvasTranscript: NSViewRepresentable {
           owner: context.coordinator, userInfo: nil))
     }
     view.setAccessibilityIdentifier("transcript")
+    #if DEBUG
+      CanvasScrollView.takesFirstMouse = DrivenHome.isEnabled
+    #endif
     view.usesRetainedStrips = mode == .retained || mode == .hybrid
     if Self.drawsAhead(mode) {
       view.drawsAhead = true

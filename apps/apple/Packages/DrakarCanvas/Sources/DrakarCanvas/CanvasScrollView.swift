@@ -10,6 +10,8 @@ private final class Document: NSView {
   override var isFlipped: Bool { true }
   weak var canvas: CanvasScrollView?
 
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { CanvasScrollView.takesFirstMouse }
+
   private var pressed: NSView?
 
   /// A row kept out of the view tree joins it when a click or a menu needs it. AppKit found
@@ -293,6 +295,10 @@ public class CanvasScrollView: NSScrollView {
       self, selector: #selector(endedLiveScroll),
       name: NSScrollView.didEndLiveScrollNotification, object: self)
   }
+
+  /// For a copy of the app driven from behind the person's, whose window is never key: a press
+  /// in it selects rather than only bringing the window forward.
+  public static var takesFirstMouse = false
 
   /// The client opens what it is asked to jump to, so a jump has to go through it.
   public var clientReveals = false

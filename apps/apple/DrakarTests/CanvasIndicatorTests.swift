@@ -342,17 +342,21 @@ struct CanvasIndicatorTests {
         .compactMap { view.mountedRow(atDocumentY: $0) as? CanvasRow }
       return try #require(rows.first { $0.messageText?.contains(text) == true })
     }
-    func send(_ type: NSEvent.EventType, _ point: CGPoint) throws {
+    var target: NSView?
+    func send(_ type: NSEvent.EventType, _ point: CGPoint, clicks: Int = 1) throws {
       let location = page.convert(point, to: nil)
       let event = try #require(
         NSEvent.mouseEvent(
           with: type, location: location, modifierFlags: [], timestamp: 0,
-          windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1,
+          windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: clicks,
           pressure: 1))
+      // As a window does: the rest of a press goes where it began.
+      if type == .leftMouseDown { target = view.hitTest(location) }
+      let target = try #require(target)
       switch type {
-      case .leftMouseDown: page.mouseDown(with: event)
-      case .leftMouseDragged: page.mouseDragged(with: event)
-      default: page.mouseUp(with: event)
+      case .leftMouseDown: target.mouseDown(with: event)
+      case .leftMouseDragged: target.mouseDragged(with: event)
+      default: target.mouseUp(with: event)
       }
     }
     let first = try row("Reply 30")
@@ -377,6 +381,18 @@ struct CanvasIndicatorTests {
     let again = try row("Reply 30")
     #expect(again.selectedText == "Reply 30 hello")
     #expect(again.superview === page && !again.subviews.isEmpty)
+    // A double click, whose first press attached the row and left it to be detached.
+    let word = try row("Reply 32")
+    let spot = CGPoint(x: word.frame.minX + 6, y: word.frame.minY + 6)
+    for clicks in 1...2 {
+      try send(.leftMouseDown, spot, clicks: clicks)
+      view.needsLayout = true
+      window.layoutIfNeeded()
+      try send(.leftMouseUp, spot, clicks: clicks)
+      window.layoutIfNeeded()
+    }
+    #expect(selection.selectedText == "Reply")
+    #expect(word.superview === page && !word.subviews.isEmpty)
     // One click on a detached row follows its link.
     let link = try row("Site")
     #expect(link.superview == nil)
