@@ -503,7 +503,6 @@ struct CanvasTranscript: NSViewRepresentable {
     }
     if mode == .mixed {
       let hosted = context.coordinator.hosted
-      view.clientReveals = true
       view.spreadsMounts = true
       hosted.rows.environment = environment
       environment.seed(context.environment)
@@ -531,6 +530,7 @@ struct CanvasTranscript: NSViewRepresentable {
     view.topInset = topInset
     find?.canvas = view
     let mixed = mode == .mixed
+    find?.canvasHostsCards = mixed
     position?.canvas = view
     position?.revision = transcript.revision
     let groups = mixed ? transcript.grouped() : nil

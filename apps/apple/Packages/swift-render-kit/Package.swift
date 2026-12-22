@@ -16,7 +16,9 @@ let package = Package(
     .target(name: "RenderKitList"),
     .testTarget(name: "RenderKitListTests", dependencies: ["RenderKitList"]),
     .target(name: "RenderKitScroll", dependencies: ["RenderKitDiagnostics", "RenderKitList", "RenderKitMetal", "RenderKitText"]),
-    .testTarget(name: "RenderKitScrollTests", dependencies: ["RenderKitScroll"]),
+    .testTarget(
+      name: "RenderKitScrollTests",
+      dependencies: ["RenderKitList", "RenderKitMetal", "RenderKitScroll", "RenderKitText"]),
     .target(name: "RenderKitTable", dependencies: ["RenderKitText", "RenderKitMetal"]),
     .testTarget(name: "RenderKitTableTests", dependencies: ["RenderKitTable"]),
     .target(name: "RenderKitText"),

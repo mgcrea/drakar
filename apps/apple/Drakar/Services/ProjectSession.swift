@@ -185,7 +185,7 @@ final class ProjectSession: Identifiable {
 
   func reveal(call: String) {
     if let canvas = find.canvas, canvas.window != nil, !canvas.isHiddenOrHasHiddenAncestor,
-      !CanvasScrollView.baseline, !canvas.clientReveals, canvas.jump(to: "row:" + call)
+      !CanvasScrollView.baseline, !find.canvasHostsCards, canvas.jump(to: "row:" + call)
     {
       if revealRequest != nil { revealRequest = nil }
       return

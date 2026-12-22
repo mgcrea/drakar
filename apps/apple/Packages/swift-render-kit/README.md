@@ -73,11 +73,23 @@ jump(to:).
 
 A row is either an AtlasRow, whose text all rows draw together in one Metal surface, or
 any other NSView. HostedRows makes the second kind from SwiftUI views and keeps the last
-64, plus those isKept answers for, whose state only their view holds. Set needsTiling to
-`{ [weak scroll] in scroll?.needsLayout = true }`, and put a HostedRowEnvironmentRelay
-beside the canvas so rows see the SwiftUI environment. Hosted rows cost a few milliseconds
-of main thread each to mount: give plain text an AtlasRow. Selection, links and
+64, plus those isKept answers for, whose state only their view holds. Hosted rows cost a few
+milliseconds of main thread each to mount: give plain text an AtlasRow. Selection, links and
 accessibility of an AtlasRow belong to the client.
+
+A hosted row starts from an empty SwiftUI environment. To give it the canvas's, share one
+HostedRowEnvironment, where the canvas is an NSViewRepresentable:
+
+    // makeNSView, before the first apply
+    rows.environment = environment
+    environment.seed(context.environment)
+    rows.needsTiling = { [weak scroll] in scroll?.needsLayout = true }
+
+    // beside the canvas, in the SwiftUI body
+    HostedRowEnvironmentRelay(environment: environment).equatable()
+
+Without equatable(), every update of the parent measures every row again. needsTiling lets a
+row that changes height by itself move the ones below.
 
 Benchmark switches are read from the environment under ScrollBenchmark.prefix.
 The module started as Drakar's transcript canvas, whose docs/performance.md holds the

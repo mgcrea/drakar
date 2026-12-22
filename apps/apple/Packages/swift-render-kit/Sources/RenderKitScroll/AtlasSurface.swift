@@ -66,7 +66,7 @@ open class AtlasRow: NSView {
     textLayout = TextLayout(copy, width: width)
   }
 
-  public override func viewDidChangeEffectiveAppearance() {
+  open override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     if let old = textLayout {
       rebuild(old.width)

@@ -84,8 +84,10 @@ struct ScrollStart {
 }
 
 /// Owns geometry and mounted views. The client supplies content only for the viewport
-/// and a small margin. Heights include spacing. IDs must be unique.
+/// and a small margin. IDs must be unique.
 public class CanvasScrollView: NSScrollView {
+  /// The row at an index, at a width, given the view that showed it before if one is left.
+  /// Returns its view and height, finite and without the spacing.
   public typealias Measure = (Int, CGFloat, NSView?) -> (NSView, CGFloat)
   private var surface: AtlasSurface?
 
@@ -310,8 +312,6 @@ public class CanvasScrollView: NSScrollView {
   /// in it selects rather than only bringing the window forward.
   public static var takesFirstMouse = false
 
-  /// The client opens what it is asked to jump to, so a jump has to go through it.
-  public var clientReveals = false
 
   required init?(coder: NSCoder) { nil }
 

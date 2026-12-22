@@ -49,6 +49,8 @@ import SwiftUI
     }
   /// The rows in view, top first, as the transcript last saw them: a new search starts there.
   @ObservationIgnored weak var canvas: CanvasScrollView?
+  /// The canvas hosts cards, which a jump has to open: it goes through the transcript.
+  @ObservationIgnored var canvasHostsCards = false
   @ObservationIgnored var visibleRows: [String] = []
   @ObservationIgnored private var search: Task<Void, Never>?
   /// Which search `search` is, so that a finished one forgets itself and not its successor.

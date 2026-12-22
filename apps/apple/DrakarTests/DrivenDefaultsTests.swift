@@ -72,21 +72,26 @@ struct DrivenDefaultsTests {
   @Test("every AppKit-hosted root takes the store")
   func hostedRootsTakeTheStore() throws {
     var found: [String] = []
+    var hostsRows = false
+    let hosting = #/NSHosting(View|Controller)\(|\bHostedRows\s*(<[^>]*>\s*)?[({]/#
     for (path, lines) in try Self.sources() {
       for (index, line) in lines.enumerated() {
-        guard Self.code(line).contains(#/NSHosting(View|Controller)\(/#) else { continue }
+        // The render kit's `HostedRows` makes a hosting controller of each row.
+        guard Self.code(line).contains(hosting) else { continue }
         // The call, which swift-format may have wrapped over the next lines.
         let code = lines[index..<min(index + 4, lines.count)].map(Self.code).joined()
+        if code.contains("CanvasRowView(") { hostsRows = true }
         let rooted =
           code.contains(".themed()") || code.contains(".supportDefaults()")
           // Themed where it is built.
           || code.contains("SessionDeck.root(")
           || code.contains("HostedIndicator(")
-          || code.contains("CanvasHostedContent(")
+          || code.contains("CanvasRowView(")
         if !rooted { found.append("\(path):\(index + 1)") }
       }
     }
     #expect(found.isEmpty, "\(found)")
+    #expect(hostsRows, "The transcript's hosted rows were not found.")
   }
 
   @Test("themed() points a root's @AppStorage at the store")

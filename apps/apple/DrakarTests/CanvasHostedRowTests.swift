@@ -176,7 +176,7 @@ struct CanvasHostedRowTests {
     item.find.canvas = canvas
     item.reveal(call: "call")
     #expect(item.revealRequest == nil)
-    canvas.clientReveals = true
+    item.find.canvasHostsCards = true
     item.reveal(call: "call")
     #expect(item.revealRequest?.callID == "call")
   }
