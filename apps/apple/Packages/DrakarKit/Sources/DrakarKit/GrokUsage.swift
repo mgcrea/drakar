@@ -1,8 +1,8 @@
 import AgentKit
 import Foundation
 
-/// A Grok Build account's plan allowance and tier, from `grok agent stdio`'s `_x.ai/billing`
-/// extension response. `GrokBilling` reads the response and has the sample.
+/// A Grok Build account's plan allowance and tier, from `grok agent stdio`'s
+/// `_x.ai/account/usage` or `_x.ai/billing` extension response. `GrokBilling` reads the response and has the sample.
 public struct GrokUsage: Sendable, Equatable {
   public enum Period: String, Sendable, Equatable {
     case weekly
@@ -19,7 +19,7 @@ public struct GrokUsage: Sendable, Equatable {
   public var window: UsageWindow
   /// `"weekly"`, `"monthly"`, or another raw lowercase suffix if xAI adds a new period type.
   public var periodName: String?
-  /// `"X Premium"`, `"SuperGrok"`, … from `subscription_tier` when non-empty.
+  /// `"X Premium"`, `"SuperGrok"`, … from `plan` or `subscription_tier` when non-empty.
   public var plan: String?
   public var readAt: Date
 

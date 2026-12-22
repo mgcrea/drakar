@@ -50,6 +50,32 @@ struct GrokLimitsProbeTests {
     #expect(GrokLimitsProbe.isHomePresent(at: root))
   }
 
+  @Test func readsAccountUsageFromGrok2() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(
+      path: "drakar-grok-usage-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let fake = try writeFakeGrok(
+      in: root,
+      body: #"""
+        read -r init_line
+        echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+        read -r usage_line
+        case "$usage_line" in *_x.ai/account/usage*) ;; *) exit 1 ;; esac
+        echo '{"jsonrpc":"2.0","id":2,"result":{"kind":"planUsage","plan":"Premium","period":"weekly","usedPercent":6.67,"resetsAtMs":4070908800000,"partialFailure":null}}'
+        sleep 30
+        """#)
+
+    let result = await GrokLimitsProbe.limits(
+      executable: fake, directory: root, timeout: .seconds(5))
+    let usage = try #require(result)
+    #expect(usage.plan == "Premium")
+    #expect(usage.period == .weekly)
+    #expect(usage.window.percent == 7)
+  }
+
+  /// grok 1 refuses `_x.ai/account/usage`, and is asked `_x.ai/billing` instead.
   @Test func readsBillingUsageAndStopsChild() async throws {
     let root = FileManager.default.temporaryDirectory.appending(
       path: "drakar-grok-probe-test-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -65,9 +91,12 @@ struct GrokLimitsProbeTests {
         [ "$1" = "agent" ] && [ "$2" = "stdio" ] || exit 1
         read -r init_line
         echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+        read -r usage_line
+        case "$usage_line" in *_x.ai/account/usage*) ;; *) exit 1 ;; esac
+        echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"Method not found"}}'
         read -r billing_line
         case "$billing_line" in *_x.ai/billing*) ;; *) exit 1 ;; esac
-        printf '{"jsonrpc":"2.0","id":2,"result":%s}\n' '\(billing)'
+        printf '{"jsonrpc":"2.0","id":3,"result":%s}\n' '\(billing)'
         sleep 30
         """)
 
@@ -92,8 +121,10 @@ struct GrokLimitsProbeTests {
       body: """
         read -r init_line
         echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
-        read -r billing_line
+        read -r usage_line
         echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"not signed in"}}'
+        read -r billing_line
+        echo '{"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"Method not found"}}'
         """)
     #expect(
       await GrokLimitsProbe.limits(executable: failing, directory: root, timeout: .seconds(5))

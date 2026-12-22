@@ -129,4 +129,27 @@ struct GrokUsageTests {
     #expect(first.window.current(at: afterReset).percent == 0)
     #expect(first.window.current(at: afterReset).resetsAt == nil)
   }
+
+  /// Measured against `grok` 2.0.25 on 2026-12-22, which refuses `_x.ai/billing`.
+  @Test func readsAccountUsage() throws {
+    let payload = #"""
+      {"kind":"planUsage","plan":"Premium","period":"weekly","usedPercent":6.673889490790899,
+       "resetsAtMs":1798493789463,"onDemand":{"mode":"unlimited","usedCents":0},
+       "partialFailure":null}
+      """#
+    let grok = try #require(GrokUsage(billingData: Data(payload.utf8)))
+    #expect(grok.window.percent == 7)
+    #expect(grok.period == .weekly)
+    #expect(grok.plan == "Premium")
+    let reset = try #require(grok.window.resetsAt)
+    #expect(abs(reset.timeIntervalSince1970 - 1_798_493_789.463) < 0.001)
+  }
+
+  @Test func accountUsageWithoutAShare() throws {
+    let fresh = #"{"kind":"planUsage","period":"weekly","partialFailure":null}"#
+    #expect(try #require(GrokUsage(billingData: Data(fresh.utf8))).window.percent == 0)
+    let failed = #"{"kind":"planUsage","period":"weekly","partialFailure":"credits"}"#
+    #expect(GrokUsage(billingData: Data(failed.utf8)) == nil)
+    #expect(GrokUsage(billingData: Data(#"{"kind":"apiKey"}"#.utf8)) == nil)
+  }
 }
