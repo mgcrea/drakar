@@ -406,6 +406,16 @@ extension ViewportTests {
       }
       #expect(!view.drawn.isEmpty && view.drawn == view.mounted, "step \(step)")
       #expect(view.surface?.frame.contains(view.clip.bounds) == true, "step \(step)")
+      // Clicks, links and selection start from the row whose text is drawn under the pointer.
+      for y in stride(from: view.clip.bounds.minY + 5, to: view.clip.bounds.maxY, by: 90) {
+        let point = NSPoint(x: view.clip.bounds.midX, y: y)
+        let inside = view.surface?.rows.first {
+          let top = $0.1.y + (view.surface?.frame.minY ?? 0)
+          return y >= top && y < top + $0.0.size.height
+        }
+        let hit = view.clip.hitTest(view.clip.convert(point, to: view.scroll)) as? AtlasRow
+        if let inside { #expect(hit?.textLayout === inside.0, "step \(step)") }
+      }
       if random(6) == 0 {
         let (drawn, visible) = (view.drawn, view.visible)
         view.scroll.needsLayout = true
