@@ -25,11 +25,10 @@ HERE = Path(__file__).resolve().parent
 PATHS = ["Drakar", "DrakarHost", "DrakarTests/BenchSupport.swift", "DrakarTests/MixedTranscriptBench.swift",
          "Drakar.xcodeproj", "Drakar-Info.plist", "Drakar.entitlements", "Packages", "Makefile", "EULA"]
 LIMIT = ["mixed", "mixed,HOST_LIMIT=24", "mixed,HOST_LIMIT=40"]
-MEMORY = ["mixed,HOST_LIMIT=24", "standard"]
+MEMORY = ["standard", "mixed", "mixed,HOST_LIMIT=24"]
 PAIR = ["standard", "mixed", "mixed", "standard"]
 ARMS = {"scroll": PAIR, "limit": LIMIT + LIMIT[::-1],
-        "memory": MEMORY,
-        "leak": ["mixed,HOST_LIMIT=24,SWEEPS=4", "mixed,SWEEPS=4", "standard,SWEEPS=4"],
+        "memory": MEMORY + MEMORY[::-1],
         "shapes": [f"{arm},SHAPE={shape}" for arm in PAIR for shape in ("tools", "images", "long")]}
 
 RUN = r"""
@@ -127,7 +126,7 @@ def scroll_report(text):
 
 
 def script_for(kind, rounds):
-    return RUN.replace("@arms@", " ".join(ARMS[kind] * rounds)).replace("@mode@", "memory" if kind in ("memory", "leak") else "scroll")
+    return RUN.replace("@arms@", " ".join(ARMS[kind] * rounds)).replace("@mode@", "memory" if kind == "memory" else "scroll")
 
 
 def main():
@@ -168,7 +167,7 @@ def main():
     path.write_text(text)
     if result.returncode:
         raise SystemExit(f"Benchmark failed ({result.returncode}); see {path}")
-    print(path, *([text] if kind in ("memory", "leak") else scroll_report(text)), sep="\n")
+    print(path, *([text] if kind == "memory" else scroll_report(text)), sep="\n")
 
 
 if __name__ == "__main__":
