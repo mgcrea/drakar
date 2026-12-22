@@ -20,8 +20,8 @@ import SwiftUI
 /// `attachOpenFile` does by default; a click on it leaves it out of this one. Selections
 /// pinned with ⌥K go too, until a click takes one off.
 struct ComposerView: View {
-  @Binding var text: String
-  @Binding var autoClose: Bool
+  @SessionValue var text: String
+  @SessionValue var autoClose: Bool
   let canSend: Bool
   let isRunning: Bool
   var agentName = "Claude"
@@ -879,6 +879,30 @@ private struct SendButtonStyle: ButtonStyle {
         .animation(.easeOut(duration: 0.12), value: isHovered)
     }
   }
+}
+
+/// A value of the session, read and written in place of a `Binding` to it.
+///
+/// SwiftUI cannot tell whether a `Binding` it is handed changed, so it takes each for new and
+/// runs the body of a view holding one whenever anything around it updates: the composer's 40
+/// to 100 times in four seconds of scrolling, with nothing in it changed. This is no dynamic
+/// property. Reading it in a body follows the value by observation, and nothing else.
+@MainActor @propertyWrapper struct SessionValue<Value> {
+  let session: ProjectSession
+  let path: ReferenceWritableKeyPath<ProjectSession, Value>
+
+  init(_ session: ProjectSession, _ path: ReferenceWritableKeyPath<ProjectSession, Value>) {
+    self.session = session
+    self.path = path
+  }
+
+  var wrappedValue: Value {
+    get { session[keyPath: path] }
+    nonmutating set { session[keyPath: path] = newValue }
+  }
+
+  /// For a control.
+  var projectedValue: Binding<Value> { Bindable(session)[dynamicMember: path] }
 }
 
 extension EnvironmentValues {

@@ -237,8 +237,8 @@ struct SessionView: View {
           } else {
             let toMarked = project.sendsToMarked
             ComposerView(
-              text: $item.draft,
-              autoClose: $item.armedAutoClose,
+              text: SessionValue(item, \.draft),
+              autoClose: SessionValue(item, \.armedAutoClose),
               canSend: toMarked ? project.canSendToMarked : session.canSend || session.canQueue,
               isRunning: session.status.isRunning, agentName: session.agent.shortName,
               agent: session.agent,
