@@ -559,6 +559,38 @@ extension ViewportTests {
     #expect(abs(moved) == 12 && moved == page.convert(point, to: scroll).y - start)
   }
 
+  @Test func aBarKeepsRoomOverTheFirstRow() throws {
+    let scroll = CanvasScrollView(frame: CGRect(x: 0, y: 0, width: 400, height: 200))
+    var shown: [String] = []
+    func apply(_ jump: String?) {
+      scroll.apply(ids: (0..<40).map { "\($0)" }, jump: jump) { _, _, old in
+        (old ?? NSView(), 36)
+      } visible: {
+        shown = $0
+      }
+      scroll.layoutSubtreeIfNeeded()
+    }
+    func top(_ y: CGFloat) -> CGFloat? {
+      scroll.mountedRow(atDocumentY: y).map { $0.frame.minY - scroll.contentView.bounds.minY }
+    }
+    apply("0")
+    let plain = try #require(scroll.documentView).frame.height
+    scroll.topInset = 46
+    apply("0")
+    #expect(scroll.documentView?.frame.height == plain + 46)
+    #expect(scroll.mountedRow(atDocumentY: 62)?.frame.minY == 62)
+    #expect(scroll.mountedRow(atDocumentY: 61) == nil)
+    // A jump stops under the bar, and names the row it stopped at first.
+    apply("20")
+    #expect(top(scroll.contentView.bounds.minY + 50) == 46)
+    #expect(shown.first == "20")
+    // The end stays the end.
+    scroll.followEnd()
+    apply(nil)
+    #expect(scroll.contentView.bounds.maxY == scroll.documentView?.frame.height)
+    #expect(shown.last == "39")
+  }
+
   @Test func detachedRowsJoinTheTreeWhenPressed() throws {
     let view = Ahead()
     view.scroll.detachesRows = true

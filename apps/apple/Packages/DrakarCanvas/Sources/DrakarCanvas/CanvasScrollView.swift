@@ -222,11 +222,18 @@ public class CanvasScrollView: NSScrollView {
   /// Configure before the first apply. Keep room for controls outside the text.
   public var horizontalMargin: CGFloat = 16
 
+  /// Room over the first row, for a bar floating at the top. A jump stops below it.
+  public var topInset: CGFloat = 0 {
+    didSet { if topInset != oldValue { needsLayout = true } }
+  }
+  /// Where the first row starts.
+  private var top: CGFloat { 16 + topInset }
+
   /// The rows laid out now, for a benchmark to name what a slow frame mounted.
   public var mountedIDs: Set<String> { Set(mounted.keys.map { ids[$0] }) }
 
   public func mountedRow(atDocumentY y: CGFloat) -> NSView? {
-    guard let i = index.index(at: y - 16) else { return nil }
+    guard let i = index.index(at: y - top) else { return nil }
     return mounted[i]
   }
 
@@ -638,7 +645,7 @@ public class CanvasScrollView: NSScrollView {
     var kept = Set<String>()
     let x = floor((contentView.bounds.width - lastWidth) / 2)
     if let last = mounted.keys.max() {
-      var y = index.offset(of: last + 1) + 16
+      var y = index.offset(of: last + 1) + top
       for i in (last + 1)..<(last + 1 + Self.preparedLimit) {
         guard ids.indices.contains(i), let view = prepared[ids[i]] else { break }
         view.setFrameOrigin(NSPoint(x: x, y: y))
@@ -647,7 +654,7 @@ public class CanvasScrollView: NSScrollView {
       }
     }
     if let first = mounted.keys.min() {
-      var y = index.offset(of: first) + 16
+      var y = index.offset(of: first) + top
       for i in (first - Self.preparedLimit..<first).reversed() {
         guard ids.indices.contains(i), let view = prepared[ids[i]] else { break }
         y -= view.frame.height + 14
@@ -674,7 +681,7 @@ public class CanvasScrollView: NSScrollView {
       Self.benchmarking && Self.directional && CanvasFrameCounts.profileCPU
       ? surface?.frameCounts : nil
     let before = sample == nil ? 0 : clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-    visible?(index.range(in: (clip.minY - 16)..<(clip.maxY - 16)).map { ids[$0] })
+    visible?(index.range(in: (clip.minY - 16)..<(clip.maxY - top)).map { ids[$0] })
     if let sample {
       sample.visibleNS += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - before
       sample.visibleCalls += 1
@@ -707,7 +714,7 @@ public class CanvasScrollView: NSScrollView {
     let row =
       mounted[top] != nil
       ? top
-      : mounted.keys.filter { $0 > top && index.offset(of: $0) + 16 < rect.maxY }.min() ?? top
+      : mounted.keys.filter { $0 > top && index.offset(of: $0) + self.top < rect.maxY }.min() ?? top
     let inset = rect.minY - index.offset(of: row)
     let width = min(928, max(1, rect.width - 2 * horizontalMargin))
     if lastWidth != width {
@@ -718,7 +725,7 @@ public class CanvasScrollView: NSScrollView {
       dropPrepared()
     }
     func origin() -> CGFloat {
-      let bottom = max(0, index.height + 32 - rect.height)
+      let bottom = max(0, index.height + 32 + topInset - rect.height)
       if let target { return min(bottom, index.offset(of: target) + 16) }
       return follow ? bottom : min(bottom, max(0, index.offset(of: row) + inset))
     }
@@ -780,12 +787,12 @@ public class CanvasScrollView: NSScrollView {
       recycle(i)
     }
     let mountedAt = begin.map { _ in CACurrentMediaTime() }
-    let size = NSSize(width: rect.width, height: max(rect.height, index.height + 32))
+    let size = NSSize(width: rect.width, height: max(rect.height, index.height + 32 + topInset))
     if page.frame.size != size { page.setFrameSize(size) }
     for i in range {
       let y = index.offset(of: i)
       let frame = NSRect(
-        x: floor((rect.width - width) / 2), y: y + 16, width: width,
+        x: floor((rect.width - width) / 2), y: y + self.top, width: width,
         height: index.offset(of: i + 1) - y - 14)
       if mounted[i]?.frame != frame { mounted[i]?.frame = frame }
     }

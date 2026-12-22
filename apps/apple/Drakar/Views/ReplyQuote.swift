@@ -123,29 +123,40 @@ enum ReplyQuote {
   /// Adds Quote in Reply at the top of `menu`, for a text view with a selection and a
   /// composer to send it to.
   func addItem(to menu: NSMenu, for view: NSTextView) -> NSMenu {
-    guard let selected = ReplyQuote.selection(in: view), ReplyQuote.block(selected) != nil,
-      target(for: view) != nil
-    else { return menu }
+    guard let selected = ReplyQuote.selection(in: view) else { return menu }
+    addItem(to: menu, quoting: selected, from: view)
+    return menu
+  }
+
+  /// The same for text `source` draws itself.
+  func addItem(to menu: NSMenu, quoting selected: String, from source: NSView) {
+    guard let block = ReplyQuote.block(selected), target(for: source) != nil else { return }
     let item = NSMenuItem(
       title: ReplyQuote.menuTitle, action: #selector(QuoteMenuTarget.quote(_:)),
       keyEquivalent: "")
-    let target = QuoteMenuTarget(view: view)
+    let target = QuoteMenuTarget(block: block, source: source, router: self)
     item.target = target
     item.representedObject = target  // NSMenuItem holds its target weakly.
     item.image = NSImage(systemSymbolName: "text.quote", accessibilityDescription: nil)
     menu.insertItem(item, at: 0)
     menu.insertItem(.separator(), at: 1)
-    return menu
   }
 }
 
 @MainActor private final class QuoteMenuTarget: NSObject {
-  weak var view: NSTextView?
-  init(view: NSTextView) { self.view = view }
+  let block: String
+  weak var source: NSView?
+  let router: ReplyQuoteRouter
+
+  init(block: String, source: NSView, router: ReplyQuoteRouter) {
+    self.block = block
+    self.source = source
+    self.router = router
+  }
 
   @objc func quote(_ sender: Any?) {
-    guard let view else { return }
-    ReplyQuoteRouter.shared.quote(from: view)
+    guard let source else { return }
+    router.target(for: source)?(block)
   }
 }
 

@@ -1024,6 +1024,7 @@ private struct LiveTranscript: View {
   @State private var canvasEnvironment = CanvasEnvironment()
   @State private var canvasPosition = CanvasPosition()
   @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
+  @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
   @AppStorage(PreferenceKey.experimentalTranscript) private var experimentalTranscript = false
   @AppStorage(PreferenceKey.fastScrollStart) private var fastScrollStart = false
   @AppStorage(PreferenceKey.transcriptRenderer) private var transcriptRenderer = CanvasTranscript
@@ -1048,13 +1049,15 @@ private struct LiveTranscript: View {
       earlier.isEmpty, find?.state.isPresented != true,
       CanvasTranscript.supports(transcript, mode: mode)
     {
-      let enabled = showsTimeline && mode.usesAtlasLayout
-      let inset = enabled && canvasRail.shown ? TimelineRail.room : 0
+      // The bar names the turn being read with or without the rail.
+      let enabled = mode.usesAtlasLayout
+      let inset = showsTimeline && enabled && canvasRail.shown ? TimelineRail.room : 0
       CanvasTranscript(
         fastScrollStart: fastScrollStart, transcript: transcript, mode: mode, reveal: reveal,
         find: find, promptStep: find?.promptStep,
         rail: enabled ? canvasRail : nil, railInset: inset, agent: session.agent,
         scrollMemory: scrollMemory, displaySerial: session.displaySerial,
+        topInset: enabled && pinsLastPrompt ? LastPromptBar.room : 0,
         environment: canvasEnvironment, position: mode == .mixed ? canvasPosition : nil,
         cancelQueued: cancelQueued, sendQueuedNow: sendQueuedNow
       )
@@ -1067,6 +1070,12 @@ private struct LiveTranscript: View {
       .preference(key: TimelineInset.self, value: inset)
       .overlay(alignment: .trailing) {
         if inset > 0 { CanvasRailOverlay(rail: canvasRail) }
+      }
+      .overlay(alignment: .top) {
+        if enabled {
+          CanvasPromptBar(
+            rail: canvasRail, transcript: transcript, isPinned: pinsLastPrompt, inset: inset)
+        }
       }
       .overlay(alignment: .bottomTrailing) {
         if mode == .mixed {

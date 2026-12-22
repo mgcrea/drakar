@@ -188,6 +188,120 @@ struct CanvasIndicatorTests {
     #expect(selection.selectedText == nil)
   }
 
+  @Test func clicksSelectWordsAndParagraphs() throws {
+    let row = CanvasRow()
+    let selection = CanvasSelection()
+    row.selection = selection
+    let entry = Transcript.Entry(
+      id: "a", kind: .text("alpha beta gamma\n\nsecond paragraph"),
+      parentToolUseID: nil, context: nil, messageID: nil, thinkingSince: nil, thinkingDuration: nil)
+    let height = row.update(entry, width: 320, mode: .hybrid)
+    let layout = try #require(row.textLayout)
+    let text = try #require(row.accessibilityLabel()) as NSString
+    func middle(_ word: String) -> CGPoint {
+      let rect = layout.selectionRects(for: text.range(of: word))[0]
+      return CGPoint(x: rect.midX, y: rect.midY)
+    }
+    row.beginSelection(at: middle("beta"), clicks: 2)
+    #expect(selection.selectedText == "beta")
+    // Going on by whole words, either way, without losing the first.
+    row.extendSelection(to: middle("gamma"))
+    #expect(selection.selectedText == "beta gamma")
+    row.extendSelection(to: middle("alpha"))
+    #expect(selection.selectedText == "alpha beta")
+    row.endSelection(at: middle("alpha"))
+    row.beginSelection(at: middle("beta"), clicks: 3)
+    #expect(selection.selectedText?.trimmingCharacters(in: .newlines) == "alpha beta gamma")
+    row.endSelection(at: middle("beta"))
+    // Shift moves the nearer end.
+    row.beginSelection(at: middle("beta"), clicks: 2)
+    row.endSelection(at: middle("beta"))
+    row.beginSelection(at: CGPoint(x: 319, y: middle("gamma").y), extending: true)
+    #expect(selection.selectedText == "beta gamma")
+    row.endSelection(at: middle("gamma"))
+    row.beginSelection(at: CGPoint(x: -1, y: middle("gamma").y), extending: true)
+    #expect(selection.selectedText == "alpha beta gamma")
+    row.endSelection(at: .zero)
+    // Select All takes the message clicked, with nothing selected in it.
+    row.beginSelection(at: middle("beta"))
+    row.endSelection(at: middle("beta"))
+    #expect(selection.selectedText == nil)
+    let all = NSMenuItem(title: "", action: #selector(NSText.selectAll(_:)), keyEquivalent: "")
+    #expect(selection.validateUserInterfaceItem(all))
+    selection.selectAll(nil)
+    #expect(selection.selectedText == text as String)
+    #expect(height > 0)
+  }
+
+  @Test func aSelectionInAReplyIsQuotedAndSearched() throws {
+    let window = HostedWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200))
+    defer { window.close() }
+    let content = try #require(window.contentView)
+    let anchor = NSView()
+    var taken: [String] = []
+    ReplyQuoteRouter.shared.register(anchor) { taken.append($0) }
+    defer { ReplyQuoteRouter.shared.unregister(anchor) }
+    let row = CanvasRow()
+    let selection = CanvasSelection()
+    row.selection = selection
+    content.addSubview(anchor)
+    content.addSubview(row)
+    content.addSubview(selection)
+    let event = try #require(
+      NSEvent.mouseEvent(
+        with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)
+    )
+    func quote(_ kind: Transcript.Kind) -> NSMenuItem? {
+      let entry = Transcript.Entry(
+        id: "a", kind: kind, parentToolUseID: nil, context: nil, messageID: nil,
+        thinkingSince: nil, thinkingDuration: nil)
+      _ = row.update(entry, width: 320, mode: .hybrid)
+      row.beginSelection(at: CGPoint(x: 4, y: 6), clicks: 2)
+      row.endSelection(at: CGPoint(x: 4, y: 6))
+      return row.menu(for: event)?.items.first { $0.title == ReplyQuote.menuTitle }
+    }
+    #expect(quote(.prompt("hello there")) == nil)
+    let item = try #require(quote(.text("hello there")))
+    _ = (item.target as? NSObject)?.perform(item.action, with: item)
+    #expect(taken == ["> hello"])
+    window.makeFirstResponder(selection)
+    #expect(FindRouting.selectedText(in: window) == "hello")
+  }
+
+  /// The bar names what the standard transcript's does: the turn being read, once its prompt
+  /// is out of sight.
+  @Test func theRailNamesTheTurnBeingRead() async throws {
+    let rail = CanvasRail()
+    let source = ProjectSession.ScrollMemory()
+    var transcript = Transcript()
+    transcript.addPrompt("first")
+    transcript.addNotice("a")
+    let first = transcript.entries[0].id
+    let a = transcript.entries[1].id
+    rail.request(nil, source: source, serial: 1, newest: first)
+    await rail.flushUpdates()
+    // Not laid out yet: nothing is away.
+    #expect(rail.reading == .init(id: first, isAway: false))
+    rail.moved([a])
+    await rail.flushUpdates()
+    #expect(rail.reading == .init(id: first, isAway: true))
+    rail.moved([first, a])
+    await rail.flushUpdates()
+    #expect(rail.reading == .init(id: first, isAway: false))
+    transcript.addPrompt("second")
+    transcript.addNotice("b")
+    let second = transcript.entries[2].id
+    let b = transcript.entries[3].id
+    rail.request(transcript, source: source, serial: 2, newest: second)
+    rail.moved([a])
+    await rail.flushUpdates()
+    #expect(rail.reading == .init(id: first, isAway: true))
+    rail.moved([b])
+    await rail.flushUpdates()
+    #expect(rail.reading == .init(id: second, isAway: true))
+  }
+
   /// The viewport keeps its rows out of the view tree. Selecting, copying, following a link and
   /// hovering must work as if they were in it.
   @Test func detachedRowsSelectLinkAndCopy() throws {

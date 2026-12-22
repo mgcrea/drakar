@@ -504,7 +504,7 @@ struct TranscriptView: View {
 
 /// What the bar over the transcript names: a prompt, the row it is listed under, and whether
 /// it is the newest, which needs no time to tell it from the others.
-private struct BarPrompt: Equatable {
+nonisolated struct BarPrompt: Equatable {
   let entry: Transcript.Entry
   let rowID: String
   let isNewest: Bool
@@ -513,7 +513,7 @@ private struct BarPrompt: Equatable {
 /// The prompt of the turn being read, pinned over the transcript: a long turn pushes what was
 /// asked far above what is being done about it. Clicking scrolls back to it. An older turn's
 /// says when it was sent, to tell it from the newest.
-private struct LastPromptBar: View {
+struct LastPromptBar: View, Equatable {
   /// What the card takes at the top of the transcript, its margin included.
   static let room: CGFloat = 46
 
@@ -531,6 +531,11 @@ private struct LastPromptBar: View {
 
   @Environment(\.rewindAction) private var action
   @Environment(\.rewindOffer) private var offer
+
+  /// `reveal` goes to `prompt`'s row, so it is the same for the same prompt.
+  nonisolated static func == (a: Self, b: Self) -> Bool {
+    a.prompt == b.prompt && a.headline == b.headline
+  }
 
   var body: some View {
     HStack(spacing: 4) {

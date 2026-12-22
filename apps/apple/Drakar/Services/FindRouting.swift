@@ -261,7 +261,8 @@ enum FindRouting {
 
   /// What is selected in the transcript's text that has the keys: none in the composer, whose
   /// text is a prompt being written.
-  private static func selectedText(in window: NSWindow) -> String? {
+  static func selectedText(in window: NSWindow) -> String? {
+    if let canvas = window.firstResponder as? CanvasSelection { return canvas.selectedText }
     guard let textView = window.firstResponder as? NSTextView, !textView.isFieldEditor else {
       return nil
     }

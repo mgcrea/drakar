@@ -10,6 +10,13 @@ import SwiftUI
   private(set) var timeline = TranscriptTimeline()
   private(set) var onScreen: ClosedRange<Int>?
   private(set) var shown = false
+  /// The prompt of the turn being read, for the bar, and whether its row is out of sight.
+  struct Reading: Equatable {
+    var id: String?
+    var isAway = false
+  }
+  private(set) var reading = Reading()
+  @ObservationIgnored private var newest: String?
   @ObservationIgnored weak var view: CanvasScrollView?
   @ObservationIgnored weak var coordinator: CanvasTranscript.Coordinator?
   @ObservationIgnored private var pending: Transcript?
@@ -28,10 +35,15 @@ import SwiftUI
   /// Scroll, navigation and inset changes can reapply the same displayed snapshot.
   /// Avoid scheduling or retaining another copy of it while a refresh is pending.
   @discardableResult
-  func request(_ transcript: Transcript?, source: ProjectSession.ScrollMemory, serial: UInt64)
-    -> Bool
-  {
+  func request(
+    _ transcript: Transcript?, source: ProjectSession.ScrollMemory, serial: UInt64,
+    newest: String? = nil
+  ) -> Bool {
     guard self.source !== source || self.serial != serial else { return false }
+    if self.newest != newest {
+      self.newest = newest
+      moved()
+    }
     if self.source !== source { rowCount = -1 }
     self.source = source
     self.serial = serial
@@ -65,8 +77,12 @@ import SwiftUI
   }
 
   func moved(_ ids: [String]) {
-    guard rowCount > 0, visible != ids else { return }
+    guard visible != ids else { return }
     visible = ids
+    moved()
+  }
+
+  private func moved() {
     guard visibility == nil else { return }
     visibility = Task { [weak self] in
       self?.visibility = nil
@@ -75,8 +91,19 @@ import SwiftUI
   }
 
   private func publishRange() {
-    let range = timeline.turns(onScreen: Set(visible))
+    let rows = Set(visible)
+    let range = timeline.turns(onScreen: rows)
     if onScreen != range { onScreen = range }
+    // As the standard transcript's `barPrompt`: below two prompts there is no other turn to
+    // name, and nothing on screen is a view not laid out yet.
+    var next = Reading(id: newest)
+    if !rows.isEmpty {
+      if shown, let turn = timeline.readingTurn(onScreen: rows) {
+        next.id = timeline.turns[turn].hasPrompt ? timeline.turns[turn].id : nil
+      }
+      next.isAway = next.id.map { !rows.contains($0) } ?? false
+    }
+    if reading != next { reading = next }
   }
 
   func jump(_ id: String) {
@@ -90,8 +117,40 @@ struct CanvasRailOverlay: View {
   var body: some View {
     TimelineRail(timeline: rail.timeline, onScreen: rail.onScreen, jump: rail.jump)
       .equatable()
-      .padding(.vertical, 16)
+      // Under the bar and above the follow button, as in the standard transcript.
+      .padding(.top, LastPromptBar.room + 4)
+      .padding(.bottom, 52)
       .padding(.trailing, TimelineRail.room - 14)
+  }
+}
+
+/// The standard transcript's bar over the canvas. Alone in following what is read, so a scroll
+/// updates it and not the canvas.
+struct CanvasPromptBar: View {
+  let rail: CanvasRail
+  let transcript: Transcript
+  let isPinned: Bool
+  let inset: CGFloat
+
+  private var prompt: BarPrompt? {
+    let reading = rail.reading
+    let newest = transcript.lastPrompt?.id
+    let id = isPinned ? reading.id ?? newest : reading.isAway ? reading.id : nil
+    guard let id, let entry = transcript.entry(withID: id) else { return nil }
+    return BarPrompt(entry: entry, rowID: id, isNewest: id == newest)
+  }
+
+  var body: some View {
+    let prompt = prompt
+    ZStack {
+      if let prompt, let headline = prompt.entry.headline {
+        LastPromptBar(prompt: prompt, headline: headline) { rail.jump(prompt.rowID) }
+          .equatable()
+          .padding(.horizontal, inset)
+          .transition(.opacity)
+      }
+    }
+    .animation(.easeOut(duration: 0.15), value: prompt != nil)
   }
 }
 
@@ -158,6 +217,8 @@ struct CanvasTranscript: NSViewRepresentable {
   let agent: AgentKind
   let scrollMemory: ProjectSession.ScrollMemory
   let displaySerial: UInt64
+  /// Room kept over the first row for a bar that is always up.
+  var topInset: CGFloat = 0
   var environment = CanvasEnvironment()
   var position: CanvasPosition?
   var cancelQueued: ((QueuedPrompt) -> Void)?
@@ -388,6 +449,7 @@ struct CanvasTranscript: NSViewRepresentable {
           options: [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited, .mouseMoved],
           owner: context.coordinator, userInfo: nil))
     }
+    view.setAccessibilityIdentifier("transcript")
     view.usesRetainedStrips = mode == .retained || mode == .hybrid
     if Self.drawsAhead(mode) {
       view.drawsAhead = true
@@ -420,6 +482,7 @@ struct CanvasTranscript: NSViewRepresentable {
 
   func updateNSView(_ view: CanvasScrollView, context: Context) {
     view.horizontalMargin = mode.usesAtlasLayout ? 28 + railInset : 16
+    view.topInset = topInset
     find?.canvas = view
     let mixed = mode == .mixed
     position?.canvas = view
@@ -444,7 +507,8 @@ struct CanvasTranscript: NSViewRepresentable {
     rail?.view = view
     rail?.coordinator = coordinator
     rail?.request(
-      coordinator.hasTurns ? transcript : nil, source: scrollMemory, serial: displaySerial)
+      coordinator.hasTurns ? transcript : nil, source: scrollMemory, serial: displaySerial,
+      newest: transcript.lastPrompt?.id)
     // Text entries have no per-block completion flag. Route only the running
     // turn's final text through Metal and promote it on append or turn end.
     if mode == .hybrid, transcript.isRunning, let tail = rows.last, case .text = tail.kind {
@@ -607,6 +671,8 @@ struct HostedIndicator: View {
 final class CanvasSelection: NSView, NSUserInterfaceValidations {
   private weak var session: ProjectSession.ScrollMemory?
   weak var owner: CanvasRow?
+  /// The message last clicked, selected or not: what Select All takes, as in the standard one.
+  weak var clicked: CanvasRow?
   private var saved: (index: Int, entry: Transcript.Entry, text: String, range: NSRange)?
 
   func validate(_ rows: [Transcript.Entry], session: ProjectSession.ScrollMemory) {
@@ -646,7 +712,20 @@ final class CanvasSelection: NSView, NSUserInterfaceValidations {
   }
 
   func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
-    item.action != #selector(copy(_:)) || saved != nil
+    switch item.action {
+    case #selector(copy(_:)): saved != nil
+    case #selector(selectAll(_:)): saved != nil || clicked != nil
+    default: true
+    }
+  }
+
+  override func selectAll(_ sender: Any?) {
+    if let clicked {
+      clicked.selectBody()
+    } else if let text = saved?.text {
+      // Far off screen. Its row shows this when it comes back.
+      saved?.range = NSRange(location: 0, length: (text as NSString).length)
+    }
   }
 
   @objc func copy(_ sender: Any?) {
@@ -679,6 +758,10 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
     return styled.string
   }
   private var anchor: Int?
+  /// What the press took: nothing for one click, a word for two, a paragraph for three. A drag
+  /// goes on by as much.
+  private var pressed = NSRange()
+  private var clicks = 1
   private var pressedLink: URL?
   private var highlight: Highlight?
   private var selectedRange: NSRange?
@@ -739,16 +822,68 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
     super.viewWillMove(toSuperview: newSuperview)
   }
 
-  func beginSelection(at point: CGPoint) {
+  func beginSelection(at point: CGPoint, clicks: Int = 1, extending: Bool = false) {
+    let old = extending ? selectedRange : nil
     selection?.clear()
     clearInteraction()
-    anchor = textLayout.map { min(bodyLength, max(0, $0.characterIndex(at: point) - bodyOffset)) }
-    pressedLink = link(at: point)
+    selection?.clicked = self
+    self.clicks = min(max(clicks, 1), 3)
+    guard let index = bodyIndex(at: point) else { return }
+    if let old {
+      // From the end further from the click, which moves the nearer one.
+      let far = abs(index - old.location) < abs(index - NSMaxRange(old))
+      anchor = far ? NSMaxRange(old) : old.location
+      self.clicks = 1
+      pressed = NSRange(location: anchor ?? 0, length: 0)
+      return extendSelection(to: point)
+    }
+    anchor = index
+    pressed = unit(at: point) ?? NSRange(location: index, length: 0)
+    if pressed.length > 0 {
+      select(pressed)
+    } else {
+      pressedLink = link(at: point)
+    }
+  }
+
+  private func bodyIndex(at point: CGPoint) -> Int? {
+    textLayout.map { min(bodyLength, max(0, $0.characterIndex(at: point) - bodyOffset)) }
+  }
+
+  /// The word or paragraph at `point`, for a double or triple click; nil for a single one.
+  private func unit(at point: CGPoint) -> NSRange? {
+    guard clicks > 1, bodyLength > 0, let caret = bodyIndex(at: point) else { return nil }
+    // The character under the pointer, not the caret place nearest to it.
+    let glyph = textLayout?.characterIndexOfGlyph(at: point).map { $0 - bodyOffset }
+    let index = min(max(glyph ?? caret, 0), bodyLength - 1)
+    let text = bodyText as NSString
+    let range =
+      clicks == 2
+      ? NSAttributedString(string: bodyText).doubleClick(at: index)
+      : text.paragraphRange(for: NSRange(location: index, length: 0))
+    return NSIntersectionRange(range, NSRange(location: 0, length: bodyLength))
+  }
+
+  private func select(_ range: NSRange) {
+    if let previous { selection?.save(self, entry: previous, text: bodyText, range: range) }
+    show(range)
+  }
+
+  /// The whole message, without the day and time around a prompt.
+  func selectBody() {
+    guard bodyLength > 0 else { return }
+    select(NSRange(location: 0, length: bodyLength))
+    // A row out of the view tree joins it, for its highlight, at the next pass.
+    selection?.enclosingScrollView?.needsLayout = true
   }
 
   func extendSelection(to point: CGPoint) {
-    guard let anchor, let textLayout else { return }
-    let end = min(bodyLength, max(0, textLayout.characterIndex(at: point) - bodyOffset))
+    guard let anchor, let end = bodyIndex(at: point) else { return }
+    if clicks > 1 {
+      let range = NSUnionRange(pressed, unit(at: point) ?? pressed)
+      if range != selectedRange { select(range) }
+      return
+    }
     guard end != anchor else {
       let start = anchor
       selection?.clear()
@@ -763,9 +898,7 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
       for: NSRange(location: min(anchor, end), length: abs(end - anchor)))
     // A final CR can form a single cluster with the clock separator.
     let range = NSIntersectionRange(expanded, NSRange(location: 0, length: bodyLength))
-    guard range != selectedRange else { return }
-    if let previous { selection?.save(self, entry: previous, text: bodyText, range: range) }
-    show(range)
+    if range != selectedRange { select(range) }
   }
 
   private func show(_ range: NSRange) {
@@ -797,7 +930,9 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
     } else {
       window?.makeFirstResponder(self)
     }
-    beginSelection(at: convert(event.locationInWindow, from: nil))
+    beginSelection(
+      at: convert(event.locationInWindow, from: nil), clicks: event.clickCount,
+      extending: event.modifierFlags.contains(.shift))
   }
   override func mouseDragged(with event: NSEvent) {
     extendSelection(to: convert(event.locationInWindow, from: nil))
@@ -831,6 +966,10 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
     let menu = NSMenu()
     if selectedRange != nil {
       menu.addItem(withTitle: "Copy", action: #selector(copy(_:)), keyEquivalent: "c").target = self
+      // Replies only, as in the standard transcript.
+      if let selectedText, case .text = previous?.kind {
+        ReplyQuoteRouter.shared.addItem(to: menu, quoting: selectedText, from: self)
+      }
     }
     if messageText != nil {
       menu.addItem(withTitle: "Copy Message", action: #selector(copyMessage(_:)), keyEquivalent: "")
