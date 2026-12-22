@@ -103,7 +103,8 @@ def start_report(text, first=16):
         for tick, time in p["frames"]:
             shown[int(tick)] = min(time, shown.get(int(tick), time))
         times = sorted((time, tick) for tick, time in shown.items())
-        if p["submitted"] < len(p["sent"]) - 1 or len(shown) < len(p["sent"]) // 2:
+        # Two events in one refresh are a miss to count. Half the steps are a broken run.
+        if p["submitted"] < 0.7 * len(p["sent"]) or len(shown) < len(p["sent"]) // 2:
             raise ValueError(f"{len(p['sent'])} steps, {p['submitted']} submitted, {len(shown)} shown: "
                              "not a measure of the display")
         cell = cells[p["offset"], p["paced"]]
