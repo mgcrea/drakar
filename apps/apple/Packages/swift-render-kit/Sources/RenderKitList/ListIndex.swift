@@ -9,7 +9,9 @@ public struct ListIndex<ID: Hashable & Sendable>: Sendable {
   /// Fenwick tree, 1-based: `tree[i]` sums `heights[i - lowbit(i) ..< i]`.
   private var tree: [CGFloat] = [0]
   private var ids: [ID] = []
+  /// Counted from the first row ever appended, so dropping the head leaves them alone.
   private var positions: [ID: Int] = [:]
+  private var dropped = 0
 
   public private(set) var height: CGFloat = 0
 
@@ -27,7 +29,7 @@ public struct ListIndex<ID: Hashable & Sendable>: Sendable {
     heights.append(rowHeight)
     tree.append(nodeSum(node))
     ids.append(id)
-    positions[id] = index
+    positions[id] = index + dropped
     height = prefix(count)
   }
 
@@ -40,6 +42,19 @@ public struct ListIndex<ID: Hashable & Sendable>: Sendable {
       heights.removeLast()
     }
     height = prefix(n)
+  }
+
+  /// Drop the first n rows, as a bounded log does. The others keep their measurements.
+  public mutating func removeFirst(_ n: Int) {
+    precondition((0...count).contains(n))
+    guard n > 0 else { return }
+    for id in ids[..<n] { positions.removeValue(forKey: id) }
+    ids.removeFirst(n)
+    heights.removeFirst(n)
+    dropped += n
+    tree.removeLast(n)
+    for node in tree.indices.dropFirst() { tree[node] = nodeSum(node) }
+    height = prefix(count)
   }
 
   public mutating func update(at index: Int, height rowHeight: CGFloat) {
@@ -72,7 +87,7 @@ public struct ListIndex<ID: Hashable & Sendable>: Sendable {
 
   public func id(at index: Int) -> ID { ids[index] }
 
-  public func index(of id: ID) -> Int? { positions[id] }
+  public func index(of id: ID) -> Int? { positions[id].map { $0 - dropped } }
 
   /// The rows that intersect `viewport`, clamped to the content.
   public func range(in viewport: Range<CGFloat>) -> Range<Int> {

@@ -1143,5 +1143,48 @@ extension ViewportTests {
     show(120)
     #expect(visible == last)
   }
+
+  /// A full log drops its oldest rows on every append.
+  @Test(arguments: [false, true]) func evictedHeadKeepsViewsHeightsAndPlace(ahead: Bool) throws {
+    let scroll = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
+    scroll.drawsAhead = ahead
+    scroll.spreadsMounts = ahead
+    let clip = scroll.contentView
+    var made = 0
+    var visible: [String] = []
+    func show(_ range: Range<Int>) {
+      let numbers = Array(range)
+      scroll.apply(ids: numbers.map(String.init), jump: nil) { i, _, old in
+        if old == nil { made += 1 }
+        return (old ?? NSView(), CGFloat(20 + numbers[i] % 5 * 10))
+      } visible: {
+        visible = $0
+      }
+    }
+    func end() -> CGFloat { scroll.documentView!.frame.height }
+    show(0..<200)
+    let last = made
+    // Following: only the new rows are made.
+    show(8..<208)
+    #expect(scroll.isFollowing && clip.bounds.maxY == end() && visible.last == "207")
+    #expect(made == last + 8)
+    // Reading in the middle: the same rows stay at the same place, to the point.
+    clip.scroll(to: NSPoint(x: 0, y: end() / 2 + 7))
+    let before = visible
+    let row = try #require(scroll.mountedRow(atDocumentY: clip.bounds.midY))
+    let place = row.frame.minY - clip.bounds.minY
+    made = 0
+    for step in 2..<6 {
+      show(step * 8..<200 + step * 8)
+      #expect(visible == before && !scroll.isFollowing)
+      #expect(scroll.mountedRow(atDocumentY: clip.bounds.midY) === row)
+      #expect(row.frame.minY - clip.bounds.minY == place)
+    }
+    #expect(made == 0)
+    // What was being read is evicted in the end: the oldest row left is shown.
+    show(190..<390)
+    #expect(clip.bounds.minY == 0 && visible.first == "190")
+    #expect(!scroll.isFollowing && row.superview == nil)
+  }
 }
 #endif

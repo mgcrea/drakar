@@ -71,6 +71,10 @@ the end until the reader scrolls up. followsEnd = false opens at the first row a
 follows. It keeps the row being read in place when heights change, and jumps to a row with
 jump(to:).
 
+When ids lose their first rows, as a bounded log's do, the rows left keep their views, their
+heights and their place under the reader. Any other change is laid out again from the first
+row that differs.
+
 A row is either an AtlasRow, whose text all rows draw together in one Metal surface, or
 any other NSView. HostedRows makes the second kind from SwiftUI views and keeps the last
 64, plus those isKept answers for, whose state only their view holds. Hosted rows cost a few

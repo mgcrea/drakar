@@ -233,3 +233,40 @@ private func expectMatches(
   #expect(rows.height == 2)
   #expect(rows.index(at: 1) == 1)
 }
+
+@Test func droppingTheHeadKeepsTheOtherRows() {
+  var index = ListIndex<Int>()
+  var heights: [Int: CGFloat] = [:]
+  var ids: [Int] = []
+  var next = 0
+  func add(_ n: Int) {
+    for _ in 0..<n {
+      let height = CGFloat(10 + next * 7 % 31)
+      index.append(id: next, height: height)
+      heights[next] = height
+      ids.append(next)
+      next += 1
+    }
+  }
+  add(40)
+  for n in [1, 0, 3, 16, 5, 30] {
+    index.removeFirst(n)
+    ids.removeFirst(n)
+    add(9)
+    index.update(at: 2, height: 99)
+    heights[ids[2]] = 99
+    var y: CGFloat = 0
+    for (i, id) in ids.enumerated() {
+      #expect(index.index(of: id) == i && index.id(at: i) == id)
+      #expect(index.offset(of: i) == y)
+      #expect(index.index(at: y) == i)
+      y += heights[id]!
+    }
+    #expect(index.height == y && index.count == ids.count)
+    #expect(index.index(of: ids[0] - 1) == nil)
+  }
+  index.removeFirst(index.count)
+  #expect(index.height == 0 && index.count == 0)
+  index.append(id: 0, height: 5)
+  #expect(index.index(of: 0) == 0 && index.height == 5)
+}

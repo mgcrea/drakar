@@ -312,7 +312,6 @@ public class CanvasScrollView: NSScrollView {
   /// in it selects rather than only bringing the window forward.
   public static var takesFirstMouse = false
 
-
   required init?(coder: NSCoder) { nil }
 
   public func apply(
@@ -321,6 +320,7 @@ public class CanvasScrollView: NSScrollView {
   ) {
     self.measure = measure
     self.visible = visible
+    dropEvictedHead(next)
     if next.count < ids.count || !next.starts(with: ids) {
       let prefix = zip(ids, next).prefix { $0 == $1 }.count
       for i in mounted.keys where i >= prefix {
@@ -342,6 +342,36 @@ public class CanvasScrollView: NSScrollView {
       pendingJump = jump
     }
     refresh()
+  }
+
+  /// A bounded log loses its oldest rows as it grows. The others keep their views and heights,
+  /// and what is being read stays where it is.
+  private func dropEvictedHead(_ next: [String]) {
+    guard let first = next.first, let evicted = index.index(of: first), evicted > 0,
+      next.starts(with: ids[evicted...])
+    else { return }
+    let gone = Set(ids[..<evicted])
+    let above = index.offset(of: evicted)
+    var kept: [Int: NSView] = [:]
+    for (i, view) in mounted {
+      if i < evicted { view.removeFromSuperview() } else { kept[i - evicted] = view }
+    }
+    mounted = kept
+    for id in gone { prepared.removeValue(forKey: id)?.removeFromSuperview() }
+    recent.removeAll { item in
+      guard gone.contains(item.id) else { return false }
+      retainedCost -= item.cost
+      return true
+    }
+    index.removeFirst(evicted)
+    ids.removeFirst(evicted)
+    // Everything below moved up by as much. Nobody scrolled: `busy` keeps this from being read
+    // as a move.
+    let clip = contentView.bounds.origin
+    let wasBusy = busy
+    busy = true
+    contentView.scroll(to: NSPoint(x: clip.x, y: max(0, clip.y - above)))
+    busy = wasBusy
   }
 
   /// Navigate the installed snapshot synchronously. Missing rows use the normal reveal path.

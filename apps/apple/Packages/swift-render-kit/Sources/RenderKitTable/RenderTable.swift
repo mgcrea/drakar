@@ -234,6 +234,24 @@
       needsLayout = true
     }
 
+    /// Drop leading rows and append the same number, preserving fixed geometry.
+    /// Keep a cached cell only if its entire row is unchanged at the new index.
+    /// The selection follows the shift. Reconcile by ID if filtering also changed.
+    public func shiftRows(by shift: Int, keep: (Int, Int) -> Bool,
+                          text: @escaping (Int, Int) -> String) {
+      precondition((0...geometry.rowCount).contains(shift))
+      self.text = text
+      if let selectedRow { select(selectedRow >= shift ? selectedRow - shift : nil) }
+      var retained: [Key: TextLayout] = [:]
+      for (key, layout) in cells where key.row >= shift {
+        let row = key.row - shift
+        if keep(key.row, row) { retained[Key(row: row, column: key.column)] = layout }
+      }
+      cells = retained
+      lastRect = .null
+      refresh()
+    }
+
     public func select(_ row: Int?) {
       guard row != selectedRow, row.map({ (0..<geometry.rowCount).contains($0) }) ?? true else {
         return
