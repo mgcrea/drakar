@@ -809,10 +809,24 @@ range of the four rounds:
   that figure is void).
 - **It dropped frames the standard transcript did not.** In `d723e5ba`, the run that names
   rows, each of the 18 long frames followed the mounting of two or three rows, with 17 to
-  23 ms of main thread (37 to 41 for a table and a diff). None was an image. The likely cause
-  is drawing ahead: the covered moves mount nothing, and the next one mounts all they put off. `CanvasScrollView.spreadsMounts` now mounts one row past the edge
-  on each covered move. **Not measured yet**: Eva's desktop was locked.
+  23 ms of main thread (37 to 41 for a table and a diff). None was an image. The cause was
+  drawing ahead: the covered moves mount nothing, and the next one mounted all they put off.
 - **It uses 40 MiB more at rest and about 70 after a few sweeps**, 202 against 129.
+
+**Mounting one row at a time removed most of the long frames.** `CanvasScrollView.spreadsMounts`
+prepares one row past the edge on each covered move, up to four. Same benchmark at `df38e94a`,
+four rounds per arm:
+
+| Sweep | Standard | Mixed | Long frames, standard | Long frames, mixed |
+| --- | ---: | ---: | ---: | ---: |
+| First pass, 36 pt a tick | 1,699 | 1,046 | 0 | 0 |
+| Back, 36 pt | 1,781 | 963 | 0–1 | 1–2 |
+| Again, 36 pt | 1,658 | 1,038 | 0 | 0–1 |
+| Slow, 12 pt | 1,477 | 709 | 0 | 0 |
+
+A round went from about nine long frames to two. Each of those left is one expensive row, mostly
+a table or a Bash card at 18 to 21 ms. It costs 10 to 28% more main thread than mounting late (the
+standard arm also ran 3 to 5% higher in this run), and mixed ended at 204 MiB against 131.
 
 **The display link at scroll start: no gain here.** Carbone saw fewer uneven first frames
 with a display link running that draws nothing. Tried here on cold scrolls after half a second
