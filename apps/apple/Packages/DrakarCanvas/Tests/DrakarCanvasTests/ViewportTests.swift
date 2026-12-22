@@ -449,3 +449,44 @@ extension ViewportTests {
     #expect(!CanvasScrollView(frame: .zero).drawsAhead)
   }
 }
+
+extension ViewportTests {
+  /// Rows above are measured as they come near. What is on screen must move by the wheel's
+  /// distance and nothing else while that happens.
+  @Test(arguments: [false, true]) func scrollingUpIntoUnmeasuredRowsNeverJumps(ahead: Bool) throws {
+    let view = Ahead()
+    view.scroll.drawsAhead = ahead
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = view.scroll
+    view.apply(jump: "100")
+    func positions() -> [String: CGFloat] {
+      var found: [String: CGFloat] = [:]
+      for row in view.scroll.documentView!.subviews.compactMap({ $0 as? AtlasRow }) {
+        if let text = row.textLayout?.attributedString.string {
+          found[text] = row.frame.minY - view.clip.bounds.minY
+        }
+      }
+      return found
+    }
+    var before = positions()
+    // Several events can arrive before AppKit applies the first, or between its passes.
+    let gestures: [[Int32]] = [[30], [30, 30, 30], [37, 41, 63, 9, -13, -110, -27], [120, -60, 90], [-20, 200]]
+    for tick in 0..<30 {
+      let gesture = gestures[tick % gestures.count]
+      for (n, delta) in gesture.enumerated() {
+        let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
+          wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0))
+        view.scroll.scrollWheel(with: try #require(NSEvent(cgEvent: cg)))
+        if (tick + n) % 3 != 0 { RunLoop.main.run(until: Date().addingTimeInterval(0.003)) }
+      }
+      RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+      let expected = CGFloat(gesture.reduce(0, +))
+      let after = positions()
+      let shifts = Set(after.compactMap { text, y in before[text].map { y - $0 } })
+#expect(shifts == [expected], "tick \(tick)")
+      before = after
+    }
+  }
+}

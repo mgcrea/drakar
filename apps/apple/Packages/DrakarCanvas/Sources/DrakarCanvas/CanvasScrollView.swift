@@ -432,7 +432,11 @@ public class CanvasScrollView: NSScrollView {
     if target != nil { benchmarkRequestTime = nil }
     if target != nil { pendingJump = nil }
     let follow = target == nil && rect.maxY >= page.frame.height - 2
-    let row = index.index(at: max(0, rect.minY - 16)) ?? 0
+    let top = index.index(at: max(0, rect.minY - 16)) ?? 0
+    // A large wheel step can land inside a row that only has an estimated height. Hold the
+    // first measured row still in view instead, so the text already on screen doesn't jump.
+    let row = mounted[top] != nil ? top
+      : mounted.keys.filter { $0 > top && index.offset(of: $0) + 16 < rect.maxY }.min() ?? top
     let inset = rect.minY - index.offset(of: row)
     let width = min(928, max(1, rect.width - 2 * horizontalMargin))
     if lastWidth != width {
