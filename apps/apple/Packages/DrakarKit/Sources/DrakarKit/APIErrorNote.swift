@@ -35,6 +35,16 @@ public struct APIErrorNote: Sendable, Equatable {
         default: .other(raw)
         }
     }
+
+    /// The one family of models it holds back, as `AccountUsage.modelFamily` names it; nil
+    /// for a window every model spends from.
+    public var modelFamily: String? {
+      switch self {
+      case .sevenDayOpus: "opus"
+      case .sevenDaySonnet: "sonnet"
+      case .fiveHour, .sevenDay, .overage, .other: nil
+      }
+    }
   }
 
   public var kind: Kind

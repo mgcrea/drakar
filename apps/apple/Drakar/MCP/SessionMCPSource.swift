@@ -297,7 +297,8 @@ extension SessionMCPSource {
             let selected = try primary.selection(name)
             return try WorkerRoute.choose(
               selected, folder: parent.session.folder, store: accountStore,
-              defaults: defaults, windows: openSessions, automatic: automatic)
+              defaults: defaults, windows: openSessions, automatic: automatic,
+              alternatives: primary.alternatives(to: name))
           }
           guard parent.teamInbox.claim(calls) else {
             poll.report(.duplicate)
@@ -310,7 +311,8 @@ extension SessionMCPSource {
         }
         let decision = try WorkerRoute.choose(
           primary.selection(choice), folder: parent.session.folder,
-          store: accountStore, defaults: defaults, windows: openSessions, automatic: automatic)
+          store: accountStore, defaults: defaults, windows: openSessions, automatic: automatic,
+          alternatives: primary.alternatives(to: choice))
         let worker = decision.worker
         let model = worker.model.trimmingCharacters(in: .whitespacesAndNewlines)
         let readOnly = DelegateRole(rawValue: role)?.readOnly ?? true
@@ -376,7 +378,7 @@ extension SessionMCPSource {
           model: model.isEmpty ? nil : model, readOnly: true, readsUnasked: readsUnasked)
         let item = try begin(
           request, route: route, project: caller.project, caller: caller, wasOpen: true,
-          automatic: false, decision: decision, role: "review", cleanup: cleanup)
+          automatic: false, decision: decision, role: "review", cleanup: cleanup, inPanel: true)
         item.panelSeat = (panel, index)
         started.append((index, item))
       } catch {
@@ -401,7 +403,7 @@ extension SessionMCPSource {
   @MainActor private func begin(
     _ request: StartRequest, route: WindowRoute, project: Project,
     caller: Caller?, wasOpen: Bool, automatic: Bool, decision: WorkerRoute?,
-    role: String?, cleanup: WorkerCleanup?
+    role: String?, cleanup: WorkerCleanup?, inPanel: Bool = false
   ) throws -> ProjectSession {
     try ensureOpen(project)
     // Opening a window can take seconds, in which the trial may have ended: checked again
@@ -493,7 +495,10 @@ extension SessionMCPSource {
     if let parent = caller?.item, let role {
       item.teamLeadTab = parent.id
       item.delegatedTeam = parent.teamID
-      prompt += "\n\n" + AgentTeam.workerInstructions(role: role, lead: parent.id, member: item.id)
+      prompt +=
+        "\n\n"
+        + AgentTeam.workerInstructions(
+          role: role, lead: parent.id, member: item.id, inPanel: inPanel)
     }
     project.forAgent { item.session.send(prompt) }
     return item

@@ -21,10 +21,25 @@ struct TeamInbox {
     notes.removeAll()
   }
 
-  mutating func post(_ note: String) {
+  /// `header` is Drakar's own words, and `text` its author's: only a header starts a line
+  /// with `#`, so no note can pass for another, from the person say.
+  mutating func post(_ header: String, text: String? = nil) {
     cursor += 1
-    notes.append("#\(cursor) \(note)")
+    notes.append("#\(cursor) \(header)" + (text.map { " — " + Self.quoted($0) } ?? ""))
     if notes.count > 64 { notes.removeFirst() }
+  }
+
+  /// `text` with each line after its first marked as going on, and no control characters.
+  static func quoted(_ text: String) -> String {
+    text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+      .map { line in
+        String(
+          String.UnicodeScalarView(
+            line.unicodeScalars.filter {
+              $0 == "\t" || $0.properties.generalCategory != .control
+            }))
+      }
+      .joined(separator: "\n  | ")
   }
 
   func read(after: Int) -> String {
@@ -32,35 +47,70 @@ struct TeamInbox {
     let reset = after > cursor || after < oldest
     let page = notes.dropFirst(reset ? 0 : after - oldest).prefix(8)
     let next = (reset ? oldest : after) + page.count
-    return (["Cursor \(next) of \(cursor)." + (reset ? " Earlier notes unavailable." : "")] + page)
-      .joined(separator: "\n")
+    var status = "Cursor \(next) of \(cursor)."
+    if reset { status += " Earlier notes unavailable." }
+    if next < cursor { status += " More notes: read again with after \(next)." }
+    return ([status] + page).joined(separator: "\n")
   }
 }
 
 struct TeamNote: Identifiable {
+  /// How a note that needed a response stopped needing it.
+  enum Outcome {
+    case answered
+    /// The person dismissed it.
+    case dismissed
+    /// Nobody is left to read a response, or to give one.
+    case left
+  }
+
   let id = UUID()
   let sender: UUID
   let recipients: [UUID]
   let senderName: String
+  let isPersons: Bool
   let kind: String
   let text: String
   let date = Date()
   let replyTo: UUID?
-  var resolved = false
+  var outcome: Outcome?
+  var resolved: Bool { outcome != nil }
   var asks: Bool { kind == "question" || kind == "blocker" }
   var needsResponse: Bool { asks || kind == "directive" }
   var answeredBy: Set<UUID> = []
+  var isAnsweredByAll: Bool { Set(recipients).isSubset(of: answeredBy) }
 }
 
 @Observable final class TeamActivity {
   private(set) var notes: [TeamNote] = []
   private(set) var unread = 0
   var pending: [TeamNote] { notes.filter { $0.asks && !$0.resolved } }
+  /// Whether `id` asked something, or was asked something, still unanswered. A directive it
+  /// never acknowledged does not count: a worker whose turn is over reads no more notes, and
+  /// would stay open for good.
   func needsWorker(_ id: UUID) -> Bool {
-    notes.contains {
-      !$0.resolved && $0.needsResponse
-        && ($0.sender == id || ($0.recipients.contains(id) && !$0.answeredBy.contains(id)))
+    pending.contains { $0.sender == id || $0.recipients.contains(id) }
+  }
+
+  /// `id`'s tab is gone. Nobody would read an answer to what it asked, nor acknowledge a
+  /// directive for it. A question put to it stays: the person can answer that.
+  func memberLeft(_ id: UUID) {
+    for index in notes.indices where notes[index].needsResponse && !notes[index].resolved {
+      if notes[index].sender == id {
+        notes[index].outcome = .left
+      } else if !notes[index].asks, notes[index].recipients.contains(id) {
+        notes[index].answeredBy.insert(id)
+        if notes[index].isAnsweredByAll { notes[index].outcome = .left }
+      }
     }
+  }
+
+  func dismiss(_ id: UUID) -> Bool {
+    guard let index = notes.firstIndex(where: { $0.id == id }), notes[index].asks,
+      !notes[index].resolved
+    else { return false }
+    notes[index].outcome = .dismissed
+    return true
   }
 
   func markRead() { unread = 0 }
@@ -75,26 +125,37 @@ struct TeamNote: Identifiable {
   ) throws -> UUID {
     let name = human ? "You" : (sender.workerRole == nil ? "Lead" : sender.displayTitle)
     let note = TeamNote(
-      sender: sender.id, recipients: targets.map(\.id), senderName: name,
+      sender: sender.id, recipients: targets.map(\.id), senderName: name, isPersons: human,
       kind: kind, text: text, replyTo: replyTo)
     var updated = notes
     if let replyTo {
+      if let original = updated.first(where: { $0.id == replyTo }), original.resolved,
+        human || original.recipients.contains(sender.id)
+      {
+        throw SessionError(resolution(of: original, to: sender))
+      }
       guard let index = updated.firstIndex(where: { $0.id == replyTo }),
         targets.count == 1, updated[index].sender == targets.first?.id,
-        !updated[index].resolved, updated[index].needsResponse,
+        updated[index].needsResponse,
         human || updated[index].recipients.contains(sender.id),
         updated[index].asks ? kind == "answer" : kind == "ack",
         !updated[index].answeredBy.contains(sender.id)
       else {
-        throw SessionError("That note cannot be answered by this member or is already resolved.")
+        throw SessionError(
+          "That note cannot be answered this way. Send kind answer to a question or blocker, or "
+            + "ack to a directive, once, to the member that sent it to you.")
       }
       updated[index].answeredBy.insert(sender.id)
-      let original = updated[index]
-      updated[index].resolved =
-        original.asks || Set(original.recipients).isSubset(of: original.answeredBy)
+      if updated[index].asks || updated[index].isAnsweredByAll {
+        updated[index].outcome = .answered
+      }
     }
     if notes.count >= 256 {
-      guard let index = updated.firstIndex(where: { !$0.needsResponse || $0.resolved }) else {
+      // A directive goes before a post is refused, or acknowledging one could be.
+      guard
+        let index = updated.firstIndex(where: { !$0.needsResponse || $0.resolved })
+          ?? updated.firstIndex(where: { !$0.asks })
+      else {
         throw SessionError("Resolve an outstanding team note before posting another.")
       }
       updated.remove(at: index)
@@ -104,11 +165,31 @@ struct TeamNote: Identifiable {
     if !human { unread += 1 }
     let link = replyTo.map { " replying to \($0.uuidString)" } ?? ""
     let author =
-      human ? "user via team inbox" : "\(sender.workerRole ?? "lead") \(sender.id.uuidString)"
+      human ? Self.person : "\(sender.workerRole ?? "lead") \(sender.id.uuidString)"
     for target in targets {
-      target.teamInbox.post("\(kind) \(note.id.uuidString) from \(author)\(link) — \(text)")
+      target.teamInbox.post("\(kind) \(note.id.uuidString) from \(author)\(link)", text: text)
     }
     return note.id
+  }
+
+  /// The person, as an inbox names them.
+  static let person = "user via team inbox"
+
+  /// Why `note` takes no more responses, with the answer it got: but another worker's is kept
+  /// from a panel's reviewer, who works without the others'.
+  private func resolution(of note: TeamNote, to member: ProjectSession) -> String {
+    switch note.outcome {
+    case .dismissed: return "The person dismissed that \(note.kind). It needs no answer."
+    case .left: return "That \(note.kind) needs no response: its member has left the team."
+    case .answered, nil: break
+    }
+    guard note.asks, let answer = notes.last(where: { $0.replyTo == note.id }),
+      member.panelSeat == nil || answer.isPersons || answer.sender == member.teamLeadTab
+    else {
+      return "That \(note.kind) is already resolved."
+    }
+    let author = answer.isPersons ? "the person" : answer.senderName
+    return "That \(note.kind) was already answered by \(author): \(TeamInbox.quoted(answer.text))"
   }
 }
 
@@ -127,10 +208,42 @@ extension Project {
     else {
       throw SessionError("Enter a note of up to 2048 UTF-8 bytes.")
     }
-    _ = try lead.teamActivity.post(
+    // Read before: with the log full, answering a note can be what drops it.
+    let asked = lead.teamActivity.notes.first { $0.id == replyingTo }
+    let id = try lead.teamActivity.post(
       sender: lead, targets: targets, kind: replyingTo == nil ? "update" : "answer", text: text,
       replyTo: replyingTo, human: true)
+    guard let asked else { return }
+    // Those asked, the lead mostly, learn what the person decided rather than answer too.
+    for member in members where asked.recipients.contains(member.id) {
+      member.teamInbox.post(
+        "answer \(id.uuidString) from \(TeamActivity.person) to \(asked.sender.uuidString)"
+          + " replying to \(asked.id.uuidString), copied to you",
+        text: text)
+    }
   }
+
+  /// The person needs no answer given to `note`: its sender, and those it asked, are told.
+  func dismissTeamNote(_ note: TeamNote, of lead: ProjectSession) {
+    guard lead.teamActivity.dismiss(note.id) else { return }
+    for member in teamMembers(for: lead)
+    where member.id == note.sender || note.recipients.contains(member.id) {
+      member.teamInbox.post(
+        "dismissed \(note.id.uuidString) from \(TeamActivity.person)",
+        text: "The person dismissed this \(note.kind). Do not wait for an answer.")
+    }
+  }
+
+  /// `item` is going from this window: its lead waits on nothing from it any more.
+  func leaveTeam(_ item: ProjectSession) {
+    guard let leadID = item.teamLeadTab else { return }
+    sessions.first { $0.id == leadID }?.teamActivity.memberLeft(item.id)
+  }
+}
+
+extension ProjectSession {
+  /// Its turn is over: it reads its inbox only once a message starts another.
+  var isPastReadingNotes: Bool { !session.isAtWork && session.phase != .starting }
 }
 
 extension SessionMCPSource: TeamSource, TeamWaitSource {
@@ -206,14 +319,19 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
     guard members.contains(where: { $0 === sender }) else {
       throw SessionError("You are outside this team.")
     }
-    var lines = members.map {
+    // A panel's reviewers and the other workers do not see or write to each other.
+    let roster = members.filter {
+      $0 === lead || $0 === sender || sender === lead
+        || (sender.panelSeat == nil && $0.panelSeat == nil)
+    }
+    var lines = roster.map {
       "\($0.workerRole ?? "lead") \($0.id.uuidString) · \($0.session.agent.shortName) · \($0.sessionID ?? "starting")"
     }
     if let to = request.to, let kind = request.kind, let text = request.text {
       guard sender === lead || (kind != "directive" && to != "all") else {
         throw SessionError("Only the lead can broadcast or issue directives.")
       }
-      let targets = members.filter {
+      let targets = roster.filter {
         $0 !== sender
           && (to == "all" || (to == "lead" && $0 === lead) || UUID(uuidString: to) == $0.id)
       }
@@ -221,6 +339,12 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
       let id = try lead.teamActivity.post(
         sender: sender, targets: targets, kind: kind, text: text, replyTo: request.replyTo)
       lines.append("Posted \(id.uuidString) to \(targets.count) inbox(es).")
+      let idle = targets.filter(\.isPastReadingNotes)
+      if !idle.isEmpty {
+        lines.append(
+          "Not at work, so not reading notes: \(idle.map(\.id.uuidString).joined(separator: ", "))."
+            + (sender === lead ? " Use drakar_send_message to reach them." : ""))
+      }
     }
     lines.append(sender.teamInbox.read(after: request.after))
     return lines.joined(separator: "\n")

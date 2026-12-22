@@ -32,7 +32,7 @@ extension Tools {
           "prompt": [
             "type": "string", "minLength": 1,
             "description":
-              "What to review, sent to every reviewer. They see none of your conversation: say all they need.",
+              "What to review, sent to every reviewer. Drakar asks them for a JSON array of findings: ask for no other format. They see none of your conversation: say all they need.",
           ],
           "models": [
             "type": "array",
