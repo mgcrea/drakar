@@ -120,7 +120,7 @@ struct AgentCallView: View {
           Text(prompt)
             .font(.callout)
             .foregroundStyle(.secondary)
-            .probeSelection()
+            .textSelection(.enabled)
             .lineLimit(8)
         }
         if let runner = controls?.runner() {

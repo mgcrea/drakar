@@ -58,7 +58,7 @@ struct ToolResultImagesView: View {
     .onDrag {
       ToolImageStore.url(for: image).flatMap(NSItemProvider.init(contentsOf:)) ?? NSItemProvider()
     }
-    .probeMenu {
+    .contextMenu {
       Button("Quick Look") { open(image) }
       Button("Open in Preview") { ToolImageStore.openInPreview(image) }
       if let file = image.file {

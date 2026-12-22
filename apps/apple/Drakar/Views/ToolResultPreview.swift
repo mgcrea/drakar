@@ -111,7 +111,7 @@ struct ToolResultPreviewView: View {
       Text("\(Text("Reason:").bold()) \(reason)")
         .font(.callout)
         .foregroundStyle(.secondary)
-        .probeSelection()
+        .textSelection(.enabled)
         .accessibilityIdentifier("tool.\(callID).output")
     }
   }

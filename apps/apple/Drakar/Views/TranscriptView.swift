@@ -786,7 +786,7 @@ struct EntryView: View, Equatable {
           }
           .font(.callout)
           .foregroundStyle(.red)
-          .probeSelection()
+          .textSelection(.enabled)
           .padding(.trailing, 30)
           .frame(maxWidth: .infinity, alignment: .leading)
           .copyOnHover(text)
@@ -907,7 +907,7 @@ private struct ThinkingView: View {
         FindableText(text, key: "thinking")
           .font(.callout)
           .foregroundStyle(.secondary)
-          .probeSelection()
+          .textSelection(.enabled)
           // Clear of the copy button, which would otherwise sit on the first line.
           .padding(.trailing, 30)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -921,7 +921,7 @@ private struct ThinkingView: View {
           .contentShape(Rectangle())
           .onTapGesture(perform: toggle)
           // On the header only: the text keeps its own menu, with Copy.
-          .probeMenu {
+          .contextMenu {
             Button("Expand All Thinking") {
               withAnimation(.snappy) { disclosure.setAll(expanded: true) }
             }
@@ -1095,7 +1095,7 @@ struct ToolCallView: View {
     .padding(10)
     .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-    .probeMenu {
+    .contextMenu {
       if let path = filePath, let openInEditor {
         Button("Open in Editor") { openInEditor(URL(filePath: path)) }
       }
@@ -1243,7 +1243,7 @@ struct CodeBlock: View {
     ScrollView([.vertical, .horizontal]) {
       FindableText(text, key: findKey ?? "")
         .font(.callout.monospaced())
-        .probeSelection()
+        .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8)
     }
@@ -1507,7 +1507,7 @@ private struct PromptBubble: View {
       let origin = origins.origin(for: entry)
       VStack(alignment: .leading, spacing: 5) {
         if let origin { OriginLabel(origin: origin) }
-        FindableText(text, key: "prompt").probeSelection()
+        FindableText(text, key: "prompt").textSelection(.enabled)
       }
       .padding(.horizontal, 12)
       .padding(.vertical, 8)
@@ -1541,7 +1541,7 @@ struct QueuedPromptView: View {
       if !prompt.attachments.isEmpty { AttachmentRow(previews: prompt.attachments, size: 40) }
       HStack(alignment: .top, spacing: 8) {
         Text(prompt.text)
-          .probeSelection()
+          .textSelection(.enabled)
           .foregroundStyle(.secondary)
         QueuedEditButton(prompt: prompt)
         if let sendNow {

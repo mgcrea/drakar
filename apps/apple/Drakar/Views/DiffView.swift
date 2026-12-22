@@ -115,7 +115,7 @@ struct DiffLineRow: View {
           .frame(width: 18)
           .foregroundStyle(.secondary)
         Text(line.text.isEmpty ? " " : line.text)
-          .probeSelection()
+          .textSelection(.enabled)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       .font(.callout.monospaced())

@@ -452,6 +452,14 @@ struct MixedTranscriptBench {
           scroll.reflectScrolledClipView(clip)
           note(scroll, sweep)
         }
+        // AppKit empties its autorelease pool after each event. Without one, every row that
+        // left the canvas would look leaked.
+        if Self.environment["DRAKAR_EVENTS"] != "0" {
+          NSApp.postEvent(
+            NSEvent.otherEvent(
+              with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
+              windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: false)
+        }
         try await Task.sleep(for: .milliseconds(16))
       }
       try await Task.sleep(for: .milliseconds(400))

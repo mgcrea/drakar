@@ -29,7 +29,7 @@ MEMORY = ["mixed,HOST_LIMIT=24", "standard"]
 PAIR = ["standard", "mixed", "mixed", "standard"]
 ARMS = {"scroll": PAIR, "limit": LIMIT + LIMIT[::-1],
         "memory": MEMORY,
-        "leak": [f"mixed,HOST_LIMIT=24,SWEEPS=3{probe}" for probe in ("", ",PROBE=noselect", ",PROBE=nomenu")],
+        "leak": ["mixed,HOST_LIMIT=24,SWEEPS=4,EVENTS=0", "mixed,HOST_LIMIT=24,SWEEPS=4", "mixed,SWEEPS=4"],
         "shapes": [f"{arm},SHAPE={shape}" for arm in PAIR for shape in ("tools", "images", "long")]}
 
 RUN = r"""

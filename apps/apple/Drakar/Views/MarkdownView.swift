@@ -25,7 +25,7 @@ struct MarkdownView: View {
         }
       }
     }
-    .probeSelection()
+    .textSelection(.enabled)
   }
 }
 
