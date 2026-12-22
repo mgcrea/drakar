@@ -52,6 +52,13 @@ def export(trace, xml_path):
 
 def samples(xml_path, intervals=None):
     """(thread name, weight in ns, stack leaf first as (function, binary)) per sample."""
+    for _, thread, weight, stack in timed_samples(xml_path, intervals):
+        yield thread, weight, stack
+
+
+def timed_samples(xml_path, intervals=None):
+    """`samples`, each after the number of the interval it fell in."""
+    place = 0
     times = {}
     frames, binaries, stacks, threads, weights = {}, {}, {}, {}, {}
 
@@ -103,10 +110,11 @@ def samples(xml_path, intervals=None):
             else:
                 t = int(timestamp.text)
                 times[timestamp.get("id")] = t
-            if bisect_right(intervals, t) % 2 == 0:
+            place = bisect_right(intervals, t)
+            if place % 2 == 0:
                 el.clear()
                 continue
-        yield tname, w, stack
+        yield place // 2, tname, w, stack
         el.clear()
 
 

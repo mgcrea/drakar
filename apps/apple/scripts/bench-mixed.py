@@ -2,11 +2,13 @@
 """Scroll session-shaped transcripts on the benchmark Mac: the standard view against the mixed
 canvas.
 
-usage: bench-mixed.py scroll [ROUNDS] | limit [ROUNDS] | shapes [ROUNDS] | memory | report FILE
+usage: bench-mixed.py scroll [ROUNDS] | limit [ROUNDS] | shapes [ROUNDS] | memory | mount | move | trace | report FILE
 
 `limit` compares how many hosted rows the mixed canvas keeps, `shapes` the two renderers on sessions of
 calls alone, of many images, and four times as long. `memory` goes
-over the same rows ten times and lists what stays allocated. An arm is a renderer, then what it sets.
+over the same rows ten times and lists what stays allocated, and `mount` times one row of each kind,
+`move` rows that only move.
+`trace` profiles the sweeps and leaves the Instruments trace on the Mac it ran on, for `slow-ticks.py`. An arm is a renderer, then what it sets.
 """
 from collections import defaultdict
 from datetime import datetime
@@ -27,8 +29,10 @@ PATHS = ["Drakar", "DrakarHost", "DrakarTests/BenchSupport.swift", "DrakarTests/
 LIMIT = ["mixed", "mixed,HOST_LIMIT=24", "mixed,HOST_LIMIT=40"]
 MEMORY = ["standard", "mixed", "mixed,HOST_LIMIT=24"]
 PAIR = ["standard", "mixed", "mixed", "standard"]
+# These print their own report, and run under a mode of their own.
+OWN = ("memory", "mount", "move", "trace")
 ARMS = {"scroll": PAIR, "limit": LIMIT + LIMIT[::-1],
-        "memory": MEMORY + MEMORY[::-1],
+        "memory": MEMORY + MEMORY[::-1], "mount": ["mixed"], "move": ["mixed"], "trace": ["mixed"],
         "shapes": [f"{arm},SHAPE={shape}" for arm in PAIR for shape in ("tools", "images", "long")]}
 
 RUN = r"""
@@ -51,13 +55,25 @@ sleep 10
 for arm in @arms@; do
     wait_idle "$arm"
     check_desktop
+    if [ @mode@ = trace ]; then
+        trace=$(mktemp -d /tmp/drakar-mixed-trace.XXXXXXXX)
+        export TEST_RUNNER_DRAKAR_TRACE="$trace/pid"
+        ( for i in $(seq 240); do [ -s "$trace/pid" ] && break; sleep 0.25; done
+          exec xcrun xctrace record --template "Time Profiler" --instrument "Points of Interest" \
+              --attach "$(cat "$trace/pid")" --time-limit 32s --output "$trace/mixed.trace" > "$trace/log" 2>&1 ) &
+        recorder=$!
+    fi
     env $(echo "$arm" | tr , '\n' | sed -e 1d -e 's/^/TEST_RUNNER_DRAKAR_/') \
-    TEST_RUNNER_DRAKAR_BENCH=1 TEST_RUNNER_DRAKAR_BENCH_MIXED=@mode@ TEST_RUNNER_DRAKAR_HEAP="$work/heap" \
+    TEST_RUNNER_DRAKAR_BENCH=1 TEST_RUNNER_DRAKAR_BENCH_MIXED=@test@ TEST_RUNNER_DRAKAR_HEAP="$work/heap" \
     TEST_RUNNER_DRAKAR_ROUNDS=2 TEST_RUNNER_DRAKAR_CANVAS="${arm%%,*}" \
         xcodebuild test-without-building -xctestrun "$products/unchecked.xctestrun" -destination platform=macOS \
-        -only-testing:DrakarTests/MixedTranscriptBench > "$work/log" 2>&1 ||
+        -only-testing:"DrakarTests/MixedTranscriptBench@only@" > "$work/log" 2>&1 ||
         { grep -E 'error:|failed|BENCH mixed' "$work/log" >&2; tail -20 "$work/log" >&2; exit 1; }
     grep -E 'BENCH (mixed|start)' "$work/log"
+    if [ @mode@ = trace ]; then
+        wait $recorder || { cat "$trace/log" >&2; exit 1; }
+        echo "Trace $trace"
+    fi
     if [ -f "$work/heap-last.txt" ]; then
         # What the last sweep holds over the second, by class: count, KiB, name.
         awk 'NF >= 4 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {
@@ -105,6 +121,7 @@ def scroll_report(text):
                 if not arm.startswith("standard") and frame["ms"] > 1500 / hz:
                     slow.append(f"slow {arm} {row['sweep']} tick={frame['tick']} {frame['ms']:.1f} ms, "
                                 f"main {frame['mainMS']:.1f}: {', '.join(frame['mounted']) or 'nothing mounted'}")
+            row.setdefault("over8", None)
             for key, value in row.items():
                 if key not in ("sweep", "slowest"):
                     runs[row["sweep"], arm][key].append(value)
@@ -120,14 +137,19 @@ def scroll_report(text):
     for (sweep, arm), row in sorted(runs.items()):
         line = f"{sweep:9} {arm:8} n={len(row['mainMS'])} main={spread(row['mainMS'])} cpu={spread(row['cpuMS'])}"
         if sweep != "stream":
-            line += (f" long={row['long']} max={spread(row['max'])} moved={spread(row['moved'])}"
+            line += (f" long={row['long']} over8={row['over8']} max={spread(row['max'])} moved={spread(row['moved'])}"
                      f" hosts={row['hosts']} MiB={spread(row['mib'])}")
         out.append(line)
     return out + slow
 
 
 def script_for(kind, rounds):
-    return RUN.replace("@arms@", " ".join(ARMS[kind] * rounds)).replace("@mode@", "memory" if kind == "memory" else "scroll")
+    test = kind if kind in ("memory", "mount", "move") else "scroll"
+    mode = kind if kind in OWN else "scroll"
+    # Swift Testing names a test by its function, parentheses included.
+    only = "/scrolling()" if kind == "trace" else ""
+    return (RUN.replace("@arms@", " ".join(ARMS[kind] * rounds)).replace("@mode@", mode)
+            .replace("@test@", test).replace("@only@", only))
 
 
 def main():
@@ -168,7 +190,7 @@ def main():
     path.write_text(text)
     if result.returncode:
         raise SystemExit(f"Benchmark failed ({result.returncode}); see {path}")
-    print(path, *([text] if kind == "memory" else scroll_report(text)), sep="\n")
+    print(path, *([text] if kind in OWN else scroll_report(text)), sep="\n")
 
 
 if __name__ == "__main__":

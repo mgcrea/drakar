@@ -4,6 +4,7 @@ import Foundation
 import RenderKitScroll
 import SwiftUI
 import Testing
+import os
 
 @testable import Drakar
 
@@ -228,12 +229,15 @@ struct MixedTranscriptBench {
   }
 
   private static func wheel(_ delta: Int32) throws -> NSEvent {
-    let cg = try #require(
-      CGEvent(
+    guard
+      let cg = CGEvent(
         scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: delta, wheel2: 0,
-        wheel3: 0))
-    let event = try #require(NSEvent(cgEvent: cg))
-    try #require(event.hasPreciseScrollingDeltas && event.scrollingDeltaY == CGFloat(delta))
+        wheel3: 0)
+    else { throw CocoaError(.featureUnsupported) }
+    // Not `#require`: it formats its message each time, 0.2 ms of every tick measured.
+    guard let event = NSEvent(cgEvent: cg), event.hasPreciseScrollingDeltas,
+      event.scrollingDeltaY == CGFloat(delta)
+    else { throw CocoaError(.featureUnsupported) }
     return event
   }
 
@@ -285,6 +289,11 @@ struct MixedTranscriptBench {
     private var main = Duration.zero
     private var cpu: UInt64 = 0
 
+    /// Marks each interval in an Instruments trace, for `bench-mixed.py trace`.
+    private let log =
+      environment["DRAKAR_TRACE"] == nil
+      ? nil : OSLog(subsystem: "io.mgcrea.drakar.bench", category: .pointsOfInterest)
+
     init(count: Int, step: @escaping (Int) -> Void) {
       self.count = count
       self.step = step
@@ -293,6 +302,7 @@ struct MixedTranscriptBench {
     @objc func tick(_ link: CADisplayLink) {
       let now = CACurrentMediaTime()
       let used = Bench.mainThreadCPU()
+      if let log, last != nil { os_signpost(.end, log: log, name: "WheelGap") }
       if let last {
         intervals.append((now - last) * 1000)
         work.append(Bench.ms(used - lastWork))
@@ -308,6 +318,7 @@ struct MixedTranscriptBench {
         link.invalidate()
         return
       }
+      if let log { os_signpost(.begin, log: log, name: "WheelGap") }
       step(intervals.count)
     }
   }
@@ -326,6 +337,11 @@ struct MixedTranscriptBench {
     print(
       "BENCH mixed-open rows=\(item.session.transcript.grouped().top.count) checkers=\(Self.checkers()) hz=\(hz) mib=\(try Self.footprint())"
     )
+    if let file = Self.environment["DRAKAR_TRACE"] {
+      // The recorder attaches to this process and takes a few seconds to start.
+      try Data("\(getpid())".utf8).write(to: URL(filePath: file))
+      try await Task.sleep(for: .seconds(8))
+    }
     var kinds: [String: String] = [:]
     for entry in item.session.transcript.entries {
       kinds["row:" + entry.id] =
@@ -393,7 +409,9 @@ struct MixedTranscriptBench {
         "sweep": name, "mainMS": sweep.mainMS, "cpuMS": sweep.cpuMS,
         "elapsed": sweep.intervals.reduce(0, +),
         "long": sorted.count { $0 > 1500 / Double(hz) }, "p99": sorted[237], "max": sorted[239],
-        "slowest": slowest, "travel": travel, "moved": abs(clip.bounds.minY - from), "hosts": hosts,
+        // Ticks whose work would not fit a frame at 120 Hz.
+        "over8": sweep.work.count { $0 > 1000.0 / 120 }, "slowest": slowest, "travel": travel,
+        "moved": abs(clip.bounds.minY - from), "hosts": hosts,
         "mib": try Self.footprint(),
       ]
       print(
@@ -486,6 +504,306 @@ struct MixedTranscriptBench {
         + String(
           decoding: try JSONSerialization.data(withJSONObject: row, options: .sortedKeys),
           as: UTF8.self))
+  }
+
+  // MARK: Mounting
+
+  /// What one hosted row costs the main thread, by what it takes to put it on screen: made,
+  /// measured, placed and laid out, drawn. The session's own rows, then a card built up one
+  /// piece at a time.
+  @Test func mounting() async throws {
+    guard Self.environment["DRAKAR_BENCH_MIXED"] == "mount" else { return }
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (project, item, window, scroll) = try await open()
+    defer {
+      item.session.stop()
+      window.close()
+    }
+    // The environment the pane gives its rows, which holds far more than the one made here.
+    func rowEnvironment(_ view: NSView) -> HostedRowEnvironment? {
+      if let row = view as? NSHostingView<HostedRowContent<CanvasRowView>> {
+        return Mirror(reflecting: row.rootView).descendant("environment") as? HostedRowEnvironment
+      }
+      return view.subviews.lazy.compactMap(rowEnvironment).first
+    }
+    let pane = try #require(rowEnvironment(scroll))
+    let page = FlippedPage(frame: NSRect(x: 0, y: 0, width: 900, height: 900))
+    window.contentView = page
+    let environment = HostedRowEnvironment()
+    var values = EnvironmentValues()
+    values.sessionFolder = URL(filePath: "/tmp/project")
+    values.openInEditor = OpenInEditorAction(workspace: project.workspace)
+    values.cardDisclosure = CardDisclosure()
+    values.transcriptFindMarks = nil
+    environment.seed(values)
+    var phases: [String: [[Double]]] = [:]
+    var names: [String] = []
+    func mount<Content: View>(
+      _ name: String, _ round: Int, in environment: HostedRowEnvironment = environment,
+      _ content: @escaping (Int) -> Content
+    ) {
+      if phases[name] == nil {
+        phases[name] = []
+        names.append(name)
+      }
+      for n in 0..<12 {
+        autoreleasepool {
+          let rows = HostedRows<Int, Content>(content: content)
+          rows.environment = environment
+          var marks = [Bench.mainThreadCPU()]
+          let row = rows.row("\(n)", n)
+          marks.append(Bench.mainThreadCPU())
+          let height = row.update(n, width: 760)
+          marks.append(Bench.mainThreadCPU())
+          row.view.frame = NSRect(x: 20, y: 20, width: 760, height: height)
+          page.addSubview(row.view)
+          window.layoutIfNeeded()
+          marks.append(Bench.mainThreadCPU())
+          window.displayIfNeeded()
+          CATransaction.flush()
+          marks.append(Bench.mainThreadCPU())
+          row.view.removeFromSuperview()
+          window.displayIfNeeded()
+          CATransaction.flush()
+          if round > 0 {
+            phases[name]?.append(zip(marks.dropFirst(), marks).map { Bench.ms($0 - $1) })
+          }
+        }
+      }
+    }
+    var real: [String: [Transcript.Entry]] = [:]
+    for entry in item.session.transcript.grouped().top {
+      let kind =
+        switch entry.kind {
+        case .prompt: "prompt"
+        case .thinking(let text): text.isEmpty ? "thought" : "thinking"
+        case .tool(let call): call.result?.images.isEmpty == false ? "image" : call.name
+        case .text(let text): text.contains("|---") ? "table" : "prose"
+        default: "other"
+        }
+      real[kind, default: []].append(entry)
+    }
+    let actions = CanvasRowActions()
+    for round in 0..<4 {
+      for (kind, entries) in real.sorted(by: { $0.key < $1.key }) {
+        mount(kind, round, in: pane) {
+          CanvasRowView(
+            inputs: CanvasRowInputs(item: .entry(entries[$0 % entries.count])), actions: actions)
+        }
+      }
+      func header(_ n: Int) -> some View {
+        HStack(spacing: 8) {
+          Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+          VStack(alignment: .leading, spacing: 2) {
+            Text("Bash").fontWeight(.semibold).lineLimit(1)
+            Text("swift test --filter Module\(n) | tail -20").font(.callout.monospaced())
+              .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      func lines(_ n: Int) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+          ForEach(0..<3, id: \.self) { line in
+            Text(verbatim: "Sources/Module\(n).swift:\(line * 7): checked item \(line)")
+              .lineLimit(1).truncationMode(.tail)
+          }
+        }
+        .font(.callout.monospaced()).foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      func framed(_ content: some View) -> some View {
+        content.padding(10)
+          .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
+          .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+      }
+      func group(_ n: Int) -> some View {
+        DisclosureGroup(isExpanded: .constant(false)) {
+          Text("inside")
+        } label: {
+          header(n)
+        }
+      }
+      mount("+text", round) { Text(verbatim: "Row \($0)") }
+      mount("+header", round) { header($0) }
+      mount("+header.help", round) { header($0).help("Module \($0)") }
+      mount("+header.tap", round) { header($0).contentShape(Rectangle()).onTapGesture {} }
+      mount("+header.hover", round) { header($0).onHover { _ in } }
+      mount("+header.pointer", round) { header($0).pointerStyle(.link) }
+      mount("+header.menu", round) { header($0).contextMenu { Button("Open") {} } }
+      mount("+header.a11y", round) {
+        header($0).accessibilityElement(children: .contain).accessibilityIdentifier("a\($0)")
+      }
+      mount("+header.select", round) { header($0).textSelection(.enabled) }
+      mount("+header.button", round) { n in
+        Button {
+        } label: {
+          header(n)
+        }.buttonStyle(.plain)
+      }
+      mount("+header.framed", round) { framed(header($0)) }
+      mount("+group", round) { group($0) }
+      mount("+group.framed", round) { framed(group($0)) }
+      mount("+lines", round) { lines($0) }
+      mount("+lines.mask", round) {
+        lines($0).mask {
+          LinearGradient(
+            colors: [.black, .black.opacity(0.2)], startPoint: .top, endPoint: .bottom)
+        }
+      }
+      mount("+card", round) { n in
+        framed(
+          VStack(alignment: .leading, spacing: 6) {
+            group(n)
+            lines(n)
+          })
+      }
+    }
+    func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
+    for name in names {
+      let runs = phases[name] ?? []
+      let total = runs.map { $0.reduce(0, +) }
+      print(
+        String(
+          format:
+            "BENCH mixed-mount %@ make=%.2f measure=%.2f place=%.2f draw=%.2f total=%.2f max=%.2f",
+          name.padding(toLength: 17, withPad: " ", startingAt: 0), median(runs.map { $0[0] }),
+          median(runs.map { $0[1] }), median(runs.map { $0[2] }), median(runs.map { $0[3] }),
+          median(total), total.max() ?? 0))
+    }
+  }
+
+  /// What hosted rows that only move cost, a scroll tick: a page of the same row, carried past
+  /// with nothing mounted, by what the row holds.
+  @Test func moving() async throws {
+    guard Self.environment["DRAKAR_BENCH_MIXED"] == "move" else { return }
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (project, item, window, _) = try await open()
+    defer {
+      item.session.stop()
+      window.close()
+    }
+    let bash = item.session.transcript.grouped().top.filter {
+      if case .tool(let call) = $0.kind {
+        call.name == "Bash" && call.result?.images.isEmpty == true
+      } else {
+        false
+      }
+    }
+    let read = item.session.transcript.grouped().top.filter {
+      if case .tool(let call) = $0.kind { call.name == "Read" } else { false }
+    }
+    let prompt = item.session.transcript.grouped().top.filter {
+      if case .prompt = $0.kind { true } else { false }
+    }
+    let table = item.session.transcript.grouped().top.filter {
+      if case .text(let text) = $0.kind { text.contains("|---") } else { false }
+    }
+    let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 900, height: 900))
+    scroll.drawsBackground = false
+    window.contentView = scroll
+    let environment = HostedRowEnvironment()
+    var values = EnvironmentValues()
+    values.sessionFolder = URL(filePath: "/tmp/project")
+    values.openInEditor = OpenInEditorAction(workspace: project.workspace)
+    values.cardDisclosure = CardDisclosure()
+    environment.seed(values)
+    let actions = CanvasRowActions()
+    var results: [String: [Double]] = [:]
+    var names: [String] = []
+    func move(_ name: String, _ make: (Int) -> NSView) async throws {
+      let page = FlippedPage(frame: NSRect(x: 0, y: 0, width: 900, height: 3000))
+      for n in 0..<14 {
+        let view = make(n)
+        view.frame = NSRect(x: 20, y: 400 + CGFloat(n) * 60, width: 760, height: 56)
+        page.addSubview(view)
+      }
+      scroll.documentView = page
+      try await Task.sleep(for: .milliseconds(150))
+      let clip = scroll.contentView
+      let sweep = Sweep(count: 50) { index in
+        clip.scroll(to: NSPoint(x: 0, y: CGFloat(index * 6)))
+        scroll.reflectScrolledClipView(clip)
+      }
+      let link = scroll.displayLink(target: sweep, selector: #selector(Sweep.tick(_:)))
+      link.add(to: .main, forMode: .common)
+      while !sweep.done { try await Task.sleep(for: .milliseconds(20)) }
+      try #require(window.occlusionState.contains(.visible))
+      if results[name] == nil { names.append(name) }
+      results[name, default: []].append(sweep.mainMS / 50)
+    }
+    func raw(_ content: some View) -> NSView {
+      let host = NSHostingView(rootView: content)
+      host.sizingOptions = []
+      host.safeAreaRegions = []
+      return host
+    }
+    func hosted<Content: View>(_ n: Int, _ content: Content) -> NSView {
+      let rows = HostedRows<Int, Content> { _ in content }
+      rows.environment = environment
+      let row = rows.row("\(n)", n)
+      _ = row.update(n, width: 760)
+      return row.view
+    }
+    func entry(_ list: [Transcript.Entry], _ n: Int) -> some View {
+      CanvasRowView(inputs: CanvasRowInputs(item: .entry(list[n % list.count])), actions: actions)
+        .environment(\.self, values)
+    }
+    func label(_ n: Int) -> some View { Text(verbatim: "Row \(n) of the page") }
+    for _ in 0..<3 {
+      try await move("none") { _ in NSView() }
+      try await move("raw text") { raw(label($0)) }
+      try await move("raw geometry") {
+        raw(
+          label($0).onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+          } action: { _ in
+          })
+      }
+      try await move("raw help") { raw(label($0).help("Row \($0)")) }
+      try await move("raw hover") { raw(label($0).onHover { _ in }) }
+      try await move("raw markdown") {
+        raw(MarkdownText(blocks: MarkdownBlock.parse("One **line** of prose, row \($0).")))
+      }
+      try await move("raw tap") { raw(label($0).onTapGesture {}) }
+      try await move("raw pointer") { raw(label($0).pointerStyle(.link)) }
+      try await move("raw menu") { raw(label($0).contextMenu { Button("Open") {} }) }
+      try await move("raw select") { raw(label($0).textSelection(.enabled)) }
+      try await move("raw button") { n in
+        raw(
+          Button {
+          } label: {
+            label(n)
+          }.buttonStyle(.plain))
+      }
+      try await move("raw a11y") {
+        raw(label($0).accessibilityElement(children: .contain).accessibilityIdentifier("a\($0)"))
+      }
+      try await move("raw group") { n in
+        raw(
+          DisclosureGroup(isExpanded: .constant(false)) {
+            label(n)
+          } label: {
+            label(n)
+          })
+      }
+      try await move("raw bash") { raw(entry(bash, $0)) }
+      try await move("raw read") { raw(entry(read, $0)) }
+      try await move("raw prompt") { raw(entry(prompt, $0)) }
+      try await move("raw table") { raw(entry(table, $0)) }
+      try await move("hosted text") { hosted($0, label($0)) }
+      try await move("hosted bash") { hosted($0, entry(bash, $0)) }
+    }
+    for name in names {
+      let runs = (results[name] ?? []).sorted()
+      print(
+        "BENCH mixed-move \(name.padding(toLength: 14, withPad: " ", startingAt: 0)) msPerTick="
+          + runs.map { String(format: "%.2f", $0) }.joined(separator: " "))
+    }
+  }
+
+  private final class FlippedPage: NSView {
+    override var isFlipped: Bool { true }
   }
 
   // MARK: Memory
