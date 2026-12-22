@@ -71,6 +71,34 @@ struct TeamInboxTests {
     #expect(inbox.read(after: 8).hasPrefix("Cursor 9 of 9.\n#9 n9"))
   }
 
+  @Test func aKeptInboxNeverReusesANumber() throws {
+    var inbox = TeamInbox()
+    for index in 1...20 { inbox.post("n\(index)") }
+    let first = inbox.claim(["call"])
+    #expect(first)
+    let data = try JSONEncoder().encode(inbox.stored)
+    var kept = TeamInbox(try JSONDecoder().decode(TeamInbox.Stored.self, from: data))
+    #expect(kept.cursor == 20)
+    #expect(kept.read(after: 2).contains("Earlier notes unavailable"))
+    let again = kept.claim(["call"])
+    #expect(!again)
+    kept.post("n21")
+    #expect(kept.read(after: 20).hasSuffix("#21 n21"))
+    #expect(TeamInbox().stored == nil)
+  }
+
+  @Test func onlyOpenNotesAreKept() throws {
+    let a = worker("s-a")
+    try post("update", from: a, to: "lead")
+    try post("question", "Kept?", from: a, to: "lead")
+    try post("question", from: a, to: "lead")
+    #expect(lead.teamActivity.dismiss(lead.teamActivity.notes[2].id))
+    let data = try JSONEncoder().encode(lead.teamActivity.outstanding)
+    let kept = try JSONDecoder().decode([TeamNote].self, from: data)
+    #expect(kept.map(\.text) == ["Kept?"])
+    #expect(kept.map(\.id) == [lead.teamActivity.notes[1].id])
+  }
+
   @Test func closingTheAskerClosesItsQuestion() throws {
     let a = worker("s-a")
     let b = worker("s-b")

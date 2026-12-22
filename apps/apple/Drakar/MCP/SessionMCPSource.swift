@@ -148,8 +148,11 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
     guard let (project, item) = openSessions.locate(id) else {
       throw Self.keptWorker("no open tab holds it")
     }
+    await item.readRestoredHistory()
     let reason: String? =
-      if item.workerCleanup != .afterReview {
+      if item.workerRole == nil {
+        "it is not a delegated worker"
+      } else if item.workerCleanup != .afterReview {
         "your team does not end workers after review"
       } else if item.cleanupLeadID == nil {
         "it is the person's now: they wrote to it, or the turn that delegated it ended"
@@ -264,7 +267,11 @@ extension SessionMCPSource {
     repeat {
       try Task.checkCancellation()
       for project in openSessions.projects.values where project.runner == nil {
-        guard let index = project.sessions.firstIndex(where: { $0.id == tab }) else { continue }
+        poll.isAwaited = project.isAwaitingTeam(of: tab)
+        if poll.isAwaited { break }
+        guard let index = project.sessions.firstIndex(where: { $0.memberID == tab }) else {
+          continue
+        }
         poll.sawTab = true
         let parent = project.sessions[index]
         guard parent.startedBy == nil, parent.reviewOf == nil, !parent.session.readsOnly,
@@ -338,7 +345,12 @@ extension SessionMCPSource {
       #endif
     } while try await poll.retry()
     poll.report(poll.sawTab ? .noMatchingCall : .noEligibleTab)
-    throw SessionError("Could not confirm the delegation call yet. Check the lead ID and retry.")
+    if poll.isAwaited { throw SessionError(CallerPoll.awaited) }
+    throw SessionError(
+      poll.sawTab
+        ? "Could not confirm the delegation call yet. Check the lead ID and retry."
+        : "No open tab has that lead ID: it was closed, or the ID is an old one. "
+          + "Check it against your newest team instructions.")
   }
 
   @MainActor private func launch(
@@ -445,8 +457,8 @@ extension SessionMCPSource {
     item.routingNote = decision?.note
     item.workerRole = role
     item.workerCleanup = cleanup
-    item.closeWithLeadID = cleanup == .manual ? nil : caller?.item.id
-    if let cleanup, cleanup != .manual { item.cleanupLeadID = caller?.item.id }
+    item.closeWithLeadID = cleanup == .manual ? nil : caller?.item.memberID
+    if let cleanup, cleanup != .manual { item.cleanupLeadID = caller?.item.memberID }
     // Its tab names the session that started it from the start; a caller not told apart is
     // named once its call answers (`Project.linkStarted`).
     if let caller, let parentID = caller.item.sessionID {
@@ -493,12 +505,12 @@ extension SessionMCPSource {
     }
     var prompt = request.prompt
     if let parent = caller?.item, let role {
-      item.teamLeadTab = parent.id
+      item.teamLeadTab = parent.memberID
       item.delegatedTeam = parent.teamID
       prompt +=
         "\n\n"
         + AgentTeam.workerInstructions(
-          role: role, lead: parent.id, member: item.id, inPanel: inPanel)
+          role: role, lead: parent.memberID, member: item.memberID, inPanel: inPanel)
     }
     project.forAgent { item.session.send(prompt) }
     return item
@@ -556,6 +568,11 @@ extension SessionMCPSource {
     private let started = ContinuousClock.now
     private let operation: String
     var sawTab = false
+    /// The host has not given the whole team back yet, after a relaunch.
+    var isAwaited = false
+    static let awaited =
+      "Drakar has just restarted and is still taking its sessions back. Your ID is valid: "
+      + "retry this call in a few seconds."
 
     init(
       _ operation: String = "team",

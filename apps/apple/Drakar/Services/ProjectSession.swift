@@ -97,6 +97,10 @@ struct FanOutRequest: Identifiable {
 @Observable
 final class ProjectSession: Identifiable {
   let id = UUID()
+  /// Names this session to the agents of its team, as their lead or teammate. Unlike `id`, it
+  /// is the same after a relaunch and on a row taking this one's place (`StoredTeamSeat`): an
+  /// agent mid-turn meanwhile goes on calling with it.
+  @ObservationIgnored var memberID: UUID
   let session: AgentSession
   /// The composer's text, kept across switches.
   var draft = ""
@@ -162,7 +166,7 @@ final class ProjectSession: Identifiable {
   @ObservationIgnored var teamLeadTab: UUID?
   @ObservationIgnored var delegatedTeam: UUID?
   var teamInbox = TeamInbox()
-  let teamActivity = TeamActivity()
+  var teamActivity = TeamActivity()
 
   /// Captured at launch. A later preset change cannot claim a worker from another turn.
   var panelSeat: (ReviewPanel, Int)?
@@ -254,6 +258,7 @@ final class ProjectSession: Identifiable {
 
   init(session: AgentSession) {
     self.session = session
+    memberID = id
     session.onQueuedLost = { [weak self] in self?.takeBackUnsentQueued() }
     // A process that died while the app was away said so before the row was made.
     takeBackUnsentQueued()

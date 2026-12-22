@@ -1,4 +1,5 @@
 import DrakarKit
+import DrakarMCP
 import Foundation
 import Testing
 
@@ -77,7 +78,8 @@ struct ReattachTests {
   /// What the prompt names it plays, after `system/init`: `go-stream` says one, then two
   /// and three a step apart; `go-ask` asks to run a tool; `go-elicit` says one, then an MCP
   /// server asks a question; `go-exit` says one, then exits 3; `go-idle` ends its turn;
-  /// `go-review` says one, then a verdict a step later, and ends its turn.
+  /// `go-review` says one, then a verdict a step later, and ends its turn; `go-lead` says one,
+  /// then calls `drakar_team` as the member the file `.member` names, a step later.
   private static let script = """
     #!/bin/sh
     sid="s-$$"
@@ -101,6 +103,11 @@ struct ReattachTests {
       *go-review*)
         say one; step a; say 'Verdict: sound.'
         printf '%s\\n' '{"type":"result","subtype":"success","is_error":false,"result":"Verdict: sound.","stop_reason":"end_turn","session_id":"'"$sid"'"}';;
+      *go-lead*)
+        say one; step a
+        printf '%s\\n' '{"type":"assistant","message":{"id":"m-team","type":"message","role":"assistant","model":"m","content":[{"type":"tool_use","id":"toolu_team","name":"mcp__drakar__drakar_team","input":{"member":"'"$(cat "$0.member")"'"}}],"stop_reason":null},"parent_tool_use_id":null,"session_id":"'"$sid"'"}'
+        step b
+        printf '%s\\n' '{"type":"result","subtype":"success","is_error":false,"result":"Done.","stop_reason":"end_turn","session_id":"'"$sid"'"}';;
       *go-idle*)
         printf '%s\\n' '{"type":"result","subtype":"success","is_error":false,"result":"Done.","stop_reason":"end_turn","session_id":"'"$sid"'"}';;
     esac
@@ -365,6 +372,234 @@ struct ReattachTests {
     #expect(await eventually { sent("reviewed the work") == 1 })
     #expect(sent("needs rework") == 1)
     #expect(sent("Verdict: sound.") == 1)
+  }
+
+  /// A lead and its worker, both in their first turn, as a window quit with them kept them.
+  private struct TeamAtWork {
+    var stored: StoredProject
+    var teams: TeamStore
+    var lead: UUID
+    var worker: UUID
+    var note: UUID
+  }
+
+  /// `worker` runs `prompt` as a reviewer in a panel, having asked its lead something.
+  private func quitWithTeam(
+    on app: SessionHost, worker prompt: String, in suite: String,
+    lead leadPrompt: String = "go-lead"
+  ) async throws -> TeamAtWork {
+    let teams = TeamStore(defaults: UserDefaults(suiteName: suite)!)
+    let team = AgentTeam()
+    teams.teams = [team]
+    let quit = window(on: app)
+    let lead = try #require(
+      await {
+        let session = await start(leadPrompt, in: quit)
+        return quit.sessions.first { $0.session === session }
+      }())
+    #expect(await eventually { says(lead.session, "one") })
+    let worker = try #require(
+      await {
+        let session = await start(prompt, in: quit)
+        return quit.sessions.first { $0.session === session }
+      }())
+    #expect(await eventually { says(worker.session, "one") })
+    lead.teamID = team.id
+    worker.workerRole = "review"
+    worker.workerCleanup = .afterReview
+    worker.teamLeadTab = lead.memberID
+    worker.delegatedTeam = team.id
+    worker.cleanupLeadID = lead.memberID
+    worker.closeWithLeadID = lead.memberID
+    worker.startedBy = StartedBy(sessionID: try #require(lead.sessionID))
+    let panel = ReviewPanel(
+      lead: "lead", prompt: "Review", choices: ["claude/opus"],
+      directory: bin.appending(path: "panels", directoryHint: .isDirectory))
+    try panel.save()
+    worker.panelSeat = (panel, 0)
+    lead.pendingPanels = [panel]
+    let note = try lead.teamActivity.post(
+      sender: worker, targets: [lead], kind: "question", text: "Which API?", replyTo: nil)
+    try Data(lead.memberID.uuidString.utf8).write(to: fake.appendingPathExtension("member"))
+    // As it is written and read back. Neither has a row of its own there.
+    let stored = try JSONDecoder().decode(
+      StoredProject.self, from: JSONEncoder().encode(quit.stored))
+    #expect(stored.sessions.isEmpty)
+    #expect(stored.teamSeats?.count == 2)
+    for session in [lead.session, worker.session] { drop(session) }
+    return TeamAtWork(
+      stored: stored, teams: teams, lead: lead.memberID, worker: worker.memberID, note: note)
+  }
+
+  private func reopened(_ quit: TeamAtWork, on app: SessionHost) -> Project {
+    let back = Project(folder: folder, restoring: quit.stored, teamStore: quit.teams)
+    back.executableOverride = fake
+    back.sessionHost = app
+    return back
+  }
+
+  /// Agents at work across a relaunch go on calling with the IDs they were given: the tabs
+  /// that come back answer to them, as the team they were, with what was asked and unanswered.
+  @Test func aTeamAtWorkComesBackAsItWas() async throws {
+    defer { cleanUp() }
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let app = app()
+    let quit = try await quitWithTeam(on: app, worker: "go-stream", in: suite)
+
+    let back = reopened(quit, on: app)
+    defer { back.stopAll() }
+    // A window opens with a blank row, which leads the default team and must not hand it over.
+    back.newSession()
+    // Written before the host gave anything back, the window keeps the seats.
+    #expect(back.stored.teamSeats == quit.stored.teamSeats)
+    let taking = back.takeBackHeld()
+    // Asked meanwhile, neither lead nor worker is told that its ID is no longer good.
+    #expect(back.isAwaitingTeam(of: quit.lead) && back.isAwaitingTeam(of: quit.worker))
+    #expect(!back.isAwaitingTeam(of: UUID()))
+    await taking.value
+    #expect(!back.isAwaitingTeam(of: quit.lead))
+    let lead = try #require(back.sessions.first { $0.memberID == quit.lead })
+    let worker = try #require(back.sessions.first { $0.memberID == quit.worker })
+    #expect(lead.session.isHosted && worker.session.isHosted)
+    #expect(back.teamMembers(for: lead).count == 2)
+    #expect(worker.workerCleanup == .afterReview)
+    #expect(worker.cleanupLeadID == quit.lead)
+    #expect(worker.closeWithLeadID == quit.lead)
+    #expect(worker.panelSeat?.0 === lead.pendingPanels.first)
+    #expect(lead.teamActivity.pending.map(\.id) == [quit.note])
+    #expect(lead.teamInbox.read(after: 1).hasPrefix("Cursor 1 of 1."))
+
+    let open = OpenSessions()
+    let window = UUID()
+    open.register(back, window: window)
+    defer { open.unregister(window: window) }
+    let source = SessionMCPSource(
+      defaults: UserDefaults(suiteName: suite)!, openSessions: open, monitor: SessionMonitor(),
+      accountStore: AccountStore(), teamStore: quit.teams)
+    try step("a")
+    let answer = try await source.team(TeamRequest(["member": .string(quit.lead.uuidString)]))
+    #expect(answer.contains("review \(quit.worker.uuidString)"))
+    #expect(answer.contains("question \(quit.note.uuidString)"))
+    // Its answer reaches the worker that asked before the relaunch.
+    try back.postTeamNote(from: lead, to: quit.worker, text: "v2", replyingTo: quit.note)
+    #expect(worker.teamInbox.read(after: 0).contains("v2"))
+    #expect(lead.teamActivity.pending.isEmpty)
+  }
+
+  /// The turns that ended while no app ran settle what waited on them.
+  @Test func aTeamThatFinishedWhileAwayIsSettled() async throws {
+    defer { cleanUp() }
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let app = app()
+    let quit = try await quitWithTeam(on: app, worker: "go-review", in: suite)
+    let length = await app.held().map(\.logLength).reduce(0, +)
+    try step("a")
+    try step("b")
+    #expect(await eventually { (await app.held().map(\.logLength).reduce(0, +)) > length })
+    // The turns' ends are the last of what they write.
+    try await Task.sleep(for: .milliseconds(300))
+
+    let back = reopened(quit, on: app)
+    defer { back.stopAll() }
+    await back.takeBackHeld().value
+    let lead = try #require(back.sessions.first { $0.memberID == quit.lead })
+    #expect(await eventually { lead.pendingPanels.isEmpty })
+    let folder = bin.appending(path: "panels", directoryHint: .isDirectory)
+    let file = try #require(
+      try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first
+    )
+    let record = try JSONDecoder().decode(ReviewPanel.Record.self, from: Data(contentsOf: file))
+    #expect(record.workers.first?.reply == "Verdict: sound.")
+    // Its question has no answer, so it stays open, the person's now as after any turn.
+    let worker = try #require(back.sessions.first { $0.memberID == quit.worker })
+    #expect(worker.cleanupLeadID == nil)
+    #expect(worker.panelSeat == nil)
+  }
+
+  /// A host that does not answer the listing is not one that holds nothing.
+  @Test func aHostThatDoesNotAnswerKeepsTheSeats() async throws {
+    defer { cleanUp() }
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let app = app()
+    let quit = try await quitWithTeam(on: app, worker: "go-stream", in: suite)
+    app.unansweredListings = 1
+    let back = reopened(quit, on: app)
+    defer { back.stopAll() }
+    await back.takeBackHeld().value
+    #expect(back.sessions.isEmpty)
+    #expect(back.stored.teamSeats == quit.stored.teamSeats)
+  }
+
+  /// A worker done before the quit is closed by the end of its lead's turn after it.
+  @Test func aDoneWorkerClosesWithItsLeadsTurnAfterARelaunch() async throws {
+    defer { cleanUp() }
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let app = app()
+    var quit = try await quitWithTeam(on: app, worker: "go-stream", in: suite)
+    let done = target("done")
+    try Data(Self.review.utf8).write(to: URL(filePath: done.file))
+    var seat = try #require(quit.stored.teamSeats?.first { $0.member == quit.worker })
+    seat.member = UUID()
+    seat.session = "done"
+    seat.process = nil
+    seat.panel = nil
+    seat.cleanup = WorkerCleanup.afterLead.rawValue
+    quit.stored.sessions = [done]
+    quit.stored.teamSeats?.append(seat)
+
+    let back = reopened(quit, on: app)
+    defer { back.stopAll() }
+    await back.takeBackHeld().value
+    let lead = try #require(back.sessions.first { $0.memberID == quit.lead })
+    back.select(lead)
+    #expect(await eventually { !back.isTakingTeamsBack })
+    #expect(back.sessions.contains { $0.memberID == seat.member })
+    try step("a")
+    try step("b")
+    #expect(await eventually { lead.session.transcript.turnEnd == .completed })
+    #expect(await eventually { !back.sessions.contains { $0.memberID == seat.member } })
+  }
+
+  /// An idle read-only worker ends with the app and comes back as a row with no process: as
+  /// read-only as it was, and its lead, at work still, can end it once reviewed.
+  @Test func aDoneWorkerComesBackReadOnlyAndCanBeEnded() async throws {
+    defer { cleanUp() }
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let app = app()
+    var quit = try await quitWithTeam(on: app, worker: "go-stream", in: suite)
+    let done = target("done")
+    try Data(Self.review.utf8).write(to: URL(filePath: done.file))
+    var seat = try #require(quit.stored.teamSeats?.first { $0.member == quit.worker })
+    seat.member = UUID()
+    seat.session = "done"
+    seat.process = nil
+    seat.readsOnly = true
+    seat.panel = nil
+    quit.stored.sessions = [done]
+    quit.stored.teamSeats?.append(seat)
+
+    let back = reopened(quit, on: app)
+    defer { back.stopAll() }
+    let row = try #require(back.sessions.first { $0.memberID == seat.member })
+    #expect(row.session.readsOnly)
+    await back.takeBackHeld().value
+    #expect(row.cleanupLeadID == quit.lead)
+    let lead = try #require(back.sessions.first { $0.memberID == quit.lead })
+    back.select(lead)
+    let open = OpenSessions()
+    let window = UUID()
+    open.register(back, window: window)
+    defer { open.unregister(window: window) }
+    let source = SessionMCPSource(
+      defaults: UserDefaults(suiteName: suite)!, openSessions: open, monitor: SessionMonitor(),
+      accountStore: AccountStore(), teamStore: quit.teams)
+    try await source.endReviewedWorker("done")
+    #expect(!back.sessions.contains { $0 === row })
   }
 
   /// A prompt to the row the window kept, sent while the window is still taking the session

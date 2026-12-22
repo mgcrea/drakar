@@ -16,6 +16,29 @@ struct TeamInbox {
     return true
   }
 
+  /// What a relaunch keeps: the cursor, so that a number an agent remembers never stands for a
+  /// later note; the latest notes, `read` saying when earlier ones are gone; and the calls
+  /// claimed, so that one still open is not carried out twice.
+  struct Stored: Codable, Equatable {
+    var cursor: Int
+    var notes: [String]
+    var claimed: [String]
+  }
+
+  var stored: Stored? {
+    guard cursor > 0 || !claimed.isEmpty else { return nil }
+    return Stored(cursor: cursor, notes: notes.suffix(16), claimed: claimed)
+  }
+
+  init() {}
+
+  init(_ stored: Stored?) {
+    guard let stored else { return }
+    notes = stored.notes
+    cursor = max(stored.cursor, stored.notes.count)
+    claimed = stored.claimed
+  }
+
   // Keep the cursor monotonic across team changes, even when the lead remembers an old cursor.
   mutating func clear() {
     notes.removeAll()
@@ -54,7 +77,7 @@ struct TeamInbox {
   }
 }
 
-struct TeamNote: Identifiable {
+struct TeamNote: Identifiable, Codable, Equatable {
   /// How a note that needed a response stopped needing it.
   enum Outcome {
     case answered
@@ -64,14 +87,14 @@ struct TeamNote: Identifiable {
     case left
   }
 
-  let id = UUID()
+  var id = UUID()
   let sender: UUID
   let recipients: [UUID]
   let senderName: String
   let isPersons: Bool
   let kind: String
   let text: String
-  let date = Date()
+  var date = Date()
   let replyTo: UUID?
   var outcome: Outcome?
   var resolved: Bool { outcome != nil }
@@ -79,6 +102,11 @@ struct TeamNote: Identifiable {
   var needsResponse: Bool { asks || kind == "directive" }
   var answeredBy: Set<UUID> = []
   var isAnsweredByAll: Bool { Set(recipients).isSubset(of: answeredBy) }
+
+  /// Not `outcome`: only an open note is kept between launches.
+  private enum CodingKeys: String, CodingKey {
+    case id, sender, recipients, senderName, isPersons, kind, text, date, replyTo, answeredBy
+  }
 }
 
 @Observable final class TeamActivity {
@@ -105,6 +133,19 @@ struct TeamNote: Identifiable {
     }
   }
 
+  /// The notes a relaunch keeps.
+  var outstanding: [TeamNote] {
+    notes.filter { $0.needsResponse && !$0.resolved }
+  }
+
+  func restore(_ notes: [TeamNote]) { self.notes = notes }
+
+  /// Everyone else has left (`memberLeft`).
+  func keepMembers(_ present: Set<UUID>) {
+    let named = Set(notes.flatMap { [$0.sender] + $0.recipients })
+    for id in named.subtracting(present) { memberLeft(id) }
+  }
+
   func dismiss(_ id: UUID) -> Bool {
     guard let index = notes.firstIndex(where: { $0.id == id }), notes[index].asks,
       !notes[index].resolved
@@ -125,27 +166,28 @@ struct TeamNote: Identifiable {
   ) throws -> UUID {
     let name = human ? "You" : (sender.workerRole == nil ? "Lead" : sender.displayTitle)
     let note = TeamNote(
-      sender: sender.id, recipients: targets.map(\.id), senderName: name, isPersons: human,
+      sender: sender.memberID, recipients: targets.map(\.memberID), senderName: name,
+      isPersons: human,
       kind: kind, text: text, replyTo: replyTo)
     var updated = notes
     if let replyTo {
       if let original = updated.first(where: { $0.id == replyTo }), original.resolved,
-        human || original.recipients.contains(sender.id)
+        human || original.recipients.contains(sender.memberID)
       {
         throw SessionError(resolution(of: original, to: sender))
       }
       guard let index = updated.firstIndex(where: { $0.id == replyTo }),
-        targets.count == 1, updated[index].sender == targets.first?.id,
+        targets.count == 1, updated[index].sender == targets.first?.memberID,
         updated[index].needsResponse,
-        human || updated[index].recipients.contains(sender.id),
+        human || updated[index].recipients.contains(sender.memberID),
         updated[index].asks ? kind == "answer" : kind == "ack",
-        !updated[index].answeredBy.contains(sender.id)
+        !updated[index].answeredBy.contains(sender.memberID)
       else {
         throw SessionError(
           "That note cannot be answered this way. Send kind answer to a question or blocker, or "
             + "ack to a directive, once, to the member that sent it to you.")
       }
-      updated[index].answeredBy.insert(sender.id)
+      updated[index].answeredBy.insert(sender.memberID)
       if updated[index].asks || updated[index].isAnsweredByAll {
         updated[index].outcome = .answered
       }
@@ -165,7 +207,7 @@ struct TeamNote: Identifiable {
     if !human { unread += 1 }
     let link = replyTo.map { " replying to \($0.uuidString)" } ?? ""
     let author =
-      human ? Self.person : "\(sender.workerRole ?? "lead") \(sender.id.uuidString)"
+      human ? Self.person : "\(sender.workerRole ?? "lead") \(sender.memberID.uuidString)"
     for target in targets {
       target.teamInbox.post("\(kind) \(note.id.uuidString) from \(author)\(link)", text: text)
     }
@@ -201,7 +243,7 @@ extension Project {
   func postTeamNote(from lead: ProjectSession, to: UUID?, text: String, replyingTo: UUID?) throws {
     let members = teamMembers(for: lead)
     let targets = members.filter {
-      ($0 !== lead || replyingTo != nil) && (to == nil || $0.id == to)
+      ($0 !== lead || replyingTo != nil) && (to == nil || $0.memberID == to)
     }
     guard !targets.isEmpty else { throw SessionError("No matching teammate is available.") }
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 2048
@@ -215,7 +257,7 @@ extension Project {
       replyTo: replyingTo, human: true)
     guard let asked else { return }
     // Those asked, the lead mostly, learn what the person decided rather than answer too.
-    for member in members where asked.recipients.contains(member.id) {
+    for member in members where asked.recipients.contains(member.memberID) {
       member.teamInbox.post(
         "answer \(id.uuidString) from \(TeamActivity.person) to \(asked.sender.uuidString)"
           + " replying to \(asked.id.uuidString), copied to you",
@@ -227,7 +269,7 @@ extension Project {
   func dismissTeamNote(_ note: TeamNote, of lead: ProjectSession) {
     guard lead.teamActivity.dismiss(note.id) else { return }
     for member in teamMembers(for: lead)
-    where member.id == note.sender || note.recipients.contains(member.id) {
+    where member.memberID == note.sender || note.recipients.contains(member.memberID) {
       member.teamInbox.post(
         "dismissed \(note.id.uuidString) from \(TeamActivity.person)",
         text: "The person dismissed this \(note.kind). Do not wait for an answer.")
@@ -237,7 +279,7 @@ extension Project {
   /// `item` is going from this window: its lead waits on nothing from it any more.
   func leaveTeam(_ item: ProjectSession) {
     guard let leadID = item.teamLeadTab else { return }
-    sessions.first { $0.id == leadID }?.teamActivity.memberLeft(item.id)
+    sessions.first { $0.memberID == leadID }?.teamActivity.memberLeft(item.memberID)
   }
 }
 
@@ -255,7 +297,7 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
     else { return [] }
     return tabs.filter {
       $0 === lead
-        || ($0.teamLeadTab == lead.id && $0.delegatedTeam == team
+        || ($0.teamLeadTab == lead.memberID && $0.delegatedTeam == team
           && $0.startedBy?.sessionID == session && !$0.isWatching)
     }
   }
@@ -267,7 +309,9 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
     repeat {
       try Task.checkCancellation()
       for project in openSessions.projects.values where project.runner == nil {
-        guard let sender = project.sessions.first(where: { $0.id == member }),
+        poll.isAwaited = project.isAwaitingTeam(of: member)
+        if poll.isAwaited { break }
+        guard let sender = project.sessions.first(where: { $0.memberID == member }),
           !sender.isWatching
         else { continue }
         poll.sawTab = true
@@ -286,7 +330,12 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
       #endif
     } while try await poll.retry()
     poll.report(poll.sawTab ? .noMatchingCall : .noEligibleTab)
-    throw SessionError("Could not confirm the team call yet. Check the member ID and retry.")
+    if poll.isAwaited { throw SessionError(CallerPoll.awaited) }
+    throw SessionError(
+      poll.sawTab
+        ? "Could not confirm the team call yet. Check the member ID and retry."
+        : "No open tab has that member ID: it was closed, or the ID is an old one. "
+          + "Check it against your newest team instructions.")
   }
 
   @MainActor func teamReader(member: UUID, after: Int, arguments: JSONValue) async throws
@@ -296,7 +345,9 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
     let team = sender.delegatedTeam ?? sender.teamID
     return { @MainActor [weak project, weak sender] in
       guard let project, let sender,
-        let lead = project.sessions.first(where: { $0.id == (sender.teamLeadTab ?? sender.id) }),
+        let lead = project.sessions.first(where: {
+          $0.memberID == (sender.teamLeadTab ?? sender.memberID)
+        }),
         lead.teamID == team, project.teamMembers(for: lead).contains(where: { $0 === sender })
       else { throw SessionError("This team is no longer active.") }
       return sender.teamInbox.cursor == after ? nil : sender.teamInbox.read(after: after)
@@ -312,7 +363,8 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
   @MainActor static func exchange(
     _ request: TeamRequest, from sender: ProjectSession, in tabs: [ProjectSession]
   ) throws -> String {
-    guard let lead = tabs.first(where: { $0.id == (sender.teamLeadTab ?? sender.id) }) else {
+    guard let lead = tabs.first(where: { $0.memberID == (sender.teamLeadTab ?? sender.memberID) })
+    else {
       throw SessionError("The lead no longer has this team open.")
     }
     let members = Self.members(lead, in: tabs)
@@ -325,7 +377,7 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
         || (sender.panelSeat == nil && $0.panelSeat == nil)
     }
     var lines = roster.map {
-      "\($0.workerRole ?? "lead") \($0.id.uuidString) · \($0.session.agent.shortName) · \($0.sessionID ?? "starting")"
+      "\($0.workerRole ?? "lead") \($0.memberID.uuidString) · \($0.session.agent.shortName) · \($0.sessionID ?? "starting")"
     }
     if let to = request.to, let kind = request.kind, let text = request.text {
       guard sender === lead || (kind != "directive" && to != "all") else {
@@ -333,7 +385,7 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
       }
       let targets = roster.filter {
         $0 !== sender
-          && (to == "all" || (to == "lead" && $0 === lead) || UUID(uuidString: to) == $0.id)
+          && (to == "all" || (to == "lead" && $0 === lead) || UUID(uuidString: to) == $0.memberID)
       }
       guard !targets.isEmpty else { throw SessionError("No matching teammate. Check the roster.") }
       let id = try lead.teamActivity.post(
@@ -342,7 +394,7 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
       let idle = targets.filter(\.isPastReadingNotes)
       if !idle.isEmpty {
         lines.append(
-          "Not at work, so not reading notes: \(idle.map(\.id.uuidString).joined(separator: ", "))."
+          "Not at work, so not reading notes: \(idle.map(\.memberID.uuidString).joined(separator: ", "))."
             + (sender === lead ? " Use drakar_send_message to reach them." : ""))
       }
     }

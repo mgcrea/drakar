@@ -538,7 +538,7 @@ struct SessionMCPWritesTests {
     let draft = try await worker("draft", .afterReview)
     draft.draft = "Keep this"
     let refusals = [
-      "lead": "your team does not end workers after review",
+      "lead": "it is not a delegated worker",
       "deferred": "your team does not end workers after review",
       "kept": "your team does not end workers after review",
       "draft": "its tab holds a message the person has not sent",

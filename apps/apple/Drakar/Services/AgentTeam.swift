@@ -392,14 +392,6 @@ extension ProjectSession {
     needsSoloNotice = teamID == nil
   }
 
-  /// The team `row` led, on the row taking its place: a session the host held while its
-  /// window was closed comes back as a new row (`Project.adopt`), and was Solo again.
-  func carryTeam(from row: ProjectSession) {
-    teamID = row.teamID
-    needsSoloNotice = row.needsSoloNotice
-    lastPromptTeam = row.lastPromptTeam
-  }
-
   /// What the lead's next prompt carries: the team's instructions, after a notice when the
   /// team changed since the last prompt that carried any (`lastPromptTeam`): picked, swapped
   /// for another, its preset edited, or switched to Solo or deleted. The Solo/deleted notice
@@ -438,7 +430,8 @@ extension ProjectSession {
     }
     lastPromptTeam = team
     let instructions = team.instructions(
-      lead: id, automaticAccounts: SupportDefaults.store.bool(forKey: "drakar.routing.delegates"))
+      lead: memberID,
+      automaticAccounts: SupportDefaults.store.bool(forKey: "drakar.routing.delegates"))
     let change: String
     switch previous {
     case nil:

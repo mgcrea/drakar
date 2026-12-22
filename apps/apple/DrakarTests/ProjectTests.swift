@@ -142,7 +142,7 @@ struct ProjectTests {
     #expect(project.forkRefusal(for: attached) == "Fork once this turn ends (⇧⌘D)")
   }
 
-  @Test func restoresTeamsWithFreshLeadIDsAndIndependentForks() throws {
+  @Test func restoresTeamsWithTheirLeadIDsAndIndependentForks() throws {
     let suite = ScratchDefaults.name()
     defer { ScratchDefaults.discard(suite) }
     let store = TeamStore(defaults: UserDefaults(suiteName: suite)!)
@@ -164,8 +164,8 @@ struct ProjectTests {
     #expect(restored.sessions.last?.teamID == beta.id)
     #expect(restored.selected?.teamID == nil)
     let prompt = try #require(tab.teamInstructions(for: "Work", store: store))
-    #expect(prompt.contains(tab.id.uuidString))
-    #expect(!prompt.contains(lead.id.uuidString))
+    #expect(prompt.contains(lead.memberID.uuidString))
+    #expect(restored.sessions.last?.memberID != lead.memberID)
     store.teams = [beta]
     let deleted = Project(folder: folder, restoring: saved, teamStore: store)
     let solo = try #require(deleted.sessions.first)

@@ -136,7 +136,7 @@ extension Project {
       }
     }
     if let role = item.workerRole, let leadID = item.teamLeadTab,
-      let lead = sessions.first(where: { $0.id == leadID }), lead !== item,
+      let lead = sessions.first(where: { $0.memberID == leadID }), lead !== item,
       lead.session.isAtWork
     {
       return (lead, role)
