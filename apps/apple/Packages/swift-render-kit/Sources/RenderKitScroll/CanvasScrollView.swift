@@ -321,8 +321,14 @@ public class CanvasScrollView: NSScrollView {
     self.measure = measure
     self.visible = visible
     dropEvictedHead(next)
+    var known: [String: CGFloat] = [:]
+    var reading: (row: String, inset: CGFloat)?
     if next.count < ids.count || !next.starts(with: ids) {
       let prefix = zip(ids, next).prefix { $0 == $1 }.count
+      if jump == nil, !isFollowing { reading = survivor(of: next, past: prefix) }
+      for i in prefix..<index.count {
+        known[ids[i]] = index.offset(of: i + 1) - index.offset(of: i)
+      }
       for i in mounted.keys where i >= prefix {
         mounted.removeValue(forKey: i)?.removeFromSuperview()
       }
@@ -336,7 +342,10 @@ public class CanvasScrollView: NSScrollView {
       index.truncate(to: prefix)
     }
     ids = next
-    for id in ids.dropFirst(index.count) { index.append(id: id, height: 128) }
+    for id in ids.dropFirst(index.count) { index.append(id: id, height: known[id] ?? 128) }
+    if let reading, let i = index.index(of: reading.row) {
+      moveClip(to: index.offset(of: i) + top + reading.inset)
+    }
     if let jump {
       pendingWheel = nil
       pendingJump = jump
@@ -365,13 +374,36 @@ public class CanvasScrollView: NSScrollView {
     }
     index.removeFirst(evicted)
     ids.removeFirst(evicted)
-    // Everything below moved up by as much. Nobody scrolled: `busy` keeps this from being read
-    // as a move.
-    let clip = contentView.bounds.origin
+    // Everything below moved up by as much.
+    moveClip(to: contentView.bounds.minY - above)
+  }
+
+  /// The first row in sight that `next` still has, when a row before it came or went. Rows
+  /// before `prefix` don't move, so what is read there needs nothing.
+  private func survivor(of next: [String], past prefix: Int) -> (row: String, inset: CGFloat)? {
+    let clip = contentView.bounds
+    guard let first = index.index(at: max(0, clip.minY - top)), first >= prefix else { return nil }
+    let listed = Set(next)
+    for i in first..<index.count where index.offset(of: i) + top < clip.maxY {
+      if listed.contains(ids[i]) { return (ids[i], clip.minY - index.offset(of: i) - top) }
+    }
+    return nil
+  }
+
+  /// Follow the content where it went. Nobody scrolled: `busy` keeps this from being read as a
+  /// move, and the tile pass that comes next corrects a place past either end.
+  private func moveClip(to y: CGFloat) {
+    let old = contentView.bounds.minY
+    // Pulled past the top, it springs back by itself.
+    let next = old < 0 ? old : max(0, y)
+    guard next != old else { return }
     let wasBusy = busy
     busy = true
-    contentView.scroll(to: NSPoint(x: clip.x, y: max(0, clip.y - above)))
+    contentView.scroll(to: NSPoint(x: contentView.bounds.minX, y: next))
+    // The page may keep its height, and nothing else would move the scroller.
+    reflectScrolledClipView(contentView)
     busy = wasBusy
+    pendingWheel?.y += next - old
   }
 
   /// Navigate the installed snapshot synchronously. Missing rows use the normal reveal path.

@@ -72,8 +72,9 @@ follows. It keeps the row being read in place when heights change, and jumps to 
 jump(to:).
 
 When ids lose their first rows, as a bounded log's do, the rows left keep their views, their
-heights and their place under the reader. Any other change is laid out again from the first
-row that differs.
+heights and their place under the reader. After any other change, rows from the first that
+differs are laid out again, at the heights they had, and the first one in sight that is still
+listed keeps its place: older rows can be loaded above the reader.
 
 A row is either an AtlasRow, whose text all rows draw together in one Metal surface, or
 any other NSView. HostedRows makes the second kind from SwiftUI views and keeps the last

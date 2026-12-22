@@ -1181,10 +1181,66 @@ extension ViewportTests {
       #expect(row.frame.minY - clip.bounds.minY == place)
     }
     #expect(made == 0)
+    let bar = try #require(scroll.verticalScroller).doubleValue
+    #expect(abs(bar - clip.bounds.minY / (end() - clip.bounds.height)) < 0.001)
     // What was being read is evicted in the end: the oldest row left is shown.
     show(190..<390)
     #expect(clip.bounds.minY == 0 && visible.first == "190")
     #expect(!scroll.isFollowing && row.superview == nil)
+  }
+
+  /// Older history loaded above, or a filter that lets a row in: the text being read stays.
+  @Test func rowsInsertedAboveLeaveTheReaderInPlace() throws {
+    let scroll = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
+    scroll.drawsAhead = true
+    scroll.spreadsMounts = true
+    let clip = scroll.contentView
+    var ids = (100..<300).map { $0 }
+    var visible: [String] = []
+    func show() {
+      let numbers = ids
+      scroll.apply(ids: numbers.map(String.init), jump: nil) { i, _, old in
+        (old ?? NSView(), CGFloat(20 + numbers[i] % 5 * 10))
+      } visible: {
+        visible = $0
+      }
+    }
+    func place(_ id: Int) throws -> CGFloat {
+      let slot = try #require(visible.firstIndex(of: String(id)))
+      var row = try #require(scroll.mountedRow(atDocumentY: clip.bounds.minY))
+      for _ in 0..<slot {
+        row = try #require(scroll.mountedRow(atDocumentY: row.frame.maxY + scroll.rowSpacing + 1))
+      }
+      return row.frame.minY - clip.bounds.minY
+    }
+    show()
+    // Every row has been measured once.
+    while clip.bounds.minY > 0 {
+      clip.scroll(to: NSPoint(x: 0, y: max(0, clip.bounds.minY - 300)))
+    }
+    clip.scroll(to: NSPoint(x: 0, y: 3_007))
+    let before = visible
+    let read = try #require(before.dropFirst(2).first.flatMap(Int.init))
+    let at = try place(read)
+    // One row in the middle, above; then fifty older ones; then a few of those above gone.
+    ids.insert(999, at: 3)
+    show()
+    #expect(try visible == before && abs(place(read) - at) < 0.01)
+    ids.insert(contentsOf: 50..<100, at: 0)
+    show()
+    #expect(try visible == before && abs(place(read) - at) < 0.01)
+    ids.removeSubrange(10..<20)
+    show()
+    #expect(try visible == before && abs(place(read) - at) < 0.01)
+    // The first row in sight goes: the next one holds the place.
+    ids.removeAll { $0 == Int(before[0]) }
+    show()
+    #expect(try abs(place(read) - at) < 0.01)
+    // Following is not reading: a change above leaves the end in sight.
+    scroll.followEnd()
+    ids.insert(998, at: 5)
+    show()
+    #expect(scroll.isFollowing && clip.bounds.maxY == scroll.documentView!.frame.height)
   }
 }
 #endif
