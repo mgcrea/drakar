@@ -412,16 +412,35 @@ struct MixedTranscriptBench {
       item.session.stop()
       window.close()
     }
-    func heap(_ name: String) async throws {
+    func run(_ tool: String, _ arguments: [String], to name: String) async throws {
       guard let prefix = Self.environment["DRAKAR_HEAP"] else { return }
       let process = Process()
-      process.executableURL = URL(filePath: "/usr/bin/heap")
-      process.arguments = ["-s", "\(getpid())"]
+      process.executableURL = URL(filePath: "/usr/bin/" + tool)
+      process.arguments = arguments + ["\(getpid())"]
       let file = URL(filePath: prefix + name)
       FileManager.default.createFile(atPath: file.path, contents: nil)
       process.standardOutput = try FileHandle(forWritingTo: file)
       try process.run()
       while process.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+    }
+    func heap(_ name: String) async throws { try await run("heap", ["-s"], to: name) }
+    // Every row view seen, held weakly, with the pass that first showed it.
+    let seen = NSMapTable<NSView, NSString>.weakToStrongObjects()
+    func note(_ view: NSView, _ sweep: Int) {
+      if let row = view as? NSHostingView<CanvasHostedContent>, seen.object(forKey: row) == nil {
+        var name = "other"
+        if case .entry(let entry) = row.rootView.inputs.item {
+          switch entry.kind {
+          case .tool(let call): name = call.result?.images.isEmpty == false ? "image" : call.name
+          case .thinking(let text): name = text.isEmpty ? "thought" : "thinking"
+          case .text: name = "text"
+          case .prompt: name = "prompt"
+          default: break
+          }
+        }
+        seen.setObject("\(sweep) \(name)" as NSString, forKey: row)
+      }
+      view.subviews.forEach { note($0, sweep) }
     }
     let clip = scroll.contentView
     for sweep in 0..<10 {
@@ -430,6 +449,7 @@ struct MixedTranscriptBench {
           let y = clip.bounds.minY + (sweep % 2 == 0 ? -90 : 90)
           clip.scroll(to: NSPoint(x: 0, y: max(0, y)))
           scroll.reflectScrolledClipView(clip)
+          note(scroll, sweep)
         }
         try await Task.sleep(for: .milliseconds(16))
       }
@@ -441,6 +461,18 @@ struct MixedTranscriptBench {
       )
       if sweep == 1 { try await heap("-first.txt") }
       if sweep == 9 { try await heap("-last.txt") }
+    }
+    var kinds: [String: Int] = [:]
+    var old: [UnsafeMutableRawPointer] = []
+    for case let row as NSView in seen.keyEnumerator().allObjects where row.superview == nil {
+      let name = seen.object(forKey: row)! as String
+      kinds[name, default: 0] += 1
+      // Not one of the rows kept: those are from the last passes.
+      if name.first == "2" { old.append(Unmanaged.passUnretained(row).toOpaque()) }
+    }
+    print("BENCH mixed-alive \(kinds.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" })")
+    for (i, row) in old.prefix(2).enumerated() {
+      try await run("leaks", ["--traceTree=\(row)"], to: "-trace\(i).txt")
     }
   }
 

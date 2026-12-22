@@ -25,7 +25,7 @@ HERE = Path(__file__).resolve().parent
 PATHS = ["Drakar", "DrakarHost", "DrakarTests/BenchSupport.swift", "DrakarTests/MixedTranscriptBench.swift",
          "Drakar.xcodeproj", "Drakar-Info.plist", "Drakar.entitlements", "Packages", "Makefile", "EULA"]
 LIMIT = ["mixed", "mixed,HOST_LIMIT=24", "mixed,HOST_LIMIT=40"]
-MEMORY = ["mixed,HOST_LIMIT=24", "mixed", "standard"]
+MEMORY = ["mixed,HOST_LIMIT=24", "standard"]
 PAIR = ["standard", "mixed", "mixed", "standard"]
 ARMS = {"scroll": PAIR, "limit": LIMIT + LIMIT[::-1],
         "memory": MEMORY,
@@ -66,6 +66,9 @@ for arm in @arms@; do
              }
              END { for (k in c) if (c[k] - b[k] > 20000) printf "HEAP %d %d %s\n", m[k] - n[k], (c[k] - b[k]) / 1024, k }' \
             "$work/heap-first.txt" "$work/heap-last.txt" | sort -k3 -rn | head -30
+        for trace in "$work"/heap-trace*.txt; do
+            [ -f "$trace" ] && { echo "TRACE"; grep -v '^$' "$trace" | cut -c1-260 | head -70; }
+        done
         rm "$work"/heap-*.txt
     fi
 done
