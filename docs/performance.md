@@ -782,6 +782,53 @@ together, each covered by a test in ViewportTests:
   text on screen jumped by the estimate's error (56 and 97 pt in the test). Tiling now
   holds the first measured row in view. This affected every canvas mode.
 
+### Mixed transcripts
+
+`DRAKAR_CANVAS=mixed` draws prose replies with Metal and hosts everything else (prompts,
+thinking, tool cards, code, tables, images) as the standard transcript's own SwiftUI views,
+placed by the same scroll view. It has no Settings choice. It exists because the viewport
+alone suits almost no real session: of 632 local Claude sessions over 20 KB, 616 hold a tool
+call. Over 60 sampled sessions the rows were 49% calls, 31% thinking, 14% replies and 7%
+prompts, with a median of 85 rows a session and 450 at the 90th percentile.
+
+`scripts/bench-mixed.py scroll` compares it with the standard transcript on a session of that
+shape: 252 rows, 12 turns, four images, three tables. Eva M2 at 60 Hz, 760 pt high, without
+the runtime checkers, December 22 2026, commits `93a7698f` and `d723e5ba`. Two rounds per arm
+each, order standard, mixed, mixed, standard. Main-thread CPU per 240-tick sweep, median and
+range of the four rounds:
+
+| Sweep | Standard | Mixed | Long frames, standard | Long frames, mixed |
+| --- | ---: | ---: | ---: | ---: |
+| First pass, 36 pt a tick | 1,633 (1,606–1,656) | 870 (847–888) | 0 | 4 in every round |
+| Back, 36 pt | 1,723 (1,686–1,739) | 790 (789–804) | 0–1 | 3–4 |
+| Again, 36 pt | 1,639 (1,624–1,651) | 811 (805–820) | 0 | 2–3 |
+| Slow, 12 pt | 1,403 (1,385–1,407) | 643 (614–689) | 0 | 0 |
+
+- **It halves the main-thread work of a scroll**, and streaming takes 1.8 ms a token against
+  2.8 (two rounds each, `d723e5ba` only: at `93a7698f` mixed stopped following the reply, so
+  that figure is void).
+- **It dropped frames the standard transcript did not.** Each long frame mounted two or three
+  hosted rows, 17 to 21 ms of main thread together (37 to 40 for a table and a diff). None
+  was an image. Drawing ahead causes it: the covered moves mount nothing, and the next one
+  mounts all they put off. `CanvasScrollView.spreadsMounts` now mounts one row past the edge
+  on each covered move. **Not measured yet**: Eva's desktop was locked.
+- **It uses 40 MiB more at rest and about 70 after a few sweeps**, 202 against 129.
+
+**The display link at scroll start: no gain here.** Carbone saw fewer uneven first frames
+with a display link running that draws nothing. Tried here on cold scrolls after half a second
+of rest, with the events sent by a timer thread at six fixed points of the refresh, 144 pt a
+step so that each step asks for a frame. Over two runs, 96 scrolls of 30 steps per arm:
+
+| Link | Gaps, first 16 steps | Gaps, later steps | Frames shown | Median latency |
+| --- | ---: | ---: | ---: | ---: |
+| Off | 52 | 124 | 2,572 of 2,880 | 34.1 ms |
+| On | 48 | 108 | 2,598 of 2,880 | 34.1 ms |
+
+The two runs agree and the differences are within what one offset varies from run to run. The
+link was removed. The code and its benchmark are in `d723e5ba`. The driver calls `scrollWheel`
+from the main queue, so a cause in the window server's event delivery would not show here, and
+120 Hz was not tried.
+
 ### Incremental geometry and visibility recovery
 
 Run `python3 apps/apple/scripts/bench-remote.py --row-cache` to compare two
