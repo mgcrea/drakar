@@ -2,9 +2,9 @@
 """Scroll session-shaped transcripts on the benchmark Mac: the standard view against the mixed
 canvas.
 
-usage: bench-mixed.py scroll [ROUNDS] | reuse [ROUNDS] | limit [ROUNDS] | report FILE
+usage: bench-mixed.py scroll [ROUNDS] | limit [ROUNDS] | report FILE
 
-`reuse` and `limit` compare how the mixed canvas keeps its hosted rows. An arm is mixed, then what it sets.
+`limit` compares how many hosted rows the mixed canvas keeps. An arm is mixed, then what it sets.
 """
 from collections import defaultdict
 from datetime import datetime
@@ -22,10 +22,8 @@ import io
 HERE = Path(__file__).resolve().parent
 PATHS = ["Drakar", "DrakarHost", "DrakarTests/BenchSupport.swift", "DrakarTests/MixedTranscriptBench.swift",
          "Drakar.xcodeproj", "Drakar-Info.plist", "Drakar.entitlements", "Packages", "Makefile", "EULA"]
-REUSE = ["mixed", "mixed,HOST_REUSE=1", "mixed,HOST_REUSE=1,HOST_LIMIT=24",
-         "mixed,HOST_REUSE=1,HOST_LIMIT=24,PREPARE=2"]
 LIMIT = ["mixed", "mixed,HOST_LIMIT=24", "mixed,HOST_LIMIT=40"]
-ARMS = {"limit": LIMIT + LIMIT[::-1], "scroll": ["standard", "mixed", "mixed", "standard"], "reuse": REUSE + REUSE[::-1]}
+ARMS = {"limit": LIMIT + LIMIT[::-1], "scroll": ["standard", "mixed", "mixed", "standard"]}
 
 RUN = r"""
 make sparkle >&2

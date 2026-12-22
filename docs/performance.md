@@ -828,6 +828,23 @@ A round went from about nine long frames to two. Each of those left is one expen
 a table or a Bash card at 18 to 21 ms. It costs 10 to 28% more main thread than mounting late (the
 standard arm also ran 3 to 5% higher in this run), and mixed ended at 204 MiB against 131.
 
+**Handing an off-screen card's view to the next card of its kind: no gain, removed.** Alone in a
+Debug build, giving a hosting controller another row of the same kind costs under half of a new
+one. In the scroll it did not show. Eva, `2f001cf1` (which has the code), four rounds per arm,
+main-thread ms per sweep:
+
+| Sweep | 64 rows kept | Reuse, 64 | Reuse, 24 | Reuse, 24, two prepared |
+| --- | ---: | ---: | ---: | ---: |
+| First pass | 1,038 | 1,044 | 1,045 | 1,046 |
+| Back | 967 | 1,054 | 1,017 | 1,076 |
+| Again | 1,051 | 1,055 | 1,043 | 1,069 |
+| Slow | 720 | 982 | 995 | 974 |
+| Long frames, all four rounds | 8 | 4 | 14 | 5 |
+| MiB at the end | 204 | 169 | 157 | 155 |
+
+The slow sweep goes back over rows just seen: kept, they cost nothing, and given away, they are
+made again. It did use 35 to 49 MiB less.
+
 **The display link at scroll start: no gain here.** Carbone saw fewer uneven first frames
 with a display link running that draws nothing. Tried here on cold scrolls after half a second
 of rest, with the events sent by a timer thread at six fixed points of the refresh, 144 pt a

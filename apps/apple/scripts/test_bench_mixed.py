@@ -21,14 +21,14 @@ class Report(unittest.TestCase):
         for text in ("DRAKAR_BENCH_MIXED=scroll ", "in standard mixed mixed standard;"):
             self.assertIn(text, script)
 
-    def test_a_reuse_arm_sets_its_switches(self):
-        script = bench.script_for("reuse", 1)
-        self.assertEqual(script.split("for arm in ")[1].split(";")[0].split(), bench.REUSE + bench.REUSE[::-1])
+    def test_an_arm_sets_its_switches(self):
+        script = bench.script_for("limit", 1)
+        self.assertEqual(script.split("for arm in ")[1].split(";")[0].split(), bench.LIMIT + bench.LIMIT[::-1])
         line = next(line for line in script.splitlines() if "env $(" in line)
-        shown = subprocess.check_output(["sh", "-c", 'arm=mixed,HOST_REUSE=1,PREPARE=2\n' + line.rstrip("\\") + " env | grep ^TEST_RUNNER_"],
+        shown = subprocess.check_output(["sh", "-c", 'arm=mixed,HOST_LIMIT=24,PREPARE=2\n' + line.rstrip("\\") + " env | grep ^TEST_RUNNER_"],
                                         text=True)
         # Never compare against the whole environment: a failure would print its secrets.
-        self.assertEqual(sorted(shown.split()), ["TEST_RUNNER_DRAKAR_HOST_REUSE=1", "TEST_RUNNER_DRAKAR_PREPARE=2"])
+        self.assertEqual(sorted(shown.split()), ["TEST_RUNNER_DRAKAR_HOST_LIMIT=24", "TEST_RUNNER_DRAKAR_PREPARE=2"])
 
     def test_scroll_rounds(self):
         lines = bench.scroll_report(self.scroll() * 2)

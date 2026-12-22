@@ -100,55 +100,6 @@ struct CanvasHostedRowTests {
     }
   }
 
-  /// A row given another's inputs is as high as one made for them, whichever way it goes.
-  @Test func aReusedRowIsLikeANewOne() throws {
-    func call(_ id: String, _ output: String, images: Bool = false) throws -> CanvasRowInputs {
-      var entry = try calls(1)[0]
-      guard case .tool(var call) = entry.kind else { throw CancellationError() }
-      call.id = id
-      call.result?.content = output
-      if !images { call.result?.images = [] }
-      entry = .init(id: id, kind: .tool(call))
-      return CanvasRowInputs(item: .entry(entry))
-    }
-    let long = try call("long", (0..<30).map { "line \($0)" }.joined(separator: "\n"))
-    let short = try call("short", "one")
-    let other = try call("other", "one\ntwo")
-    let image = try call("image", "one", images: true)
-    func fresh(_ inputs: CanvasRowInputs) -> CGFloat {
-      CanvasHostedRows().row("x", inputs, agentName: "Claude").update(inputs, width: 600)
-    }
-    let cards = CardDisclosure()
-    let rows = CanvasHostedRows()
-    var values = EnvironmentValues()
-    values.cardDisclosure = cards
-    rows.environment.set(values)
-    rows.reuses = true
-    rows.limit = 1
-    #expect(rows.row("a", long, agentName: "Claude").update(long, width: 600) == fresh(long))
-    let first = rows.row("a", long, agentName: "Claude")
-    for (id, inputs) in [("b", short), ("c", other), ("d", long)] {
-      let row = rows.row(id, inputs, agentName: "Claude")
-      #expect(row === first)
-      #expect(row.update(inputs, width: 600) == fresh(inputs))
-      #expect(rows.count == 1)
-    }
-    // On screen, it is not up for reuse.
-    let parent = NSView()
-    parent.addSubview(first.view)
-    #expect(rows.row("e", short, agentName: "Claude") !== first)
-    first.view.removeFromSuperview()
-    // Nor is an open card, or one that holds images.
-    let before = rows.reused
-    rows.keep { _ in false }
-    cards.set("long", open: true)
-    _ = rows.row("f", long, agentName: "Claude").update(long, width: 600)
-    _ = rows.row("g", short, agentName: "Claude")
-    _ = rows.row("h", image, agentName: "Claude")
-    _ = rows.row("i", image, agentName: "Claude")
-    #expect(rows.reused == before)
-  }
-
   @Test func aNewEnvironmentMeasuresTheRowAgain() {
     var transcript = Transcript()
     transcript.addPrompt(String(repeating: "a prompt that wraps ", count: 30))
