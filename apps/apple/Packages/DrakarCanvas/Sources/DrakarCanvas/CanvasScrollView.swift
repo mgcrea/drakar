@@ -216,6 +216,9 @@ public class CanvasScrollView: NSScrollView {
   /// Configure before the first apply. Keep room for controls outside the text.
   public var horizontalMargin: CGFloat = 16
 
+  /// The rows laid out now, for a benchmark to name what a slow frame mounted.
+  public var mountedIDs: Set<String> { Set(mounted.keys.map { ids[$0] }) }
+
   public func mountedRow(atDocumentY y: CGFloat) -> NSView? {
     guard let i = index.index(at: y - 16) else { return nil }
     return mounted[i]

@@ -271,6 +271,9 @@ struct MixedTranscriptBench {
     let count: Int
     let step: (Int) -> Void
     private(set) var intervals: [Double] = []
+    /// Main-thread CPU of each interval.
+    private(set) var work: [Double] = []
+    private var lastWork = Duration.zero
     private(set) var mainMS = 0.0
     private(set) var cpuMS = 0.0
     var done: Bool { intervals.count >= count }
@@ -285,13 +288,16 @@ struct MixedTranscriptBench {
 
     @objc func tick(_ link: CADisplayLink) {
       let now = CACurrentMediaTime()
+      let used = Bench.mainThreadCPU()
       if let last {
         intervals.append((now - last) * 1000)
+        work.append(Bench.ms(used - lastWork))
       } else {
         cpu = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
-        main = Bench.mainThreadCPU()
+        main = used
       }
       last = now
+      lastWork = used
       if done {
         mainMS = Bench.ms(Bench.mainThreadCPU() - main)
         cpuMS = Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - cpu) / 1e6
@@ -316,6 +322,17 @@ struct MixedTranscriptBench {
     print(
       "BENCH mixed-open rows=\(item.session.transcript.grouped().top.count) checkers=\(Self.checkers()) hz=\(hz) mib=\(try Self.footprint())"
     )
+    var kinds: [String: String] = [:]
+    for entry in item.session.transcript.entries {
+      kinds["row:" + entry.id] =
+        switch entry.kind {
+        case .prompt: "prompt"
+        case .thinking: "thinking"
+        case .tool(let call): call.result?.images.isEmpty == false ? "image" : call.name
+        case .text(let text): text.contains("|---") ? "table" : "prose"
+        default: "other"
+        }
+    }
     for (name, direction, delta) in [
       ("coldUp", 1, 36), ("warmDown", -1, 36), ("warmUp", 1, 36), ("slowDown", -1, 12),
     ] {
@@ -324,7 +341,14 @@ struct MixedTranscriptBench {
       let from = clip.bounds.minY
       var travel = 0.0
       var hosts = 0
+      // What each interval mounted, by kind. The standard transcript has no canvas to ask.
+      var mounted = item.find.canvas?.mountedIDs ?? []
+      var arrivals: [[String]] = []
       let sweep = Sweep(count: 240) { index in
+        if let now = item.find.canvas?.mountedIDs {
+          arrivals.append(now.subtracting(mounted).map { kinds[$0] ?? $0 }.sorted())
+          mounted = now
+        }
         guard let wheel = try? Self.wheel(event) else {
           bad += 1
           return
@@ -344,11 +368,19 @@ struct MixedTranscriptBench {
       try #require(sweep.done && bad == 0)
       try #require(window.occlusionState.contains(.visible))
       let sorted = sweep.intervals.sorted()
+      // Interval n runs from step n to step n + 1, whose arrivals it mounted.
+      let slowest = sweep.work.indices.sorted { sweep.work[$0] > sweep.work[$1] }.prefix(8).map {
+        i -> [String: Any] in
+        [
+          "tick": i, "ms": sweep.intervals[i], "mainMS": sweep.work[i],
+          "mounted": arrivals.indices.contains(i + 1) ? arrivals[i + 1] : [],
+        ]
+      }
       let row: [String: Any] = [
         "sweep": name, "mainMS": sweep.mainMS, "cpuMS": sweep.cpuMS,
         "elapsed": sweep.intervals.reduce(0, +),
         "long": sorted.count { $0 > 1500 / Double(hz) }, "p99": sorted[237], "max": sorted[239],
-        "travel": travel, "moved": abs(clip.bounds.minY - from), "hosts": hosts,
+        "slowest": slowest, "travel": travel, "moved": abs(clip.bounds.minY - from), "hosts": hosts,
         "mib": try Self.footprint(),
       ]
       print(

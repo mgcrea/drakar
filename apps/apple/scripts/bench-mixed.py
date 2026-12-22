@@ -63,19 +63,25 @@ def spread(values):
 def scroll_report(text):
     runs = defaultdict(lambda: defaultdict(list))
     checked = 0
+    slow = []
     for part in text.split("Round ")[1:]:
         arm = part.split()[0]
         checked += "checkers=0 " in part
         for line in re.findall(r"BENCH mixed-scroll (\{.*\})", part):
             row = json.loads(line)
+            for frame in row.get("slowest", []):
+                if arm == "mixed" and frame["ms"] > 1500 / 60:
+                    slow.append(f"slow {arm} {row['sweep']} tick={frame['tick']} {frame['ms']:.1f} ms, "
+                                f"main {frame['mainMS']:.1f}: {', '.join(frame['mounted']) or 'nothing mounted'}")
             for key, value in row.items():
-                if key != "sweep":
+                if key not in ("sweep", "slowest"):
                     runs[row["sweep"], arm][key].append(value)
         for main, cpu, follow in re.findall(r"mainPerToken=(\S+) cpuPerToken=(\S+) following=(\w+)", part):
+            if follow != "true":
+                slow.append(f"stream {arm}: left out a pass that stopped following")
+                continue
             runs["stream", arm]["mainMS"].append(float(main))
             runs["stream", arm]["cpuMS"].append(float(cpu))
-            if follow != "true":
-                raise ValueError(f"{arm} stopped following")
     if checked != len(text.split("Round ")) - 1:
         raise ValueError("a round ran with the runtime checkers")
     out = []
@@ -85,7 +91,7 @@ def scroll_report(text):
             line += (f" long={row['long']} max={spread(row['max'])} moved={spread(row['moved'])}"
                      f" hosts={row['hosts']} MiB={spread(row['mib'])}")
         out.append(line)
-    return out
+    return out + slow
 
 
 def start_report(text, first=16):

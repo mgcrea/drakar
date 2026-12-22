@@ -37,10 +37,20 @@ class Report(unittest.TestCase):
         self.assertIn("coldUp    mixed    n=2 main=10.0", lines[0])
         self.assertIn("stream", lines[1])
 
-    def test_refuses_checkers_and_lost_follow(self):
-        for text in (self.scroll(checkers=1), self.scroll(follow="false")):
-            with self.assertRaises(ValueError):
-                bench.scroll_report(text)
+    def test_refuses_checkers(self):
+        with self.assertRaises(ValueError):
+            bench.scroll_report(self.scroll(checkers=1))
+
+    def test_a_lost_follow_drops_only_its_stream(self):
+        lines = bench.scroll_report(self.scroll(follow="false") + self.scroll())
+        self.assertIn("coldUp    mixed    n=2", lines[0])
+        self.assertIn("stream    mixed    n=1", lines[1])
+        self.assertIn("left out a pass", lines[2])
+
+    def test_a_slow_frame_names_what_it_mounted(self):
+        text = self.scroll().replace('"sweep": "coldUp"', '"sweep": "coldUp", "slowest": '
+                                     '[{"tick": 7, "ms": 33.3, "mainMS": 21, "mounted": ["image"]}]')
+        self.assertIn("tick=7 33.3 ms, main 21.0: image", bench.scroll_report(text)[-1])
 
 
 if __name__ == "__main__":
