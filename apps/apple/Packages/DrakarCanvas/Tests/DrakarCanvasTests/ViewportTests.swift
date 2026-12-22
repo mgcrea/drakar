@@ -330,6 +330,14 @@ extension ViewportTests {
 }
 
 /// A document drawn ahead of the viewport, and what a person sees of it.
+private final class PressedRow: AtlasRow {
+  var received: [String] = []
+  override func mouseDown(with event: NSEvent) { received.append("down") }
+  override func mouseDragged(with event: NSEvent) { received.append("dragged") }
+  override func mouseUp(with event: NSEvent) { received.append("up") }
+  override func menu(for event: NSEvent) -> NSMenu? { NSMenu(title: "Row") }
+}
+
 @MainActor private final class Ahead {
   let scroll = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
   var visible: [String] = []
@@ -342,7 +350,10 @@ extension ViewportTests {
 
   func apply(jump: String? = nil) {
     scroll.apply(ids: texts.indices.map(String.init), jump: jump) { [texts, highlighted] i, width, old in
-      let row = old as? AtlasRow ?? AtlasRow(frame: .zero)
+      let row = old as? AtlasRow ?? PressedRow(frame: .zero)
+      row.setAccessibilityElement(true)
+      row.setAccessibilityRole(.staticText)
+      row.setAccessibilityLabel(texts[i])
       if i == highlighted, row.subviews.isEmpty { row.addSubview(NSView()) }
       let text = NSAttributedString(
         string: texts[i], attributes: [.font: NSFont.systemFont(ofSize: 14)])
@@ -417,8 +428,13 @@ extension ViewportTests {
           let top = $0.1.y + (view.surface?.frame.minY ?? 0)
           return y >= top && y < top + $0.0.size.height
         }
-        let hit = view.clip.hitTest(view.clip.convert(point, to: view.scroll)) as? AtlasRow
-        if let inside { #expect(hit?.textLayout === inside.0, "step \(step)") }
+        let hit = view.clip.hitTest(view.clip.convert(point, to: view.scroll))
+        // The document forwards a press to a detached row.
+        let row = detached ? view.scroll.mountedRow(atDocumentY: y) : hit
+        if let inside {
+          #expect((row as? AtlasRow)?.textLayout === inside.0, "step \(step)")
+          #expect(!detached || hit === view.scroll.documentView, "step \(step)")
+        }
       }
       if random(6) == 0 {
         let (drawn, visible) = (view.drawn, view.visible)
@@ -523,21 +539,41 @@ extension ViewportTests {
     #expect(abs(moved) == 12 && moved == page.convert(point, to: scroll).y - start)
   }
 
-  @Test func detachedRowsJoinTheTreeWhenTouched() throws {
+  @Test func detachedRowsJoinTheTreeWhenPressed() throws {
     let view = Ahead()
     view.scroll.detachesRows = true
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = view.scroll
     view.apply(jump: "60")
     let page = try #require(view.scroll.documentView)
     func attached() -> [AtlasRow] { page.subviews.compactMap { $0 as? AtlasRow } }
-    #expect(attached().isEmpty && view.scroll.mountedRows.count > 3)
-    let row = view.scroll.mountedRows[2]
-    let point = view.scroll.convert(NSPoint(x: row.frame.midX, y: row.frame.midY), from: page)
-    #expect(view.clip.hitTest(point) === row)
+    func event(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws -> NSEvent {
+      try #require(NSEvent.mouseEvent(with: type, location: page.convert(CGPoint(x: x, y: y), to: nil),
+        modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+        eventNumber: 1, clickCount: 1, pressure: 1))
+    }
+    let row = try #require(view.scroll.mountedRows[2] as? PressedRow)
+    let (x, y) = (row.frame.midX, row.frame.midY)
+    // Looking for a view, as AppKit does for scrolling and pointer moves, attaches nothing.
+    let hit = try #require(view.clip.hitTest(view.scroll.convert(NSPoint(x: x, y: y), from: page)))
+    #expect(hit === page && attached().isEmpty && view.scroll.mountedRows.count > 3)
+    hit.mouseDown(with: try event(.leftMouseDown, 1, y))
+    hit.mouseUp(with: try event(.leftMouseUp, 1, y))
+    #expect(attached().isEmpty, "The margin belongs to the document")
+    hit.mouseDown(with: try event(.leftMouseDown, x, y))
     #expect(attached() == [row])
+    hit.mouseDragged(with: try event(.leftMouseDragged, x + 20, y + 400))
+    hit.mouseUp(with: try event(.leftMouseUp, x + 20, y + 400))
+    #expect(row.received == ["down", "dragged", "up"])
     let surface = try #require(view.surface)
     #expect(page.subviews.firstIndex(of: row)! < page.subviews.firstIndex(of: surface)!)
-    // Gaps between rows and the margins belong to the document.
-    #expect(view.clip.hitTest(view.scroll.convert(NSPoint(x: 1, y: row.frame.midY), from: page)) === page)
+    // Now it answers for itself.
+    #expect(view.clip.hitTest(view.scroll.convert(NSPoint(x: x, y: y), from: page)) === row)
+    let next = view.scroll.mountedRows[1]
+    let menu = page.menu(for: try event(.rightMouseDown, next.frame.midX, next.frame.midY))
+    #expect(menu?.title == "Row" && next.superview === page)
     // It leaves with its row, like any other.
     view.apply(jump: "0")
     #expect(attached().isEmpty && row.superview == nil)
@@ -559,36 +595,45 @@ extension ViewportTests {
     view.scroll.detachesRows = true
     view.apply(jump: "60")
     let page = try #require(view.scroll.documentView)
-    _ = page.accessibilityChildren()
+    let labels = { page.accessibilityChildren()?.compactMap { ($0 as? AtlasRow)?.accessibilityLabel() } }
+    #expect(labels()?.isEmpty == false && labels()?.count == view.scroll.mountedRows.count)
     #expect(view.scroll.mountedRows.allSatisfy { $0.superview === page })
     // Rows that come later are ordinary views too.
     view.move(by: 2000)
     #expect(view.scroll.mountedRows.allSatisfy { $0.superview === page })
+    #expect(labels()?.count == view.scroll.mountedRows.count)
   }
 
-  @Test func detachedRowsFollowTheWindowsAppearance() throws {
+  @Test(arguments: [false, true]) func detachedRowsFollowTheWindowsAppearance(read: Bool) throws {
     let view = Ahead()
     view.scroll.detachesRows = true
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
       styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = view.scroll
-    func color() throws -> CGColor {
-      let layout = try #require(view.scroll.mountedRows.first?.textLayout)
+    // What the surface draws, not what the rows hold.
+    func colors() throws -> Set<CGColor> {
       let key = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
-      return layout.attributedString.attribute(key, at: 0, effectiveRange: nil) as! CGColor
+      return Set(try #require(view.surface).rows.map {
+        $0.0.attributedString.attribute(key, at: 0, effectiveRange: nil) as! CGColor
+      })
     }
+    window.appearance = NSAppearance(named: .aqua)
+    view.apply(jump: "60")
+    // Rows an accessibility client attached inherit again, rows it never saw included.
+    if read { _ = view.scroll.documentView?.accessibilityChildren() }
     for name in [NSAppearance.Name.darkAqua, .aqua, .darkAqua] {
       let appearance = try #require(NSAppearance(named: name))
       window.appearance = appearance
-      view.apply()
       view.scroll.layoutSubtreeIfNeeded()
       var expected: CGColor?
       appearance.performAsCurrentDrawingAppearance { expected = NSColor.labelColor.cgColor }
-      #expect(try color() == expected)
+      #expect(try colors() == [try #require(expected)])
+      view.move(by: 700)
+      #expect(try colors() == [try #require(expected)])
       #expect(view.drawn == view.mounted)
     }
-    #expect(view.scroll.mountedRows.allSatisfy { $0.superview == nil })
+    #expect(view.scroll.mountedRows.allSatisfy { ($0.superview == nil) == !read })
   }
 
   @Test func pixelsAlignToEachDisplaysScale() {

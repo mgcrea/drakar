@@ -338,21 +338,21 @@ class ScrollTests(unittest.TestCase):
         modes = bench["AHEAD_MODES"]
         for mode in set(modes):
             self.assertEqual(modes.count(mode), 4)
-            self.assertEqual(sum(i for i, m in enumerate(modes) if m == mode), 30)
+            self.assertEqual(sum(i for i, m in enumerate(modes) if m == mode), 22)
         rounds = []
         for mode in modes:
             kind, renderer = mode.split("-")
-            ahead = renderer == "ahead"
+            ahead, rows = renderer != "overlay", 0 if renderer == "detached" else 9
             rounds.append(f"{mode} idle=99 99\n"
                           f"BENCH producer mode={kind} turns=1 writerMS=10020 observedMS=10030\n"
-                          f"BENCH placement ahead={int(ahead)} rows={0 if ahead else 9}\n"
+                          f"BENCH placement ahead={int(ahead)} rows={rows}\n"
                           f"BENCH streaming: 1000 tokens over 10.5 s, 62 entries; main thread 2134 ms \n"
                           f"BENCH atlas live=250 shown=249 dropped=1\n")
         report = bench["producer_summary"]
         summary = report(rounds, modes)
-        self.assertEqual(len(summary), 4)
+        self.assertEqual(len(summary), 3)
         self.assertTrue(all("viewport submitted" in line for line in summary))
-        for old, new in (("ahead=1", "ahead=0"), ("rows=9", "rows=0"), ("BENCH placement", "BENCH other")):
+        for old, new in (("ahead=1", "ahead=0"), ("rows=9", "rows=0"), ("rows=0", "rows=9"), ("BENCH placement", "BENCH other")):
             with self.subTest(old=old), self.assertRaises(ValueError):
                 report([r.replace(old, new) for r in rounds], modes)
 

@@ -10,15 +10,28 @@ private final class Document: NSView {
   override var isFlipped: Bool { true }
   weak var canvas: CanvasScrollView?
 
-  /// A row kept out of the view tree joins it when a click or a menu needs it. AppKit also
-  /// hit-tests to route scrolling and pointer moves, which the row does not handle.
-  override func hitTest(_ point: NSPoint) -> NSView? {
-    let hit = super.hitTest(point)
-    guard hit === self, let canvas else { return hit }
-    switch NSApp?.currentEvent?.type {
-    case .scrollWheel, .mouseMoved, .mouseEntered, .mouseExited, .cursorUpdate: return hit
-    default: return canvas.attachRow(at: convert(point, from: superview)) ?? hit
-    }
+  private var pressed: NSView?
+
+  /// A row kept out of the view tree joins it when a click or a menu needs it. AppKit found
+  /// the document under the pointer, so it sends the rest of this press here too.
+  private func press(_ event: NSEvent) -> NSView? {
+    pressed = canvas?.attachRow(at: convert(event.locationInWindow, from: nil))
+    return pressed
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    if let row = press(event) { row.mouseDown(with: event) } else { super.mouseDown(with: event) }
+  }
+  override func mouseDragged(with event: NSEvent) {
+    if let pressed { pressed.mouseDragged(with: event) } else { super.mouseDragged(with: event) }
+  }
+  override func mouseUp(with event: NSEvent) {
+    defer { pressed = nil }
+    if let pressed { pressed.mouseUp(with: event) } else { super.mouseUp(with: event) }
+  }
+  override func menu(for event: NSEvent) -> NSMenu? {
+    let row = canvas?.attachRow(at: convert(event.locationInWindow, from: nil))
+    return row?.menu(for: event) ?? super.menu(for: event)
   }
 
   override func accessibilityChildren() -> [Any]? {
@@ -428,13 +441,16 @@ public class CanvasScrollView: NSScrollView {
       let row = mountedRow(atDocumentY: point.y) as? AtlasRow, row.superview == nil,
       row.frame.contains(point) else { return nil }
     attach(row)
-    return row.hitTest(point)
+    return row
   }
 
   /// Something reads the window through accessibility. Rows are ordinary views from now on.
   fileprivate func attachRowsForAccessibility() {
-    guard keepsRowsDetached, !busy else { return }
+    guard keepsRowsDetached else { return }
     accessibilityAsked = true
+    needsLayout = true
+    // Asked during a tile pass, the next one attaches them.
+    guard !busy else { return }
     for row in mountedRows where row.superview == nil { attach(row) }
   }
 
@@ -463,8 +479,8 @@ public class CanvasScrollView: NSScrollView {
     if moved { scheduleStartIfNeeded() }
   }
 
-  private static let skipsCoveredMoves = variant == "wheelCovered" || flat
-  private static let flat = variant == "wheelFlat" || variant?.hasSuffix("-ahead") == true
+  private static let skipsCoveredMoves = variant == "wheelCovered" || variant == "fixed-ahead" || flat
+  private static let flat = variant == "wheelFlat" || variant == "fixed-detached"
   private var tiledSize = NSSize.zero
 
   /// A clip that moved inside the drawn overscan needs no measuring, mounting or drawing:
@@ -563,8 +579,12 @@ public class CanvasScrollView: NSScrollView {
           if row.appearance !== effectiveAppearance { row.appearance = effectiveAppearance }
           // A restored selection draws in a subview.
           if row.superview == nil, !row.subviews.isEmpty { attach(row) }
-        } else if view.superview !== page {
-          attach(view)
+        } else {
+          if view.superview !== page { attach(view) }
+          // In the tree again for good: inherit, rather than keep what it had while detached.
+          if detachesRows, let row = view as? AtlasRow, row.appearance != nil {
+            row.appearance = nil
+          }
         }
         index.update(at: i, height: max(1, ceil(height)) + 14)
         added = true

@@ -100,7 +100,7 @@ for mode in UI_MODES; do
       multi-*|fixed-*|shell-*)
         export TEST_RUNNER_DRAKAR_PRODUCER="${mode%%-*}"
         export TEST_RUNNER_DRAKAR_CANVAS="${mode#*-}"
-        case "$mode" in *-overlay|*-ahead) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;; esac ;;
+        case "$mode" in *-overlay|*-ahead|*-detached) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;; esac ;;
       wheelTxn2|wheelTxn3|wheelDirect2|wheelDirect3|wheelTxn|wheelDirect|wheelTxnFree|wheelDirectFree|wheelDirect4Free|wheelDirect8Free|wheelDirectTargetFree|wheelDirectEarlyFree|wheelUnchecked|wheelBare|wheelLazy|wheelCovered|wheelFlat|wheelQuiet|wheelEdge|wheelDirectional|wheelOverscan|wheelFast|wheelControl|displayOnly|flushOnly|translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
     esac
     case "$mode" in
@@ -109,7 +109,7 @@ for mode in UI_MODES; do
     esac
     checked=1
     case "$mode" in
-      wheelUnchecked|wheelBare|wheelLazy|wheelCovered|wheelFlat|*-overlay|*-ahead) checked=0 ;;
+      wheelUnchecked|wheelBare|wheelLazy|wheelCovered|wheelFlat|*-overlay|*-ahead|*-detached) checked=0 ;;
     esac
     if [ "$mode" = profile ] || [ "${wheel_trace:-0}" = 1 ]; then
         trace_dir=$(mktemp -d /tmp/drakar-profile.XXXXXXXX)
@@ -918,9 +918,11 @@ PRODUCER_MODES = _PRODUCER_FIRST + _PRODUCER_FIRST[::-1]
 
 
 VIEWPORT_MODES = [mode.replace("-standard", "-atlas") for mode in PRODUCER_MODES]
-# The viewport with its fixed overlay against the one that draws ahead, without checkers.
-_AHEAD_FIRST = ["fixed-overlay", "shell-ahead", "fixed-ahead", "shell-overlay"]
-AHEAD_MODES = (_AHEAD_FIRST + _AHEAD_FIRST[::-1]) * 2
+# Streaming into the viewport with its fixed overlay, drawing ahead, and drawing ahead with
+# detached rows. Without checkers, four rounds each at the same mean position.
+AHEAD_MODES = ["fixed-" + arm for arm in (
+    "overlay", "ahead", "detached", "detached", "ahead", "overlay",
+    "ahead", "detached", "overlay", "overlay", "detached", "ahead")]
 
 
 def producer_summary(rounds, modes=PRODUCER_MODES):
@@ -950,10 +952,11 @@ def producer_summary(rounds, modes=PRODUCER_MODES):
             raise ValueError(f"{mode}: invalid producer times")
         live = re.findall(r"(?m)^BENCH (hybrid|atlas) live=(\d+) shown=(\d+) dropped=(\d+)", body)
         frames = None
-        if renderer in ("hybrid", "atlas", "overlay", "ahead"):
+        if renderer in ("hybrid", "atlas", "overlay", "ahead", "detached"):
             placement = re.findall(r"(?m)^BENCH placement ahead=([01]) rows=(\d+)$", body)
-            if renderer in ("overlay", "ahead") and (len(placement) != 1 or placement[0][0] != str(int(
-                    renderer == "ahead")) or (placement[0][1] == "0") != (renderer == "ahead")):
+            if renderer in ("overlay", "ahead", "detached") and (
+                    len(placement) != 1 or (placement[0][0] == "1") != (renderer != "overlay")
+                    or (placement[0][1] == "0") != (renderer == "detached")):
                 raise ValueError(f"{mode}: unproven placement")
             if len(live) != 1 or live[0][0] != ("hybrid" if renderer == "hybrid" else "atlas"):
                 raise ValueError(f"missing {renderer} live measurement")
