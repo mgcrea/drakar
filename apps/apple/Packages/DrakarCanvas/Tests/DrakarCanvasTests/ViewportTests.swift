@@ -796,6 +796,12 @@ extension ViewportTests {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
         check()
       }
+      // As many rows ready as there may be: the next moves prepare, and so place, none.
+      for _ in 0..<8 {
+        let y = scroll.contentView.bounds.minY + (step > 0 ? 1 : -1)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+      }
+      check()
       #expect(!scroll.preparedIDs.isEmpty)
       // A card on screen opens, then closes again.
       let on = try #require(
@@ -807,6 +813,13 @@ extension ViewportTests {
         heights[on] = height
         apply()
         check()
+        // The rows beside it are where they will be shown, not where they were.
+        let ready = scroll.preparedIDs.compactMap(Int.init).filter { $0 > on }.sorted()
+        let below = try #require(scroll.mountedIDs.compactMap(Int.init).max())
+        for (i, id) in ready.enumerated() {
+          let above = views[i == 0 ? below : ready[i - 1]]!.frame.maxY
+          #expect(views[id]!.frame.minY == above + 14)
+        }
       }
     }
     // Another renderer takes over a prepared row.
