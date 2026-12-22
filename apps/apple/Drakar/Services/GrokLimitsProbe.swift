@@ -4,8 +4,9 @@ import Foundation
 /// Asking Grok Build (`grok`) for the account's live allowance and subscription tier.
 ///
 /// Grok writes no plan limits to disk. Its TUI's `/usage` fetches them, and the same code
-/// answers the Agent Client Protocol extension method `x.ai/billing` (sent on the wire as
-/// `_x.ai/billing`) over `grok agent stdio`. Running the user's own `grok` creates no session
+/// answers an Agent Client Protocol extension method over `grok agent stdio`:
+/// `x.ai/account/usage` since grok 2, `x.ai/billing` before it (each sent on the wire with a
+/// leading `_`). Running the user's own `grok` creates no session
 /// directory and no `active_sessions.json` entry, sends no prompt, and avoids touching
 /// `auth.json`.
 nonisolated enum GrokLimitsProbe {
@@ -36,7 +37,8 @@ nonisolated enum GrokLimitsProbe {
     return (exists("version.json") || exists("config.toml")) && exists("sessions")
   }
 
-  /// Probes `executable` via `grok agent stdio` (`initialize` followed by `_x.ai/billing`)
+  /// Probes `executable` via `grok agent stdio` (`initialize`, then `_x.ai/account/usage`, then
+  /// `_x.ai/billing` when that is refused, as grok 1 does)
   /// and returns the decoded allowance, or nil on timeout, cancellation, or error.
   static func limits(
     executable: URL,
@@ -50,14 +52,17 @@ nonisolated enum GrokLimitsProbe {
       arguments: ["agent", "stdio"],
       environment: environment,
       currentDirectory: directory)
-    let output = try? await AgyOneShot(configuration: configuration, timeout: timeout).run {
-      previous in
-      if previous == nil {
-        return ("_x.ai/billing", .object([:]))
-      }
-      return nil
+    let accountUsage = "_x.ai/account/usage"
+    var askedBilling = false
+    let output = try? await AgyOneShot(configuration: configuration, timeout: timeout).run(
+      tolerating: [accountUsage]
+    ) { previous in
+      guard let previous else { return (accountUsage, .object([:])) }
+      guard previous == .null, !askedBilling else { return nil }
+      askedBilling = true
+      return ("_x.ai/billing", .object([:]))
     }
-    guard !Task.isCancelled, let result = output?.results.first else { return nil }
+    guard !Task.isCancelled, let result = output?.results.last else { return nil }
     return GrokUsage(billingResult: result, at: .now)
   }
 }

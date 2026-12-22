@@ -14,7 +14,7 @@ import SupportKit
 /// - **Antigravity**: live `statusLine` probe via `agy --settings` in an isolated temp
 ///   directory (`AgyLimitsProbe`), run at launch, every 3 minutes, and (throttled to 20s)
 ///   when opening the account popover or finishing an Antigravity turn.
-/// - **Grok Build**: live `_x.ai/billing` probe via `grok agent stdio` (`GrokLimitsProbe`),
+/// - **Grok Build**: live `_x.ai/account/usage` probe via `grok agent stdio` (`GrokLimitsProbe`),
 ///   run on the same cadence as Antigravity (launch, every 3 minutes, popover open, or
 ///   finishing a Grok turn).
 @Observable
