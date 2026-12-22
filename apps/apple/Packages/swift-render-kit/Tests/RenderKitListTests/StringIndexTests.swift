@@ -1,5 +1,5 @@
 import CoreGraphics
-import DrakarCanvas
+import RenderKitList
 import Testing
 
 // MARK: - Deterministic randomness
@@ -76,8 +76,8 @@ private struct Oracle {
 
 // MARK: - Helpers
 
-private func makeIndex(_ heights: [CGFloat]) -> CanvasIndex {
-  var index = CanvasIndex()
+private func makeIndex(_ heights: [CGFloat]) -> ListIndex<String> {
+  var index = ListIndex<String>()
   for (i, h) in heights.enumerated() {
     index.append(id: "row-\(i)", height: h)
   }
@@ -90,7 +90,7 @@ private func randomHeight(_ rng: inout SplitMix64) -> CGFloat {
 
 /// Full comparison of every query against the oracle.
 private func expectMatches(
-  _ index: CanvasIndex,
+  _ index: ListIndex<String>,
   _ oracle: Oracle,
   rng: inout SplitMix64,
   sourceLocation: SourceLocation = #_sourceLocation
@@ -146,7 +146,7 @@ private func expectMatches(
 }
 
 private func expectRange(
-  _ index: CanvasIndex,
+  _ index: ListIndex<String>,
   _ oracle: Oracle,
   _ viewport: Range<CGFloat>,
   sourceLocation: SourceLocation = #_sourceLocation
@@ -163,13 +163,13 @@ private func expectRange(
 
 // MARK: - Tests
 
-@Suite("CanvasIndex")
-struct CanvasIndexTests {
+@Suite("ListIndex<String>")
+struct StringIndexTests {
 
   // MARK: Empty
 
   @Test func emptyIndex() {
-    let index = CanvasIndex()
+    let index = ListIndex<String>()
     #expect(index.count == 0)
     #expect(index.height == 0)
     #expect(index.offset(of: 0) == 0)
@@ -184,7 +184,7 @@ struct CanvasIndexTests {
   // MARK: Append
 
   @Test func appendAccumulatesCountAndHeight() {
-    var index = CanvasIndex()
+    var index = ListIndex<String>()
     index.append(id: "a", height: 10)
     #expect(index.count == 1)
     #expect(index.height == 10)
@@ -251,7 +251,7 @@ struct CanvasIndexTests {
   // MARK: index(of:)
 
   @Test func indexOfFindsIds() {
-    var index = CanvasIndex()
+    var index = ListIndex<String>()
     index.append(id: "zeta", height: 5)
     index.append(id: "alpha", height: 5)
     index.append(id: "mid", height: 5)
@@ -379,7 +379,7 @@ struct CanvasIndexTests {
   @Test(arguments: [UInt64(1), 2, 3, 42, 0xD5A4_CAFE, 0xFEED_FACE_DEAD_BEEF])
   func randomizedAppendsMatchOracle(seed: UInt64) {
     var rng = SplitMix64(seed: seed)
-    var index = CanvasIndex()
+    var index = ListIndex<String>()
     var oracle = Oracle()
     let n = Int.random(in: 1...300, using: &rng)
     for i in 0..<n {
@@ -397,7 +397,7 @@ struct CanvasIndexTests {
   @Test(arguments: [UInt64(7), 11, 99, 1234, 0xBAD_C0DE, 0x0123_4567_89AB_CDEF])
   func randomizedMixedOperationsMatchOracle(seed: UInt64) {
     var rng = SplitMix64(seed: seed)
-    var index = CanvasIndex()
+    var index = ListIndex<String>()
     var oracle = Oracle()
     var nextID = 0
     for step in 0..<600 {
@@ -425,7 +425,7 @@ struct CanvasIndexTests {
     // Many equal heights stress tie handling in binary searches.
     var rng = SplitMix64(seed: seed)
     let n = Int.random(in: 1...200, using: &rng)
-    var index = CanvasIndex()
+    var index = ListIndex<String>()
     var oracle = Oracle()
     for i in 0..<n {
       index.append(id: "row-\(i)", height: 24)
@@ -442,7 +442,7 @@ struct CanvasIndexTests {
 
   @Test func largeIndexMatchesOracleAtSampledPoints() {
     var rng = SplitMix64(seed: 0x5EED)
-    var index = CanvasIndex()
+    var index = ListIndex<String>()
     var oracle = Oracle()
     for i in 0..<5_000 {
       let h = randomHeight(&rng)

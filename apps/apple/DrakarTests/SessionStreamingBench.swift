@@ -1,7 +1,7 @@
 import AppKit
-import DrakarCanvas
 import DrakarKit
 import Foundation
+import RenderKitScroll
 import SwiftUI
 import Testing
 import os

@@ -1,7 +1,7 @@
 import AppKit
-import DrakarCanvas
 import DrakarKit
 import Foundation
+import RenderKitScroll
 import SwiftUI
 import Testing
 
@@ -524,9 +524,11 @@ struct MixedTranscriptBench {
     // Every row view seen, held weakly, with the pass that first showed it.
     let seen = NSMapTable<NSView, NSString>.weakToStrongObjects()
     func note(_ view: NSView, _ sweep: Int) {
-      if let row = view as? NSHostingView<CanvasHostedContent>, seen.object(forKey: row) == nil {
+      if let row = view as? NSHostingView<HostedRowContent<CanvasRowView>>,
+        seen.object(forKey: row) == nil
+      {
         var name = "other"
-        if case .entry(let entry) = row.rootView.inputs.item {
+        if case .entry(let entry) = row.rootView.row.inputs.item {
           switch entry.kind {
           case .tool(let call): name = call.result?.images.isEmpty == false ? "image" : call.name
           case .thinking(let text): name = text.isEmpty ? "thought" : "thinking"

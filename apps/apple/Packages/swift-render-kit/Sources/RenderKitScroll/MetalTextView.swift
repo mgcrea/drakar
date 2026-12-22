@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import CoreText
 import Metal
@@ -288,10 +289,11 @@ private final class Renderer {
     // Enqueue presentation without synchronously waiting on the UI thread.
     buffer.present(drawable)
     buffer.commit()
-    if !reported && ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil {
+    if !reported && ScrollBenchmark["BENCH"] != nil {
       reported = true
       print("BENCH canvas metal submitted")
     }
     return true
   }
 }
+#endif

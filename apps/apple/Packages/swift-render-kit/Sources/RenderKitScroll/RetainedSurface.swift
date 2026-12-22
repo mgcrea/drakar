@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import CoreText
 import QuartzCore
@@ -507,3 +508,4 @@ private final class LayoutBands {
       content: content, lines: members, left: left, right: right, top: top, bottom: bottom)
   }
 }
+#endif

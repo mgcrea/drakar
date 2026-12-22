@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import CoreText
 import Metal
@@ -11,8 +12,8 @@ import RenderKitDiagnostics
 open class AtlasRow: NSView {
   private var source: NSAttributedString?
   private var resolved: [(NSColor, CGColor)] = []
-  private static let trackColors = ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
-    && ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] == "reuseRows"
+  private static let trackColors = ScrollBenchmark["BENCH"] != nil
+    && ScrollBenchmark["PRESENT"] == "reuseRows"
   public private(set) var textLayout: TextLayout?
   open override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
     CanvasScrollView.takesFirstMouse
@@ -126,7 +127,7 @@ public final class AtlasLabel: NSView {
 public final class CanvasFrameCounts: Sendable {
   @MainActor public fileprivate(set) var submitted = 0
   @MainActor public var tick = 0
-  static let profileCPU = ProcessInfo.processInfo.environment["DRAKAR_WHEEL_CPU"] == "1"
+  static let profileCPU = ScrollBenchmark["WHEEL_CPU"] == "1"
   @MainActor var visibleNS: UInt64 = 0
   @MainActor var visibleCalls = 0
   @MainActor var updateNS: UInt64 = 0
@@ -182,13 +183,13 @@ final class AtlasSurface: NSView {
   private static var reportedLabel = false
   private static let device = MTLCreateSystemDefaultDevice()
   fileprivate static let rowReuse =
-    !benchmarking || ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] != "uncachedRows"
-  private static let translate = benchmarking && ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] == "translated"
+    !benchmarking || ScrollBenchmark["PRESENT"] != "uncachedRows"
+  private static let translate = benchmarking && ScrollBenchmark["PRESENT"] == "translated"
   private static let renderer = device.flatMap { device in
     let renderer = GlyphRenderer(device: device)
     renderer?.reusesRowGeometry = rowReuse
     renderer?.translatesViewport = translate
-    renderer?.reusesGeometry = benchmarking && ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] == "geometry"
+    renderer?.reusesGeometry = benchmarking && ScrollBenchmark["PRESENT"] == "geometry"
     return renderer
   }
   private let surface = CAMetalLayer()
@@ -299,22 +300,22 @@ final class AtlasSurface: NSView {
     needsFrame = true
   }
   private(set) var cpu = false
-  private static let tracing = benchmarking && ProcessInfo.processInfo.environment["DRAKAR_FRAMES"] == "1"
+  private static let tracing = benchmarking && ScrollBenchmark["FRAMES"] == "1"
   private func beginFallback(_ reason: String) {
     if isLabel { indicatorBackoff.exhausted(at: CACurrentMediaTime()) }
     guard Self.benchmarking else { return }
     if Self.tracing {
       print("BENCH failure reason=\(reason) surface=\(surfaceName) measured=\((frameCounts?.tick ?? 0) > 0)")
     }
-    if frameCounts == nil && ProcessInfo.processInfo.environment["DRAKAR_SCROLL"] == "1" {
+    if frameCounts == nil && ScrollBenchmark["SCROLL"] == "1" {
       print("BENCH unmeasured surface fallback")
     } else {
       print("BENCH atlas fallback surface=\(surfaceName) reason=\(reason)")
     }
   }
   private static var reported = false
-  private static let benchmarking = ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
-  private static let countingSubmissions = ProcessInfo.processInfo.environment["DRAKAR_JUMPS_ONLY"] == "1"
+  private static let benchmarking = ScrollBenchmark["BENCH"] != nil
+  private static let countingSubmissions = ScrollBenchmark["JUMPS_ONLY"] == "1"
   /// Benchmark only: the earliest jump request not yet drawn, and how many requests it absorbed.
   private var insideEagerDisplay = false
 
@@ -401,7 +402,7 @@ final class AtlasSurface: NSView {
     needsDisplay = true
   }
 
-  private static let profileLog = OSLog(subsystem: "io.mgcrea.Drakar", category: .pointsOfInterest)
+  private static let profileLog = OSLog(subsystem: "io.mgcrea.RenderKit", category: .pointsOfInterest)
   private var tileEnd: (request: CFTimeInterval, wall: CFTimeInterval, cpu: UInt64)?
 
   func profileAfterTiling(_ request: CFTimeInterval) {
@@ -688,3 +689,4 @@ private final class AtlasJumpFrame: @unchecked Sendable {
 
   private func ms(_ seconds: CFTimeInterval) -> String { String(format: "%.3fms", seconds * 1000) }
 }
+#endif

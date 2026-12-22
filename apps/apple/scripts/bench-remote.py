@@ -1119,10 +1119,7 @@ def main():
     if ui:
         for name in untracked.splitlines():
             if (name.startswith("Packages/swift-render-kit/") and
-                (name.endswith(".swift") or Path(name).name in {"LICENSE", "REVISION", "README.md"})) or name in {"Drakar/Views/CanvasTranscript.swift", "Drakar/Views/CanvasWorkingIndicator.swift", "Packages/DrakarCanvas/Package.swift"} or (
-                name.startswith(("Packages/DrakarCanvas/Sources/", "Packages/DrakarCanvas/Tests/"))
-                and name.endswith(".swift")
-            ):
+                (name.endswith(".swift") or Path(name).name in {"LICENSE", "REVISION", "README.md"})) or name in {"Drakar/Views/CanvasTranscript.swift", "Drakar/Views/CanvasWorkingIndicator.swift"}:
                 extra.append(os.fsencode(name))
         untracked = [name for name in untracked.splitlines() if os.fsencode(name) not in extra]
         untracked = "\n".join(untracked)

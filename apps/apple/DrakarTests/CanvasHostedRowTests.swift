@@ -1,5 +1,5 @@
 import AppKit
-import DrakarCanvas
+import RenderKitScroll
 import SupportKitTestHost
 import SwiftUI
 import Testing
@@ -27,9 +27,10 @@ struct CanvasHostedRowTests {
   @Test func aHostedRowMeasuresAtItsWidthAndOnlyWhenItChanges() {
     var transcript = Transcript()
     transcript.addPrompt(String(repeating: "a long prompt that has to wrap ", count: 20))
-    let rows = CanvasHostedRows()
+    let hosted = CanvasHostedRows()
+    let rows = hosted.rows
     let inputs = CanvasRowInputs(item: .entry(transcript.entries[0]))
-    let row = rows.row("row:a", inputs, agentName: "Claude")
+    let row = rows.row("row:a", inputs)
     let wide = row.update(inputs, width: 800)
     let narrow = row.update(inputs, width: 300)
     #expect(wide > 20 && wide < 2000)
@@ -70,12 +71,13 @@ struct CanvasHostedRowTests {
     var transcript = Transcript()
     transcript.addPrompt("one")
     let inputs = CanvasRowInputs(item: .entry(transcript.entries[0]))
-    let rows = CanvasHostedRows()
-    let first = rows.row("0", inputs, agentName: "Claude")
-    #expect(rows.row("0", inputs, agentName: "Claude") === first)
-    for i in 1...rows.limit { _ = rows.row("\(i)", inputs, agentName: "Claude") }
+    let hosted = CanvasHostedRows()
+    let rows = hosted.rows
+    let first = rows.row("0", inputs)
+    #expect(rows.row("0", inputs) === first)
+    for i in 1...rows.limit { _ = rows.row("\(i)", inputs) }
     #expect(rows.count == rows.limit)
-    #expect(rows.row("0", inputs, agentName: "Claude") !== first)
+    #expect(rows.row("0", inputs) !== first)
     rows.keep { $0 == "5" }
     #expect(rows.count == 1)
   }
@@ -94,24 +96,25 @@ struct CanvasHostedRowTests {
         .init(id: "t", parent: nil, kind: .thinking("line one\nline two\nline three\nline four"))))
     transcript.addPrompt("below")
     try #require(transcript.entries.count == 2)
-    let rows = CanvasHostedRows()
-    rows.actions.thinking.setOrder { [transcript] in [transcript.entries[0].id] }
+    let hosted = CanvasHostedRows()
+    let rows = hosted.rows
+    hosted.actions.thinking.setOrder { [transcript] in [transcript.entries[0].id] }
     rows.needsTiling = { [weak scroll] in scroll?.needsLayout = true }
     let entries = transcript.entries
     scroll.apply(ids: entries.map { "row:" + $0.id }, jump: nil) { i, width, _ in
       let inputs = CanvasRowInputs(item: .entry(entries[i]))
-      let row = rows.row("row:" + entries[i].id, inputs, agentName: "Claude")
+      let row = rows.row("row:" + entries[i].id, inputs)
       return (row.view, row.update(inputs, width: width))
     } visible: { _ in
     }
-    let top = rows.row("row:" + entries[0].id, .init(item: .entry(entries[0])), agentName: "Claude")
+    let top = rows.row("row:" + entries[0].id, .init(item: .entry(entries[0])))
     let below = rows.row(
-      "row:" + entries[1].id, .init(item: .entry(entries[1])), agentName: "Claude")
+      "row:" + entries[1].id, .init(item: .entry(entries[1])))
     window.contentView?.layoutSubtreeIfNeeded()
     let closed = top.height
     let before = below.view.frame.minY
     #expect(top.view.superview === scroll.documentView)
-    rows.actions.thinking.setAll(expanded: true)
+    hosted.actions.thinking.setAll(expanded: true)
     let deadline = ContinuousClock.now + .seconds(5)
     while top.height <= closed || below.view.frame.minY <= before {
       try #require(ContinuousClock.now < deadline, "the row never grew")
@@ -120,7 +123,7 @@ struct CanvasHostedRowTests {
     }
     #expect(below.view.frame.minY - before == top.height - closed)
     // Closed again, it is a row like any other.
-    rows.actions.thinking.setAll(expanded: false)
+    hosted.actions.thinking.setAll(expanded: false)
     while top.height > closed {
       try #require(ContinuousClock.now < deadline, "the row never closed")
       try await Task.sleep(for: .milliseconds(20))
@@ -132,8 +135,9 @@ struct CanvasHostedRowTests {
     var transcript = Transcript()
     transcript.addPrompt(String(repeating: "a prompt that wraps ", count: 30))
     let inputs = CanvasRowInputs(item: .entry(transcript.entries[0]))
-    let rows = CanvasHostedRows()
-    let row = rows.row("a", inputs, agentName: "Claude")
+    let hosted = CanvasHostedRows()
+    let rows = hosted.rows
+    let row = rows.row("a", inputs)
     let before = row.update(inputs, width: 600)
     var values = EnvironmentValues()
     values.lineSpacing = 20
@@ -188,22 +192,23 @@ struct CanvasHostedRowTests {
     transcript.addPrompt("one")
     let asked = CanvasRowInputs(item: .entry(transcript.entries[0]))
     let other = CanvasRowInputs(item: .entry(transcript.entries[1]))
-    let rows = CanvasHostedRows()
+    let hosted = CanvasHostedRows()
+    let rows = hosted.rows
     var isWaiting = true
-    rows.isUnanswered = { $0 == "q" && isWaiting }
-    let first = rows.row("q", asked, agentName: "Claude")
+    rows.isKept = { $0 == "q" && isWaiting }
+    let first = rows.row("q", asked)
     func fill(_ name: String) {
       for i in 0...rows.limit {
-        _ = rows.row("\(name)\(i)", other, agentName: "Claude")
+        _ = rows.row("\(name)\(i)", other)
       }
     }
     fill("a")
-    #expect(rows.row("q", asked, agentName: "Claude") === first)
+    #expect(rows.row("q", asked) === first)
     // Its result came while it was off screen, where nothing updates the row.
     isWaiting = false
     fill("b")
     #expect(rows.count == rows.limit)
-    #expect(rows.row("q", asked, agentName: "Claude") !== first)
+    #expect(rows.row("q", asked) !== first)
   }
 
   /// A question asked again after its process ended has a result, and still takes an answer.
@@ -250,11 +255,12 @@ struct CanvasHostedRowTests {
     let inputs = CanvasRowInputs(item: .entry(try calls(1)[0]))
     let cards = CardDisclosure()
     func height() -> CGFloat {
-      let rows = CanvasHostedRows()
+      let hosted = CanvasHostedRows()
+      let rows = hosted.rows
       var values = EnvironmentValues()
       values.cardDisclosure = cards
       rows.environment.set(values)
-      return rows.row("0", inputs, agentName: "Claude").update(inputs, width: 600)
+      return rows.row("0", inputs).update(inputs, width: 600)
     }
     let closed = height()
     cards.set("0", open: true)
@@ -273,10 +279,11 @@ struct CanvasHostedRowTests {
     scroll.drawsAhead = true
     window.contentView = scroll
     let entries = try calls(20)
-    let rows = CanvasHostedRows()
+    let hosted = CanvasHostedRows()
+    let rows = hosted.rows
     scroll.apply(ids: entries.map(\.id), jump: "5") { i, width, _ in
       let inputs = CanvasRowInputs(item: .entry(entries[i]))
-      let row = rows.row(entries[i].id, inputs, agentName: "Claude")
+      let row = rows.row(entries[i].id, inputs)
       return (row.view, row.update(inputs, width: width))
     } visible: { _ in
     }
@@ -318,12 +325,13 @@ struct CanvasHostedRowTests {
     transcript.apply(.itemStarted(.init(id: "t", parent: nil, kind: .thinking(long))))
     for i in 0..<40 { transcript.addPrompt("prompt \(i)") }
     let entries = transcript.entries
-    let rows = CanvasHostedRows()
-    rows.actions.thinking.setOrder { [entries[0].id] }
+    let hosted = CanvasHostedRows()
+    let rows = hosted.rows
+    hosted.actions.thinking.setOrder { [entries[0].id] }
     rows.needsTiling = { [weak scroll] in scroll?.needsLayout = true }
     scroll.apply(ids: entries.map(\.id), jump: nil) { i, width, _ in
       let inputs = CanvasRowInputs(item: .entry(entries[i]))
-      let row = rows.row(entries[i].id, inputs, agentName: "Claude")
+      let row = rows.row(entries[i].id, inputs)
       return (row.view, row.update(inputs, width: width))
     } visible: { _ in
     }
@@ -333,10 +341,10 @@ struct CanvasHostedRowTests {
       window.layoutIfNeeded()
     }
     try #require(scroll.preparedIDs.contains(entries[0].id))
-    let row = rows.row(entries[0].id, .init(item: .entry(entries[0])), agentName: "Claude")
-    let next = rows.row(entries[1].id, .init(item: .entry(entries[1])), agentName: "Claude")
+    let row = rows.row(entries[0].id, .init(item: .entry(entries[0])))
+    let next = rows.row(entries[1].id, .init(item: .entry(entries[1])))
     let closed = row.height
-    rows.actions.thinking.setAll(expanded: true)
+    hosted.actions.thinking.setAll(expanded: true)
     let deadline = ContinuousClock.now + .seconds(5)
     while row.height <= closed || scroll.needsLayout {
       try #require(ContinuousClock.now < deadline, "the row never grew")
@@ -358,7 +366,8 @@ struct CanvasHostedRowTests {
     scroll.detachesRows = true
     window.contentView = scroll
     let entries = try calls(60)
-    let rows = CanvasHostedRows()
+    let hosted = CanvasHostedRows()
+    let rows = hosted.rows
     rows.limit = 8
     func turn() {
       autoreleasepool {
@@ -370,7 +379,7 @@ struct CanvasHostedRowTests {
       scroll.apply(ids: entries.map(\.id), jump: nil) { i, width, _ in
         let inputs = CanvasRowInputs(item: .entry(entries[i]))
         let before = rows.made
-        let row = rows.row(entries[i].id, inputs, agentName: "Claude")
+        let row = rows.row(entries[i].id, inputs)
         if rows.made > before { views.append { [weak view = row.view] in view } }
         return (row.view, row.update(inputs, width: width))
       } visible: { _ in

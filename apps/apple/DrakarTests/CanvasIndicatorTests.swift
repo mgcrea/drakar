@@ -5,8 +5,8 @@ import SwiftUI
 import Testing
 
 @testable import Drakar
-@testable import DrakarCanvas
 @testable import DrakarKit
+@testable import RenderKitScroll
 
 @MainActor
 struct CanvasIndicatorTests {

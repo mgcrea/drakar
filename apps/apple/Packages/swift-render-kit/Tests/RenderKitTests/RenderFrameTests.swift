@@ -44,3 +44,13 @@ import Testing
   #expect(other.sample.failure == "gpuCommand")
   #expect(other.sample.gpuMS == nil)
 }
+
+@Test func unavailablePresentationSettlesAtCompletionWithoutInventingADrop() {
+  let frame = RenderFrame(id: 1, tick: 1)
+  frame.submitted(expectsPresentation: false)
+  #expect(!frame.sample.settled)
+  frame.completed(gpuStart: 0, gpuEnd: 0, failed: false)
+  #expect(frame.sample.settled)
+  #expect(frame.sample.dropped == nil)
+  #expect(frame.sample.presentedTime == nil)
+}

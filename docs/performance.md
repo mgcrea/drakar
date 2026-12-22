@@ -1099,7 +1099,7 @@ For development, a valid `DRAKAR_CANVAS` launch override (`cpu`, `metal`, `atlas
 the saved preference. `DRAKAR_BENCH` ignores the saved preference so a baseline
 run uses the standard transcript.
 
-All five modes use DrakarCanvas's flipped AppKit document, estimated row
+All five modes use RenderKitScroll's flipped AppKit document, estimated row
 heights with a Fenwick index and a viewport margin. Geometry changes cost logarithmic
 time per row. The adapter still scans the transcript to check eligibility and row IDs.
 Each visible text row uses Core Text. Metal uploads a premultiplied bitmap of the row and
@@ -1114,11 +1114,19 @@ rejects an atlas run with a fallback marker or no submitted frame. All modes sti
 out the changed message in full on the main thread.
 
 The shared package lives in `~/Projects/swift-render-kit`. Until a remote release exists,
-`apps/apple/Packages/swift-render-kit` contains a source snapshot of local prerelease `0.1.2-edge.1`.
+`apps/apple/Packages/swift-render-kit` contains a source snapshot of local prerelease `0.1.3-scroll.2`.
 Its REVISION file pins the commit. Edit the independent repository first. Refresh from
 the tagged Git archive of Sources, Tests, Package.swift, LICENSE and README.md, update
 REVISION and check for deleted files. Run `swift test` in the kit for GPU readback tests.
 A standalone snapshot keeps builds on a second Mac independent of sibling checkouts.
+Work on `RenderKitScroll` happens on the kit's branch `feature/scroll`, which joins the table
+branch and the benchmark one Drakar was pinned to.
+
+What is the kit's and what is Drakar's: scrolling, mounting, drawing ahead, the Metal surface
+(`RenderKitScroll`, `DrakarCanvas` until 2026-12-22) and the hosting of SwiftUI rows
+(`HostedRows`) know nothing of transcripts. `CanvasTranscript` and `CanvasHostedRow` hold what a
+row shows, selection, links, Find and quoting. The kit reads its benchmark switches under
+`ScrollBenchmark.prefix`, which `DrakarApp` sets to `DRAKAR_`: the scripts kept their names.
 
 The prototype is a read-only rendering experiment. It supports plain prompt and text
 histories. Earlier parts, tool and thinking entries, queues and active search use the
@@ -1134,7 +1142,7 @@ controls remain unavailable. Its timings cannot establish
 a feature-equivalent improvement over the default. Keep canvas comparisons on the
 same document, width, scale and machine when comparing drawing costs.
 
-Run `swift test --package-path apps/apple/Packages/DrakarCanvas` for geometry, viewport
+Run `swift test --package-path apps/apple/Packages/swift-render-kit` for geometry, viewport
 and text layout tests.
 
 ## Measuring

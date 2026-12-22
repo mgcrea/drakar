@@ -1,5 +1,6 @@
+#if os(macOS)
 import AppKit
-@testable import DrakarCanvas
+@testable import RenderKitScroll
 import Testing
 
 // Retained strips: CanvasScrollView keeps each AtlasRow's drawn text so an unchanged row
@@ -275,3 +276,4 @@ struct RetainedTests {
     }
   }
 }
+#endif

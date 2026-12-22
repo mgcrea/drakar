@@ -2,6 +2,11 @@
 
 Swift 6.3, macOS 26 and iOS 26. No external dependencies.
 
+* RenderKitList maps unique stable IDs to variable-height rows on both platforms.
+  It depends only on CoreGraphics. See [list benchmarks](Benchmarks/README.md#list-index).
+* RenderKitTable provides a macOS-only experimental table for fixed-height text rows.
+  Only TableViewport is available on iOS. See [ledger benchmarks](Benchmarks/README.md).
+* RenderKitScroll scrolls rows of any height on macOS. See below.
 * RenderKitText lays out NSAttributedString with Core Text. TextLayout uses point
   coordinates with the origin at bottom left for drawing and hit testing. Keep each
   layout on its own queue.
@@ -25,7 +30,8 @@ Run `swift test` on a Mac with Metal for reference image, packing and geometry t
 RenderKitDiagnostics provides opt-in, per-attempt RenderFrame records. Create one
 before nextDrawable(), call acquired(), and pass it to GlyphRenderer.present
 using frame:. The renderer records presentation and optionally forwards the
-timestamp to onPresented. Call fail("noDrawable") on acquisition failure. Keep the records
+timestamp to onPresented. On Simulator the callback is unavailable. Frames
+settle at GPU completion with presentation and drop status unset. Call fail("noDrawable") on acquisition failure. Keep the records
 until sample.settled or a bounded timeout. A zero presentation timestamp is a
 drop. Missing timing fields are unavailable. GPU execution and wall-clock spans
 can overlap. The caller controls storage and export. No text is captured.
@@ -43,3 +49,31 @@ It keeps one additional immutable instance buffer (up to 4 MiB) and checks the
 ordered layouts, scale, horizontal positions and baseline rounding before a
 nonzero whole-pixel vertical translation. Pass cacheable: false for unrelated
 surfaces. Disabling translation or replacing the atlas releases that viewport.
+
+## RenderKitScroll
+
+CanvasScrollView lays out and mounts only the rows near the viewport. A client passes
+row IDs and a closure that returns a view and its height at a width:
+
+    scroll.drawsAhead = true      // draw past the viewport, so most moves need no layout
+    scroll.detachesRows = true    // keep Metal rows out of the view tree until needed
+    scroll.spreadsMounts = true   // mount hosted rows one per frame, ahead of the reader
+    scroll.apply(ids: ids, jump: nil) { i, width, old in
+      let row = rows.row(ids[i], inputs[i])
+      return (row.view, row.update(inputs[i], width: width))
+    } visible: { _ in }
+
+Set the three switches before the first apply. It follows new content at the end until
+the reader scrolls up, keeps the row being read in place when heights change, and jumps
+to a row with jump(to:).
+
+A row is either an AtlasRow, whose text all rows draw together in one Metal surface, or
+any other NSView. HostedRows makes the second kind from SwiftUI views and keeps the last
+64. Set needsTiling to `{ [weak scroll] in scroll?.needsLayout = true }`, and put a
+HostedRowEnvironmentRelay beside the canvas so rows see the SwiftUI environment. Hosted
+rows cost a few milliseconds of main thread each to mount: give plain text an AtlasRow.
+Selection, links and accessibility of an AtlasRow belong to the client.
+
+Benchmark switches are read from the environment under ScrollBenchmark.prefix.
+The module started as Drakar's transcript canvas, whose docs/performance.md holds the
+measurements behind each default.

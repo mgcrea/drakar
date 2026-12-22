@@ -1,4 +1,5 @@
 import DrakarKit
+import RenderKitScroll
 import SwiftUI
 
 /// The transcript, what stopped it if anything did, the composer and the footer.
@@ -1032,7 +1033,7 @@ private struct StartedLabel: View {
 /// rebuilt as text streams in.
 private struct LiveTranscript: View {
   @State private var canvasRail = CanvasRail()
-  @State private var canvasEnvironment = CanvasEnvironment()
+  @State private var canvasEnvironment = HostedRowEnvironment()
   @State private var canvasPosition = CanvasPosition()
   @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
   @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
@@ -1073,7 +1074,7 @@ private struct LiveTranscript: View {
         cancelQueued: cancelQueued, sendQueuedNow: sendQueuedNow
       )
       .background {
-        if mode == .mixed { CanvasEnvironmentRelay(environment: canvasEnvironment).equatable() }
+        if mode == .mixed { HostedRowEnvironmentRelay(environment: canvasEnvironment).equatable() }
       }
       .environment(\.promptOrigins, session.promptOrigins)
       .id(mode)

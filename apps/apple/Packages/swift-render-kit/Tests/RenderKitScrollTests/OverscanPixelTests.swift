@@ -1,5 +1,6 @@
+#if os(macOS)
 import AppKit
-@testable import DrakarCanvas
+@testable import RenderKitScroll
 import Metal
 @_spi(CanvasBench) @testable import RenderKitMetal
 import Testing
@@ -84,3 +85,4 @@ func overscanPixels() throws {
     #expect(gpuCache.refills > 0)
   }
 }
+#endif

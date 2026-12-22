@@ -1,7 +1,7 @@
 import AppKit
-import DrakarCanvas
 import DrakarKit
 import Observation
+import RenderKitScroll
 import SwiftUI
 
 /// ⌘F in a session's transcript (`TranscriptSearch`): its entries searched, closed cards and

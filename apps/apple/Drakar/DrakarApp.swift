@@ -1,5 +1,6 @@
 import AppKit
 import DrakarKit
+import RenderKitScroll
 import SupportKit
 import SupportKitDriving
 import SupportKitTestHost
@@ -22,6 +23,8 @@ struct DrakarApp: App {
   /// A driven copy (`docs/driving.md`) reopens none of the windows the person's saved: the
   /// two share the bundle id. Before AppKit restores anything; nothing on any other launch.
   init() {
+    // Read once, by the first canvas.
+    ScrollBenchmark.prefix = "DRAKAR_"
     DrivenLaunch.prepare()
   }
 

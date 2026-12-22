@@ -1,8 +1,9 @@
+#if os(macOS)
 import AppKit
 import RenderKitText
 import Testing
 
-@testable import DrakarCanvas
+@testable import RenderKitScroll
 
 @MainActor
 @Suite(.serialized)
@@ -1100,3 +1101,4 @@ extension ViewportTests {
     #expect(scroll.isFollowing && clip.bounds.maxY == end())
   }
 }
+#endif

@@ -211,7 +211,8 @@ public final class GlyphRenderer {
 
   /// Origins in points from the top left. One draw call for all visible layouts.
   /// A `frame` records the encoding, scheduling and GPU times, or why nothing was
-  /// encoded; the caller observes the drawable's presentation itself.
+  /// encoded. The simulator lacks presentation timestamps, so presentation
+  /// metrics stay unset and onPresented is never called there.
   public func present(
     _ rows: [(TextLayout, CGPoint)], on drawable: any CAMetalDrawable,
     scale: CGFloat, cacheable: Bool = true, frame: RenderFrame? = nil,
@@ -227,6 +228,11 @@ public final class GlyphRenderer {
           gpuStart: buffer.gpuStartTime, gpuEnd: buffer.gpuEndTime, failed: buffer.status == .error)
       }
     }
+    #if targetEnvironment(simulator)
+    let expectsPresentation = false
+    func observePresentation() {}
+    #else
+    let expectsPresentation = true
     func observePresentation() {
       guard frame != nil || onPresented != nil else { return }
       drawable.addPresentedHandler { @Sendable drawable in
@@ -235,9 +241,10 @@ public final class GlyphRenderer {
         onPresented?(time)
       }
     }
+    #endif
     if drawable.layer.presentsWithTransaction {
       // Present on the calling thread inside its active Core Animation transaction.
-      frame?.submitted()
+      frame?.submitted(expectsPresentation: expectsPresentation)
       buffer.commit()
       buffer.waitUntilScheduled()
       frame?.scheduled()
@@ -254,7 +261,7 @@ public final class GlyphRenderer {
       } else {
         buffer.present(drawable)
       }
-      frame?.submitted()
+      frame?.submitted(expectsPresentation: expectsPresentation)
       buffer.commit()
     }
     return true
@@ -270,6 +277,14 @@ public final class GlyphRenderer {
     else { return nil }
     buffer.commit()
     return buffer
+  }
+
+  /// Clear the target and draw the supplied rows. The caller can append passes
+  /// to the returned command buffer and is responsible for committing it.
+  public func encodeRows(
+    _ rows: [(TextLayout, CGPoint)], into texture: any MTLTexture, scale: CGFloat
+  ) -> (any MTLCommandBuffer)? {
+    encode(rows, texture, scale)
   }
 
   /// nil when nothing was encoded, after telling `frame` why.

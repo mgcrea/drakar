@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+import RenderKitList
 
 /// Only opt in for rows whose measure closure validates content and width on reuse.
 /// Cost is an estimate in bytes. Zero opts out (for example rows with GPU textures).
@@ -240,7 +242,7 @@ public class CanvasScrollView: NSScrollView {
   }
 
   private let page = Document()
-  private var index = CanvasIndex()
+  private var index = ListIndex<String>()
   private var ids: [String] = []
   private var mounted: [Int: NSView] = [:]
   private var recent: [(id: String, view: NSView, cost: Int)] = []
@@ -366,7 +368,7 @@ public class CanvasScrollView: NSScrollView {
 
   private var lastJump: CFTimeInterval = 0
   private static let variant =
-    benchmarking ? ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] : nil
+    benchmarking ? ScrollBenchmark["PRESENT"] : nil
 
   // Keep the text surface stationary above the clip view outside the placement benchmark.
   private static let directional = [
@@ -452,10 +454,10 @@ public class CanvasScrollView: NSScrollView {
   private var pixelScale: CGFloat { window?.backingScaleFactor ?? 2 }
 
   public static let baseline =
-    benchmarking && ProcessInfo.processInfo.environment["DRAKAR_JUMP_BASELINE"] == "1"
+    benchmarking && ScrollBenchmark["JUMP_BASELINE"] == "1"
   public var benchmarkPresentation: CFTimeInterval { surface?.lastJumpPresentation ?? 0 }
   public var benchmarkRequestTime: CFTimeInterval?
-  private static let benchmarking = ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
+  private static let benchmarking = ScrollBenchmark["BENCH"] != nil
 
   private func dropRetained() {
     guard let retained, retained.superview != nil else { return }
@@ -940,3 +942,4 @@ private final class LazyScrollView: CanvasScrollView {
     if !moveLayer(by: delta) { synchronizeClip(adding: delta) }
   }
 }
+#endif

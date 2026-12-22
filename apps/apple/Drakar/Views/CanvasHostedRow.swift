@@ -1,6 +1,6 @@
 import AppKit
-import DrakarCanvas
 import DrakarKit
+import RenderKitScroll
 import SupportKitUI
 import SwiftUI
 
@@ -9,38 +9,6 @@ enum CanvasItem: Equatable {
   case entry(Transcript.Entry)
   case background([AgentMap.Task])
   case queued(QueuedPrompt, isFirst: Bool)
-}
-
-/// The SwiftUI environment around the canvas, handed to the rows it hosts: a hosting view
-/// starts from an empty one.
-@Observable final class CanvasEnvironment {
-  var values = EnvironmentValues()
-  @ObservationIgnored fileprivate(set) var isSet = false
-  /// Counts the changes, so a height measured under older values is measured again.
-  @ObservationIgnored fileprivate(set) var serial = 0
-
-  func seed(_ values: EnvironmentValues) {
-    if !isSet { set(values) }
-  }
-
-  func set(_ values: EnvironmentValues) {
-    isSet = true
-    serial += 1
-    self.values = values
-  }
-}
-
-/// Follows the environment without following the transcript. The canvas is updated for every
-/// token; this view has no input that changes, so SwiftUI updates it for the environment only.
-struct CanvasEnvironmentRelay: NSViewRepresentable, Equatable {
-  let environment: CanvasEnvironment
-  nonisolated static func == (a: Self, b: Self) -> Bool { a.environment === b.environment }
-
-  final class Marker: NSView {
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-  }
-  func makeNSView(context: Context) -> Marker { Marker() }
-  func updateNSView(_ view: Marker, context: Context) { environment.set(context.environment) }
 }
 
 /// What a hosted row shows. Equal inputs leave the row alone.
@@ -53,6 +21,7 @@ struct CanvasRowInputs: Equatable {
   var isAsked = false
   var showsTime = false
   var startsDay = false
+  var agentName = "Claude"
 }
 
 /// The callbacks the rows below the conversation need. Not part of a row's inputs: closures
@@ -75,55 +44,17 @@ struct CanvasRowInputs: Equatable {
   }
 }
 
-/// Fills the height it is given with its content at the top. The canvas learns a row's new
-/// height a moment after the row has it; centered, the content would jump in between.
-private struct TopAligned: Layout {
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    let size = natural(proposal.width, subviews)
-    guard let height = proposal.height, height > 0, height < CanvasHostedRow.unbounded else {
-      return size
-    }
-    return CGSize(width: size.width, height: height)
-  }
-
-  func placeSubviews(
-    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
-  ) {
-    subviews.first?.place(
-      at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
-  }
-
-  private func natural(_ width: CGFloat?, _ subviews: Subviews) -> CGSize {
-    let size = subviews.first?.sizeThatFits(ProposedViewSize(width: width, height: nil)) ?? .zero
-    return CGSize(width: width ?? size.width, height: size.height)
-  }
-}
-
-struct CanvasHostedContent: View {
+/// The standard transcript's own view of an entry, for a row the canvas does not draw itself.
+struct CanvasRowView: View {
   let inputs: CanvasRowInputs
-  let agentName: String
-  let environment: CanvasEnvironment
   let actions: CanvasRowActions
-  /// The environment's serial this was made for. A new one makes SwiftUI read the values again
-  /// before a row off screen is measured.
-  let serial: Int
-  let resized: (CGFloat) -> Void
 
   var body: some View {
-    TopAligned {
-      row
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self) {
-          $0.size.height
-        } action: {
-          resized($0)
-        }
-    }
-    .environment(\.thinkingDisclosure, actions.thinking)
-    .environment(\.transcriptReveal, actions.revealed)
-    .environment(\.agentName, agentName)
-    .supportDefaults()
-    .environment(\.self, environment.values)
+    row
+      .environment(\.thinkingDisclosure, actions.thinking)
+      .environment(\.transcriptReveal, actions.revealed)
+      .environment(\.agentName, inputs.agentName)
+      .supportDefaults()
   }
 
   @ViewBuilder private var row: some View {
@@ -152,132 +83,19 @@ struct CanvasHostedContent: View {
   }
 }
 
-/// A row the canvas does not draw itself: the standard transcript's own view, in a hosting
-/// view the canvas places. Its buttons, menus, selection and accessibility are SwiftUI's.
-@MainActor final class CanvasHostedRow {
-  /// Asks for a row's own height. Anything lower is a frame to fill.
-  nonisolated static let unbounded: CGFloat = 1_000_000
-  let controller: NSHostingController<CanvasHostedContent>
-  var view: NSView { controller.view }
-  private(set) var inputs: CanvasRowInputs
-  private(set) var height: CGFloat = 0
-  private var width: CGFloat = 0
-  private(set) var measurements = 0
-  /// Asks the canvas to lay out again. Set while the row is in it.
-  var needsTiling: () -> Void = {}
-
-  init(
-    _ inputs: CanvasRowInputs, agentName: String, environment: CanvasEnvironment,
-    actions: CanvasRowActions
-  ) {
-    self.inputs = inputs
-    controller = NSHostingController(
-      rootView: CanvasHostedContent(
-        inputs: inputs, agentName: agentName, environment: environment, actions: actions,
-        serial: environment.serial, resized: { _ in }))
-    // The canvas sets the frame. Without these the host adds constraints to the window, and
-    // insets its content under the toolbar.
-    controller.sizingOptions = []
-    controller.safeAreaRegions = []
-    controller.rootView = content(agentName, environment, actions)
-  }
-
-  private func content(
-    _ agentName: String, _ environment: CanvasEnvironment, _ actions: CanvasRowActions
-  ) -> CanvasHostedContent {
-    CanvasHostedContent(
-      inputs: inputs, agentName: agentName, environment: environment, actions: actions,
-      serial: environment.serial, resized: { [weak self] in self?.resized($0) })
-  }
-
-  /// Returns the height at `width`, measuring only when something that could change it did.
-  func update(_ next: CanvasRowInputs, width: CGFloat) -> CGFloat {
-    let old = controller.rootView
-    let changed = next != inputs || old.serial != old.environment.serial
-    if changed {
-      inputs = next
-      controller.rootView = content(old.agentName, old.environment, old.actions)
-    }
-    if changed || width != self.width || height == 0
-      // Coming back: what the whole transcript shares, thinking opened or closed, may differ.
-      || view.superview == nil
-    {
-      self.width = width
-      measurements += 1
-      height = ceil(
-        controller.sizeThatFits(in: CGSize(width: width, height: Self.unbounded)).height)
-    }
-    return height
-  }
-
-  private func resized(_ next: CGFloat) {
-    let next = ceil(next)
-    // Laid out at another width, before the canvas placed it.
-    guard next > 0, abs(view.frame.width - width) < 0.5, abs(next - height) > 0.5 else { return }
-    height = next
-    // Reported from inside the row's own layout, which must finish first.
-    RunLoop.main.perform(inModes: [.common]) { [weak self] in
-      MainActor.assumeIsolated {
-        guard let self else { return }
-        // A row mounted ahead of the reader is stacked by its frame, which no pass sets.
-        self.view.setFrameSize(NSSize(width: self.view.frame.width, height: self.height))
-        self.needsTiling()
-      }
-    }
-  }
-}
-
-/// The hosted rows of one canvas, on screen and recently off it.
+/// The hosted rows of one transcript, with what they all share.
 @MainActor final class CanvasHostedRows {
-  var limit = benchmark("DRAKAR_HOST_LIMIT") ?? 64
+  let actions = CanvasRowActions()
+  let rows: HostedRows<CanvasRowInputs, CanvasRowView>
+
+  init() {
+    rows = HostedRows { [actions] in CanvasRowView(inputs: $0, actions: actions) }
+    if let limit = Self.benchmark("DRAKAR_HOST_LIMIT") { rows.limit = limit }
+  }
+
   private static func benchmark(_ name: String) -> Int? {
     let values = ProcessInfo.processInfo.environment
     return values["DRAKAR_BENCH"] == nil ? nil : values[name].flatMap(Int.init)
-  }
-  /// Shared with the relay beside the canvas. Set before the first row.
-  var environment = CanvasEnvironment()
-  let actions = CanvasRowActions()
-  private var rows: [String: CanvasHostedRow] = [:]
-  /// Oldest first.
-  private var used: [String] = []
-  private(set) var made = 0
-  var needsTiling: () -> Void = {}
-  var count: Int { rows.count }
-  /// A call still without a result may be a question with an answer half written, which only
-  /// its view holds. Asked at each eviction: a row off screen is not told of its result.
-  var isUnanswered: (String) -> Bool = { _ in false }
-
-  func row(_ id: String, _ inputs: CanvasRowInputs, agentName: String) -> CanvasHostedRow {
-    if let slot = used.lastIndex(of: id) { used.remove(at: slot) }
-    used.append(id)
-    if let row = rows[id] { return row }
-    made += 1
-    let row = CanvasHostedRow(
-      inputs, agentName: agentName, environment: environment, actions: actions)
-    row.needsTiling = { [weak self] in self?.needsTiling() }
-    rows[id] = row
-    evict(keeping: id)
-    return row
-  }
-
-  /// Drops the rows no longer listed.
-  func keep(listed: (String) -> Bool) {
-    for id in used where !listed(id) { drop(id) }
-  }
-
-  /// Drops the least recently shown past the limit. Rows on screen stay. What the reader
-  /// opened is the session's to remember (`CardDisclosure`), not the row's.
-  private func evict(keeping new: String) {
-    for id in used where id != new {
-      guard rows.count > limit else { return }
-      guard let row = rows[id], row.view.superview == nil, !isUnanswered(id) else { continue }
-      drop(id)
-    }
-  }
-
-  private func drop(_ id: String) {
-    rows.removeValue(forKey: id)
-    used.removeAll { $0 == id }
   }
 }
 

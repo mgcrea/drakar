@@ -1,6 +1,6 @@
 import AppKit
-import DrakarCanvas
 import DrakarKit
+import RenderKitScroll
 import RenderKitText
 import SwiftUI
 
@@ -254,7 +254,7 @@ struct CanvasTranscript: NSViewRepresentable {
   let displaySerial: UInt64
   /// Room kept over the first row for a bar that is always up.
   var topInset: CGFloat = 0
-  var environment = CanvasEnvironment()
+  var environment = HostedRowEnvironment()
   var position: CanvasPosition?
   var cancelQueued: ((QueuedPrompt) -> Void)?
   var sendQueuedNow: (() -> Void)?
@@ -505,9 +505,9 @@ struct CanvasTranscript: NSViewRepresentable {
       let hosted = context.coordinator.hosted
       view.clientReveals = true
       view.spreadsMounts = true
-      hosted.environment = environment
+      hosted.rows.environment = environment
       environment.seed(context.environment)
-      hosted.needsTiling = { [weak view] in view?.needsLayout = true }
+      hosted.rows.needsTiling = { [weak view] in view?.needsLayout = true }
       hosted.actions.show = { [weak view] in _ = view?.jump(to: "row:" + $0) }
     }
     return view
@@ -584,19 +584,21 @@ struct CanvasTranscript: NSViewRepresentable {
       if hosted.actions.thinking !== scrollMemory.thinking {
         hosted.actions.thinking = scrollMemory.thinking
       }
-      hosted.isUnanswered = { [transcript] in Self.isUnanswered(row: $0, in: transcript) }
+      hosted.rows.isKept = { [transcript] in Self.isUnanswered(row: $0, in: transcript) }
       hosted.actions.thinking.setOrder { [transcript] in
         TranscriptView.thinkingOrder(earlier: [], transcript: transcript)
       }
       if coordinator.listed != ids {
         coordinator.listed = ids
         let listed = Set(ids)
-        hosted.keep { listed.contains($0) }
+        hosted.rows.keep { listed.contains($0) }
         coordinator.prose.keep { listed.contains("row:" + $0) }
       }
     }
     func host(_ id: String, _ inputs: CanvasRowInputs, _ width: CGFloat) -> (NSView, CGFloat) {
-      let row = hosted.row(id, inputs, agentName: agent.shortName)
+      var inputs = inputs
+      inputs.agentName = agent.shortName
+      let row = hosted.rows.row(id, inputs)
       return (row.view, row.update(inputs, width: width))
     }
     let openURL = context.environment.openURL

@@ -21,9 +21,11 @@ public final class RenderFrame: Sendable {
     public fileprivate(set) var completed = false
     public fileprivate(set) var dropped: Bool?
 
+    public fileprivate(set) var expectsPresentation = true
+
     public var settled: Bool {
       if !committed { return failure != nil }
-      return completed && (dropped != nil || failure != nil)
+      return completed && (!expectsPresentation || dropped != nil || failure != nil)
     }
   }
 
@@ -67,8 +69,11 @@ public final class RenderFrame: Sendable {
     }
   }
 
-  public func submitted() {
+  public func submitted() { submitted(expectsPresentation: true) }
+
+  public func submitted(expectsPresentation: Bool) {
     state.withLock {
+      $0.sample.expectsPresentation = expectsPresentation
       $0.submission = CACurrentMediaTime()
       $0.sample.committed = true
     }

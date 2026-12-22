@@ -1,5 +1,5 @@
 import AppKit
-import DrakarCanvas
+import RenderKitScroll
 import SwiftUI
 
 /// The atlas transcript's working row. Animation changes only the small label,

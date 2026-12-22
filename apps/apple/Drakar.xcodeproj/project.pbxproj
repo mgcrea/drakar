@@ -13,7 +13,7 @@
 		CD57090D9B5E1A4B59F6E11D /* DrakarRender in Frameworks */ = {isa = PBXBuildFile; productRef = 0AC48D8049E8BDB2CF1F4927 /* DrakarRender */; };
 		A510ED304D6F4B14A1000001 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = A510ED304D6F4B14A1000002 /* SwiftTerm */; };
 		13DF2B528E7D48459CED3526 /* AgentKit in Frameworks */ = {isa = PBXBuildFile; productRef = A4A1831EEB0946B4A4747F3E /* AgentKit */; };
-		CA0000000000000000000001 /* DrakarCanvas in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000000000000000000002 /* DrakarCanvas */; };
+		CA0000000000000000000001 /* RenderKitScroll in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000000000000000000002 /* RenderKitScroll */; };
 		3E80B7BA135636AC4B745378 /* DrakarKit in Frameworks */ = {isa = PBXBuildFile; productRef = 809EA92470DEDB18D477D24C /* DrakarKit */; };
 		F1C9B657C93050E3F977D0BD /* SupportKit in Frameworks */ = {isa = PBXBuildFile; productRef = C279DA30D7E3D3646465C3FF /* SupportKit */; };
 		44BF45B4A1D0AD5DD67CD068 /* SupportKitDriving in Frameworks */ = {isa = PBXBuildFile; productRef = 62FFEFBCF475B96E3A110690 /* SupportKitDriving */; };
@@ -158,7 +158,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				13DF2B528E7D48459CED3526 /* AgentKit in Frameworks */,
-				CA0000000000000000000001 /* DrakarCanvas in Frameworks */,
+				CA0000000000000000000001 /* RenderKitScroll in Frameworks */,
 				3E80B7BA135636AC4B745378 /* DrakarKit in Frameworks */,
 				F1C9B657C93050E3F977D0BD /* SupportKit in Frameworks */,
 				64C74DC5A1E47ABDC1D6D619 /* SupportKitUI in Frameworks */,
@@ -298,7 +298,7 @@
 			packageProductDependencies = (
 				A510ED304D6F4B14A1000002 /* SwiftTerm */,
 				A4A1831EEB0946B4A4747F3E /* AgentKit */,
-				CA0000000000000000000002 /* DrakarCanvas */,
+				CA0000000000000000000002 /* RenderKitScroll */,
 				809EA92470DEDB18D477D24C /* DrakarKit */,
 				D7A1C0E0000000000000A003 /* DrakarVoice */,
 				C279DA30D7E3D3646465C3FF /* SupportKit */,
@@ -435,7 +435,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A510ED304D6F4B14A1000003 /* XCRemoteSwiftPackageReference "SwiftTerm" */,
-				CA0000000000000000000003 /* XCLocalSwiftPackageReference "Packages/DrakarCanvas" */,
+				CA0000000000000000000003 /* XCLocalSwiftPackageReference "Packages/swift-render-kit" */,
 				BF91AAA2345F1653B274ABF8 /* XCLocalSwiftPackageReference "Packages/DrakarKit" */,
 				D7A1C0E0000000000000A004 /* XCLocalSwiftPackageReference "Packages/DrakarVoice" */,
 				DDA411622527A1114A78C853 /* XCRemoteSwiftPackageReference "swift-support-kit" */,
@@ -1028,9 +1028,9 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		CA0000000000000000000003 /* XCLocalSwiftPackageReference "Packages/DrakarCanvas" */ = {
+		CA0000000000000000000003 /* XCLocalSwiftPackageReference "Packages/swift-render-kit" */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = Packages/DrakarCanvas;
+			relativePath = Packages/swift-render-kit;
 		};
 		BF91AAA2345F1653B274ABF8 /* XCLocalSwiftPackageReference "Packages/DrakarKit" */ = {
 			isa = XCLocalSwiftPackageReference;
@@ -1095,9 +1095,9 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = AgentKit;
 		};
-		CA0000000000000000000002 /* DrakarCanvas */ = {
+		CA0000000000000000000002 /* RenderKitScroll */ = {
 			isa = XCSwiftPackageProductDependency;
-			productName = DrakarCanvas;
+			productName = RenderKitScroll;
 		};
 		809EA92470DEDB18D477D24C /* DrakarKit */ = {
 			isa = XCSwiftPackageProductDependency;
