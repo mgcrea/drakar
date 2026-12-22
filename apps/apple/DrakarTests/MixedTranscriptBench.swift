@@ -413,7 +413,7 @@ struct MixedTranscriptBench {
     // Measure the rows on the way once, so no pass builds them.
     for direction in [1, -1] {
       for _ in 0..<40 {
-        scroll.scrollWheel(with: try Self.wheel(Int32(direction * 96)))
+        scroll.scrollWheel(with: try Self.wheel(Int32(direction * 144)))
         try await Task.sleep(for: .milliseconds(30))
       }
     }
@@ -441,7 +441,7 @@ struct MixedTranscriptBench {
             let counts = try #require(canvas.beginFrameCount())
             let now = CACurrentMediaTime()
             let start = phase.last + (ceil((now + 0.05 - phase.last) / period) + offset) * period
-            let delta: Int32 = up ? 96 : -96
+            let delta: Int32 = up ? 144 : -144
             let sent = Sent()
             let steps = 30
             await withCheckedContinuation { (resume: CheckedContinuation<Void, Never>) in

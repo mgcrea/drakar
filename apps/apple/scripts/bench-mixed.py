@@ -38,10 +38,10 @@ if grep -qE 'libMainThreadChecker|libRPAC' "$products/unchecked.xctestrun"; then
     echo "Could not remove the runtime checkers" >&2; exit 1
 fi
 sleep 10
-for arm in ARMS; do
+for arm in @arms@; do
     wait_idle "$arm"
     check_desktop
-    TEST_RUNNER_DRAKAR_BENCH=1 TEST_RUNNER_DRAKAR_FRAMES=FRAMES TEST_RUNNER_DRAKAR_BENCH_MIXED=KIND \
+    TEST_RUNNER_DRAKAR_BENCH=1 TEST_RUNNER_DRAKAR_FRAMES=@frames@ TEST_RUNNER_DRAKAR_BENCH_MIXED=@kind@ \
     TEST_RUNNER_DRAKAR_ROUNDS=2 TEST_RUNNER_DRAKAR_CANVAS="$arm" \
         xcodebuild test-without-building -xctestrun "$products/unchecked.xctestrun" -destination platform=macOS \
         -only-testing:DrakarTests/MixedTranscriptBench > "$work/log" 2>&1 ||
@@ -103,6 +103,9 @@ def start_report(text, first=16):
         for tick, time in p["frames"]:
             shown[int(tick)] = min(time, shown.get(int(tick), time))
         times = sorted((time, tick) for tick, time in shown.items())
+        if p["submitted"] < len(p["sent"]) - 1 or len(shown) < len(p["sent"]) // 2:
+            raise ValueError(f"{len(p['sent'])} steps, {p['submitted']} submitted, {len(shown)} shown: "
+                             "not a measure of the display")
         cell = cells[p["offset"], p["paced"]]
         early = late = 0
         for (a, _), (b, tick) in zip(times, times[1:]):
@@ -134,6 +137,12 @@ def report(text):
     return start_report(text) if "BENCH start " in text else scroll_report(text)
 
 
+def script_for(kind, rounds):
+    arms = ARMS * rounds if kind == "scroll" else ["mixed"] * (2 * rounds)
+    return (RUN.replace("@arms@", " ".join(arms)).replace("@kind@", kind)
+            .replace("@frames@", "1" if kind == "start" else "0"))
+
+
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "report":
         print(*report(Path(sys.argv[2]).read_text()), sep="\n")
@@ -156,9 +165,7 @@ def main():
             info = tarfile.TarInfo(os.fsdecode(name))
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
-    arms = ARMS * rounds if kind == "scroll" else ["mixed"] * (2 * rounds)
-    script = RUN.replace("ARMS", " ".join(arms)).replace("KIND", kind).replace(
-        "FRAMES", "1" if kind == "start" else "0")
+    script = script_for(kind, rounds)
     marker = 'cd "$work"\n'
     if remote.REMOTE.count(marker) != 1:
         raise SystemExit("bench-remote.py changed")
