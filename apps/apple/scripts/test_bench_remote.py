@@ -334,6 +334,35 @@ class ScrollTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             report(rounds, bench["PRODUCER_MODES"])
 
+    def test_drawing_ahead_while_streaming_proves_its_placement(self):
+        modes = bench["AHEAD_MODES"]
+        for mode in set(modes):
+            self.assertEqual(modes.count(mode), 4)
+            self.assertEqual(sum(i for i, m in enumerate(modes) if m == mode), 30)
+        rounds = []
+        for mode in modes:
+            kind, renderer = mode.split("-")
+            ahead = renderer == "ahead"
+            rounds.append(f"{mode} idle=99 99\n"
+                          f"BENCH producer mode={kind} turns=1 writerMS=10020 observedMS=10030\n"
+                          f"BENCH placement ahead={int(ahead)} rows={0 if ahead else 9}\n"
+                          f"BENCH streaming: 1000 tokens over 10.5 s, 62 entries; main thread 2134 ms \n"
+                          f"BENCH atlas live=250 shown=249 dropped=1\n")
+        report = bench["producer_summary"]
+        summary = report(rounds, modes)
+        self.assertEqual(len(summary), 4)
+        self.assertTrue(all("viewport submitted" in line for line in summary))
+        for old, new in (("ahead=1", "ahead=0"), ("rows=9", "rows=0"), ("BENCH placement", "BENCH other")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                report([r.replace(old, new) for r in rounds], modes)
+
+    def test_row_comparison_is_balanced(self):
+        modes = bench["ROW_MODES"]
+        for arm in ("wheelCovered", "wheelFlat"):
+            self.assertEqual(sum(i for i, mode in enumerate(modes) if mode == arm), 60)
+        lines = bench["schedule_report"](self.isolated_log(modes))
+        self.assertEqual(sum("checkers=00" in line for line in lines), 16)
+
     def test_translation_requires_measured_hits(self):
         summary = bench["buffer_summary"]
         control = "BENCH buffers hits=0 submitted=240\n"

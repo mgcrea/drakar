@@ -908,6 +908,10 @@ struct SessionStreamingBench {
     try await Task.sleep(for: .milliseconds(500))
     let streaming = Bench.mainThreadCPU() - cpuStart
     let wall = clock.now - start
+    if viewport, let canvas = measuredCanvas {
+      let rows = canvas.documentView?.subviews.count { $0 is AtlasRow } ?? 0
+      print("BENCH placement ahead=\(canvas.drawsAhead ? 1 : 0) rows=\(rows)")
+    }
     if hybrid || viewport {
       let live = try #require(measured)
       try #require(item.find.canvas === measuredCanvas)

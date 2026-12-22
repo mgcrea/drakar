@@ -8,6 +8,28 @@ import AppKit
 
 private final class Document: NSView {
   override var isFlipped: Bool { true }
+  weak var canvas: CanvasScrollView?
+
+  /// A row kept out of the view tree joins it when a click or a menu needs it. AppKit also
+  /// hit-tests to route scrolling and pointer moves, which the row does not handle.
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    let hit = super.hitTest(point)
+    guard hit === self, let canvas else { return hit }
+    switch NSApp?.currentEvent?.type {
+    case .scrollWheel, .mouseMoved, .mouseEntered, .mouseExited, .cursorUpdate: return hit
+    default: return canvas.attachRow(at: convert(point, from: superview)) ?? hit
+    }
+  }
+
+  override func accessibilityChildren() -> [Any]? {
+    canvas?.attachRowsForAccessibility()
+    return super.accessibilityChildren()
+  }
+
+  override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+    canvas?.attachRowsForAccessibility()
+    return super.accessibilityHitTest(point)
+  }
 }
 
 // A trackpad gesture includes its momentum tail. Phase-less mice get a
@@ -213,6 +235,7 @@ public class CanvasScrollView: NSScrollView {
     hasVerticalScroller = true
     automaticallyAdjustsContentInsets = false
     documentView = page
+    page.canvas = self
     contentView.postsBoundsChangedNotifications = true
     NotificationCenter.default.addObserver(
       self, selector: #selector(clipMoved),
@@ -376,6 +399,51 @@ public class CanvasScrollView: NSScrollView {
     refresh()
   }
 
+  /// Keep text rows out of the view tree until something needs one, which spares AppKit
+  /// walking them on every scroll tick. The surface draws their text either way. Only with
+  /// `drawsAhead`. Set before the first `apply`.
+  public var detachesRows = CanvasScrollView.flat
+  private var accessibilityAsked = false
+  private var keepsRowsDetached: Bool { detachesRows && overscans && !accessibilityAsked }
+
+  /// The rows around the viewport, top to bottom, in the view tree or not.
+  var mountedRows: [AtlasRow] {
+    mounted.sorted { $0.key < $1.key }.compactMap { $0.value as? AtlasRow }
+  }
+
+  private func attach(_ view: NSView) {
+    if let host = retained, host.superview === page {
+      // Rows stay under the retained strips.
+      page.addSubview(view, positioned: .below, relativeTo: host)
+    } else if let surface, surface.superview === page {
+      // A row draws its selection highlight. Text goes over it.
+      page.addSubview(view, positioned: .below, relativeTo: surface)
+    } else {
+      page.addSubview(view)
+    }
+  }
+
+  fileprivate func attachRow(at point: NSPoint) -> NSView? {
+    guard keepsRowsDetached, !busy,
+      let row = mountedRow(atDocumentY: point.y) as? AtlasRow, row.superview == nil,
+      row.frame.contains(point) else { return nil }
+    attach(row)
+    return row.hitTest(point)
+  }
+
+  /// Something reads the window through accessibility. Rows are ordinary views from now on.
+  fileprivate func attachRowsForAccessibility() {
+    guard keepsRowsDetached, !busy else { return }
+    accessibilityAsked = true
+    for row in mountedRows where row.superview == nil { attach(row) }
+  }
+
+  public override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    // A detached row inherits nothing. `tileRows` hands it the new appearance.
+    if keepsRowsDetached { needsLayout = true }
+  }
+
   public override func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()
     // Pixels that lined up at the old scale may fall between pixels at the new one.
@@ -395,10 +463,8 @@ public class CanvasScrollView: NSScrollView {
     if moved { scheduleStartIfNeeded() }
   }
 
-  private static let skipsCoveredMoves = variant == "wheelCovered" || variant == "wheelFlat"
-  /// Benchmark only. Text rows stay out of the view tree, which bounds what replacing them
-  /// with layout records could save. It drops hit testing and accessibility.
-  private static let flat = variant == "wheelFlat"
+  private static let skipsCoveredMoves = variant == "wheelCovered" || flat
+  private static let flat = variant == "wheelFlat" || variant?.hasSuffix("-ahead") == true
   private var tiledSize = NSSize.zero
 
   /// A clip that moved inside the drawn overscan needs no measuring, mounting or drawing:
@@ -490,18 +556,15 @@ public class CanvasScrollView: NSScrollView {
           swaps += 1
         } else if mounted[i] !== view {
           mounted[i]?.removeFromSuperview()
-          // Rows stay under the retained strips.
-          if Self.flat, view is AtlasRow {
-            view.removeFromSuperview()
-          } else if let host = retained, host.superview === page {
-            page.addSubview(view, positioned: .below, relativeTo: host)
-          } else if let surface, surface.superview === page {
-            // A row draws its selection highlight. Text goes over it.
-            page.addSubview(view, positioned: .below, relativeTo: surface)
-          } else {
-            page.addSubview(view)
-          }
           mounted[i] = view
+        }
+        if let row = view as? AtlasRow, keepsRowsDetached {
+          // Colors follow the window, which a detached view cannot see.
+          if row.appearance !== effectiveAppearance { row.appearance = effectiveAppearance }
+          // A restored selection draws in a subview.
+          if row.superview == nil, !row.subviews.isEmpty { attach(row) }
+        } else if view.superview !== page {
+          attach(view)
         }
         index.update(at: i, height: max(1, ceil(height)) + 14)
         added = true

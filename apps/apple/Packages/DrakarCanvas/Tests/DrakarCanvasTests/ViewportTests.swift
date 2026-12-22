@@ -335,12 +335,15 @@ extension ViewportTests {
   var visible: [String] = []
   var texts = (0..<120).map { "Row \($0) " + String(repeating: "word ", count: ($0 * 37) % 160) }
   var clip: NSClipView { scroll.contentView }
+  /// A row that draws something of its own when measured, as a restored selection does.
+  var highlighted: Int?
 
   init() { scroll.drawsAhead = true }
 
   func apply(jump: String? = nil) {
-    scroll.apply(ids: texts.indices.map(String.init), jump: jump) { [texts] i, width, old in
+    scroll.apply(ids: texts.indices.map(String.init), jump: jump) { [texts, highlighted] i, width, old in
       let row = old as? AtlasRow ?? AtlasRow(frame: .zero)
+      if i == highlighted, row.subviews.isEmpty { row.addSubview(NSView()) }
       let text = NSAttributedString(
         string: texts[i], attributes: [.font: NSFont.systemFont(ofSize: 14)])
       return (row, row.configureAtlas(text, width: width))
@@ -365,7 +368,7 @@ extension ViewportTests {
 
   /// The same for the rows that take clicks and speak to accessibility.
   var mounted: [String] {
-    let rows = scroll.documentView!.subviews.compactMap { $0 as? AtlasRow }
+    let rows = scroll.mountedRows
     return onScreen(rows.compactMap { row in row.textLayout.map { ($0, row.frame.minY) } }
       .sorted { $0.1 < $1.1 })
   }
@@ -381,8 +384,9 @@ extension ViewportTests {
 
 extension ViewportTests {
   /// Tiling again must never change the picture, or a skipped tile showed something stale.
-  @Test func drawingAheadIsNeverStale() {
+  @Test(arguments: [false, true]) func drawingAheadIsNeverStale(detached: Bool) {
     let view = Ahead()
+    view.scroll.detachesRows = detached
     view.apply(jump: "60")
     var seed: UInt64 = 7
     func random(_ count: Int) -> Int {
@@ -517,6 +521,82 @@ extension ViewportTests {
     window.displayIfNeeded()
     #expect(clip.bounds.minY == view.clip.bounds.minY)
     #expect(abs(moved) == 12 && moved == page.convert(point, to: scroll).y - start)
+  }
+
+  @Test func detachedRowsJoinTheTreeWhenTouched() throws {
+    let view = Ahead()
+    view.scroll.detachesRows = true
+    view.apply(jump: "60")
+    let page = try #require(view.scroll.documentView)
+    func attached() -> [AtlasRow] { page.subviews.compactMap { $0 as? AtlasRow } }
+    #expect(attached().isEmpty && view.scroll.mountedRows.count > 3)
+    let row = view.scroll.mountedRows[2]
+    let point = view.scroll.convert(NSPoint(x: row.frame.midX, y: row.frame.midY), from: page)
+    #expect(view.clip.hitTest(point) === row)
+    #expect(attached() == [row])
+    let surface = try #require(view.surface)
+    #expect(page.subviews.firstIndex(of: row)! < page.subviews.firstIndex(of: surface)!)
+    // Gaps between rows and the margins belong to the document.
+    #expect(view.clip.hitTest(view.scroll.convert(NSPoint(x: 1, y: row.frame.midY), from: page)) === page)
+    // It leaves with its row, like any other.
+    view.apply(jump: "0")
+    #expect(attached().isEmpty && row.superview == nil)
+  }
+
+  @Test func aRestoredHighlightAttachesItsRow() throws {
+    let view = Ahead()
+    view.scroll.detachesRows = true
+    view.highlighted = 61
+    view.apply(jump: "60")
+    let page = try #require(view.scroll.documentView)
+    let attached = page.subviews.compactMap { $0 as? AtlasRow }
+    #expect(attached.count == 1)
+    #expect(attached.first?.textLayout?.attributedString.string.hasPrefix("Row 61 ") == true)
+  }
+
+  @Test func accessibilityFindsDetachedRows() throws {
+    let view = Ahead()
+    view.scroll.detachesRows = true
+    view.apply(jump: "60")
+    let page = try #require(view.scroll.documentView)
+    _ = page.accessibilityChildren()
+    #expect(view.scroll.mountedRows.allSatisfy { $0.superview === page })
+    // Rows that come later are ordinary views too.
+    view.move(by: 2000)
+    #expect(view.scroll.mountedRows.allSatisfy { $0.superview === page })
+  }
+
+  @Test func detachedRowsFollowTheWindowsAppearance() throws {
+    let view = Ahead()
+    view.scroll.detachesRows = true
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = view.scroll
+    func color() throws -> CGColor {
+      let layout = try #require(view.scroll.mountedRows.first?.textLayout)
+      let key = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
+      return layout.attributedString.attribute(key, at: 0, effectiveRange: nil) as! CGColor
+    }
+    for name in [NSAppearance.Name.darkAqua, .aqua, .darkAqua] {
+      let appearance = try #require(NSAppearance(named: name))
+      window.appearance = appearance
+      view.apply()
+      view.scroll.layoutSubtreeIfNeeded()
+      var expected: CGColor?
+      appearance.performAsCurrentDrawingAppearance { expected = NSColor.labelColor.cgColor }
+      #expect(try color() == expected)
+      #expect(view.drawn == view.mounted)
+    }
+    #expect(view.scroll.mountedRows.allSatisfy { $0.superview == nil })
+  }
+
+  @Test func pixelsAlignToEachDisplaysScale() {
+    let drawn = CGRect(x: 0, y: 100, width: 640, height: 608)
+    let half = CGRect(x: 0, y: 164.5, width: 640, height: 480)
+    #expect(CanvasScrollView.aligned(drawn, to: half, scale: 2))
+    #expect(!CanvasScrollView.aligned(drawn, to: half, scale: 1))
+    #expect(CanvasScrollView.aligned(drawn, to: half.offsetBy(dx: 0, dy: 0.5), scale: 1))
   }
 
   @Test func drawingAheadIsOffUnlessAsked() {

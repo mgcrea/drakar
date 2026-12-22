@@ -240,7 +240,9 @@ struct CanvasTranscript: NSViewRepresentable {
     }
 
     @objc private func copyHovered() {
-      guard let row = hovered, row.superview === scroll?.documentView else { return }
+      guard let row = hovered, scroll?.mountedRow(atDocumentY: row.frame.midY) === row else {
+        return
+      }
       row.copyMessage(nil)
     }
     var reveal: RevealRequest?
@@ -369,7 +371,10 @@ struct CanvasTranscript: NSViewRepresentable {
           owner: context.coordinator, userInfo: nil))
     }
     view.usesRetainedStrips = mode == .retained || mode == .hybrid
-    if Self.drawsAhead(mode) { view.drawsAhead = true }
+    if Self.drawsAhead(mode) {
+      view.drawsAhead = true
+      view.detachesRows = true
+    }
     return view
   }
 

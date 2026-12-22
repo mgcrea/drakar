@@ -99,7 +99,8 @@ for mode in UI_MODES; do
     case "$mode" in
       multi-*|fixed-*|shell-*)
         export TEST_RUNNER_DRAKAR_PRODUCER="${mode%%-*}"
-        export TEST_RUNNER_DRAKAR_CANVAS="${mode#*-}" ;;
+        export TEST_RUNNER_DRAKAR_CANVAS="${mode#*-}"
+        case "$mode" in *-overlay|*-ahead) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;; esac ;;
       wheelTxn2|wheelTxn3|wheelDirect2|wheelDirect3|wheelTxn|wheelDirect|wheelTxnFree|wheelDirectFree|wheelDirect4Free|wheelDirect8Free|wheelDirectTargetFree|wheelDirectEarlyFree|wheelUnchecked|wheelBare|wheelLazy|wheelCovered|wheelFlat|wheelQuiet|wheelEdge|wheelDirectional|wheelOverscan|wheelFast|wheelControl|displayOnly|flushOnly|translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
     esac
     case "$mode" in
@@ -108,7 +109,7 @@ for mode in UI_MODES; do
     esac
     checked=1
     case "$mode" in
-      wheelUnchecked|wheelBare|wheelLazy|wheelCovered|wheelFlat) checked=0 ;;
+      wheelUnchecked|wheelBare|wheelLazy|wheelCovered|wheelFlat|*-overlay|*-ahead) checked=0 ;;
     esac
     if [ "$mode" = profile ] || [ "${wheel_trace:-0}" = 1 ]; then
         trace_dir=$(mktemp -d /tmp/drakar-profile.XXXXXXXX)
@@ -534,8 +535,11 @@ ISOLATE_ARMS = ["wheelDirectional", "wheelUnchecked", "wheelCovered", "wheelFlat
 # Every arm runs four times at the same mean position, half of them in reverse order.
 ISOLATE_MODES = (ISOLATE_ARMS + ISOLATE_ARMS[::-1]
                  + ISOLATE_ARMS[3:] + ISOLATE_ARMS[:3] + ISOLATE_ARMS[2::-1] + ISOLATE_ARMS[:2:-1])
+# Rows in the view tree or not: eight rounds each at the same mean position.
+ROW_MODES = ["wheelCovered", "wheelFlat", "wheelFlat", "wheelCovered",
+             "wheelFlat", "wheelCovered", "wheelCovered", "wheelFlat"] * 2
 CACHED = set(DIRECTION_MODES + EDGE_MODES + CPU_MODES + ISOLATE_MODES)
-CPU_PROBES = (CPU_MODES, ISOLATE_MODES)
+CPU_PROBES = (CPU_MODES, ISOLATE_MODES, ROW_MODES)
 BOUNDARY_MODES = [{"firstFlush": "displayOnly", "leadIn": "flushOnly",
                    "scrollFlush": "twoFlush"}.get(m, m) for m in SCHEDULE_MODES]
 
@@ -734,6 +738,8 @@ def schedule_report(output):
         modes = EDGE_MODES
     if any(r.startswith("wheelUnchecked ") for r in rounds):
         modes = ISOLATE_MODES
+    elif any(r.startswith("wheelFlat ") for r in rounds):
+        modes = ROW_MODES
     if any(r.startswith(tuple(DEPTH_MODES)) for r in rounds):
         modes = DEPTH_MODES
     if any(r.startswith(tuple(TIMED)) for r in rounds):
@@ -753,7 +759,7 @@ def schedule_report(output):
             expected = ["240"] if mode in CACHED else []
             if re.findall(r"BENCH covered (.*)", body) != expected:
                 raise ValueError("invalid overscan geometry coverage")
-            if modes is ISOLATE_MODES:
+            if modes in (ISOLATE_MODES, ROW_MODES):
                 lines.append(f"{number} {mode} " + isolation_evidence(body, mode))
             if modes in CPU_PROBES:
                 lines.append(f"{number} {mode} " + wheel_cpu_summary(body, mode, result))
@@ -912,6 +918,9 @@ PRODUCER_MODES = _PRODUCER_FIRST + _PRODUCER_FIRST[::-1]
 
 
 VIEWPORT_MODES = [mode.replace("-standard", "-atlas") for mode in PRODUCER_MODES]
+# The viewport with its fixed overlay against the one that draws ahead, without checkers.
+_AHEAD_FIRST = ["fixed-overlay", "shell-ahead", "fixed-ahead", "shell-overlay"]
+AHEAD_MODES = (_AHEAD_FIRST + _AHEAD_FIRST[::-1]) * 2
 
 
 def producer_summary(rounds, modes=PRODUCER_MODES):
@@ -941,8 +950,12 @@ def producer_summary(rounds, modes=PRODUCER_MODES):
             raise ValueError(f"{mode}: invalid producer times")
         live = re.findall(r"(?m)^BENCH (hybrid|atlas) live=(\d+) shown=(\d+) dropped=(\d+)", body)
         frames = None
-        if renderer in ("hybrid", "atlas"):
-            if len(live) != 1 or live[0][0] != renderer:
+        if renderer in ("hybrid", "atlas", "overlay", "ahead"):
+            placement = re.findall(r"(?m)^BENCH placement ahead=([01]) rows=(\d+)$", body)
+            if renderer in ("overlay", "ahead") and (len(placement) != 1 or placement[0][0] != str(int(
+                    renderer == "ahead")) or (placement[0][1] == "0") != (renderer == "ahead")):
+                raise ValueError(f"{mode}: unproven placement")
+            if len(live) != 1 or live[0][0] != ("hybrid" if renderer == "hybrid" else "atlas"):
                 raise ValueError(f"missing {renderer} live measurement")
             frames = tuple(map(int, live[0][1:]))
             total, shown, dropped = frames
@@ -956,7 +969,7 @@ def producer_summary(rounds, modes=PRODUCER_MODES):
         writer, observed, lag, cost = map(statistics.median, zip(*(s[:4] for s in samples)))
         coverage = ""
         if samples[0][5]:
-            scope = "viewport" if mode.endswith("-atlas") else "live row"
+            scope = "viewport" if not mode.endswith("-hybrid") else "live row"
             counts = ", ".join("/".join(map(str, sample[5])) for sample in samples)
             coverage = f", {scope} submitted/shown/dropped per run {counts}"
         lines.append(f"{mode} n={len(samples)} median writer {writer:.1f} ms, observed {observed:.1f} ms, "
@@ -972,9 +985,10 @@ def main():
         print(*schedule_report(Path(sys.argv[2]).read_text()), sep="\n")
         return
     viewport = "--viewport" in sys.argv
-    producer = viewport or "--producer" in sys.argv
+    ahead = "--ahead" in sys.argv
+    producer = viewport or ahead or "--producer" in sys.argv
     if producer and len(sys.argv) != 2:
-        raise SystemExit("use --producer or --viewport alone")
+        raise SystemExit("use --producer, --viewport or --ahead alone")
     translated = "--translated" in sys.argv
     history_gpu = "--history-gpu" in sys.argv or translated
     history_route = "--history" in sys.argv or history_gpu
@@ -989,7 +1003,8 @@ def main():
     timed = "--wheel-time" in sys.argv
     depth = "--wheel-depth" in sys.argv
     layer_probe = "--wheel-layer" in sys.argv or pace or timed or depth
-    isolate = "--wheel-isolate" in sys.argv
+    rows_probe = "--wheel-rows" in sys.argv
+    isolate = rows_probe or "--wheel-isolate" in sys.argv
     cpu_probe = isolate or "--wheel-cpu" in sys.argv
     edge = "--wheel-edge" in sys.argv
     wheel_trace = "--wheel-trace" in sys.argv
@@ -997,7 +1012,7 @@ def main():
     overscan = "--wheel-overscan" in sys.argv or directional
     wheel = "--wheel" in sys.argv or layer_probe or overscan
     if wheel and len(sys.argv) != 2:
-        raise SystemExit("use --wheel, --wheel-trace, --wheel-isolate, --wheel-cpu, --wheel-edge, --wheel-directional, --wheel-overscan, --wheel-depth, --wheel-time, --wheel-pace or --wheel-layer alone")
+        raise SystemExit("use --wheel, --wheel-trace, --wheel-isolate, --wheel-rows, --wheel-cpu, --wheel-edge, --wheel-directional, --wheel-overscan, --wheel-depth, --wheel-time, --wheel-pace or --wheel-layer alone")
     boundary = "--boundary" in sys.argv
     if boundary and len(sys.argv) != 2:
         raise SystemExit("use --boundary alone")
@@ -1079,7 +1094,7 @@ def main():
     if schedule:
         modes = WHEEL_MODES if wheel else (BOUNDARY_MODES if boundary else TWO_FLUSH_MODES)
     if overscan:
-        modes = ISOLATE_MODES if isolate else CPU_MODES if cpu_probe else EDGE_MODES if edge else DIRECTION_MODES if directional else OVERSCAN_MODES
+        modes = ROW_MODES if rows_probe else ISOLATE_MODES if isolate else CPU_MODES if cpu_probe else EDGE_MODES if edge else DIRECTION_MODES if directional else OVERSCAN_MODES
     if wheel_trace:
         modes = ["wheelDirectional"]
     if layer_probe:
@@ -1087,7 +1102,7 @@ def main():
     if mixed:
         modes = ["hybrid"] * 4
     if producer:
-        modes = VIEWPORT_MODES if viewport else PRODUCER_MODES
+        modes = AHEAD_MODES if ahead else VIEWPORT_MODES if viewport else PRODUCER_MODES
     apple = Path(__file__).resolve().parents[1]
     os.chdir(apple if ui else apple / "Packages")
     host = os.environ.get("BENCH_HOST", "eva")
