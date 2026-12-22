@@ -53,9 +53,15 @@ struct ScrollStart {
   private var last: TimeInterval?
   private var remaining = 0
 
-  mutating func take(at time: TimeInterval, phase: NSEvent.Phase, momentum: NSEvent.Phase,
-    moved: Bool) -> Bool {
-    guard momentum.isEmpty else { remaining = 0; last = time; return false }
+  mutating func take(
+    at time: TimeInterval, phase: NSEvent.Phase, momentum: NSEvent.Phase,
+    moved: Bool
+  ) -> Bool {
+    guard momentum.isEmpty else {
+      remaining = 0
+      last = time
+      return false
+    }
     if phase.contains(.began) || (phase.isEmpty && (last.map { time - $0 > 0.15 } ?? true)) {
       remaining = 2
     }
@@ -133,7 +139,8 @@ public class CanvasScrollView: NSScrollView {
   /// Exercise the ordinary update path while AppKit is suppressing display callbacks.
   public func benchmarkOccludedUpdate() -> Bool {
     guard Self.benchmarking, let surface, let window,
-      !window.occlusionState.contains(.visible), !surface.cpu else { return false }
+      !window.occlusionState.contains(.visible), !surface.cpu
+    else { return false }
     surface.updateLayer()
     return surface.suspended && !surface.cpu
   }
@@ -150,11 +157,15 @@ public class CanvasScrollView: NSScrollView {
 
   fileprivate func notePhase(_ event: NSEvent) {
     pendingWheel = nil
-    _ = scrollStart.take(at: event.timestamp, phase: event.phase, momentum: event.momentumPhase, moved: false)
+    _ = scrollStart.take(
+      at: event.timestamp, phase: event.phase, momentum: event.momentumPhase, moved: false)
   }
 
-  fileprivate var pendingWheel: (time: TimeInterval, phase: NSEvent.Phase,
-    momentum: NSEvent.Phase, y: CGFloat, delta: CGFloat, deadline: CFTimeInterval)?
+  fileprivate var pendingWheel:
+    (
+      time: TimeInterval, phase: NSEvent.Phase,
+      momentum: NSEvent.Phase, y: CGFloat, delta: CGFloat, deadline: CFTimeInterval
+    )?
 
   // AppKit may move the clip after scrollWheel returns. Consume the event
   // once after tileRows finishes, before AppKit coalesces the next move.
@@ -255,7 +266,16 @@ public class CanvasScrollView: NSScrollView {
     NotificationCenter.default.addObserver(
       self, selector: #selector(clipMoved),
       name: NSView.boundsDidChangeNotification, object: contentView)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(beganLiveScroll),
+      name: NSScrollView.willStartLiveScrollNotification, object: self)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(endedLiveScroll),
+      name: NSScrollView.didEndLiveScrollNotification, object: self)
   }
+
+  /// The client opens what it is asked to jump to, so a jump has to go through it.
+  public var clientReveals = false
 
   required init?(coder: NSCoder) { nil }
 
@@ -317,11 +337,14 @@ public class CanvasScrollView: NSScrollView {
   }
 
   private var lastJump: CFTimeInterval = 0
-  private static let variant = benchmarking ? ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] : nil
+  private static let variant =
+    benchmarking ? ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] : nil
 
   // Keep the text surface stationary above the clip view outside the placement benchmark.
-  private static let directional = ["wheelDirectional", "wheelEdge", "wheelQuiet",
-    "wheelUnchecked", "wheelBare", "wheelLazy", "wheelCovered", "wheelFlat"].contains(variant ?? "")
+  private static let directional = [
+    "wheelDirectional", "wheelEdge", "wheelQuiet",
+    "wheelUnchecked", "wheelBare", "wheelLazy", "wheelCovered", "wheelFlat",
+  ].contains(variant ?? "")
   private static let overscan = directional || variant == "wheelOverscan"
   private static let moving = variant == "moving"
 
@@ -336,7 +359,8 @@ public class CanvasScrollView: NSScrollView {
   public var benchmarkOverscanCovered: Bool {
     // The layer must really have moved: the offset alone would count a scroll nobody saw.
     guard overscans, let surface, surface.superview === page,
-      abs((page.layer?.transform.m42 ?? 0) + layerOffset) < 0.01 else { return false }
+      abs((page.layer?.transform.m42 ?? 0) + layerOffset) < 0.01
+    else { return false }
     return surface.frame.contains(contentView.bounds.offsetBy(dx: 0, dy: layerOffset))
   }
 
@@ -352,7 +376,9 @@ public class CanvasScrollView: NSScrollView {
     let limit = max(0, page.frame.height - contentView.bounds.height)
     let offset = layerOffset + delta
     let target = contentView.bounds.offsetBy(dx: 0, dy: offset)
-    guard target.minY >= 0, target.minY <= limit, surface.frame.contains(target) else { return false }
+    guard target.minY >= 0, target.minY <= limit, surface.frame.contains(target) else {
+      return false
+    }
     layerOffset = offset
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -441,7 +467,8 @@ public class CanvasScrollView: NSScrollView {
   fileprivate func attachRow(at point: NSPoint) -> NSView? {
     guard keepsRowsDetached, !busy,
       let row = mountedRow(atDocumentY: point.y) as? AtlasRow, row.superview == nil,
-      row.frame.contains(point) else { return nil }
+      row.frame.contains(point)
+    else { return nil }
     attach(row)
     return row
   }
@@ -475,14 +502,58 @@ public class CanvasScrollView: NSScrollView {
     if moved && !busy { scheduleStartIfNeeded() }
   }
 
+  /// Whether new output scrolls into view. Leaving the end stops it and coming back resumes
+  /// it; a jump stops it even when it lands at the end. Kept rather than read off the clip,
+  /// which a shorter viewport leaves above the end without anyone having scrolled.
+  public private(set) var isFollowing = true
+  /// Near enough to the end to count as there once a scroll rests, as in the standard view.
+  public static let restingDistance: CGFloat = 40
+  public var isNearEnd: Bool {
+    contentView.bounds.maxY >= page.frame.height - Self.restingDistance
+  }
+  private var isLiveScrolling = false
+  private var lastClip = CGRect.zero
+
+  public func followEnd() {
+    pendingWheel = nil
+    pendingJump = nil
+    isFollowing = true
+    tileRows(jump: nil)
+  }
+
+  private func noteMove() {
+    let clip = contentView.bounds
+    defer { lastClip = clip }
+    // A resize moves the clip too, and nobody asked to leave the end.
+    guard !busy, clip.size == tiledSize else { return }
+    if clip.maxY >= page.frame.height - 2 {
+      isFollowing = true
+    } else if clip.minY < lastClip.minY {
+      isFollowing = false
+    } else if clip.minY > lastClip.minY, !isLiveScrolling, isNearEnd {
+      isFollowing = true
+    }
+  }
+
+  @objc private func beganLiveScroll() { isLiveScrolling = true }
+
+  @objc private func endedLiveScroll() {
+    isLiveScrolling = false
+    isFollowing = isNearEnd
+    // Output that arrived during the scroll was held back.
+    if isFollowing { needsLayout = true }
+  }
+
   @objc private func clipMoved() {
+    noteMove()
     let moved = pendingWheel.map { $0.y != contentView.bounds.minY } ?? false
     if keepsPace, !busy { keepPace() }
     guard drawsAhead, moveWithinDrawnRows() else { return refresh() }
     if moved { scheduleStartIfNeeded() }
   }
 
-  private static let skipsCoveredMoves = variant == "wheelCovered" || variant == "fixed-ahead" || flat
+  private static let skipsCoveredMoves =
+    variant == "wheelCovered" || variant == "fixed-ahead" || flat
   private static let flat = variant == "wheelFlat" || variant == "fixed-detached"
   private var tiledSize = NSSize.zero
   /// What the last tile pass drew ahead to. The surface's frame while it shows text; it
@@ -495,9 +566,11 @@ public class CanvasScrollView: NSScrollView {
   private func moveWithinDrawnRows() -> Bool {
     let clip = contentView.bounds
     // Past either end, tiling puts the clip back.
-    guard overscans, !busy, pendingJump == nil, clip.minY >= 0, clip.maxY <= page.frame.height, clip.size == tiledSize,
+    guard overscans, !busy, pendingJump == nil, clip.minY >= 0, clip.maxY <= page.frame.height,
+      clip.size == tiledSize,
       surface.map({ $0.superview === page }) ?? true, drawn.contains(clip),
-      Self.aligned(drawn, to: clip, scale: pixelScale) else { return false }
+      Self.aligned(drawn, to: clip, scale: pixelScale)
+    else { return false }
     coveredMoves += 1
     notifyVisible(clip)
     return true
@@ -509,7 +582,8 @@ public class CanvasScrollView: NSScrollView {
   /// Run a display link that draws nothing from the first clip move until a moment after the
   /// last. After a rest AppKit draws a scroll's first frames as each event comes; with a link
   /// running it draws them right after a refresh, as it does the rest (docs/performance.md).
-  public var keepsPace = CanvasScrollView.benchmarking
+  public var keepsPace =
+    CanvasScrollView.benchmarking
     && ProcessInfo.processInfo.environment["DRAKAR_KEEPS_PACE"] == "1"
   private var paceLink: CADisplayLink?
   private var lastMove: CFTimeInterval = 0
@@ -541,7 +615,8 @@ public class CanvasScrollView: NSScrollView {
 
   private func notifyVisible(_ clip: CGRect) {
     // Measure the entire visibility pipeline, including range lookup and ID mapping.
-    let sample = Self.benchmarking && Self.directional && CanvasFrameCounts.profileCPU
+    let sample =
+      Self.benchmarking && Self.directional && CanvasFrameCounts.profileCPU
       ? surface?.frameCounts : nil
     let before = sample == nil ? 0 : clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
     visible?(index.range(in: (clip.minY - 16)..<(clip.maxY - 16)).map { ids[$0] })
@@ -569,11 +644,14 @@ public class CanvasScrollView: NSScrollView {
       target != nil && Self.benchmarking ? (benchmarkRequestTime ?? CACurrentMediaTime()) : nil
     if target != nil { benchmarkRequestTime = nil }
     if target != nil { pendingJump = nil }
-    let follow = target == nil && rect.maxY >= page.frame.height - 2
+    if target != nil { isFollowing = false }
+    let follow = target == nil && isFollowing && !isLiveScrolling
     let top = index.index(at: max(0, rect.minY - 16)) ?? 0
     // A large wheel step can land inside a row that only has an estimated height. Hold the
     // first measured row still in view instead, so the text already on screen doesn't jump.
-    let row = mounted[top] != nil ? top
+    let row =
+      mounted[top] != nil
+      ? top
       : mounted.keys.filter { $0 > top && index.offset(of: $0) + 16 < rect.maxY }.min() ?? top
     let inset = rect.minY - index.offset(of: row)
     let width = min(928, max(1, rect.width - 2 * horizontalMargin))
@@ -595,14 +673,18 @@ public class CanvasScrollView: NSScrollView {
     repeat {
       let y = origin()
       range = index.range(in: (y - 160)..<(y + rect.height + 160))
-      var donors = Self.variant == "reuseRows" && target != nil
-        ? mounted.keys.filter { !range.contains($0) && !measured.contains($0) && mounted[$0] is AtlasRow }
+      var donors =
+        Self.variant == "reuseRows" && target != nil
+        ? mounted.keys.filter {
+          !range.contains($0) && !measured.contains($0) && mounted[$0] is AtlasRow
+        }
         : []
       var added = false
       for i in range where measured.insert(i).inserted {
         let reused = mounted[i] ?? take(ids[i])
         // Before measuring, or a theme change lays the text out twice.
-        if keepsRowsDetached, let row = reused as? AtlasRow, row.appearance !== effectiveAppearance {
+        if keepsRowsDetached, let row = reused as? AtlasRow, row.appearance !== effectiveAppearance
+        {
           row.appearance = effectiveAppearance
         }
         let (view, height) = measure(i, width, reused)
@@ -695,13 +777,16 @@ public class CanvasScrollView: NSScrollView {
         if liveCounts == nil { liveCounts = CanvasFrameCounts() }
         overlay.frameCounts = liveCounts
       }
-      let viewport = overscans
-        ? Self.overscanFrame(clip: contentView.bounds, previous: drawn, directional: leads,
+      let viewport =
+        overscans
+        ? Self.overscanFrame(
+          clip: contentView.bounds, previous: drawn, directional: leads,
           scale: pixelScale)
         : contentView.bounds
       drawn = viewport
       if overlay.isHidden { overlay.isHidden = false }
-      overlay.show(overlayRows, viewport: viewport,
+      overlay.show(
+        overlayRows, viewport: viewport,
         placement: fixesOverlay ? contentView.frame : viewport,
         jumpStart: start)
     } else if overscans {
@@ -714,6 +799,7 @@ public class CanvasScrollView: NSScrollView {
       surface = nil
     }
     tiledSize = contentView.bounds.size
+    lastClip = contentView.bounds
     let placed = begin.map { _ in CACurrentMediaTime() }
     if sample == nil || !CanvasFrameCounts.profileCPU || Self.variant != "wheelQuiet" {
       notifyVisible(CGRect(x: rect.minX, y: y, width: rect.width, height: rect.height))
@@ -724,8 +810,11 @@ public class CanvasScrollView: NSScrollView {
         surface?.profileAfterTiling(start)
         return
       }
-      print(String(format: "BENCH tile %.6f mount=%.3f layout=%.3f notify=%.3f total=%.3f rows=%d swaps=%d",
-        start, (mountedAt-begin)*1000, (placed-mountedAt)*1000, (end-placed)*1000, (end-start)*1000, range.count, swaps))
+      print(
+        String(
+          format: "BENCH tile %.6f mount=%.3f layout=%.3f notify=%.3f total=%.3f rows=%d swaps=%d",
+          start, (mountedAt - begin) * 1000, (placed - mountedAt) * 1000, (end - placed) * 1000,
+          (end - start) * 1000, range.count, swaps))
     }
   }
 }
@@ -736,15 +825,18 @@ private final class EarlyScrollView: CanvasScrollView {
 
   override func scrollWheel(with event: NSEvent) {
     if event.phase.contains(.began) || !event.momentumPhase.isEmpty
-      || !event.phase.intersection([.ended, .cancelled]).isEmpty {
+      || !event.phase.intersection([.ended, .cancelled]).isEmpty
+    {
       notePhase(event)
     }
     let delta = event.scrollingDeltaY
     let clip = contentView.bounds
     let canMove = delta > 0 ? clip.minY > 0 : clip.maxY < (documentView?.bounds.height ?? 0)
     if delta != 0 && canMove && event.momentumPhase.isEmpty {
-      pendingWheel = (event.timestamp, event.phase, event.momentumPhase,
-        clip.minY, delta, CACurrentMediaTime() + 0.1)
+      pendingWheel = (
+        event.timestamp, event.phase, event.momentumPhase,
+        clip.minY, delta, CACurrentMediaTime() + 0.1
+      )
     } else {
       pendingWheel = nil
     }

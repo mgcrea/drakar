@@ -1,10 +1,10 @@
 import AppKit
+import DrakarCanvas
 import SupportKitTestHost
 import SwiftUI
 import Testing
 
 @testable import Drakar
-@testable import DrakarCanvas
 @testable import DrakarKit
 
 @MainActor
@@ -127,6 +127,43 @@ struct CanvasHostedRowTests {
     }
     #expect(opened(.now) == id)
     #expect(opened(.now.addingTimeInterval(-60)) == nil)
+  }
+
+  /// A canvas that hosts cards has to be asked to open one, not only to scroll to it.
+  @Test func revealingACallGoesThroughTheTranscript() throws {
+    let project = Project(folder: FileManager.default.temporaryDirectory)
+    let item = project.newSession(agent: .claude, select: false)
+    let window = HostedWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300))
+    defer { window.close() }
+    let canvas = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    window.contentView?.addSubview(canvas)
+    canvas.apply(ids: ["row:call"], jump: nil) { _, _, old in
+      (old ?? NSView(), 40)
+    } visible: { _ in
+    }
+    item.find.canvas = canvas
+    item.reveal(call: "call")
+    #expect(item.revealRequest == nil)
+    canvas.clientReveals = true
+    item.reveal(call: "call")
+    #expect(item.revealRequest?.callID == "call")
+  }
+
+  @Test func anUnansweredCallIsNotEvicted() {
+    var transcript = Transcript()
+    transcript.apply(
+      .itemStarted(
+        .init(
+          id: "q", parent: nil,
+          kind: .tool(.init(id: "q", name: "AskUserQuestion", input: .object([:]), kind: .question))
+        )))
+    transcript.addPrompt("one")
+    let asked = CanvasRowInputs(item: .entry(transcript.entries[0]))
+    let other = CanvasRowInputs(item: .entry(transcript.entries[1]))
+    let rows = CanvasHostedRows()
+    let first = rows.row("q", asked, agentName: "Claude")
+    for i in 0...CanvasHostedRows.limit { _ = rows.row("\(i)", other, agentName: "Claude") }
+    #expect(rows.row("q", asked, agentName: "Claude") === first)
   }
 
   @Test func theMixedModeTakesAnyTranscriptAndDrawsAhead() throws {

@@ -1,7 +1,8 @@
 import AppKit
-@testable import DrakarCanvas
 import RenderKitText
 import Testing
+
+@testable import DrakarCanvas
 
 @MainActor
 @Suite(.serialized)
@@ -18,12 +19,15 @@ struct ViewportTests {
     let resized = CanvasScrollView.overscanFrame(clip: clip, previous: initial)
     #expect(resized == clip.insetBy(dx: 0, dy: -64))
     clip.origin.y += 65
-    #expect(CanvasScrollView.overscanFrame(clip: clip, previous: resized) == clip.insetBy(dx: 0, dy: -64))
+    #expect(
+      CanvasScrollView.overscanFrame(clip: clip, previous: resized) == clip.insetBy(dx: 0, dy: -64))
   }
 
   @Test func onlyFirstTwoVerticalMovementsAccelerate() {
     var start = ScrollStart()
-    func take(at time: TimeInterval, phase: NSEvent.Phase, momentum: NSEvent.Phase, moved: Bool) -> Bool {
+    func take(at time: TimeInterval, phase: NSEvent.Phase, momentum: NSEvent.Phase, moved: Bool)
+      -> Bool
+    {
       start.take(at: time, phase: phase, momentum: momentum, moved: moved)
     }
     #expect(!take(at: 1, phase: .began, momentum: [], moved: false))
@@ -196,7 +200,8 @@ extension ViewportTests {
     for ids in [["a"], ["a", "b"]] {
       scroll.apply(ids: ids, jump: ids.count == 1 ? "b" : nil) { _, _, old in
         (old ?? NSView(), 60)
-      } visible: { _ in }
+      } visible: { _ in
+      }
       #expect(scroll.benchmarkRequestTime == (ids.count == 1 ? 42 : nil))
     }
   }
@@ -210,7 +215,8 @@ extension ViewportTests {
       let row = old as? AtlasRow ?? AtlasRow()
       _ = row.configureAtlas(NSAttributedString(string: "Line \(i)"), width: width)
       return (row, 60)
-    } visible: { _ in }
+    } visible: { _ in
+    }
     let overlay = try #require(scroll.subviews.compactMap { $0 as? AtlasSurface }.first)
     let placement = scroll.contentView.frame
     #expect(overlay.frame == placement)
@@ -222,7 +228,10 @@ extension ViewportTests {
     scroll.layoutSubtreeIfNeeded()
     #expect(overlay.frame == scroll.contentView.frame)
     #expect(overlay.frame.size != placement.size)
-    scroll.apply(ids: [], jump: nil) { _, _, _ in (NSView(), 0) } visible: { _ in }
+    scroll.apply(ids: [], jump: nil) { _, _, _ in
+      (NSView(), 0)
+    } visible: { _ in
+    }
     #expect(overlay.superview == nil)
   }
 }
@@ -271,7 +280,8 @@ extension ViewportTests {
         let row = old as? AtlasRow ?? AtlasRow()
         let value = NSAttributedString(string: i == 0 ? "fixed" : text)
         return (row, row.configureAtlas(value, width: width))
-      } visible: { _ in }
+      } visible: { _ in
+      }
     }
     install("reply", "a")
     let page = try #require(scroll.documentView)
@@ -308,7 +318,8 @@ extension ViewportTests {
         let row = old as? AtlasRow ?? AtlasRow()
         let text = NSAttributedString(string: i == 99 ? value : "History \(i)")
         return (row, row.configureAtlas(text, width: width))
-      } visible: { _ in }
+      } visible: { _ in
+      }
     }
     func overlays() -> [AtlasSurface] { scroll.subviews.compactMap { $0 as? AtlasSurface } }
     apply("start", jump: "99")
@@ -349,7 +360,8 @@ private final class PressedRow: AtlasRow {
   init() { scroll.drawsAhead = true }
 
   func apply(jump: String? = nil) {
-    scroll.apply(ids: texts.indices.map(String.init), jump: jump) { [texts, highlighted] i, width, old in
+    scroll.apply(ids: texts.indices.map(String.init), jump: jump) {
+      [texts, highlighted] i, width, old in
       let row = old as? AtlasRow ?? PressedRow(frame: .zero)
       row.setAccessibilityElement(true)
       row.setAccessibilityRole(.staticText)
@@ -358,7 +370,9 @@ private final class PressedRow: AtlasRow {
       let text = NSAttributedString(
         string: texts[i], attributes: [.font: NSFont.systemFont(ofSize: 14)])
       return (row, row.configureAtlas(text, width: width))
-    } visible: { [weak self] in self?.visible = $0 }
+    } visible: { [weak self] in
+      self?.visible = $0
+    }
   }
 
   func move(by delta: CGFloat) {
@@ -380,8 +394,9 @@ private final class PressedRow: AtlasRow {
   /// The same for the rows that take clicks and speak to accessibility.
   var mounted: [String] {
     let rows = scroll.mountedRows
-    return onScreen(rows.compactMap { row in row.textLayout.map { ($0, row.frame.minY) } }
-      .sorted { $0.1 < $1.1 })
+    return onScreen(
+      rows.compactMap { row in row.textLayout.map { ($0, row.frame.minY) } }
+        .sorted { $0.1 < $1.1 })
   }
 
   private func onScreen(_ rows: [(TextLayout, CGFloat)]) -> [String] {
@@ -406,12 +421,16 @@ extension ViewportTests {
     }
     for step in 0..<1500 {
       switch random(24) {
-      case 0: view.texts[random(view.texts.count)] += " edited \(step)"; view.apply()
+      case 0:
+        view.texts[random(view.texts.count)] += " edited \(step)"
+        view.apply()
       case 1:
         // The reply being read grows, as it does while it streams.
         if let id = view.visible.last, let i = Int(id) { view.texts[i] += " streamed \(step)" }
         view.apply()
-      case 2: view.texts.append("Appended \(step)"); view.apply()
+      case 2:
+        view.texts.append("Appended \(step)")
+        view.apply()
       case 3: view.apply(jump: String(random(view.texts.count)))
       case 4:
         view.scroll.setFrameSize(NSSize(width: 560 + random(5) * 20, height: 400 + random(5) * 20))
@@ -516,7 +535,8 @@ extension ViewportTests {
   /// real scroll does, or it measures a scroll nobody sees.
   @Test func movingTheLayerMatchesARealScroll() throws {
     let view = Ahead()
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
       styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = view.scroll
@@ -542,7 +562,8 @@ extension ViewportTests {
   @Test func detachedRowsJoinTheTreeWhenPressed() throws {
     let view = Ahead()
     view.scroll.detachesRows = true
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
       styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = view.scroll
@@ -550,9 +571,11 @@ extension ViewportTests {
     let page = try #require(view.scroll.documentView)
     func attached() -> [AtlasRow] { page.subviews.compactMap { $0 as? AtlasRow } }
     func event(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws -> NSEvent {
-      try #require(NSEvent.mouseEvent(with: type, location: page.convert(CGPoint(x: x, y: y), to: nil),
-        modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
-        eventNumber: 1, clickCount: 1, pressure: 1))
+      try #require(
+        NSEvent.mouseEvent(
+          with: type, location: page.convert(CGPoint(x: x, y: y), to: nil),
+          modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+          eventNumber: 1, clickCount: 1, pressure: 1))
     }
     let row = try #require(view.scroll.mountedRows[2] as? PressedRow)
     let (x, y) = (row.frame.midX, row.frame.midY)
@@ -598,7 +621,9 @@ extension ViewportTests {
     // One row is there already, as after a click.
     let clicked = view.scroll.mountedRows[2]
     page.addSubview(clicked)
-    let labels = { page.accessibilityChildren()?.compactMap { ($0 as? AtlasRow)?.accessibilityLabel() } }
+    let labels = {
+      page.accessibilityChildren()?.compactMap { ($0 as? AtlasRow)?.accessibilityLabel() }
+    }
     #expect(labels()?.count == view.scroll.mountedRows.count && (labels()?.count ?? 0) > 3)
     #expect(labels() == view.scroll.mountedRows.compactMap { $0.accessibilityLabel() })
     #expect(view.scroll.mountedRows.allSatisfy { $0.superview === page })
@@ -611,16 +636,18 @@ extension ViewportTests {
   @Test(arguments: [false, true]) func detachedRowsFollowTheWindowsAppearance(read: Bool) throws {
     let view = Ahead()
     view.scroll.detachesRows = true
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
       styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = view.scroll
     // What the surface draws, not what the rows hold.
     func colors() throws -> Set<CGColor> {
       let key = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
-      return Set(try #require(view.surface).rows.map {
-        $0.0.attributedString.attribute(key, at: 0, effectiveRange: nil) as! CGColor
-      })
+      return Set(
+        try #require(view.surface).rows.map {
+          $0.0.attributedString.attribute(key, at: 0, effectiveRange: nil) as! CGColor
+        })
     }
     window.appearance = NSAppearance(named: .aqua)
     view.apply(jump: "60")
@@ -659,7 +686,8 @@ extension ViewportTests {
   @Test(arguments: [false, true]) func scrollingUpIntoUnmeasuredRowsNeverJumps(ahead: Bool) throws {
     let view = Ahead()
     view.scroll.drawsAhead = ahead
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
       styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = view.scroll
@@ -675,12 +703,16 @@ extension ViewportTests {
     }
     var before = positions()
     // Several events can arrive before AppKit applies the first, or between its passes.
-    let gestures: [[Int32]] = [[30], [30, 30, 30], [37, 41, 63, 9, -13, -110, -27], [120, -60, 90], [-20, 200]]
+    let gestures: [[Int32]] = [
+      [30], [30, 30, 30], [37, 41, 63, 9, -13, -110, -27], [120, -60, 90], [-20, 200],
+    ]
     for tick in 0..<30 {
       let gesture = gestures[tick % gestures.count]
       for (n, delta) in gesture.enumerated() {
-        let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
-          wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0))
+        let cg = try #require(
+          CGEvent(
+            scrollWheelEvent2Source: nil, units: .pixel,
+            wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0))
         view.scroll.scrollWheel(with: try #require(NSEvent(cgEvent: cg)))
         if (tick + n) % 3 != 0 { RunLoop.main.run(until: Date().addingTimeInterval(0.003)) }
       }
@@ -688,7 +720,7 @@ extension ViewportTests {
       let expected = CGFloat(gesture.reduce(0, +))
       let after = positions()
       let shifts = Set(after.compactMap { text, y in before[text].map { y - $0 } })
-#expect(shifts == [expected], "tick \(tick)")
+      #expect(shifts == [expected], "tick \(tick)")
       before = after
     }
   }
@@ -706,7 +738,9 @@ extension ViewportTests {
       guard i < 10 else { return (old ?? NSView(), 60) }
       let row = old as? AtlasRow ?? AtlasRow(frame: .zero)
       return (row, row.configureAtlas(NSAttributedString(string: "row \(i)"), width: width))
-    } visible: { visible = $0 }
+    } visible: {
+      visible = $0
+    }
     let page = try #require(scroll.documentView)
     let surface = try #require(page.subviews.compactMap { $0 as? AtlasSurface }.first)
     func move(to y: CGFloat) {
@@ -728,7 +762,8 @@ extension ViewportTests {
 
   @Test func theDisplayLinkRunsOnlyAroundAScroll() async throws {
     let view = Ahead()
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
       styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = view.scroll
@@ -744,5 +779,53 @@ extension ViewportTests {
     #expect(view.scroll.isKeepingPace)
     window.contentView = nil
     #expect(!view.scroll.isKeepingPace, "Leaving the window ends it")
+  }
+}
+
+extension ViewportTests {
+  @Test func followingIsKeptNotReadOffTheClip() {
+    let scroll = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
+    let clip = scroll.contentView
+    func show(_ count: Int, jump: String? = nil) {
+      scroll.apply(ids: (0..<count).map(String.init), jump: jump) { _, _, old in
+        (old ?? NSView(), 46)
+      } visible: { _ in
+      }
+    }
+    func end() -> CGFloat { scroll.documentView!.frame.height }
+    func post(_ name: Notification.Name) {
+      NotificationCenter.default.post(name: name, object: scroll)
+    }
+    show(100)
+    #expect(scroll.isFollowing && clip.bounds.maxY == end())
+    // A composer that grows takes height from the bottom. Nobody scrolled.
+    scroll.setFrameSize(NSSize(width: 640, height: 400))
+    scroll.layoutSubtreeIfNeeded()
+    show(101)
+    #expect(scroll.isFollowing && clip.bounds.maxY == end())
+    // A jump to a late row lands at the end without following it.
+    show(101, jump: "100")
+    let landed = clip.bounds.minY
+    #expect(clip.bounds.maxY == end() && !scroll.isFollowing)
+    show(110)
+    #expect(clip.bounds.minY == landed)
+    scroll.followEnd()
+    #expect(scroll.isFollowing && clip.bounds.maxY == end())
+    // A slow scroll away is not pulled back while the fingers are down.
+    post(NSScrollView.willStartLiveScrollNotification)
+    clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY - 1))
+    let held = clip.bounds.minY
+    show(111)
+    #expect(clip.bounds.minY == held)
+    clip.scroll(to: NSPoint(x: 0, y: held - 200))
+    post(NSScrollView.didEndLiveScrollNotification)
+    #expect(!scroll.isFollowing)
+    // Resting near the end follows it again.
+    post(NSScrollView.willStartLiveScrollNotification)
+    clip.scroll(to: NSPoint(x: 0, y: end() - clip.bounds.height - 20))
+    #expect(!scroll.isFollowing)
+    post(NSScrollView.didEndLiveScrollNotification)
+    scroll.layoutSubtreeIfNeeded()
+    #expect(scroll.isFollowing && clip.bounds.maxY == end())
   }
 }

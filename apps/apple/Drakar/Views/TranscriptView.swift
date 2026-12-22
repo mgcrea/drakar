@@ -630,7 +630,7 @@ private struct LastPromptBar: View {
 
 /// Back to the newest output and following it, while the transcript is scrolled away. A
 /// spinner while the turn still runs; a dot when output arrived since scrolling away.
-private struct FollowButton: View {
+struct FollowButton: View {
   let isRunning: Bool
   let hasUnseenOutput: Bool
   let follow: () -> Void

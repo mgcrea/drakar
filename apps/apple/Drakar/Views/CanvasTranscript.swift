@@ -159,6 +159,7 @@ struct CanvasTranscript: NSViewRepresentable {
   let scrollMemory: ProjectSession.ScrollMemory
   let displaySerial: UInt64
   var environment = CanvasEnvironment()
+  var position: CanvasPosition?
   var cancelQueued: ((QueuedPrompt) -> Void)?
   var sendQueuedNow: (() -> Void)?
 
@@ -394,6 +395,7 @@ struct CanvasTranscript: NSViewRepresentable {
     }
     if mode == .mixed {
       let hosted = context.coordinator.hosted
+      view.clientReveals = true
       hosted.environment = environment
       environment.seed(context.environment)
       hosted.needsTiling = { [weak view] in view?.needsLayout = true }
@@ -419,6 +421,8 @@ struct CanvasTranscript: NSViewRepresentable {
     view.horizontalMargin = mode.usesAtlasLayout ? 28 + railInset : 16
     find?.canvas = view
     let mixed = mode == .mixed
+    position?.canvas = view
+    position?.revision = transcript.revision
     let groups = mixed ? transcript.grouped() : nil
     let rows = groups?.top ?? transcript.entries
     find?.setSource { [transcript] in TranscriptView.findSource(earlier: [], transcript: transcript)
@@ -519,7 +523,9 @@ struct CanvasTranscript: NSViewRepresentable {
       if mixed {
         let entry = rows[i]
         var drawn = false
-        if case .text(let text) = entry.kind { drawn = coordinator.prose.isProse(entry.id, text) }
+        if case .text(let text) = entry.kind, entry.parentToolUseID == nil {
+          drawn = coordinator.prose.isProse(entry.id, text)
+        }
         if !drawn {
           let children = groups?.children[entry.id] ?? []
           let inputs = CanvasRowInputs(
@@ -548,11 +554,12 @@ struct CanvasTranscript: NSViewRepresentable {
       if let cursor = coordinator?.promptCursor, !visible.contains(cursor) {
         coordinator?.promptCursor = nil
       }
-      guard let view, let page = view.documentView, let coordinator else { return }
+      guard let view, let coordinator else { return }
       coordinator.nativeIndicator?.inViewport = ids.contains("working")
       coordinator.didTile()
       coordinator.refreshCopy()
-      scrollMemory.top = view.contentView.bounds.maxY >= page.frame.height - 2 ? nil : visible.first
+      scrollMemory.top = view.isFollowing ? nil : visible.first
+      position?.moved()
     }
   }
 }

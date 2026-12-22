@@ -1,5 +1,7 @@
 import AppKit
+import DrakarCanvas
 import DrakarKit
+import SupportKitUI
 import SwiftUI
 
 /// What the canvas draws below the conversation's own entries.
@@ -102,6 +104,9 @@ struct CanvasHostedContent: View {
   let agentName: String
   let environment: CanvasEnvironment
   let actions: CanvasRowActions
+  /// The environment's serial this was made for. A new one makes SwiftUI read the values again
+  /// before a row off screen is measured.
+  let serial: Int
   let resized: (CGFloat) -> Void
 
   var body: some View {
@@ -117,6 +122,7 @@ struct CanvasHostedContent: View {
     .environment(\.thinkingDisclosure, actions.thinking)
     .environment(\.transcriptReveal, actions.revealed)
     .environment(\.agentName, agentName)
+    .supportDefaults()
     .environment(\.self, environment.values)
   }
 
@@ -156,12 +162,18 @@ struct CanvasHostedContent: View {
   private(set) var inputs: CanvasRowInputs
   private(set) var height: CGFloat = 0
   private var width: CGFloat = 0
-  private var measuredSerial = -1
   /// The height as made, before the reader opened anything in it.
   private var closedHeight: CGFloat = 0
   /// It is taller than the same content was at first: a card or a block of thinking is open,
   /// and closing it because it scrolled away would lose the reader's place.
   var keepsState: Bool { height > closedHeight + 0.5 }
+  /// A call still without a result: it may be a question with an answer half written.
+  var isUnanswered: Bool {
+    if case .entry(let entry) = inputs.item, case .tool(let call) = entry.kind {
+      return call.result == nil
+    }
+    return false
+  }
   /// Asks the canvas to lay out again. Set while the row is in it.
   var needsTiling: () -> Void = {}
 
@@ -173,7 +185,7 @@ struct CanvasHostedContent: View {
     controller = NSHostingController(
       rootView: CanvasHostedContent(
         inputs: inputs, agentName: agentName, environment: environment, actions: actions,
-        resized: { _ in }))
+        serial: environment.serial, resized: { _ in }))
     // The canvas sets the frame. Without these the host adds constraints to the window, and
     // insets its content under the toolbar.
     controller.sizingOptions = []
@@ -186,22 +198,23 @@ struct CanvasHostedContent: View {
   ) -> CanvasHostedContent {
     CanvasHostedContent(
       inputs: inputs, agentName: agentName, environment: environment, actions: actions,
-      resized: { [weak self] in self?.resized($0) })
+      serial: environment.serial, resized: { [weak self] in self?.resized($0) })
   }
 
   /// Returns the height at `width`, measuring only when something that could change it did.
   func update(_ next: CanvasRowInputs, width: CGFloat) -> CGFloat {
-    let changed = next != inputs
+    let old = controller.rootView
+    let changed = next != inputs || old.serial != old.environment.serial
     if changed {
       inputs = next
-      let old = controller.rootView
       controller.rootView = content(old.agentName, old.environment, old.actions)
     }
-    let serial = controller.rootView.environment.serial
-    if changed || width != self.width || height == 0 || serial != measuredSerial {
+    if changed || width != self.width || height == 0
+      // Coming back: what the whole transcript shares, thinking opened or closed, may differ.
+      || view.superview == nil
+    {
       let wasOpen = keepsState
       self.width = width
-      measuredSerial = serial
       height = ceil(
         controller.sizeThatFits(in: CGSize(width: width, height: Self.unbounded)).height)
       // Measured open, there is no telling how tall it would be closed: it stays open.
@@ -258,7 +271,9 @@ struct CanvasHostedContent: View {
   private func evict(keeping new: String) {
     for id in used where id != new {
       guard rows.count > Self.limit else { return }
-      guard let row = rows[id], row.view.superview == nil, !row.keepsState else { continue }
+      guard let row = rows[id], row.view.superview == nil, !row.keepsState,
+        !row.isUnanswered
+      else { continue }
       drop(id)
     }
   }
@@ -266,6 +281,50 @@ struct CanvasHostedContent: View {
   private func drop(_ id: String) {
     rows.removeValue(forKey: id)
     used.removeAll { $0 == id }
+  }
+}
+
+/// Where the reader is, for what floats over the canvas. Written after layout, never in it.
+@MainActor @Observable final class CanvasPosition {
+  private(set) var showsFollow = false
+  private(set) var leftAt: Int?
+  @ObservationIgnored weak var canvas: CanvasScrollView?
+  @ObservationIgnored var revision = 0
+  @ObservationIgnored private var update: Task<Void, Never>?
+
+  func moved() {
+    guard update == nil, let canvas, next(canvas) != (showsFollow, leftAt == nil) else { return }
+    update = Task { [weak self] in
+      guard let self else { return }
+      self.update = nil
+      guard let canvas = self.canvas else { return }
+      let (shows, following) = self.next(canvas)
+      if self.showsFollow != shows { self.showsFollow = shows }
+      if (self.leftAt == nil) != following { self.leftAt = following ? nil : self.revision }
+    }
+  }
+
+  private func next(_ canvas: CanvasScrollView) -> (Bool, Bool) {
+    (!canvas.isFollowing && !canvas.isNearEnd, canvas.isFollowing)
+  }
+}
+
+struct CanvasFollowOverlay: View {
+  let position: CanvasPosition
+  let isRunning: Bool
+  let revision: Int
+
+  var body: some View {
+    ZStack {
+      if position.showsFollow {
+        FollowButton(
+          isRunning: isRunning, hasUnseenOutput: position.leftAt.map { revision > $0 } ?? false
+        ) { position.canvas?.followEnd() }
+        .padding(12)
+        .transition(.opacity)
+      }
+    }
+    .animation(.easeOut(duration: 0.15), value: position.showsFollow)
   }
 }
 

@@ -1022,6 +1022,7 @@ private struct StartedLabel: View {
 private struct LiveTranscript: View {
   @State private var canvasRail = CanvasRail()
   @State private var canvasEnvironment = CanvasEnvironment()
+  @State private var canvasPosition = CanvasPosition()
   @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
   @AppStorage(PreferenceKey.experimentalTranscript) private var experimentalTranscript = false
   @AppStorage(PreferenceKey.fastScrollStart) private var fastScrollStart = false
@@ -1050,7 +1051,8 @@ private struct LiveTranscript: View {
         find: find, promptStep: find?.promptStep,
         rail: enabled ? canvasRail : nil, railInset: inset, agent: session.agent,
         scrollMemory: scrollMemory, displaySerial: session.displaySerial,
-        environment: canvasEnvironment, cancelQueued: cancelQueued, sendQueuedNow: sendQueuedNow
+        environment: canvasEnvironment, position: mode == .mixed ? canvasPosition : nil,
+        cancelQueued: cancelQueued, sendQueuedNow: sendQueuedNow
       )
       .background {
         if mode == .mixed { CanvasEnvironmentRelay(environment: canvasEnvironment).equatable() }
@@ -1061,6 +1063,13 @@ private struct LiveTranscript: View {
       .preference(key: TimelineInset.self, value: inset)
       .overlay(alignment: .trailing) {
         if inset > 0 { CanvasRailOverlay(rail: canvasRail) }
+      }
+      .overlay(alignment: .bottomTrailing) {
+        if mode == .mixed {
+          CanvasFollowOverlay(
+            position: canvasPosition, isRunning: transcript.isRunning,
+            revision: transcript.revision)
+        }
       }
     } else {
       TranscriptView(

@@ -82,6 +82,7 @@ struct DrivenDefaultsTests {
           // Themed where it is built.
           || code.contains("SessionDeck.root(")
           || code.contains("HostedIndicator(")
+          || code.contains("CanvasHostedContent(")
         if !rooted { found.append("\(path):\(index + 1)") }
       }
     }
