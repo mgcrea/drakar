@@ -2,7 +2,9 @@
 """Scroll session-shaped transcripts on the benchmark Mac: the standard view against the mixed
 canvas.
 
-usage: bench-mixed.py scroll [ROUNDS] | report FILE
+usage: bench-mixed.py scroll [ROUNDS] | reuse [ROUNDS] | report FILE
+
+`reuse` compares how the mixed canvas keeps its hosted rows. An arm is mixed, then what it sets.
 """
 from collections import defaultdict
 from datetime import datetime
@@ -20,7 +22,9 @@ import io
 HERE = Path(__file__).resolve().parent
 PATHS = ["Drakar", "DrakarHost", "DrakarTests/BenchSupport.swift", "DrakarTests/MixedTranscriptBench.swift",
          "Drakar.xcodeproj", "Drakar-Info.plist", "Drakar.entitlements", "Packages", "Makefile", "EULA"]
-ARMS = ["standard", "mixed", "mixed", "standard"]
+REUSE = ["mixed", "mixed,HOST_REUSE=1", "mixed,HOST_REUSE=1,HOST_LIMIT=24",
+         "mixed,HOST_REUSE=1,HOST_LIMIT=24,PREPARE=2"]
+ARMS = {"scroll": ["standard", "mixed", "mixed", "standard"], "reuse": REUSE + REUSE[::-1]}
 
 RUN = r"""
 make sparkle >&2
@@ -42,8 +46,9 @@ sleep 10
 for arm in @arms@; do
     wait_idle "$arm"
     check_desktop
-    TEST_RUNNER_DRAKAR_BENCH=1 TEST_RUNNER_DRAKAR_BENCH_MIXED=@kind@ \
-    TEST_RUNNER_DRAKAR_ROUNDS=2 TEST_RUNNER_DRAKAR_CANVAS="$arm" \
+    env $(echo "$arm" | tr , '\n' | sed -e 1d -e 's/^/TEST_RUNNER_DRAKAR_/') \
+    TEST_RUNNER_DRAKAR_BENCH=1 TEST_RUNNER_DRAKAR_BENCH_MIXED=scroll \
+    TEST_RUNNER_DRAKAR_ROUNDS=2 TEST_RUNNER_DRAKAR_CANVAS="${arm%%,*}" \
         xcodebuild test-without-building -xctestrun "$products/unchecked.xctestrun" -destination platform=macOS \
         -only-testing:DrakarTests/MixedTranscriptBench > "$work/log" 2>&1 ||
         { grep -E 'error:|failed|BENCH mixed' "$work/log" >&2; tail -20 "$work/log" >&2; exit 1; }
@@ -73,7 +78,7 @@ def scroll_report(text):
         for line in re.findall(r"BENCH mixed-scroll (\{.*\})", part):
             row = json.loads(line)
             for frame in row.get("slowest", []):
-                if arm == "mixed" and frame["ms"] > 1500 / 60:
+                if arm != "standard" and frame["ms"] > 1500 / 60:
                     slow.append(f"slow {arm} {row['sweep']} tick={frame['tick']} {frame['ms']:.1f} ms, "
                                 f"main {frame['mainMS']:.1f}: {', '.join(frame['mounted']) or 'nothing mounted'}")
             for key, value in row.items():
@@ -98,14 +103,14 @@ def scroll_report(text):
 
 
 def script_for(kind, rounds):
-    return RUN.replace("@arms@", " ".join(ARMS * rounds)).replace("@kind@", kind)
+    return RUN.replace("@arms@", " ".join(ARMS[kind] * rounds))
 
 
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "report":
         print(*scroll_report(Path(sys.argv[2]).read_text()), sep="\n")
         return
-    if len(sys.argv) not in (2, 3) or sys.argv[1] != "scroll":
+    if len(sys.argv) not in (2, 3) or sys.argv[1] not in ARMS:
         raise SystemExit(__doc__)
     kind = sys.argv[1]
     rounds = int(sys.argv[2]) if len(sys.argv) == 3 else 1

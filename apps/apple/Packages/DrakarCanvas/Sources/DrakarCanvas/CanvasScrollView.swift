@@ -600,7 +600,9 @@ public class CanvasScrollView: NSScrollView {
   /// the index. A height learned above the viewport moves everything, which takes a tile pass.
   private var prepared: [String: NSView] = [:]
   private var headsDown = true
-  private static let preparedLimit = 4
+  private static let preparedLimit =
+    benchmarking
+    ? ProcessInfo.processInfo.environment["DRAKAR_PREPARE"].flatMap(Int.init) ?? 4 : 4
   public var preparedIDs: Set<String> { Set(prepared.keys) }
 
   private func prepareRow() {

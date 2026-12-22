@@ -53,6 +53,30 @@ struct CanvasRowInputs: Equatable {
   var isAsked = false
   var showsTime = false
   var startsDay = false
+
+  /// Rows of one kind have the same views in them, so one off screen can be given another's
+  /// inputs for about half of what a new one costs. Nil for a row whose views hold something of
+  /// their own: images, a subagent's feed, a question.
+  var reuseKind: String? {
+    guard case .entry(let entry) = item, children.isEmpty, task == nil else { return nil }
+    switch entry.kind {
+    case .prompt: return entry.attachments.isEmpty ? "prompt" : nil
+    case .thinking: return entry.thinkingSince == nil ? "thinking" : nil
+    case .text(let text):
+      if text.contains("![") { return nil }
+      return text.contains("|---") ? "table" : text.contains("```") ? "code" : "text"
+    case .tool(let call):
+      guard let result = call.result, result.images.isEmpty, !call.kind.isSubagent else {
+        return nil
+      }
+      switch call.kind {
+      case .question, .planApproval, .todos: return nil
+      case .mcp: return "mcp"
+      default: return "tool:" + call.name
+      }
+    case .notice, .failure: return nil
+    }
+  }
 }
 
 /// The callbacks the rows below the conversation need. Not part of a row's inputs: closures
@@ -222,7 +246,12 @@ struct CanvasHostedContent: View {
 
 /// The hosted rows of one canvas, on screen and recently off it.
 @MainActor final class CanvasHostedRows {
-  static let limit = 64
+  var limit = benchmark("DRAKAR_HOST_LIMIT") ?? 64
+  var reuses = benchmark("DRAKAR_HOST_REUSE") == 1
+  private static func benchmark(_ name: String) -> Int? {
+    let values = ProcessInfo.processInfo.environment
+    return values["DRAKAR_BENCH"] == nil ? nil : values[name].flatMap(Int.init)
+  }
   /// Shared with the relay beside the canvas. Set before the first row.
   var environment = CanvasEnvironment()
   let actions = CanvasRowActions()
@@ -230,6 +259,7 @@ struct CanvasHostedContent: View {
   /// Oldest first.
   private var used: [String] = []
   private(set) var made = 0
+  private(set) var reused = 0
   var needsTiling: () -> Void = {}
   var count: Int { rows.count }
   /// A call still without a result may be a question with an answer half written, which only
@@ -240,6 +270,13 @@ struct CanvasHostedContent: View {
     if let slot = used.lastIndex(of: id) { used.remove(at: slot) }
     used.append(id)
     if let row = rows[id] { return row }
+    if reuses, rows.count >= limit, let old = spare(for: inputs) {
+      reused += 1
+      let row = rows.removeValue(forKey: old)
+      used.removeAll { $0 == old }
+      rows[id] = row
+      return row!
+    }
     made += 1
     let row = CanvasHostedRow(
       inputs, agentName: agentName, environment: environment, actions: actions)
@@ -247,6 +284,18 @@ struct CanvasHostedContent: View {
     rows[id] = row
     evict(keeping: id)
     return row
+  }
+
+  /// The least recently shown row of the same kind that is off screen and has nothing open.
+  private func spare(for inputs: CanvasRowInputs) -> String? {
+    guard let kind = inputs.reuseKind else { return nil }
+    let cards = environment.values.cardDisclosure ?? .shared
+    return used.first {
+      guard let row = rows[$0], row.view.superview == nil, row.inputs.reuseKind == kind,
+        case .entry(let entry) = row.inputs.item
+      else { return false }
+      return !cards.isOpen(entry.id) && !actions.thinking.isExpanded(entry.id)
+    }
   }
 
   /// Drops the rows no longer listed.
@@ -258,7 +307,7 @@ struct CanvasHostedContent: View {
   /// opened is the session's to remember (`CardDisclosure`), not the row's.
   private func evict(keeping new: String) {
     for id in used where id != new {
-      guard rows.count > Self.limit else { return }
+      guard rows.count > limit else { return }
       guard let row = rows[id], row.view.superview == nil, !isUnanswered(id) else { continue }
       drop(id)
     }
