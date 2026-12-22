@@ -405,6 +405,89 @@ struct MixedTranscriptBench {
     }
   }
 
+  // MARK: By hand
+
+  /// A window to scroll by hand, which no event made here can stand in for: fingers, then
+  /// momentum. Measured from the first scroll, over the display intervals the text moved in.
+  @Test func byHand() async throws {
+    guard Self.environment["DRAKAR_BENCH_MIXED"] == "hand" else { return }
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (_, item, window, scroll) = try await open()
+    defer {
+      item.session.stop()
+      window.close()
+    }
+    let name = Self.environment["DRAKAR_HAND_TITLE"] ?? "Transcript"
+    window.title = "\(name): scroll here with the trackpad"
+    // What the events said they were. AppKit may take some of a gesture out of the queue itself,
+    // so these say that there was momentum, not how much.
+    var fingers = 0
+    var momentum = 0
+    let monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+      if event.momentumPhase != [] { momentum += 1 } else if event.phase != [] { fingers += 1 }
+      return event
+    }
+    defer { monitor.map(NSEvent.removeMonitor) }
+    let clip = scroll.contentView
+    var y = clip.bounds.minY
+    var wasMoving = false
+    var moving: [Int] = []
+    var travel = 0.0
+    let sweep = Sweep(count: .max) { index in
+      let now = clip.bounds.minY
+      let moves = abs(now - y) > 0.01
+      // The interval that just ended, if the text moved both in it and in the one before: the
+      // wait between two gestures is not a slow frame.
+      if moves, wasMoving, index > 0 { moving.append(index - 1) }
+      wasMoving = moves
+      travel += abs(now - y)
+      y = now
+    }
+    let link = scroll.displayLink(target: sweep, selector: #selector(Sweep.tick(_:)))
+    // Checks this harness with nobody there. Not a measurement of the trackpad.
+    let check =
+      Self.environment["DRAKAR_HAND_CHECK"] == nil
+      ? nil
+      : Task {
+        for i in 0..<2000 where !Task.isCancelled {
+          if let wheel = try? Self.wheel(i % 600 < 300 ? 12 : -12) {
+            scroll.scrollWheel(with: wheel)
+          }
+          try? await Task.sleep(for: .milliseconds(8))
+        }
+      }
+    defer { check?.cancel() }
+    let waits = ContinuousClock.now + .seconds(900)
+    let start = clip.bounds.minY
+    while abs(clip.bounds.minY - start) < 1 {
+      try #require(ContinuousClock.now < waits, "nobody scrolled")
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    link.add(to: .main, forMode: .common)
+    let end = ContinuousClock.now + .seconds(40)
+    while ContinuousClock.now < end {
+      window.title = "\(name): \((end - ContinuousClock.now).components.seconds) s left"
+      try await Task.sleep(for: .milliseconds(500))
+    }
+    link.invalidate()
+    let hz = try #require(window.screen).maximumFramesPerSecond
+    let sorted = moving.map { sweep.intervals[$0] }.sorted()
+    try #require(sorted.count > 200, "too little scrolling")
+    let row: [String: Any] = [
+      "hz": hz, "fingers": fingers, "momentum": momentum, "frames": sorted.count,
+      "long": sorted.count { $0 > 1500 / Double(hz) },
+      "p50": sorted[sorted.count / 2], "p99": sorted[sorted.count * 99 / 100],
+      "max": sorted[sorted.count - 1], "travel": travel,
+      "mainPerFrame": moving.reduce(0) { $0 + sweep.work[$1] } / Double(moving.count),
+      "checkers": Self.checkers(),
+    ]
+    print(
+      "BENCH mixed-hand "
+        + String(
+          decoding: try JSONSerialization.data(withJSONObject: row, options: .sortedKeys),
+          as: UTF8.self))
+  }
+
   // MARK: Memory
 
   /// Lays out and draws inside a pool of its own. The one around a test empties only at its
