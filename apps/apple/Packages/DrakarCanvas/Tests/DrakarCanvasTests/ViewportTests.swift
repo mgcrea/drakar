@@ -410,8 +410,11 @@ private final class PressedRow: AtlasRow {
 
 extension ViewportTests {
   /// Tiling again must never change the picture, or a skipped tile showed something stale.
-  @Test(arguments: [false, true]) func drawingAheadIsNeverStale(detached: Bool) {
+  @Test(arguments: [false, true], [0, 46]) func drawingAheadIsNeverStale(
+    detached: Bool, topInset: CGFloat
+  ) {
     let view = Ahead()
+    view.scroll.topInset = topInset
     view.scroll.detachesRows = detached
     view.apply(jump: "60")
     var seed: UInt64 = 7
@@ -455,7 +458,11 @@ extension ViewportTests {
           #expect(!detached || hit === view.scroll.documentView, "step \(step)")
         }
       }
-      if random(6) == 0 {
+      // Near the end counts as following, and a pass then goes the rest of the way.
+      let snaps =
+        view.scroll.isFollowing
+        && view.clip.bounds.maxY < view.scroll.documentView!.frame.height - 0.5
+      if random(6) == 0, !snaps {
         let (drawn, visible) = (view.drawn, view.visible)
         view.scroll.needsLayout = true
         view.scroll.layoutSubtreeIfNeeded()
@@ -463,6 +470,26 @@ extension ViewportTests {
       }
     }
     #expect(view.scroll.coveredMoves > 500)
+  }
+
+  /// Back up inside what is drawn after a pass at its far end: the rows there must have been
+  /// mounted for that pass, however far down the bar pushes them.
+  @Test func theRoomForABarIsMountedToo() {
+    let view = Ahead()
+    view.scroll.topInset = 120
+    view.texts = (0..<120).map { "Row \($0)" }
+    view.apply(jump: "60")
+    for down in stride(from: 40, through: 64, by: 4) {
+      view.apply(jump: "60")
+      view.move(by: CGFloat(down))
+      view.scroll.needsLayout = true
+      view.scroll.layoutSubtreeIfNeeded()
+      view.move(by: CGFloat(-down - 60))
+      let drawn = view.drawn
+      view.scroll.needsLayout = true
+      view.scroll.layoutSubtreeIfNeeded()
+      #expect(view.drawn == drawn, "\(down)")
+    }
   }
 
   @Test func drawingAheadKeepsTextOverRowHighlights() throws {
@@ -589,6 +616,11 @@ extension ViewportTests {
     apply(nil)
     #expect(scroll.contentView.bounds.maxY == scroll.documentView?.frame.height)
     #expect(shown.last == "39")
+    for (height, isEmpty) in [(40.0, true), (46.0, true), (90.0, false)] {
+      scroll.setFrameSize(NSSize(width: 400, height: height))
+      apply("20")
+      #expect(shown.isEmpty == isEmpty, "\(height)")
+    }
   }
 
   @Test func detachedRowsJoinTheTreeWhenPressed() throws {
@@ -837,7 +869,8 @@ extension ViewportTests {
       #expect(!scroll.preparedIDs.isEmpty)
       // A card on screen opens, then closes again.
       let on = try #require(
-        scroll.mountedIDs.compactMap(Int.init).first {
+        // The set's own order changes from run to run.
+        scroll.mountedIDs.compactMap(Int.init).sorted().first {
           views[$0]!.frame.intersects(scroll.contentView.bounds)
         })
       let old = heights[on]
@@ -855,7 +888,11 @@ extension ViewportTests {
       }
     }
     // Another renderer takes over a prepared row.
-    let ready = try #require(scroll.preparedIDs.compactMap(Int.init).first)
+    for _ in 0..<8 {
+      let y = scroll.contentView.bounds.minY - 1
+      scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+    }
+    let ready = try #require(scroll.preparedIDs.compactMap(Int.init).min())
     let replaced = try #require(views[ready])
     views[ready] = NSView()
     apply(jump: "\(ready)")

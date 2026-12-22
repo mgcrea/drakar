@@ -17,7 +17,10 @@ import Testing
   .serialized)
 struct MixedTranscriptBench {
   private static let environment = ProcessInfo.processInfo.environment
-  private static let turns = 12
+  /// What the session is made of: the usual mix, `tools` (calls and thinking alone), `images`
+  /// (a picture in one call of four) or `long` (the usual mix, four times over).
+  private static let shape = environment["DRAKAR_SHAPE"] ?? "usual"
+  private static let turns = shape == "long" ? 48 : 12
 
   private let folder: URL
   private var fake: URL { folder.appending(path: "claude") }
@@ -118,7 +121,7 @@ struct MixedTranscriptBench {
           "Sources/Module\(n).swift:\($0 * 7): checked item \($0) of \(t)"
         }
         .joined(separator: "\n")
-        if t % 3 == 0, n == 4 {
+        if shape == "images" ? n % 4 == 0 : t % 3 == 0 && n == 4 {
           lines.append(
             try result(
               id,
@@ -134,7 +137,8 @@ struct MixedTranscriptBench {
       }
     }
     for (n, kind) in [0, 2, 2, 0, 2, 1, 2, 0, 2, 2, 0, 2, 1, 0, 2, 2, 0, 2, 2, 1].enumerated() {
-      try add(kind, n)
+      // The last block stays a reply, as a turn ends.
+      try add(shape == "tools" && kind == 1 && n < 19 ? 2 : kind, n)
     }
     lines.append(
       try line([

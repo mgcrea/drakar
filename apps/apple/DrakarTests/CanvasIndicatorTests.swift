@@ -47,7 +47,7 @@ struct CanvasIndicatorTests {
     scroll.apply(ids: ids.map { "row:" + $0 }, jump: "row:" + ids[0]) { _, _, old in
       (old ?? CanvasRow(), 40)
     } visible: { rows in
-      rail.moved(rows.map { String($0.dropFirst(4)) })
+      rail.moved(rows.map { String($0.dropFirst(4)) }, isLaidOut: true)
     }
     await rail.flushUpdates()
     #expect(rail.shown)
@@ -231,6 +231,41 @@ struct CanvasIndicatorTests {
     selection.selectAll(nil)
     #expect(selection.selectedText == text as String)
     #expect(height > 0)
+    // From a click alone, Shift goes on from where it was.
+    let from = layout.selectionRects(for: text.range(of: "beta"))[0]
+    row.beginSelection(at: CGPoint(x: from.minX, y: from.midY))
+    row.endSelection(at: CGPoint(x: from.minX, y: from.midY))
+    row.beginSelection(at: CGPoint(x: 319, y: from.midY), extending: true)
+    #expect(selection.selectedText == "beta gamma")
+  }
+
+  /// A click is remembered with its message, not its row: Select All after a scroll away, and
+  /// after more of the reply came, takes all of it.
+  @Test func selectAllOutlivesTheRowClicked() {
+    let selection = CanvasSelection()
+    let session = ProjectSession.ScrollMemory()
+    var entry = Transcript.Entry(
+      id: "a", kind: .text("one **two**"),
+      parentToolUseID: nil, context: nil, messageID: nil, thinkingSince: nil, thinkingDuration: nil)
+    selection.validate([entry], session: session)
+    do {
+      let row = CanvasRow()
+      row.selection = selection
+      _ = row.update(entry, width: 320, mode: .atlas)
+      row.beginSelection(at: CGPoint(x: 4, y: 6))
+      row.endSelection(at: CGPoint(x: 4, y: 6))
+    }
+    entry.kind = .text("one **two** three")
+    selection.validate([entry], session: session)
+    #expect(selection.selectedText == nil)
+    selection.selectAll(nil)
+    #expect(selection.selectedText == "one two three")
+    let back = CanvasRow()
+    back.selection = selection
+    _ = back.update(entry, width: 320, mode: .atlas)
+    #expect(back.selectedText == "one two three")
+    selection.validate([entry], session: ProjectSession.ScrollMemory())
+    #expect(selection.selectedText == nil)
   }
 
   @Test func aSelectionInAReplyIsQuotedAndSearched() throws {
@@ -283,21 +318,25 @@ struct CanvasIndicatorTests {
     await rail.flushUpdates()
     // Not laid out yet: nothing is away.
     #expect(rail.reading == .init(id: first, isAway: false))
-    rail.moved([a])
+    rail.moved([a], isLaidOut: true)
     await rail.flushUpdates()
     #expect(rail.reading == .init(id: first, isAway: true))
-    rail.moved([first, a])
+    rail.moved([first, a], isLaidOut: true)
     await rail.flushUpdates()
     #expect(rail.reading == .init(id: first, isAway: false))
+    // Only queued prompts in view.
+    rail.moved([], isLaidOut: true)
+    await rail.flushUpdates()
+    #expect(rail.reading == .init(id: first, isAway: true))
     transcript.addPrompt("second")
     transcript.addNotice("b")
     let second = transcript.entries[2].id
     let b = transcript.entries[3].id
     rail.request(transcript, source: source, serial: 2, newest: second)
-    rail.moved([a])
+    rail.moved([a], isLaidOut: true)
     await rail.flushUpdates()
     #expect(rail.reading == .init(id: first, isAway: true))
-    rail.moved([b])
+    rail.moved([b], isLaidOut: true)
     await rail.flushUpdates()
     #expect(rail.reading == .init(id: second, isAway: true))
   }

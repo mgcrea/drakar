@@ -23,6 +23,7 @@ import SwiftUI
   @ObservationIgnored private var refresh: Task<Void, Never>?
   @ObservationIgnored private var visibility: Task<Void, Never>?
   @ObservationIgnored private var visible: [String] = []
+  @ObservationIgnored private var isLaidOut = false
   @ObservationIgnored private var rowCount = -1
   @ObservationIgnored private weak var source: ProjectSession.ScrollMemory?
   @ObservationIgnored private var serial: UInt64 = 0
@@ -76,9 +77,12 @@ import SwiftUI
     }
   }
 
-  func moved(_ ids: [String]) {
-    guard visible != ids else { return }
+  /// `isLaidOut` tells a view showing only what is below the conversation (queued prompts, the
+  /// working line) from one that shows nothing yet.
+  func moved(_ ids: [String], isLaidOut: Bool) {
+    guard visible != ids || self.isLaidOut != isLaidOut else { return }
     visible = ids
+    self.isLaidOut = isLaidOut
     moved()
   }
 
@@ -97,7 +101,7 @@ import SwiftUI
     // As the standard transcript's `barPrompt`: below two prompts there is no other turn to
     // name, and nothing on screen is a view not laid out yet.
     var next = Reading(id: newest)
-    if !rows.isEmpty {
+    if isLaidOut {
       if shown, let turn = timeline.readingTurn(onScreen: rows) {
         next.id = timeline.turns[turn].hasPrompt ? timeline.turns[turn].id : nil
       }
@@ -626,7 +630,7 @@ struct CanvasTranscript: NSViewRepresentable {
     } visible: { [weak find, weak view, weak coordinator] ids in
       let visible = ids.filter { $0.hasPrefix("row:") }.map { String($0.dropFirst(4)) }
       find?.visibleRows = visible
-      rail?.moved(visible)
+      rail?.moved(visible, isLaidOut: !ids.isEmpty)
       if let cursor = coordinator?.promptCursor, !visible.contains(cursor) {
         coordinator?.promptCursor = nil
       }
@@ -634,7 +638,8 @@ struct CanvasTranscript: NSViewRepresentable {
       coordinator.nativeIndicator?.inViewport = ids.contains("working")
       coordinator.didTile()
       coordinator.refreshCopy()
-      scrollMemory.top = view.isFollowing ? nil : visible.first
+      // Too short to show a row under the bar, it keeps the place it had.
+      scrollMemory.top = view.isFollowing ? nil : visible.first ?? scrollMemory.top
       position?.moved()
     }
   }
@@ -670,22 +675,30 @@ struct HostedIndicator: View {
 }
 
 /// A single, zero-size responder on the document keeps Copy available after eviction.
-/// Retain only the selected message, never its layout or row.
+/// Retain only the message clicked or selected in, never its layout or row.
 final class CanvasSelection: NSView, NSUserInterfaceValidations {
+  private struct Saved {
+    var index: Int
+    var entry: Transcript.Entry
+    /// Nil once the message has grown past what was drawn when it was clicked.
+    var text: String?
+    /// In the message's own text. Empty after a click: where Shift-click extends from.
+    var range: NSRange
+  }
   private weak var session: ProjectSession.ScrollMemory?
   weak var owner: CanvasRow?
-  /// The message last clicked, selected or not: what Select All takes, as in the standard one.
-  weak var clicked: CanvasRow?
-  private var saved: (index: Int, entry: Transcript.Entry, text: String, range: NSRange)?
+  private var saved: Saved?
 
   func validate(_ rows: [Transcript.Entry], session: ProjectSession.ScrollMemory) {
-    if let saved,
-      self.session !== session || !rows.indices.contains(saved.index)
-        || rows[saved.index] != saved.entry
-    {
-      clear()
-    }
-    self.session = session
+    defer { self.session = session }
+    guard let saved else { return }
+    guard self.session === session, rows.indices.contains(saved.index) else { return clear() }
+    let entry = rows[saved.index]
+    guard entry != saved.entry else { return }
+    // A message clicked while it streams stays the one Select All takes.
+    guard entry.id == saved.entry.id, saved.range.length == 0 else { return clear() }
+    self.saved?.entry = entry
+    self.saved?.text = nil
   }
 
   func clear() {
@@ -696,16 +709,18 @@ final class CanvasSelection: NSView, NSUserInterfaceValidations {
 
   func save(_ row: CanvasRow, entry: Transcript.Entry, text: String, range: NSRange) {
     owner = row
-    saved = (row.position, entry, text, range)
+    saved = Saved(index: row.position, entry: entry, text: text, range: range)
   }
 
+  /// The selection in this message, or the caret a click left; nil in any other.
   func range(at index: Int, entry: Transcript.Entry) -> NSRange? {
     guard let saved, saved.index == index, saved.entry == entry else { return nil }
     return saved.range
   }
 
   var selectedText: String? {
-    saved.map { ($0.text as NSString).substring(with: $0.range) }
+    guard let saved, saved.range.length > 0, let text = saved.text else { return nil }
+    return (text as NSString).substring(with: saved.range)
   }
 
   override var acceptsFirstResponder: Bool { true }
@@ -716,19 +731,22 @@ final class CanvasSelection: NSView, NSUserInterfaceValidations {
 
   func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
     switch item.action {
-    case #selector(copy(_:)): saved != nil
-    case #selector(selectAll(_:)): saved != nil || clicked != nil
+    case #selector(copy(_:)): selectedText != nil
+    case #selector(selectAll(_:)): saved != nil
     default: true
     }
   }
 
+  /// The whole of the message last clicked, as in the standard transcript, wherever its row is.
   override func selectAll(_ sender: Any?) {
-    if let clicked {
-      clicked.selectBody()
-    } else if let text = saved?.text {
-      // Far off screen. Its row shows this when it comes back.
-      saved?.range = NSRange(location: 0, length: (text as NSString).length)
-    }
+    guard let entry = saved?.entry else { return }
+    let text = saved?.text ?? CanvasRow.bodyText(of: entry)
+    let range = NSRange(location: 0, length: (text as NSString).length)
+    saved?.text = text
+    saved?.range = range
+    owner?.show(range, of: entry)
+    // A row out of the view tree takes its highlight, and joins it, at the next pass.
+    enclosingScrollView?.needsLayout = true
   }
 
   @objc func copy(_ sender: Any?) {
@@ -826,10 +844,9 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
   }
 
   func beginSelection(at point: CGPoint, clicks: Int = 1, extending: Bool = false) {
-    let old = extending ? selectedRange : nil
+    let old = extending ? previous.flatMap { selection?.range(at: position, entry: $0) } : nil
     selection?.clear()
     clearInteraction()
-    selection?.clicked = self
     self.clicks = min(max(clicks, 1), 3)
     guard let index = bodyIndex(at: point) else { return }
     if let old {
@@ -842,11 +859,8 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
     }
     anchor = index
     pressed = unit(at: point) ?? NSRange(location: index, length: 0)
-    if pressed.length > 0 {
-      select(pressed)
-    } else {
-      pressedLink = link(at: point)
-    }
+    select(pressed)
+    if pressed.length == 0 { pressedLink = link(at: point) }
   }
 
   private func bodyIndex(at point: CGPoint) -> Int? {
@@ -859,25 +873,37 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
     // The character under the pointer, not the caret place nearest to it.
     let glyph = textLayout?.characterIndexOfGlyph(at: point).map { $0 - bodyOffset }
     let index = min(max(glyph ?? caret, 0), bodyLength - 1)
-    let text = bodyText as NSString
-    let range =
-      clicks == 2
-      ? NSAttributedString(string: bodyText).doubleClick(at: index)
-      : text.paragraphRange(for: NSRange(location: index, length: 0))
+    var range: NSRange
+    if clicks == 2 {
+      range = styled.doubleClick(at: index + bodyOffset)
+      range.location = max(0, range.location - bodyOffset)
+    } else {
+      range = (bodyText as NSString).paragraphRange(for: NSRange(location: index, length: 0))
+    }
     return NSIntersectionRange(range, NSRange(location: 0, length: bodyLength))
   }
 
+  /// An empty range is the caret of a click: remembered, not drawn.
   private func select(_ range: NSRange) {
     if let previous { selection?.save(self, entry: previous, text: bodyText, range: range) }
-    show(range)
+    if range.length > 0 {
+      show(range)
+    } else {
+      selectedRange = nil
+      highlight?.removeFromSuperview()
+      highlight = nil
+    }
   }
 
-  /// The whole message, without the day and time around a prompt.
-  func selectBody() {
-    guard bodyLength > 0 else { return }
-    select(NSRange(location: 0, length: bodyLength))
-    // A row out of the view tree joins it, for its highlight, at the next pass.
-    selection?.enclosingScrollView?.needsLayout = true
+  fileprivate func show(_ range: NSRange, of entry: Transcript.Entry) {
+    if previous == entry, range.length > 0 { show(range) }
+  }
+
+  /// A message's text as selections count it, without a row of its own on screen.
+  fileprivate static func bodyText(of entry: Transcript.Entry) -> String {
+    let row = CanvasRow()
+    _ = row.update(entry, width: 600, mode: .atlas)
+    return row.bodyText
   }
 
   func extendSelection(to point: CGPoint) {
@@ -888,12 +914,7 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
       return
     }
     guard end != anchor else {
-      let start = anchor
-      selection?.clear()
-      self.anchor = start
-      selectedRange = nil
-      highlight?.removeFromSuperview()
-      highlight = nil
+      select(NSRange(location: anchor, length: 0))
       return
     }
     pressedLink = nil
@@ -1142,7 +1163,9 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
           clearInteraction()
         }
       }
-      if highlight == nil, let selection, let range = selection.range(at: position, entry: entry) {
+      if highlight == nil, let selection, let range = selection.range(at: position, entry: entry),
+        range.length > 0
+      {
         selection.owner = self
         show(range)
       }

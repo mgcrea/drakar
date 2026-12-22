@@ -2,9 +2,10 @@
 """Scroll session-shaped transcripts on the benchmark Mac: the standard view against the mixed
 canvas.
 
-usage: bench-mixed.py scroll [ROUNDS] | limit [ROUNDS] | report FILE
+usage: bench-mixed.py scroll [ROUNDS] | limit [ROUNDS] | shapes [ROUNDS] | report FILE
 
-`limit` compares how many hosted rows the mixed canvas keeps. An arm is mixed, then what it sets.
+`limit` compares how many hosted rows the mixed canvas keeps, `shapes` the two renderers on sessions of
+calls alone, of many images, and four times as long. An arm is a renderer, then what it sets.
 """
 from collections import defaultdict
 from datetime import datetime
@@ -23,7 +24,9 @@ HERE = Path(__file__).resolve().parent
 PATHS = ["Drakar", "DrakarHost", "DrakarTests/BenchSupport.swift", "DrakarTests/MixedTranscriptBench.swift",
          "Drakar.xcodeproj", "Drakar-Info.plist", "Drakar.entitlements", "Packages", "Makefile", "EULA"]
 LIMIT = ["mixed", "mixed,HOST_LIMIT=24", "mixed,HOST_LIMIT=40"]
-ARMS = {"limit": LIMIT + LIMIT[::-1], "scroll": ["standard", "mixed", "mixed", "standard"]}
+PAIR = ["standard", "mixed", "mixed", "standard"]
+ARMS = {"scroll": PAIR, "limit": LIMIT + LIMIT[::-1],
+        "shapes": [f"{arm},SHAPE={shape}" for arm in PAIR for shape in ("tools", "images", "long")]}
 
 RUN = r"""
 make sparkle >&2
@@ -77,7 +80,7 @@ def scroll_report(text):
         for line in re.findall(r"BENCH mixed-scroll (\{.*\})", part):
             row = json.loads(line)
             for frame in row.get("slowest", []):
-                if arm != "standard" and frame["ms"] > 1500 / 60:
+                if not arm.startswith("standard") and frame["ms"] > 1500 / 60:
                     slow.append(f"slow {arm} {row['sweep']} tick={frame['tick']} {frame['ms']:.1f} ms, "
                                 f"main {frame['mainMS']:.1f}: {', '.join(frame['mounted']) or 'nothing mounted'}")
             for key, value in row.items():

@@ -685,7 +685,10 @@ public class CanvasScrollView: NSScrollView {
       Self.benchmarking && Self.directional && CanvasFrameCounts.profileCPU
       ? surface?.frameCounts : nil
     let before = sample == nil ? 0 : clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-    visible?(index.range(in: (clip.minY - 16)..<(clip.maxY - top)).map { ids[$0] })
+    // Shorter than the room over the first row, the view shows none.
+    let from = clip.minY - 16
+    let to = clip.maxY - top
+    visible?(to > from ? index.range(in: from..<to).map { ids[$0] } : [])
     if let sample {
       sample.visibleNS += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - before
       sample.visibleCalls += 1
@@ -740,7 +743,7 @@ public class CanvasScrollView: NSScrollView {
     var range = 0..<0
     repeat {
       let y = origin()
-      range = index.range(in: (y - 160)..<(y + rect.height + 160))
+      range = index.range(in: (y - 160 - topInset)..<(y + rect.height + 160))
       var donors =
         Self.variant == "reuseRows" && target != nil
         ? mounted.keys.filter {
