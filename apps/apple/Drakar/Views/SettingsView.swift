@@ -631,7 +631,8 @@ struct AppearancePane: View {
   @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
   @AppStorage(PreferenceKey.experimentalTranscript) private var experimentalTranscript = false
   @AppStorage(PreferenceKey.fastScrollStart) private var fastScrollStart = false
-  @AppStorage(PreferenceKey.transcriptRenderer) private var transcriptRenderer = CanvasTranscript.Renderer.hybrid
+  @AppStorage(PreferenceKey.transcriptRenderer) private var transcriptRenderer = CanvasTranscript
+    .Renderer.hybrid
   @AppStorage(PreferenceKey.showsMessageTimes) private var showsTimes = true
   @AppStorage(PreferenceKey.contextHighlight) private var contextHighlight =
     ContextGauge.defaultHighlight

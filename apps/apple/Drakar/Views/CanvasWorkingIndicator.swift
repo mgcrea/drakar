@@ -74,7 +74,8 @@ final class CanvasWorkingIndicator: NSView {
     let center = NotificationCenter.default
     center.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
     if let window {
-      center.addObserver(self, selector: #selector(occlusionChanged),
+      center.addObserver(
+        self, selector: #selector(occlusionChanged),
         name: NSWindow.didChangeOcclusionStateNotification, object: window)
     }
     occlusionChanged()
@@ -89,8 +90,14 @@ final class CanvasWorkingIndicator: NSView {
     updateActivity()
   }
 
-  override func viewDidHide() { super.viewDidHide(); updateActivity() }
-  override func viewDidUnhide() { super.viewDidUnhide(); updateActivity() }
+  override func viewDidHide() {
+    super.viewDidHide()
+    updateActivity()
+  }
+  override func viewDidUnhide() {
+    super.viewDidUnhide()
+    updateActivity()
+  }
 
   private func updateActivity() {
     guard inViewport, windowVisible, window != nil, !isHiddenOrHasHiddenAncestor else {
@@ -115,7 +122,10 @@ final class CanvasWorkingIndicator: NSView {
     if now >= nextVerb {
       if let next = style.nextVerb(after: verb) {
         verb = next
-        if status == nil { cursor = 0; nextCharacter = now }
+        if status == nil {
+          cursor = 0
+          nextCharacter = now
+        }
         nextVerb = now.addingTimeInterval(change == 0 ? 3 : 5)
         change += 1
       } else {
@@ -126,7 +136,8 @@ final class CanvasWorkingIndicator: NSView {
       let target = (status ?? verb) + "..."
       shown = WorkingIndicator.step(shown: shown, target: target, cursor: cursor)
       cursor += 1
-      nextCharacter = cursor < max(WorkingIndicator.width, target.count) + 3
+      nextCharacter =
+        cursor < max(WorkingIndicator.width, target.count) + 3
         ? now.addingTimeInterval(0.04) : .distantFuture
     }
     if now >= nextGlyph {
@@ -139,8 +150,10 @@ final class CanvasWorkingIndicator: NSView {
     case .codex: color = NSColor(WorkingIndicator.codexEmerald)
     case .grok, .agy: color = .labelColor
     }
-    let icon = NSAttributedString(string: glyph, attributes: [.font: glyphFont, .foregroundColor: color])
-    let text = NSAttributedString(string: shown, attributes: [.font: textFont, .foregroundColor: NSColor.labelColor])
+    let icon = NSAttributedString(
+      string: glyph, attributes: [.font: glyphFont, .foregroundColor: color])
+    let text = NSAttributedString(
+      string: shown, attributes: [.font: textFont, .foregroundColor: NSColor.labelColor])
     label.update(icon: agent == .agy ? nil : icon, text: text)
     updateGradient()
     return max(0.001, min(nextVerb, nextCharacter, nextGlyph).timeIntervalSince(now))

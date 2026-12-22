@@ -2,9 +2,9 @@ import AppKit
 import DrakarCanvas
 import DrakarKit
 import Foundation
-import os
 import SwiftUI
 import Testing
+import os
 
 @testable import Drakar
 
@@ -78,7 +78,9 @@ struct SessionStreamingBench {
       }
       let target = link.targetTimestamp
       pending = index
-      DispatchQueue.main.asyncAfter(deadline: .now() + max(0, target - CACurrentMediaTime() - targetLead)) { [weak self] in
+      DispatchQueue.main.asyncAfter(
+        deadline: .now() + max(0, target - CACurrentMediaTime() - targetLead)
+      ) { [weak self] in
         guard let self, self.pending == index else { return }
         self.pending = nil
         self.leads.append((target - CACurrentMediaTime()) * 1000)
@@ -91,7 +93,8 @@ struct SessionStreamingBench {
   private let fake: URL
   private static let producer = ProcessInfo.processInfo.environment["DRAKAR_PRODUCER"]
   /// Replies already in the transcript when the streaming one starts.
-  private static let historyRoute = ProcessInfo.processInfo.environment["DRAKAR_HISTORY_ROUTE"] == "1"
+  private static let historyRoute =
+    ProcessInfo.processInfo.environment["DRAKAR_HISTORY_ROUTE"] == "1"
   private static let history = historyRoute ? 240 : 60
 
   private static func resources() throws -> (footprint: UInt64, gpu: UInt64) {
@@ -217,7 +220,8 @@ struct SessionStreamingBench {
       try await Bench.wait(for: fake.appendingPathExtension("ready"))
       // The ready file only confirms the writer finished. Wait for the reader too.
       let loadedBy = ContinuousClock.now + .seconds(10)
-      while item.session.transcript.entries.count <= Self.history && ContinuousClock.now < loadedBy {
+      while item.session.transcript.entries.count <= Self.history && ContinuousClock.now < loadedBy
+      {
         try await Task.sleep(for: .milliseconds(50))
       }
       try #require(item.session.transcript.entries.count > Self.history)
@@ -243,7 +247,8 @@ struct SessionStreamingBench {
       // SwiftUI extends behind the composer. Match the actual clip workload.
       let desiredHeight: CGFloat = 760
       let size = try #require(window.contentView).bounds.size
-      window.setContentSize(NSSize(width: size.width, height: size.height + desiredHeight - clip.bounds.height))
+      window.setContentSize(
+        NSSize(width: size.width, height: size.height + desiredHeight - clip.bounds.height))
       try await Task.sleep(for: .milliseconds(500))
       try #require(clip.bounds.height == desiredHeight)
       func move(_ delta: CGFloat) {
@@ -282,8 +287,11 @@ struct SessionStreamingBench {
       driver.traceSchedule = schedule != nil
       let boundary = env["DRAKAR_BOUNDARY"] == "1"
       let wheel = schedule?.hasPrefix("wheel") == true
-      let isolated = ["wheelUnchecked", "wheelBare", "wheelLazy", "wheelCovered", "wheelFlat"].contains(schedule ?? "")
-      let overscan = isolated || schedule == "wheelOverscan" || schedule == "wheelDirectional" || schedule == "wheelEdge" || schedule == "wheelQuiet"
+      let isolated = ["wheelUnchecked", "wheelBare", "wheelLazy", "wheelCovered", "wheelFlat"]
+        .contains(schedule ?? "")
+      let overscan =
+        isolated || schedule == "wheelOverscan" || schedule == "wheelDirectional"
+        || schedule == "wheelEdge" || schedule == "wheelQuiet"
       // Same scroll view, rows and pixels, without SwiftUI above it.
       let host = schedule == "wheelBare" ? Self.window(NSView()) : window
       defer { if host !== window { host.close() } }
@@ -320,11 +328,14 @@ struct SessionStreamingBench {
       driver.step = { [weak driver] index in
         let start = profileCPU ? clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) : 0
         defer {
-          if profileCPU && index < 240 { stepNS += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start }
+          if profileCPU && index < 240 {
+            stepNS += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start
+          }
         }
         if index == 0 { counts = canvas?.beginFrameCount() }
         let y = clip.bounds.minY + (canvas?.layerOffset ?? 0)
-        visible = visible && host.occlusionState.contains(.visible) && host.screen === screen
+        visible =
+          visible && host.occlusionState.contains(.visible) && host.screen === screen
           && scroll.window === host
           && !scroll.isHiddenOrHasHiddenAncestor
         if wheel && index > 0 {
@@ -352,10 +363,13 @@ struct SessionStreamingBench {
         if wheel {
           let eventStart = profileCPU ? clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) : 0
           let delta: Int32 = index < 120 ? 12 : -12
-          guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
-            wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0),
+          guard
+            let cg = CGEvent(
+              scrollWheelEvent2Source: nil, units: .pixel,
+              wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0),
             let event = NSEvent(cgEvent: cg), event.hasPreciseScrollingDeltas,
-            event.scrollingDeltaY == CGFloat(delta) else { return }
+            event.scrollingDeltaY == CGFloat(delta)
+          else { return }
           let prior = counts?.submitted
           let wheelStart = profileCPU ? clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) : 0
           scroll.scrollWheel(with: event)
@@ -368,7 +382,8 @@ struct SessionStreamingBench {
           move(index < 120 ? -12 : 12)
         }
         if retained && beforeDraws == canvas?.retainedDraws { cachedTicks += 1 }
-        let both = schedule == "scrollFlush" || (schedule == "firstFlush" && index == 0)
+        let both =
+          schedule == "scrollFlush" || (schedule == "firstFlush" && index == 0)
           || (schedule == "twoFlush" && index < 2)
         let display = both || (schedule == "displayOnly" && index < 2)
         let flush = both || (schedule == "flushOnly" && index < 2)
@@ -378,7 +393,9 @@ struct SessionStreamingBench {
           if submitted.display + submitted.flush > 0 { synchronousSubmissions += 1 }
           if flush { flushes += 1 }
           if boundary {
-            stages.append([index + 1, display ? 1 : 0, flush ? 1 : 0, submitted.display, submitted.flush])
+            stages.append([
+              index + 1, display ? 1 : 0, flush ? 1 : 0, submitted.display, submitted.flush,
+            ])
           }
         }
         if !wheel { distance += abs(clip.bounds.minY - before) }
@@ -405,7 +422,9 @@ struct SessionStreamingBench {
       try #require(driver.intervals.count == 240)
       if let lead = driver.targetLead {
         let sorted = driver.leads.sorted()
-        print("BENCH pacing lead=\(Int(lead * 1000)) samples=\(sorted.count) overruns=\(driver.overruns) median=\(sorted.isEmpty ? 0 : sorted[sorted.count / 2])")
+        print(
+          "BENCH pacing lead=\(Int(lead * 1000)) samples=\(sorted.count) overruns=\(driver.overruns) median=\(sorted.isEmpty ? 0 : sorted[sorted.count / 2])"
+        )
       }
       try #require(visible)
       let end = clip.bounds.minY + (canvas?.layerOffset ?? 0)
@@ -416,7 +435,9 @@ struct SessionStreamingBench {
       if atlas {
         let frames = try #require(counts)
         let drain = clock.now + .seconds(1)
-        while (frames.shown + frames.dropped < frames.submitted || !frames.settled) && clock.now < drain {
+        while (frames.shown + frames.dropped < frames.submitted || !frames.settled)
+          && clock.now < drain
+        {
           try await Task.sleep(for: .milliseconds(10))
         }
         if let schedule {
@@ -426,7 +447,9 @@ struct SessionStreamingBench {
             if overscan {
               print("BENCH covered \(covered)")
               let rows = scroll.documentView?.subviews.count { $0 is AtlasRow } ?? 0
-              print("BENCH isolation bare=\(scroll.window !== window ? 1 : 0) syncs=\((canvas?.benchmarkClipSyncs ?? 0) - syncs) covered=\((canvas?.coveredMoves ?? 0) - skipped) rows=\(rows)")
+              print(
+                "BENCH isolation bare=\(scroll.window !== window ? 1 : 0) syncs=\((canvas?.benchmarkClipSyncs ?? 0) - syncs) covered=\((canvas?.coveredMoves ?? 0) - skipped) rows=\(rows)"
+              )
             }
             print("BENCH wheel moves=\(wheelMoves) ticks=\(ticks)")
             // Keep the remaining rounds if one fails. The report validates all 240 moves and exact ticks.
@@ -438,8 +461,11 @@ struct SessionStreamingBench {
           if boundary {
             print("BENCH boundary " + String(decoding: try encoder.encode(stages), as: UTF8.self))
           }
-          print("BENCH callbacks " + String(decoding: try encoder.encode(driver.callbacks), as: UTF8.self))
-          print("BENCH targets " + String(decoding: try encoder.encode(driver.targets), as: UTF8.self))
+          print(
+            "BENCH callbacks "
+              + String(decoding: try encoder.encode(driver.callbacks), as: UTF8.self))
+          print(
+            "BENCH targets " + String(decoding: try encoder.encode(driver.targets), as: UTF8.self))
         }
         if Self.historyRoute {
           print("BENCH buffers hits=\(frames.bufferHits) submitted=\(frames.submitted)")
@@ -451,20 +477,26 @@ struct SessionStreamingBench {
       if let beforeSweep {
         let after = try Self.resources()
         try #require(after.gpu >= beforeSweep.gpu)
-        print("BENCH resources before=\(beforeSweep.footprint) after=\(after.footprint) gpuDelta=\(after.gpu - beforeSweep.gpu)")
+        print(
+          "BENCH resources before=\(beforeSweep.footprint) after=\(after.footprint) gpuDelta=\(after.gpu - beforeSweep.gpu)"
+        )
       }
       if retained, let canvas {
         try #require(canvas.retainedBytes > 0 && canvas.retainedDraws > 0)
         if hybrid { try #require(canvas.liveSubmissions == liveStart) }
-        print("BENCH strips draws=\(canvas.retainedDraws - draws) hits=\(canvas.retainedHits - hits) bytes=\(canvas.retainedBytes) cachedTicks=\(cachedTicks)")
+        print(
+          "BENCH strips draws=\(canvas.retainedDraws - draws) hits=\(canvas.retainedHits - hits) bytes=\(canvas.retainedBytes) cachedTicks=\(cachedTicks)"
+        )
       }
       let intervals = driver.intervals
       let result: [String: Any] = [
-        "renderer": hybrid ? "hybrid" : (atlas ? "atlas" : (retained ? "retained" : "standard")), "ticks": intervals.count, "hz": hz,
-        "width": clip.bounds.width, "height": clip.bounds.height, "scale": window.backingScaleFactor,
+        "renderer": hybrid ? "hybrid" : (atlas ? "atlas" : (retained ? "retained" : "standard")),
+        "ticks": intervals.count, "hz": hz,
+        "width": clip.bounds.width, "height": clip.bounds.height,
+        "scale": window.backingScaleFactor,
         "history": second.session.transcript.entries.count, "distance": distance,
         "elapsed": intervals.reduce(0, +) / 1000, "mainMS": driver.mainMS, "cpuMS": driver.cpuMS,
-        "peakMiB": Double(usage.ru_maxrss) / 1048576,
+        "peakMiB": Double(usage.ru_maxrss) / 1_048_576,
         "longTicks": intervals.filter { $0 > 1500 / Double(hz) }.count,
         "p90MS": intervals.sorted()[215], "submitted": counts?.submitted ?? 0,
         "shown": counts?.shown ?? 0, "dropped": counts?.dropped ?? 0,
@@ -552,8 +584,10 @@ struct SessionStreamingBench {
       let from = clip.bounds.origin.y
       // Reproducible, widely separated destinations for the strip comparison.
       // Ten targets on each side, away from the warmed midpoint and initial tail.
-      let offset = Self.historyRoute ? 10 + (index % 20 / 2) * 9 : (index * 17 + 3) % max(1, rows.count / 3)
-      let target = compareStrips
+      let offset =
+        Self.historyRoute ? 10 + (index % 20 / 2) * 9 : (index * 17 + 3) % max(1, rows.count / 3)
+      let target =
+        compareStrips
         ? rows[index.isMultiple(of: 2) ? offset : rows.count - 1 - offset].id
         : (index.isMultiple(of: 2) ? firstID : lastID)
       try #require(!second.find.visibleRows.contains(target))
@@ -596,10 +630,13 @@ struct SessionStreamingBench {
     if ProcessInfo.processInfo.environment["DRAKAR_CANVAS"] == "atlas" {
       try await Task.sleep(for: .milliseconds(200))
       try #require(window.occlusionState.contains(.visible))
-      print("BENCH viewport \(clip.bounds.width) \(clip.bounds.height) \(window.backingScaleFactor) \(window.screen?.maximumFramesPerSecond ?? 0)")
+      print(
+        "BENCH viewport \(clip.bounds.width) \(clip.bounds.height) \(window.backingScaleFactor) \(window.screen?.maximumFramesPerSecond ?? 0)"
+      )
       let pidFile = ProcessInfo.processInfo.environment["DRAKAR_PROFILE_PID"]
       let environment = ProcessInfo.processInfo.environment
-      let stagger = pidFile != nil || environment["DRAKAR_NATIVE"] == "1"
+      let stagger =
+        pidFile != nil || environment["DRAKAR_NATIVE"] == "1"
         || environment["DRAKAR_STAGGER"] == "1"
       if let pidFile {
         try String(getpid()).write(toFile: pidFile, atomically: true, encoding: .utf8)
@@ -644,10 +681,12 @@ struct SessionStreamingBench {
           try #require(window.firstResponder === responder)
           let up = index.isMultiple(of: 2)
           let key = up ? "\u{F700}" : "\u{F701}"
-          let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero,
-            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, characters: key,
-            charactersIgnoringModifiers: key, isARepeat: false, keyCode: up ? 126 : 125))
+          let event = try #require(
+            NSEvent.keyEvent(
+              with: .keyDown, location: .zero,
+              modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+              windowNumber: window.windowNumber, context: nil, characters: key,
+              charactersIgnoringModifiers: key, isARepeat: false, keyCode: up ? 126 : 125))
           responder.action = {
             received = CACurrentMediaTime()
             second.reveal(call: target)
@@ -699,7 +738,11 @@ struct SessionStreamingBench {
 
   /// What AppKit's per-commit passes have to walk, and which diagnostics are loaded.
   private static func census(_ window: NSWindow) {
-    var views = 0, hidden = 0, hosting = 0, areas = 0, hiddenAreas = 0
+    var views = 0
+    var hidden = 0
+    var hosting = 0
+    var areas = 0
+    var hiddenAreas = 0
     func walk(_ view: NSView, _ concealed: Bool) {
       let concealed = concealed || view.isHidden
       views += 1
@@ -709,13 +752,17 @@ struct SessionStreamingBench {
         hiddenAreas += view.trackingAreas.count
       }
       if String(describing: type(of: view)).contains("HostingView") { hosting += 1 }
-      view.subviews.forEach { walk($0, concealed) }
+      for child in view.subviews { walk(child, concealed) }
     }
     if let content = window.contentView { walk(content, false) }
-    let images = (0..<_dyld_image_count()).compactMap { _dyld_get_image_name($0).map { String(cString: $0) } }
+    let images = (0..<_dyld_image_count()).compactMap {
+      _dyld_get_image_name($0).map { String(cString: $0) }
+    }
     let main = images.contains { $0.contains("libMainThreadChecker") }
     let performance = images.contains { $0.contains("libRPAC") }
-    print("BENCH census mainChecker=\(main ? 1 : 0) performanceChecker=\(performance ? 1 : 0) views=\(views) hidden=\(hidden) hosting=\(hosting) areas=\(areas) hiddenAreas=\(hiddenAreas)")
+    print(
+      "BENCH census mainChecker=\(main ? 1 : 0) performanceChecker=\(performance ? 1 : 0) views=\(views) hidden=\(hidden) hosting=\(hosting) areas=\(areas) hiddenAreas=\(hiddenAreas)"
+    )
   }
 
   private func streaming(in project: Project, shown: Bool = true, fake: URL? = nil)
@@ -744,7 +791,9 @@ struct SessionStreamingBench {
     for turn in 1..<turns {
       item.session.send("History turn \(turn)")
       let deadline = ContinuousClock.now + .seconds(15)
-      while !item.session.canSend || item.session.transcript.entries.count < turn * (1 + Self.history / turns) {
+      while !item.session.canSend
+        || item.session.transcript.entries.count < turn * (1 + Self.history / turns)
+      {
         try #require(ContinuousClock.now < deadline, "history turn stalled")
         try await Task.sleep(for: .milliseconds(20))
       }
@@ -754,7 +803,10 @@ struct SessionStreamingBench {
     // Let the history land and draw before anything is measured.
     try await Task.sleep(for: .seconds(2))
 
-    let span = Self.producer != nil ? Duration.seconds(2) : Duration.seconds(Double(Self.tokens) * (Double(Self.pace) ?? 0.01) * 1.2)
+    let span =
+      Self.producer != nil
+      ? Duration.seconds(2)
+      : Duration.seconds(Double(Self.tokens) * (Double(Self.pace) ?? 0.01) * 1.2)
     if Self.producer != nil {
       try #require(item.session.displayedTranscript.entries.count == Self.history + turns)
       let prompts = item.session.displayedTranscript.entries.filter {
@@ -762,7 +814,8 @@ struct SessionStreamingBench {
         return false
       }.count
       try #require(prompts == turns)
-      try #require(UserDefaults.standard.object(forKey: PreferenceKey.showsTimeline) as? Bool != false)
+      try #require(
+        UserDefaults.standard.object(forKey: PreferenceKey.showsTimeline) as? Bool != false)
     }
     let idleStart = Bench.mainThreadCPU()
     try await Task.sleep(for: span)
@@ -778,9 +831,11 @@ struct SessionStreamingBench {
     let clock = ContinuousClock()
     let start = clock.now
     let hybrid = ProcessInfo.processInfo.environment["DRAKAR_CANVAS"] == "hybrid"
-    let viewport = Self.producer != nil && ProcessInfo.processInfo.environment["DRAKAR_CANVAS"] == "atlas"
+    let viewport =
+      Self.producer != nil && ProcessInfo.processInfo.environment["DRAKAR_CANVAS"] == "atlas"
     let measuredCanvas = hybrid || viewport ? item.find.canvas : nil
-    let measured = viewport ? measuredCanvas?.beginFrameCount() : measuredCanvas?.beginLiveMeasurement()
+    let measured =
+      viewport ? measuredCanvas?.beginFrameCount() : measuredCanvas?.beginLiveMeasurement()
     let cpuStart = Bench.mainThreadCPU()
     let wallStart = Date.now
     try Data().write(to: fake.appendingPathExtension("go"))
@@ -831,7 +886,11 @@ struct SessionStreamingBench {
       // Sample independently of the marker. Delivery can precede the final sleep.
       let deadline = start + .seconds(60)
       while true {
-        if case .text(let text) = item.session.displayedTranscript.entries.last?.kind, text == expected { break }
+        if case .text(let text) = item.session.displayedTranscript.entries.last?.kind,
+          text == expected
+        {
+          break
+        }
         if clock.now >= deadline { throw CancellationError() }
         try await Task.sleep(for: .milliseconds(5))
       }
@@ -839,7 +898,9 @@ struct SessionStreamingBench {
       try await Bench.wait(for: done)
       let values = try done.resourceValues(forKeys: [.contentModificationDateKey])
       let written = try #require(values.contentModificationDate)
-      print("BENCH producer mode=\(producer) turns=\(turns) writerMS=\(written.timeIntervalSince(wallStart) * 1000) observedMS=\(observed.timeIntervalSince(wallStart) * 1000)")
+      print(
+        "BENCH producer mode=\(producer) turns=\(turns) writerMS=\(written.timeIntervalSince(wallStart) * 1000) observedMS=\(observed.timeIntervalSince(wallStart) * 1000)"
+      )
     } else {
       try await Bench.wait(for: fake.appendingPathExtension("done"))
     }
@@ -861,7 +922,9 @@ struct SessionStreamingBench {
         try await Task.sleep(for: .milliseconds(10))
       }
       try #require(live.shown > 1 && live.shown + live.dropped == live.submitted)
-      print("BENCH \(viewport ? "atlas" : "hybrid") live=\(live.submitted) shown=\(live.shown) dropped=\(live.dropped)")
+      print(
+        "BENCH \(viewport ? "atlas" : "hybrid") live=\(live.submitted) shown=\(live.shown) dropped=\(live.dropped)"
+      )
     }
 
     let entries = item.session.transcript.entries.count

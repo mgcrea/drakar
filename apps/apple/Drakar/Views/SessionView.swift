@@ -1024,7 +1024,8 @@ private struct LiveTranscript: View {
   @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
   @AppStorage(PreferenceKey.experimentalTranscript) private var experimentalTranscript = false
   @AppStorage(PreferenceKey.fastScrollStart) private var fastScrollStart = false
-  @AppStorage(PreferenceKey.transcriptRenderer) private var transcriptRenderer = CanvasTranscript.Renderer.hybrid
+  @AppStorage(PreferenceKey.transcriptRenderer) private var transcriptRenderer = CanvasTranscript
+    .Renderer.hybrid
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   let session: AgentSession
   var earlier: [EarlierPart] = []
@@ -1044,15 +1045,17 @@ private struct LiveTranscript: View {
       let enabled = showsTimeline && mode.usesAtlasLayout
       let inset = enabled && canvasRail.shown ? TimelineRail.room : 0
       CanvasTranscript(
-        fastScrollStart: fastScrollStart, transcript: transcript, mode: mode, reveal: reveal, find: find, promptStep: find?.promptStep,
+        fastScrollStart: fastScrollStart, transcript: transcript, mode: mode, reveal: reveal,
+        find: find, promptStep: find?.promptStep,
         rail: enabled ? canvasRail : nil, railInset: inset, agent: session.agent,
-        scrollMemory: scrollMemory, displaySerial: session.displaySerial)
-        .id(mode)
-        .id(mode == .atlas && fastScrollStart)
-        .preference(key: TimelineInset.self, value: inset)
-        .overlay(alignment: .trailing) {
-          if inset > 0 { CanvasRailOverlay(rail: canvasRail) }
-        }
+        scrollMemory: scrollMemory, displaySerial: session.displaySerial
+      )
+      .id(mode)
+      .id(mode == .atlas && fastScrollStart)
+      .preference(key: TimelineInset.self, value: inset)
+      .overlay(alignment: .trailing) {
+        if inset > 0 { CanvasRailOverlay(rail: canvasRail) }
+      }
     } else {
       TranscriptView(
         transcript: transcript, agent: session.agent,

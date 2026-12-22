@@ -213,7 +213,107 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_26_0, v1_25_2, v1_25_1, v1_25_0, v1_24_0]
+  static let releases: [Release] = [v1_27_0, v1_26_0, v1_25_2, v1_25_1, v1_25_0]
+
+  // swift-format-ignore
+  private static let v1_27_0: Release = Release(
+    version: "1.27.0",
+    date: "2026-12-22",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "An experimental transcript renderer",
+            body: [
+              ", drawn with Metal, to try in Settings › Appearance. Hybrid caches the history and draws live replies with Metal; Metal viewport draws every visible message with it. Search, tool calls and VoiceOver keep the standard view. Off until you turn it on.",
+            ]),
+        ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 1,
+            headline: "The iPhone's session list folds reviewers and team workers under the session they work for.",
+            body: [
+              "A team round or a parallel review no longer fills the list with a row per worker: the lead's row says \"3 child sessions · 1 active\", and a tap shows them, a step in. A child waiting for an answer stays in the list on its own, and its questions still reach the Inbox. `drakar_list_sessions` names each one's parent too (`parentID`, `role`). It needs both the Mac and the phone updated; an older Mac's list stays flat.",
+            ]),
+          Entry(
+            ordinal: 2,
+            headline: "Agents at work come first, and ended ones fold away.",
+            body: [
+              "A lead that had closed 250 workers still counted and listed every one. The tab's badge and the sidebar now count only the sessions still open, and the agent map and the Child Sessions popover list those waiting for you first, then those at work, with the ended ones folded at the bottom. Finished subagents fold there too once there are more than five.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 3,
+            headline: "Soonest reset picks the account whose week runs out first again, at that account's own pace.",
+            body: [
+              "Drakar assumed every plan spends at the same rate, so a few sessions on a large plan seemed to fill the rest of its week, and workers went to an account that resets days later. Each account's pace is now learned from its own usage. A model's own weekly limit, such as Fable's, counts too: a Fable session no longer goes to an account whose Fable allowance is nearly gone, and `drakar_list_accounts` shows these limits under `models`.",
+            ]),
+          Entry(
+            ordinal: 4,
+            headline: "A Codex session leading a team no longer reports Drakar as unavailable when it reaches it through Bastion.",
+            body: [
+              "Leads and workers are now told how to find Drakar's tools behind a gateway, and to quote the error when a call really fails.",
+            ]),
+          Entry(
+            ordinal: 5,
+            headline: "Unsent text and attachments survive a quit or a crash.",
+            body: [
+              "What you typed or attached in a session's composer, a new session's included, comes back when the project opens again. Drafts stay on this Mac, in Drakar's Application Support folder, and go once sent or emptied.",
+            ]),
+          Entry(
+            ordinal: 6,
+            headline: "Queued messages are no longer lost when Claude Code stops.",
+            body: [
+              "Messages still waiting behind a turn when its process ends go back to the composer, attachments included.",
+            ]),
+          Entry(
+            ordinal: 7,
+            headline: "Stop ends the turn, not the background agents.",
+            body: [
+              "They run on and report when done; each still has its own Stop.",
+            ]),
+          Entry(
+            ordinal: 8,
+            headline: "New models show up once an agent's CLI is updated.",
+            body: [
+              "The model menus kept the list read when Drakar started, so a model that came with a Claude Code, Codex, Antigravity or Grok update stayed missing until the next launch.",
+            ]),
+          Entry(
+            ordinal: 9,
+            headline: "A restored tab resumes on the model it ran.",
+            body: [
+              "A Fable session brought back when Drakar opened could continue on Claude Code's default model instead.",
+            ]),
+          Entry(
+            ordinal: 10,
+            headline: "A reviewer's report no longer reads as a question to you.",
+            body: [
+              "Code quoted in its findings could mark the reviewer as waiting for an answer and stop its lead from closing it. When a lead may not close a worker, it is now told why.",
+            ]),
+          Entry(
+            ordinal: 11,
+            headline: "Less work on each redraw with several projects open",
+            body: [
+              ", or with a lead that has many child sessions.",
+            ]),
+          Entry(
+            ordinal: 12,
+            headline: "The context gauge knows which models have a 1M window.",
+            body: [
+              "For a session not running, Opus 4.7 and later, Sonnet 5, Haiku 5.5 and Fable were measured against 200K, so the gauge read up to five times too full.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_26_0: Release = Release(
@@ -470,112 +570,11 @@ nonisolated enum Changelog {
         ]),
     ])
 
-  // swift-format-ignore
-  private static let v1_24_0: Release = Release(
-    version: "1.24.0",
-    date: "2026-12-16",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Review panels.",
-            body: [
-              "The lead can ask one reviewer or several in parallel to check the same work. Add alternates under Review in Teams and turn on Prefer a review panel. Open the team inbox to compare findings, read the original replies and see the lead’s conclusions, even after the reviewer tabs close.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "MCP diagnostics.",
-            body: [
-              "`drakar_capabilities` lists the tools Drakar offers, the permission switches and the supported protocol versions.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 2,
-            headline: nil,
-            body: [
-              "Drakar now recognizes team calls wrapped by Antigravity and Grok Build, including those sent through Bastion.",
-            ]),
-        ]),
-    ])
-
   /// Work that is written down but not shipped.
   ///
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  // swift-format-ignore
-  private static let unreleasedRelease: Release = Release(
-    version: "Unreleased",
-    date: "",
-    sections: [
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "The iPhone's session list folds reviewers and team workers under the session they work for.",
-            body: [
-              "A team round or a parallel review no longer fills the list with a row per worker: the lead's row says \"3 child sessions · 1 active\", and a tap shows them, a step in. A child waiting for an answer stays in the list on its own, and its questions still reach the Inbox. `drakar_list_sessions` names each one's parent too (`parentID`, `role`). It needs both the Mac and the phone updated; an older Mac's list stays flat.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Agents at work come first, and ended ones fold away.",
-            body: [
-              "A lead that had closed 250 workers still counted and listed every one. The tab's badge and the sidebar now count only the sessions still open, and the agent map and the Child Sessions popover list those waiting for you first, then those at work, with the ended ones folded at the bottom. Finished subagents fold there too once there are more than five.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 2,
-            headline: "Soonest reset picks the account whose week runs out first again, at that account's own pace.",
-            body: [
-              "Drakar assumed every plan spends at the same rate, so a few sessions on a large plan seemed to fill the rest of its week, and workers went to an account that resets days later. Each account's pace is now learned from its own usage. A model's own weekly limit, such as Fable's, counts too: a Fable session no longer goes to an account whose Fable allowance is nearly gone, and `drakar_list_accounts` shows these limits under `models`.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "A Codex session leading a team no longer reports Drakar as unavailable when it reaches it through Bastion.",
-            body: [
-              "Leads and workers are now told how to find Drakar's tools behind a gateway, and to quote the error when a call really fails.",
-            ]),
-          Entry(
-            ordinal: 4,
-            headline: "Unsent text and attachments survive a quit or a crash.",
-            body: [
-              "What you typed or attached in a session's composer, a new session's included, comes back when the project opens again. Drafts stay on this Mac, in Drakar's Application Support folder, and go once sent or emptied.",
-            ]),
-          Entry(
-            ordinal: 5,
-            headline: "Queued messages are no longer lost when Claude Code stops.",
-            body: [
-              "Messages still waiting behind a turn when its process ends go back to the composer, attachments included.",
-            ]),
-          Entry(
-            ordinal: 6,
-            headline: "Stop ends the turn, not the background agents.",
-            body: [
-              "They run on and report when done; each still has its own Stop.",
-            ]),
-          Entry(
-            ordinal: 7,
-            headline: "The context gauge knows which models have a 1M window.",
-            body: [
-              "For a session not running, Opus 4.7 and later, Sonnet 5, Haiku 5.5 and Fable were measured against 200K, so the gauge read up to five times too full.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  static let unreleased: Release? = unreleasedRelease
+  static let unreleased: Release? = nil
   // </generated:changelog>
 }
