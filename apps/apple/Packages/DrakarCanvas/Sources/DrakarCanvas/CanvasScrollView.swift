@@ -335,14 +335,27 @@ public class CanvasScrollView: NSScrollView {
   }
 
   // At most 128 pt behind the clip, inside the 160 pt mounted range.
-  static func overscanFrame(clip: CGRect, previous: CGRect, directional: Bool = false) -> CGRect {
+  static func overscanFrame(
+    clip: CGRect, previous: CGRect, directional: Bool = false, scale: CGFloat = 2
+  ) -> CGRect {
     let expanded = clip.insetBy(dx: 0, dy: -64)
-    guard previous.size == expanded.size else { return expanded }
+    guard previous.size == expanded.size, aligned(previous, to: clip, scale: scale) else {
+      return expanded
+    }
     if previous.contains(clip) { return previous }
     guard directional, previous.intersects(clip) else { return expanded }
     // Preserve 16 points for reversals and put 112 ahead of the clip.
     return expanded.offsetBy(dx: 0, dy: clip.midY > previous.midY ? 48 : -48)
   }
+
+  /// Drawn glyphs stay sharp only a whole number of pixels away from the clip. AppKit snaps
+  /// a wheel or trackpad move to pixels, but keeps the fraction of a programmatic scroll.
+  static func aligned(_ frame: CGRect, to clip: CGRect, scale: CGFloat) -> Bool {
+    let pixels = (clip.minY - frame.minY) * scale
+    return abs(pixels - pixels.rounded()) < 0.01
+  }
+
+  private var pixelScale: CGFloat { window?.backingScaleFactor ?? 2 }
 
   public static let baseline =
     benchmarking && ProcessInfo.processInfo.environment["DRAKAR_JUMP_BASELINE"] == "1"
@@ -386,7 +399,8 @@ public class CanvasScrollView: NSScrollView {
   private func moveWithinDrawnRows() -> Bool {
     let clip = contentView.bounds
     guard overscans, !busy, pendingJump == nil, clip.size == tiledSize, let surface,
-      surface.superview === page, surface.frame.contains(clip) else { return false }
+      surface.superview === page, surface.frame.contains(clip),
+      Self.aligned(surface.frame, to: clip, scale: pixelScale) else { return false }
     coveredMoves += 1
     notifyVisible(clip)
     return true
@@ -529,7 +543,8 @@ public class CanvasScrollView: NSScrollView {
         overlay.frameCounts = liveCounts
       }
       let viewport = overscans
-        ? Self.overscanFrame(clip: contentView.bounds, previous: overlay.frame, directional: leads)
+        ? Self.overscanFrame(clip: contentView.bounds, previous: overlay.frame, directional: leads,
+          scale: pixelScale)
         : contentView.bounds
       overlay.show(overlayRows, viewport: viewport,
         placement: fixesOverlay ? contentView.frame : viewport,

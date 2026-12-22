@@ -401,6 +401,7 @@ extension ViewportTests {
       case 4:
         view.scroll.setFrameSize(NSSize(width: 560 + random(5) * 20, height: 400 + random(5) * 20))
         view.scroll.layoutSubtreeIfNeeded()
+      case 5: view.move(by: CGFloat(random(400)) / 100 - 2)
       default: view.move(by: CGFloat(random(90) - 45) * (random(8) == 0 ? 20 : 1))
       }
       #expect(!view.drawn.isEmpty && view.drawn == view.mounted, "step \(step)")
@@ -424,6 +425,24 @@ extension ViewportTests {
     let position = try #require(page.subviews.firstIndex(of: surface))
     let rows = page.subviews.indices.filter { page.subviews[$0] is AtlasRow }
     #expect(!rows.isEmpty && rows.allSatisfy { $0 < position })
+  }
+
+  @Test func drawingAheadRedrawsRatherThanBlur() throws {
+    let view = Ahead()
+    view.apply(jump: "60")
+    func offset() throws -> CGFloat {
+      (view.clip.bounds.minY - (try #require(view.surface)).frame.minY) * 2
+    }
+    for delta in [0.24, 0.26, 3.5, -7.74, 12, 0.5, -0.3] {
+      view.move(by: delta)
+      let pixels = try offset()
+      #expect(abs(pixels - pixels.rounded()) < 0.02, "moved by \(delta)")
+    }
+    // Whole pixels still reuse what is drawn.
+    let before = view.scroll.coveredMoves
+    view.move(by: 0.5)
+    view.move(by: -1.5)
+    #expect(view.scroll.coveredMoves == before + 2)
   }
 
   @Test func drawingAheadIsOffUnlessAsked() {
