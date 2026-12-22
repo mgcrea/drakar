@@ -150,6 +150,27 @@ def commit_bucket(stack):
     return "other commit"
 
 
+def pass_bucket(stack):
+    """Name the outermost AppKit or run-loop pass, wherever it runs. Exclusive.
+
+    Tracking areas are updated in a run-loop block as well as in the display cycle, so
+    counting only inside commit misses about half of them.
+    """
+    passes = (("_activeTrackingAreasNeedUpdate", "active tracking areas (run loop)"),
+              ("ForUpdateStructuralRegions", "tracking areas (display cycle)"),
+              ("ForUpdateConstraints", "constraints"),
+              ("ForLayout", "window layout"),
+              ("ForDisplay_block", "window display"),
+              ("CA::Context::commit_transaction", "layer commit"))
+    for fn, _ in reversed(stack):
+        for marker, label in passes:
+            if marker in fn:
+                return label
+    if any("CA::Transaction::commit(" in fn for fn, _ in stack):
+        return "other commit"
+    return "other"
+
+
 def is_app(binary):
     return binary.split(".")[0] in APP_BINARIES
 
@@ -192,6 +213,8 @@ def main():
         main_ns = count = 0
         framework = Counter()
         buckets = Counter()
+        passes = Counter()
+        checker_ns = 0
         owners = Counter()
         callers = Counter()
         for thread, w, stack in samples(xml_path, intervals):
@@ -202,6 +225,9 @@ def main():
             count += 1
             if args.wheel_trace:
                 buckets[commit_bucket(stack)] += w
+                passes[pass_bucket(stack)] += w
+                if any("MainThreadChecker" in binary for _, binary in stack):
+                    checker_ns += w
                 owners[(stack[0][1] or "<unknown>") if stack else "<missing stack>"] += w
                 for binary in ("AppKit", "QuartzCore", "SwiftUI", "SwiftUICore", "AttributeGraph"):
                     caller = next((fn for fn, image in stack if image == binary), None)
@@ -238,6 +264,11 @@ def main():
             print("nearest recognized work inside commit (exclusive, plus outside)")
             for label, weight in buckets.most_common():
                 print(f"  {weight/1e6:.1f} ms {label}")
+            print("outermost AppKit pass (exclusive, in and out of commit)")
+            for label, weight in passes.most_common():
+                print(f"  {weight/1e6:.1f} ms {label}")
+            if checker_ns:
+                print(f"  Main Thread Checker loaded: {checker_ns/1e6:.1f} ms sampled inside it")
             print("main thread by leaf binary (exclusive)")
             for binary, weight in owners.most_common(15):
                 print(f"  {weight/1e6:.1f} ms {binary}")

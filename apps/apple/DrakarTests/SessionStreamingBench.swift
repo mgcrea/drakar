@@ -282,7 +282,26 @@ struct SessionStreamingBench {
       driver.traceSchedule = schedule != nil
       let boundary = env["DRAKAR_BOUNDARY"] == "1"
       let wheel = schedule?.hasPrefix("wheel") == true
-      let overscan = schedule == "wheelOverscan" || schedule == "wheelDirectional" || schedule == "wheelEdge" || schedule == "wheelQuiet"
+      let isolated = ["wheelUnchecked", "wheelBare", "wheelLazy", "wheelCovered", "wheelFlat"].contains(schedule ?? "")
+      let overscan = isolated || schedule == "wheelOverscan" || schedule == "wheelDirectional" || schedule == "wheelEdge" || schedule == "wheelQuiet"
+      // Same scroll view, rows and pixels, without SwiftUI above it.
+      let host = schedule == "wheelBare" ? Self.window(NSView()) : window
+      defer { if host !== window { host.close() } }
+      if host !== window {
+        host.level = .floating
+        host.setContentSize(clip.bounds.size)
+        scroll.removeFromSuperview()
+        scroll.translatesAutoresizingMaskIntoConstraints = true
+        scroll.autoresizingMask = [.width, .height]
+        scroll.frame = try #require(host.contentView).bounds
+        host.contentView?.addSubview(scroll)
+        try await Task.sleep(for: .milliseconds(500))
+        try #require(scroll.window === host && clip.bounds.height == desiredHeight)
+        try #require(abs(clip.bounds.minY - origin) < 0.5)
+      }
+      if overscan { Self.census(host) }
+      let syncs = canvas?.benchmarkClipSyncs ?? 0
+      let skipped = canvas?.coveredMoves ?? 0
       let profileCPU = env["DRAKAR_WHEEL_CPU"] == "1"
       var stepNS: UInt64 = 0
       var eventNS: UInt64 = 0
@@ -303,16 +322,18 @@ struct SessionStreamingBench {
           if profileCPU && index < 240 { stepNS += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start }
         }
         if index == 0 { counts = canvas?.beginFrameCount() }
-        visible = visible && window.occlusionState.contains(.visible) && window.screen === screen
+        let y = clip.bounds.minY + (canvas?.layerOffset ?? 0)
+        visible = visible && host.occlusionState.contains(.visible) && host.screen === screen
+          && scroll.window === host
           && !scroll.isHiddenOrHasHiddenAncestor
         if wheel && index > 0 {
           if overscan, canvas?.benchmarkOverscanCovered == true { covered += 1 }
-          let movement = clip.bounds.minY - previousY
+          let movement = y - previousY
           if abs(movement - (index <= 120 ? -12 : 12)) < 0.01 { wheelMoves += 1 }
           distance += abs(movement)
-          previousY = clip.bounds.minY
+          previousY = y
         }
-        if index == 120 { midpoint = clip.bounds.minY }
+        if index == 120 { midpoint = y }
         if index == 240 {
           if wheel, let counts, canvas?.isCountingFrames(counts) == true {
             canvas?.reportWheelProbe()
@@ -386,8 +407,9 @@ struct SessionStreamingBench {
         print("BENCH pacing lead=\(Int(lead * 1000)) samples=\(sorted.count) overruns=\(driver.overruns) median=\(sorted.isEmpty ? 0 : sorted[sorted.count / 2])")
       }
       try #require(visible)
-      print("BENCH travel \(origin) \(midpoint) \(clip.bounds.minY) distance \(distance)")
-      try #require(origin - midpoint > 1350 && clip.bounds.minY - midpoint > 1350)
+      let end = clip.bounds.minY + (canvas?.layerOffset ?? 0)
+      print("BENCH travel \(origin) \(midpoint) \(end) distance \(distance)")
+      try #require(origin - midpoint > 1350 && end - midpoint > 1350)
       var usage = rusage()
       try #require(getrusage(RUSAGE_SELF, &usage) == 0)
       if atlas {
@@ -400,7 +422,10 @@ struct SessionStreamingBench {
           if wheel {
             let ticks = try #require(canvas?.benchmarkStartTicks)
             if profileCPU { print("BENCH cpu step=\(stepNS) event=\(eventNS) wheel=\(wheelNS)") }
-            if overscan { print("BENCH covered \(covered)") }
+            if overscan {
+              print("BENCH covered \(covered)")
+              print("BENCH isolation bare=\(scroll.window !== window ? 1 : 0) syncs=\((canvas?.benchmarkClipSyncs ?? 0) - syncs) covered=\((canvas?.coveredMoves ?? 0) - skipped)")
+            }
             print("BENCH wheel moves=\(wheelMoves) ticks=\(ticks)")
             // Keep the remaining rounds if one fails. The report validates all 240 moves and exact ticks.
             flushes = ticks.count
@@ -668,6 +693,28 @@ struct SessionStreamingBench {
     }
     if let content = window.contentView { walk(content) }
     return found.max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }
+  }
+
+  /// What AppKit's per-commit passes have to walk, and which diagnostics are loaded.
+  private static func census(_ window: NSWindow) {
+    var views = 0, hidden = 0, hosting = 0, areas = 0, hiddenAreas = 0
+    func walk(_ view: NSView, _ concealed: Bool) {
+      let concealed = concealed || view.isHidden
+      views += 1
+      areas += view.trackingAreas.count
+      if concealed {
+        hidden += 1
+        hiddenAreas += view.trackingAreas.count
+      }
+      if String(describing: type(of: view)).contains("HostingView") { hosting += 1 }
+      view.subviews.forEach { walk($0, concealed) }
+    }
+    if let content = window.contentView { walk(content, false) }
+    let checker = (0..<_dyld_image_count()).contains {
+      guard let name = _dyld_get_image_name($0).map({ String(cString: $0) }) else { return false }
+      return name.contains("libMainThreadChecker") || name.contains("libRPAC")
+    }
+    print("BENCH census checker=\(checker ? 1 : 0) views=\(views) hidden=\(hidden) hosting=\(hosting) areas=\(areas) hiddenAreas=\(hiddenAreas)")
   }
 
   private func streaming(in project: Project, shown: Bool = true, fake: URL? = nil)

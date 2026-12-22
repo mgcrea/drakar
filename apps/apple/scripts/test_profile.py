@@ -18,6 +18,18 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(classify([commit, graph]), "other commit")
         self.assertEqual(classify([graph]), "outside commit")
 
+    def test_passes_include_tracking_outside_commit(self):
+        classify = profile["pass_bucket"]
+        commit = ("CA::Transaction::commit()", "QuartzCore")
+        layout = ("__NSWindowGetDisplayCycleObserverForLayout_block_invoke", "AppKit")
+        region = ("__NSWindowGetDisplayCycleObserverForUpdateStructuralRegions_block_invoke", "AppKit")
+        block = ("__58-[_NSTrackingAreaAKManager _activeTrackingAreasNeedUpdate]_block_invoke", "AppKit")
+        self.assertEqual(classify([("objc_msgSend", "libobjc"), block]), "active tracking areas (run loop)")
+        self.assertEqual(classify([region, commit]), "tracking areas (display cycle)")
+        self.assertEqual(classify([layout, commit]), "window layout")
+        self.assertEqual(classify([commit]), "other commit")
+        self.assertEqual(classify([]), "other")
+
     def test_selects_complete_wheel_intervals(self):
         def read(events):
             rows = "".join(f"<row><event-time>{i}</event-time><event-type>{kind}</event-type>"

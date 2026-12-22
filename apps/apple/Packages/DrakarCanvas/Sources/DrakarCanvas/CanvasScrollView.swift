@@ -104,7 +104,8 @@ public class CanvasScrollView: NSScrollView {
   // AppKit checks for a scrollWheel override when deciding responsive scrolling
   // eligibility. Keep the ordinary view class untouched unless explicitly enabled.
   public static func make(acceleratingStart: Bool) -> CanvasScrollView {
-    acceleratingStart ? EarlyScrollView(frame: .zero) : CanvasScrollView(frame: .zero)
+    if variant == "wheelLazy" { return LazyScrollView(frame: .zero) }
+    return acceleratingStart ? EarlyScrollView(frame: .zero) : CanvasScrollView(frame: .zero)
   }
 
   private var scrollStart = ScrollStart()
@@ -214,7 +215,7 @@ public class CanvasScrollView: NSScrollView {
     documentView = page
     contentView.postsBoundsChangedNotifications = true
     NotificationCenter.default.addObserver(
-      self, selector: #selector(refresh),
+      self, selector: #selector(clipMoved),
       name: NSView.boundsDidChangeNotification, object: contentView)
   }
 
@@ -281,13 +282,48 @@ public class CanvasScrollView: NSScrollView {
   private static let variant = benchmarking ? ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] : nil
 
   // Keep the text surface stationary above the clip view outside the placement benchmark.
-  private static let directional = variant == "wheelDirectional" || variant == "wheelEdge" || variant == "wheelQuiet"
+  private static let directional = ["wheelDirectional", "wheelEdge", "wheelQuiet",
+    "wheelUnchecked", "wheelBare", "wheelLazy", "wheelCovered", "wheelFlat"].contains(variant ?? "")
   private static let overscan = directional || variant == "wheelOverscan"
   static let fixed = variant != "moving" && !overscan
 
   public var benchmarkOverscanCovered: Bool {
     guard Self.overscan, let surface, surface.superview === page else { return false }
-    return surface.frame.contains(contentView.bounds)
+    return surface.frame.contains(contentView.bounds.offsetBy(dx: 0, dy: layerOffset))
+  }
+
+  /// Benchmark only: how far the document layer has moved past the clip's bounds.
+  public fileprivate(set) var layerOffset: CGFloat = 0
+  /// Clip synchronizations since this view was made. Zero outside the lazy variant.
+  public fileprivate(set) var benchmarkClipSyncs = 0
+
+  /// Move the drawn document without telling AppKit, as long as cached pixels cover the
+  /// clip. Returns false when the clip has to move for real.
+  fileprivate func moveLayer(by delta: CGFloat) -> Bool {
+    guard let surface, surface.superview === page, let layer = page.layer else { return false }
+    let limit = max(0, page.frame.height - contentView.bounds.height)
+    let offset = layerOffset + delta
+    let target = contentView.bounds.offsetBy(dx: 0, dy: offset)
+    guard target.minY >= 0, target.minY <= limit, surface.frame.contains(target) else { return false }
+    layerOffset = offset
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    layer.transform = CATransform3DMakeTranslation(0, -offset, 0)
+    CATransaction.commit()
+    return true
+  }
+
+  fileprivate func synchronizeClip(adding delta: CGFloat) {
+    let limit = max(0, page.frame.height - contentView.bounds.height)
+    let y = min(limit, max(0, contentView.bounds.minY + layerOffset + delta))
+    layerOffset = 0
+    benchmarkClipSyncs += 1
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    page.layer?.transform = CATransform3DIdentity
+    CATransaction.commit()
+    contentView.scroll(to: NSPoint(x: contentView.bounds.minX, y: y))
+    reflectScrolledClipView(contentView)
   }
 
   // At most 128 pt behind the clip, inside the 160 pt mounted range.
@@ -322,6 +358,36 @@ public class CanvasScrollView: NSScrollView {
     let moved = pendingWheel.map { $0.y != contentView.bounds.minY } ?? false
     tileRows(jump: pendingJump)
     if moved && !busy { scheduleStartIfNeeded() }
+  }
+
+  @objc private func clipMoved() {
+    if Self.skipsCoveredMoves, moveWithinDrawnRows() { return }
+    refresh()
+  }
+
+  private static let skipsCoveredMoves = variant == "wheelCovered" || variant == "wheelFlat"
+  /// Benchmark only. Text rows stay out of the view tree, which bounds what replacing them
+  /// with layout records could save. It drops hit testing and accessibility.
+  private static let flat = variant == "wheelFlat"
+  private var tiledSize = NSSize.zero
+
+  /// A clip that moved inside the drawn overscan needs no measuring, mounting or drawing:
+  /// every row the surface shows was mounted when it was drawn. Content, width and height
+  /// changes come through `apply` and `layout`, which always tile.
+  private func moveWithinDrawnRows() -> Bool {
+    let clip = contentView.bounds
+    guard Self.overscan, !busy, pendingJump == nil, clip.size == tiledSize, let surface,
+      surface.superview === page, surface.frame.contains(clip) else { return false }
+    coveredMoves += 1
+    notifyVisible(clip)
+    return true
+  }
+
+  /// Clip moves answered without tiling since this view was made. Benchmark evidence.
+  public private(set) var coveredMoves = 0
+
+  private func notifyVisible(_ clip: CGRect) {
+    visible?(index.range(in: (clip.minY - 16)..<(clip.maxY - 16)).map { ids[$0] })
   }
 
   private func tileRows(jump: String?) {
@@ -381,7 +447,9 @@ public class CanvasScrollView: NSScrollView {
         } else if mounted[i] !== view {
           mounted[i]?.removeFromSuperview()
           // Rows stay under the retained strips.
-          if let host = retained, host.superview === page {
+          if Self.flat, view is AtlasRow {
+            view.removeFromSuperview()
+          } else if let host = retained, host.superview === page {
             page.addSubview(view, positioned: .below, relativeTo: host)
           } else {
             page.addSubview(view)
@@ -458,12 +526,13 @@ public class CanvasScrollView: NSScrollView {
       surface?.removeFromSuperview()
       surface = nil
     }
+    tiledSize = contentView.bounds.size
     let placed = begin.map { _ in CACurrentMediaTime() }
     // Measure the entire visibility pipeline, including range lookup and ID mapping.
     let visibilitySample = Self.benchmarking && CanvasFrameCounts.profileCPU ? sample : nil
     if visibilitySample == nil || Self.variant != "wheelQuiet" {
       let before = visibilitySample == nil ? 0 : clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-      visible?(index.range(in: (y - 16)..<(y + rect.height - 16)).map { ids[$0] })
+      notifyVisible(CGRect(x: rect.minX, y: y, width: rect.width, height: rect.height))
       if let sample = visibilitySample {
         sample.visibleNS += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - before
         sample.visibleCalls += 1
@@ -500,5 +569,15 @@ private final class EarlyScrollView: CanvasScrollView {
       pendingWheel = nil
     }
     super.scrollWheel(with: event)
+  }
+}
+
+/// Benchmark only. Between atlas refills the clip stays where AppKit last saw it and only
+/// the document's layer moves, which bounds what a scroll tick can cost. Hit testing, hover,
+/// accessibility and the scroller are stale in between, and there is no elasticity.
+private final class LazyScrollView: CanvasScrollView {
+  override func scrollWheel(with event: NSEvent) {
+    let delta = -event.scrollingDeltaY
+    if !moveLayer(by: delta) { synchronizeClip(adding: delta) }
   }
 }

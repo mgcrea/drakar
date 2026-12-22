@@ -21,6 +21,14 @@ work=$(mktemp -d /tmp/drakar-bench.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 tar -xzf -
+if [ "${reuse_build:-0}" = 1 ]; then
+    # A stable path keeps Xcode's incremental state. Compare by content, since the
+    # archive carries no dates. Only the holder of the benchmark lock may use it.
+    tree="$HOME/Library/Caches/drakar-bench-tree"
+    mkdir -p "$tree"
+    rsync -rc --delete --exclude=/.build --exclude=/Vendor "$work"/ "$tree"/
+    cd "$tree"
+fi
 sysctl -n machdep.cpu.brand_string
 sw_vers -productVersion
 swift --version
@@ -61,6 +69,17 @@ bench() {
         { grep -E 'error:|failed|BENCH' "$work/log" >&2; tail -20 "$work/log" >&2; exit 1; }
 }
 bench build-for-testing
+# Xcode writes Main Thread Checker and Thread Performance Checker into the test launch,
+# in Release too. The app a person runs has neither. Arms that ask for it launch without.
+products=.build/bench/Build/Products
+rm -f "$products/unchecked.xctestrun"
+plutil -convert xml1 -o "$work/run.xml" "$(ls "$products"/*.xctestrun)"
+sed -e 's#:[^:<]*/libMainThreadChecker.dylib##g' -e 's#:/usr/lib/libRPAC.dylib##g' \
+    -e 's#<string>/usr/lib/libRPAC.dylib</string>#<string></string>#g' \
+    "$work/run.xml" > "$products/unchecked.xctestrun"
+if grep -qE 'libMainThreadChecker|libRPAC' "$products/unchecked.xctestrun"; then
+    echo "Could not remove the runtime checkers" >&2; exit 1
+fi
 if [ -f MetalProbe.swift ]; then
     export TEST_RUNNER_DRAKAR_NATIVE=1
     swiftc -O -swift-version 6 -parse-as-library MetalProbe.swift -o probe
@@ -81,11 +100,15 @@ for mode in UI_MODES; do
       multi-*|fixed-*|shell-*)
         export TEST_RUNNER_DRAKAR_PRODUCER="${mode%%-*}"
         export TEST_RUNNER_DRAKAR_CANVAS="${mode#*-}" ;;
-      wheelTxn2|wheelTxn3|wheelDirect2|wheelDirect3|wheelTxn|wheelDirect|wheelTxnFree|wheelDirectFree|wheelDirect4Free|wheelDirect8Free|wheelDirectTargetFree|wheelDirectEarlyFree|wheelQuiet|wheelEdge|wheelDirectional|wheelOverscan|wheelFast|wheelControl|displayOnly|flushOnly|translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
+      wheelTxn2|wheelTxn3|wheelDirect2|wheelDirect3|wheelTxn|wheelDirect|wheelTxnFree|wheelDirectFree|wheelDirect4Free|wheelDirect8Free|wheelDirectTargetFree|wheelDirectEarlyFree|wheelUnchecked|wheelBare|wheelLazy|wheelCovered|wheelFlat|wheelQuiet|wheelEdge|wheelDirectional|wheelOverscan|wheelFast|wheelControl|displayOnly|flushOnly|translated|fixed|moving|flush|whole|rebuild|profile|hosted|automatic|eager|split|geometry|reuseRows|uncachedRows|twoFlush|firstFlush|scrollFlush|leadIn) export TEST_RUNNER_DRAKAR_CANVAS=atlas ;;
     esac
     case "$mode" in
       *-baseline) export TEST_RUNNER_DRAKAR_JUMP_BASELINE=1 ;;
       *) export TEST_RUNNER_DRAKAR_JUMP_BASELINE=0 ;;
+    esac
+    checked=1
+    case "$mode" in
+      wheelUnchecked|wheelBare|wheelLazy|wheelCovered|wheelFlat) checked=0 ;;
     esac
     if [ "$mode" = profile ] || [ "${wheel_trace:-0}" = 1 ]; then
         trace_dir=$(mktemp -d /tmp/drakar-profile.XXXXXXXX)
@@ -102,6 +125,10 @@ for mode in UI_MODES; do
         xcrun xctrace record --template "Time Profiler" --instrument "Points of Interest" \
             --attach "$pid" --time-limit 21s --output "$trace_dir/Jump.trace" >&2
         wait "$test_job"
+    elif [ "$checked" = 0 ]; then
+        TEST_RUNNER_DRAKAR_BENCH=1 xcodebuild test-without-building -xctestrun "$products/unchecked.xctestrun" \
+            -destination platform=macOS -only-testing:DrakarTests/SessionStreamingBench > "$work/log" 2>&1 ||
+            { grep -E 'error:|failed|BENCH' "$work/log" >&2; tail -20 "$work/log" >&2; exit 1; }
     else
         bench test-without-building
     fi
@@ -503,7 +530,12 @@ OVERSCAN_MODES = ["wheelOverscan" if m == "wheelFast" else m for m in WHEEL_MODE
 DIRECTION_MODES = ["wheelDirectional" if m == "wheelControl" else m for m in OVERSCAN_MODES]
 EDGE_MODES = ["wheelEdge" if m == "wheelOverscan" else m for m in DIRECTION_MODES]
 CPU_MODES = ["wheelQuiet" if m == "wheelOverscan" else m for m in DIRECTION_MODES]
-CACHED = set(DIRECTION_MODES + EDGE_MODES + CPU_MODES)
+ISOLATE_ARMS = ["wheelDirectional", "wheelUnchecked", "wheelCovered", "wheelFlat", "wheelBare", "wheelLazy"]
+# Every arm runs four times at the same mean position, half of them in reverse order.
+ISOLATE_MODES = (ISOLATE_ARMS + ISOLATE_ARMS[::-1]
+                 + ISOLATE_ARMS[3:] + ISOLATE_ARMS[:3] + ISOLATE_ARMS[2::-1] + ISOLATE_ARMS[:2:-1])
+CACHED = set(DIRECTION_MODES + EDGE_MODES + CPU_MODES + ISOLATE_MODES)
+CPU_PROBES = (CPU_MODES, ISOLATE_MODES)
 BOUNDARY_MODES = [{"firstFlush": "displayOnly", "leadIn": "flushOnly",
                    "scrollFlush": "twoFlush"}.get(m, m) for m in SCHEDULE_MODES]
 
@@ -532,7 +564,7 @@ def schedule_round(text, mode, boundary=False):
         expected = "[]" if mode in CACHED or mode == "wheelControl" else "[1, 2]"
         if re.findall(r"BENCH wheel (.*)", text) != [f"moves=240 ticks={expected}"]:
             raise ValueError("invalid wheel movement or acceleration ticks")
-    lead, flush = (0, 2) if mode in PROBE_MODES else {"wheelQuiet": (0, 0), "wheelEdge": (0, 0), "wheelDirectional": (0, 0), "wheelOverscan": (0, 0), "wheelControl": (0, 0), "wheelFast": (0, 2), "displayOnly": (0, 0), "flushOnly": (0, 2), "atlas": (0, 0), "firstFlush": (0, 1), "twoFlush": (0, 2),
+    lead, flush = (0, 2) if mode in PROBE_MODES else {**dict.fromkeys(ISOLATE_MODES, (0, 0)), "wheelQuiet": (0, 0), "wheelEdge": (0, 0), "wheelDirectional": (0, 0), "wheelOverscan": (0, 0), "wheelControl": (0, 0), "wheelFast": (0, 2), "displayOnly": (0, 0), "flushOnly": (0, 2), "atlas": (0, 0), "firstFlush": (0, 1), "twoFlush": (0, 2),
                    "scrollFlush": (0, SCROLL_TICKS), "leadIn": (8, 0)}[mode]
     if re.findall(r"BENCH schedule (.*)", text) != [f"{mode} lead={lead} flushes={flush}"]:
         raise ValueError(f"schedule mismatch for {mode}")
@@ -634,6 +666,32 @@ def schedule_round(text, mode, boundary=False):
 TWO_FLUSH_MODES = ["twoFlush" if mode == "leadIn" else mode for mode in SCHEDULE_MODES]
 
 
+def isolation(body):
+    """(bare, clip synchronizations, covered moves) of one round."""
+    found = re.findall(r"(?m)^BENCH isolation bare=([01]) syncs=(\d+)(?: covered=(\d+))?$", body)
+    if len(found) != 1:
+        raise ValueError("missing or duplicate isolation evidence")
+    return tuple(int(v or 0) for v in found[0])
+
+
+def isolation_evidence(body, mode):
+    """Each arm must prove its condition held. A silent no-op would read as a null result."""
+    census = re.findall(r"(?m)^BENCH census checker=([01]) (views=\d+ hidden=\d+ hosting=(\d+) .*)$", body)
+    bare, syncs, covered = isolation(body)
+    if len(census) != 1:
+        raise ValueError(f"{mode} missing or duplicate isolation evidence")
+    checker, description, hosting = census[0]
+    if checker != ("1" if mode == "wheelDirectional" else "0"):
+        raise ValueError(f"{mode} unexpected runtime checker state {checker}")
+    if bare != (mode == "wheelBare") or (mode == "wheelBare") != (hosting == "0"):
+        raise ValueError(f"{mode} unexpected window")
+    if (0 < syncs < SCROLL_TICKS) != (mode == "wheelLazy"):
+        raise ValueError(f"{mode} unexpected clip synchronizations {syncs}")
+    if (0 < covered < SCROLL_TICKS) != (mode in ("wheelCovered", "wheelFlat")):
+        raise ValueError(f"{mode} unexpected covered moves {covered}")
+    return f"checker={checker} {description} syncs={syncs} covered={covered}"
+
+
 def wheel_cpu_summary(body, mode, result):
     def metrics(pattern):
         matches = re.findall(r"(?m)^BENCH " + pattern + "$", body)
@@ -644,7 +702,11 @@ def wheel_cpu_summary(body, mode, result):
     step, event, wheel = metrics(r"cpu step=(\d+) event=(\d+) wheel=(\d+)")
     calls, tile = metrics(r"tiling calls=(\d+) ns=(\d+) refills=0")
     notified, visible, update = metrics(r"components visible=(\d+) ns=(\d+) update=(\d+)")
-    if (calls != SCROLL_TICKS or notified != (0 if mode == "wheelQuiet" else calls)
+    expected = SCROLL_TICKS
+    if mode in ("wheelLazy", "wheelCovered", "wheelFlat"):
+        _, syncs, covered = isolation(body)
+        expected = syncs or SCROLL_TICKS - covered
+    if (calls != expected or notified != (0 if mode == "wheelQuiet" else calls)
             or bool(notified) != bool(visible) or visible > tile or event + wheel > step
             or not min(event, wheel, tile, update)):
         raise ValueError(f"{mode} inconsistent CPU counters")
@@ -667,6 +729,8 @@ def schedule_report(output):
         modes = CPU_MODES
     if any(r.startswith("wheelEdge ") for r in rounds):
         modes = EDGE_MODES
+    if any(r.startswith("wheelUnchecked ") for r in rounds):
+        modes = ISOLATE_MODES
     if any(r.startswith(tuple(DEPTH_MODES)) for r in rounds):
         modes = DEPTH_MODES
     if any(r.startswith(tuple(TIMED)) for r in rounds):
@@ -682,11 +746,13 @@ def schedule_report(output):
         if not body.startswith(mode + " idle="):
             raise ValueError(f"missing {mode} round {number}")
         result, record = schedule_round(body, mode, boundary)
-        if modes in (OVERSCAN_MODES, DIRECTION_MODES, EDGE_MODES, CPU_MODES):
+        if modes in (OVERSCAN_MODES, DIRECTION_MODES, EDGE_MODES, *CPU_PROBES):
             expected = ["240"] if mode in CACHED else []
             if re.findall(r"BENCH covered (.*)", body) != expected:
                 raise ValueError("invalid overscan geometry coverage")
-            if modes is CPU_MODES:
+            if modes is ISOLATE_MODES:
+                lines.append(f"{number} {mode} " + isolation_evidence(body, mode))
+            if modes in CPU_PROBES:
                 lines.append(f"{number} {mode} " + wheel_cpu_summary(body, mode, result))
             if modes is EDGE_MODES:
                 metrics = re.findall(r"(?m)^BENCH tiling calls=(\d+) ns=(\d+) refills=(\d+)$", body)
@@ -719,7 +785,7 @@ def schedule_report(output):
     _, problems = summarize_scroll(rows)
     if problems:
         raise ValueError(", ".join(problems))
-    if modes in (OVERSCAN_MODES, DIRECTION_MODES, EDGE_MODES, CPU_MODES):
+    if modes in (OVERSCAN_MODES, DIRECTION_MODES, EDGE_MODES, *CPU_PROBES):
         return lines + summarize_scroll(rows)[0]
     for mode, records in groups.items():
         first = statistics.median(r["response"] for r in records)
@@ -920,14 +986,15 @@ def main():
     timed = "--wheel-time" in sys.argv
     depth = "--wheel-depth" in sys.argv
     layer_probe = "--wheel-layer" in sys.argv or pace or timed or depth
-    cpu_probe = "--wheel-cpu" in sys.argv
+    isolate = "--wheel-isolate" in sys.argv
+    cpu_probe = isolate or "--wheel-cpu" in sys.argv
     edge = "--wheel-edge" in sys.argv
     wheel_trace = "--wheel-trace" in sys.argv
     directional = wheel_trace or "--wheel-directional" in sys.argv or edge or cpu_probe
     overscan = "--wheel-overscan" in sys.argv or directional
     wheel = "--wheel" in sys.argv or layer_probe or overscan
     if wheel and len(sys.argv) != 2:
-        raise SystemExit("use --wheel, --wheel-trace, --wheel-cpu, --wheel-edge, --wheel-directional, --wheel-overscan, --wheel-depth, --wheel-time, --wheel-pace or --wheel-layer alone")
+        raise SystemExit("use --wheel, --wheel-trace, --wheel-isolate, --wheel-cpu, --wheel-edge, --wheel-directional, --wheel-overscan, --wheel-depth, --wheel-time, --wheel-pace or --wheel-layer alone")
     boundary = "--boundary" in sys.argv
     if boundary and len(sys.argv) != 2:
         raise SystemExit("use --boundary alone")
@@ -1009,7 +1076,7 @@ def main():
     if schedule:
         modes = WHEEL_MODES if wheel else (BOUNDARY_MODES if boundary else TWO_FLUSH_MODES)
     if overscan:
-        modes = CPU_MODES if cpu_probe else EDGE_MODES if edge else DIRECTION_MODES if directional else OVERSCAN_MODES
+        modes = ISOLATE_MODES if isolate else CPU_MODES if cpu_probe else EDGE_MODES if edge else DIRECTION_MODES if directional else OVERSCAN_MODES
     if wheel_trace:
         modes = ["wheelDirectional"]
     if layer_probe:
@@ -1021,6 +1088,7 @@ def main():
     apple = Path(__file__).resolve().parents[1]
     os.chdir(apple if ui else apple / "Packages")
     host = os.environ.get("BENCH_HOST", "eva")
+    reuse = ui and os.environ.get("DRAKAR_BENCH_REUSE_BUILD") == "1"
     paths = (["Drakar", "DrakarHost", "DrakarTests/BenchSupport.swift", "DrakarTests/SessionStreamingBench.swift", "Drakar.xcodeproj", "Drakar-Info.plist",
               "Drakar.entitlements", "Packages", "Makefile", "EULA"] if ui else ["AgentKit", "DrakarKit"])
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -1110,7 +1178,8 @@ def main():
     if scroll:
         ui_script = "export TEST_RUNNER_DRAKAR_SCROLL=1\n" + ui_script
     result = subprocess.run(
-        ["ssh", "-oBatchMode=yes", "-oConnectTimeout=10", "--", host, REMOTE + (ui_script if ui else TIMELINE)],
+        ["ssh", "-oBatchMode=yes", "-oConnectTimeout=10", "--", host,
+         ("reuse_build=1\n" if reuse else "") + REMOTE + (ui_script if ui else TIMELINE)],
         input=archive.getvalue(), stdout=subprocess.PIPE, timeout=2400 if ui else 1200)
     output = result.stdout.decode()
     print(output)
