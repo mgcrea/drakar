@@ -595,8 +595,12 @@ extension ViewportTests {
     view.scroll.detachesRows = true
     view.apply(jump: "60")
     let page = try #require(view.scroll.documentView)
+    // One row is there already, as after a click.
+    let clicked = view.scroll.mountedRows[2]
+    page.addSubview(clicked)
     let labels = { page.accessibilityChildren()?.compactMap { ($0 as? AtlasRow)?.accessibilityLabel() } }
-    #expect(labels()?.isEmpty == false && labels()?.count == view.scroll.mountedRows.count)
+    #expect(labels()?.count == view.scroll.mountedRows.count && (labels()?.count ?? 0) > 3)
+    #expect(labels() == view.scroll.mountedRows.compactMap { $0.accessibilityLabel() })
     #expect(view.scroll.mountedRows.allSatisfy { $0.superview === page })
     // Rows that come later are ordinary views too.
     view.move(by: 2000)

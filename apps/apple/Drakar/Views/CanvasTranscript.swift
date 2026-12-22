@@ -119,7 +119,7 @@ struct CanvasTranscript: NSViewRepresentable {
     return renderer == .viewport ? .atlas : .hybrid
   }
 
-  /// Benchmark arms choose their own placement: the viewport people run is `wheelCovered`.
+  /// Benchmark arms choose their own placement: the viewport people run is `wheelFlat`.
   static func drawsAhead(_ mode: Mode, benchmark: Bool = benchmarking) -> Bool {
     mode == .atlas && !benchmark
   }

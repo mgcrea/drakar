@@ -36,7 +36,9 @@ private final class Document: NSView {
 
   override func accessibilityChildren() -> [Any]? {
     canvas?.attachRowsForAccessibility()
-    return super.accessibilityChildren()
+    // Rows join in the order they were needed. Read them from top to bottom.
+    func top(_ child: Any) -> CGFloat { (child as? NSView)?.frame.minY ?? 0 }
+    return super.accessibilityChildren()?.sorted { top($0) < top($1) }
   }
 
   override func accessibilityHitTest(_ point: NSPoint) -> Any? {
@@ -561,7 +563,12 @@ public class CanvasScrollView: NSScrollView {
         : []
       var added = false
       for i in range where measured.insert(i).inserted {
-        let (view, height) = measure(i, width, mounted[i] ?? take(ids[i]))
+        let reused = mounted[i] ?? take(ids[i])
+        // Before measuring, or a theme change lays the text out twice.
+        if keepsRowsDetached, let row = reused as? AtlasRow, row.appearance !== effectiveAppearance {
+          row.appearance = effectiveAppearance
+        }
+        let (view, height) = measure(i, width, reused)
         if mounted[i] == nil, let incoming = view as? AtlasRow, incoming.superview == nil,
           let donor = donors.popLast(), let attached = mounted[donor] as? AtlasRow,
           attached.exchangeContent(with: incoming)

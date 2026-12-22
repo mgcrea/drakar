@@ -698,9 +698,10 @@ and how many text rows were attached.
 | `wheelBare` | Unchecked, the scroll view alone in a plain window without SwiftUI |
 | `wheelLazy` | Unchecked. Only the document's layer moves between refills |
 
-`wheelFlat` drops hit testing and accessibility. `wheelLazy` leaves hit testing, hover,
-the scroller and accessibility stale between refills and has no elasticity. Both bound
-what a design could save and neither may ship.
+`wheelLazy` leaves hit testing, hover,
+the scroller and accessibility stale between refills and has no elasticity. It bounds
+what a design could save and may not ship. `wheelFlat` did the same in this run, by
+dropping hit testing and accessibility. It is now the shipped `detachesRows` path below.
 
 Eva M2 at 60 Hz, 900 × 760 points at 2×, December 22 2026, working sources `418657e1e7cb`.
 Median and range of the four rounds, CPU ms per four-second sweep:
@@ -722,16 +723,40 @@ Every arm presented 96 of 96 redraws. There was one long tick, in a `wheelLazy` 
   any unchecked round, so read that as a direction and not a size.
 - **SwiftUI above the scroll view costs about 52 ms.** The bare and unchecked ranges
   touch only at their ends (461 and 463). Most of the sweep remains without it.
-- **Row views look worth another 50 ms**, but one flat round took 472 ms. Repeat it
-  before replacing row views with layout records.
+- **Row views look worth another 50 ms**, but one flat round took 472 ms. The repeat
+  below settles it.
 - **The floor is about 273 ms.** Even when only a layer moves, the event, the display
   cycle and the commit remain. Atlas updates are 12 to 14 ms in every arm: drawing
   faster cannot make scrolling much cheaper.
 - **Hidden tabs are not the cost.** The window held 73 views, 17 of them hidden, and no
   tracking area in a hidden one.
 
-Not measured: 120 Hz, trackpad momentum, long or image-heavy transcripts, and streaming
-with the larger drawn-ahead surface.
+Not measured: 120 Hz, trackpad momentum, and long or image-heavy transcripts.
+
+**Detached rows.** `--wheel-rows` repeats covered against flat, eight rounds each at the
+same mean position. Same Mac and day, commit `784b6beb`:
+
+| Rows | Main thread | Range | Process | Tiling | Outside the event steps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| In the view tree | 404.3 | 392–466 | 469.2 | 16.1 | 253.4 |
+| Detached | 368.4 | 335–419 | 438.1 | 9.2 | 216.0 |
+
+Main-thread CPU fell 9%, and seven of the eight detached rounds beat every attached one.
+Both presented 192 of 192 redraws with no long ticks. The saving is almost all outside
+the event, where AppKit walks the tree. The driver calls `scrollWheel` directly, so
+neither figure includes the window's own event routing.
+
+So `CanvasScrollView.detachesRows` keeps text rows out of the view tree. The surface
+draws their text anyway. A row joins the tree when it is pressed or asked for a menu,
+when it has a selection to draw, and for good once accessibility reads the document.
+The document forwards that first press, its drag and its release. Hit testing itself
+attaches nothing. A detached view inherits no appearance, so tiling hands each row the
+scroll view's. Don't leave that set on a row that goes back to being an ordinary view.
+
+**Streaming.** `--ahead` streams 1,000 tokens at a steady pace into the viewport, four
+rounds per arm: 2.721 ms a token with the fixed overlay (2.695–2.769), 2.748 drawing
+ahead (2.614–2.754), 2.728 with detached rows too (2.700–2.827). No difference to act
+on: the larger surface costs nothing measurable, and detached rows save nothing here.
 
 Every hosted figure recorded before this section includes both runtime checkers, which
 a shipped app never loads. Comparisons within one of those runs stand. Their absolute
@@ -742,8 +767,8 @@ a prebuilt test bundle: the libraries come from `DYLD_INSERT_LIBRARIES` in the
 `DRAKAR_BENCH_REUSE_BUILD=1` keeps the build in `~/Library/Caches/drakar-bench-tree` on
 the remote Mac and builds incrementally.
 
-The Metal viewport picker (`Mode.atlas`) now sets `CanvasScrollView.drawsAhead`, which is
-the `wheelCovered` path. The plain `atlas` benchmark arm keeps the fixed overlay, so older
+The Metal viewport picker (`Mode.atlas`) now sets `CanvasScrollView.drawsAhead` and `detachesRows`,
+which is the `wheelFlat` path. The plain `atlas` benchmark arm keeps the fixed overlay, so older
 reports stay comparable. Hybrid and the standard transcript don't change. What holds it
 together, each covered by a test in ViewportTests:
 
