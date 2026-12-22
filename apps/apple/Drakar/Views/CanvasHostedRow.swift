@@ -64,7 +64,7 @@ struct CanvasRowInputs: Equatable {
   /// Whether the queue's buttons show at all, which rows do have to redraw for.
   var canCancel = false
   var canSendNow = false
-  let thinking = ThinkingDisclosure()
+  var thinking = ThinkingDisclosure()
   var revealed: TranscriptReveal?
 
   func set(cancelQueued: ((QueuedPrompt) -> Void)?, sendQueuedNow: (() -> Void)?) {
@@ -162,18 +162,6 @@ struct CanvasHostedContent: View {
   private(set) var inputs: CanvasRowInputs
   private(set) var height: CGFloat = 0
   private var width: CGFloat = 0
-  /// The height as made, before the reader opened anything in it.
-  private var closedHeight: CGFloat = 0
-  /// It is taller than the same content was at first: a card or a block of thinking is open,
-  /// and closing it because it scrolled away would lose the reader's place.
-  var keepsState: Bool { height > closedHeight + 0.5 }
-  /// A call still without a result: it may be a question with an answer half written.
-  var isUnanswered: Bool {
-    if case .entry(let entry) = inputs.item, case .tool(let call) = entry.kind {
-      return call.result == nil
-    }
-    return false
-  }
   /// Asks the canvas to lay out again. Set while the row is in it.
   var needsTiling: () -> Void = {}
 
@@ -213,12 +201,9 @@ struct CanvasHostedContent: View {
       // Coming back: what the whole transcript shares, thinking opened or closed, may differ.
       || view.superview == nil
     {
-      let wasOpen = keepsState
       self.width = width
       height = ceil(
         controller.sizeThatFits(in: CGSize(width: width, height: Self.unbounded)).height)
-      // Measured open, there is no telling how tall it would be closed: it stays open.
-      if !wasOpen { closedHeight = height }
     }
     return height
   }
@@ -247,6 +232,9 @@ struct CanvasHostedContent: View {
   private(set) var made = 0
   var needsTiling: () -> Void = {}
   var count: Int { rows.count }
+  /// A call still without a result may be a question with an answer half written, which only
+  /// its view holds. Asked at each eviction: a row off screen is not told of its result.
+  var isUnanswered: (String) -> Bool = { _ in false }
 
   func row(_ id: String, _ inputs: CanvasRowInputs, agentName: String) -> CanvasHostedRow {
     if let slot = used.lastIndex(of: id) { used.remove(at: slot) }
@@ -266,14 +254,12 @@ struct CanvasHostedContent: View {
     for id in used where !listed(id) { drop(id) }
   }
 
-  /// Drops the least recently shown past the limit. Rows on screen and rows the reader opened
-  /// stay.
+  /// Drops the least recently shown past the limit. Rows on screen stay. What the reader
+  /// opened is the session's to remember (`CardDisclosure`), not the row's.
   private func evict(keeping new: String) {
     for id in used where id != new {
       guard rows.count > Self.limit else { return }
-      guard let row = rows[id], row.view.superview == nil, !row.keepsState,
-        !row.isUnanswered
-      else { continue }
+      guard let row = rows[id], row.view.superview == nil, !isUnanswered(id) else { continue }
       drop(id)
     }
   }

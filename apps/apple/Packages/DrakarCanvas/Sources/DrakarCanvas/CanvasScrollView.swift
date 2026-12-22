@@ -29,6 +29,12 @@ private final class Document: NSView {
     defer { pressed = nil }
     if let pressed { pressed.mouseUp(with: event) } else { super.mouseUp(with: event) }
   }
+  /// A scroll view inside a hosted row (a strip of images) keeps the moves of its own axis and
+  /// hands on the rest, but only to a responder that says it wants them. Without this, a scroll
+  /// stops dead wherever the pointer is over one.
+  override func wantsForwardedScrollEvents(for axis: NSEvent.GestureAxis) -> Bool {
+    axis == .vertical
+  }
   override func menu(for event: NSEvent) -> NSMenu? {
     let row = canvas?.attachRow(at: convert(event.locationInWindow, from: nil))
     return row?.menu(for: event) ?? super.menu(for: event)
@@ -549,8 +555,9 @@ public class CanvasScrollView: NSScrollView {
 
   @objc private func endedLiveScroll() {
     isLiveScrolling = false
-    isFollowing = isNearEnd
-    // Output that arrived during the scroll was held back.
+    // Leaving the end already stopped it. Output that arrived during the scroll was held back,
+    // and may have put the end further away than the reader ever went.
+    if isNearEnd { isFollowing = true }
     if isFollowing { needsLayout = true }
   }
 
@@ -597,7 +604,7 @@ public class CanvasScrollView: NSScrollView {
   public var preparedIDs: Set<String> { Set(prepared.keys) }
 
   private func prepareRow() {
-    guard let measure, let width = lastWidth > 0 ? lastWidth : nil,
+    guard let measure, lastWidth > 0,
       let edge = headsDown ? mounted.keys.max() : mounted.keys.min()
     else { return }
     let step = headsDown ? 1 : -1
@@ -608,14 +615,11 @@ public class CanvasScrollView: NSScrollView {
     defer { busy = false }
     let reused = take(ids[next])
     if keepsRowsDetached, let row = reused as? AtlasRow { row.appearance = effectiveAppearance }
-    let (view, height) = measure(next, width, reused)
+    let (view, height) = measure(next, lastWidth, reused)
+    if reused !== view { reused?.removeFromSuperview() }
+    view.frame.size = NSSize(width: lastWidth, height: max(1, ceil(height)))
     prepared[ids[next]] = view
-    // Where it will be, or near: the pass that mounts it only moves it.
-    let extent = max(1, ceil(height))
-    view.frame = NSRect(
-      x: floor((contentView.bounds.width - width) / 2),
-      y: headsDown ? index.offset(of: next) + 16 : index.offset(of: next + 1) + 2 - extent,
-      width: width, height: extent)
+    placePrepared()
     if let row = view as? AtlasRow, keepsRowsDetached {
       if row.appearance !== effectiveAppearance { row.appearance = effectiveAppearance }
     } else if view.superview !== page {
@@ -623,10 +627,37 @@ public class CanvasScrollView: NSScrollView {
     }
   }
 
-  private func dropPrepared(around range: Range<Int>) {
+  /// Stack the prepared rows by their own heights from the mounted ones outward, which keeps
+  /// them past the 160 pt mounted around the viewport whatever the rows between have grown to.
+  /// By the index's estimates, a row could land on screen over a taller one. One with a gap
+  /// before it has no known place, and goes.
+  private func placePrepared() {
     guard !prepared.isEmpty else { return }
-    let near = (range.lowerBound - Self.preparedLimit)..<(range.upperBound + Self.preparedLimit)
-    for (id, view) in prepared where !(index.index(of: id).map(near.contains) ?? false) {
+    var kept = Set<String>()
+    let x = floor((contentView.bounds.width - lastWidth) / 2)
+    if let last = mounted.keys.max() {
+      var y = index.offset(of: last + 1) + 16
+      for i in (last + 1)..<(last + 1 + Self.preparedLimit) {
+        guard ids.indices.contains(i), let view = prepared[ids[i]] else { break }
+        view.setFrameOrigin(NSPoint(x: x, y: y))
+        y += view.frame.height + 14
+        kept.insert(ids[i])
+      }
+    }
+    if let first = mounted.keys.min() {
+      var y = index.offset(of: first) + 16
+      for i in (first - Self.preparedLimit..<first).reversed() {
+        guard ids.indices.contains(i), let view = prepared[ids[i]] else { break }
+        y -= view.frame.height + 14
+        view.setFrameOrigin(NSPoint(x: x, y: y))
+        kept.insert(ids[i])
+      }
+    }
+    dropPrepared { !kept.contains($0) }
+  }
+
+  private func dropPrepared(where drops: (String) -> Bool = { _ in true }) {
+    for (id, view) in prepared where drops(id) {
       prepared.removeValue(forKey: id)
       release(view, id: id)
     }
@@ -681,6 +712,8 @@ public class CanvasScrollView: NSScrollView {
       lastWidth = width
       index = CanvasIndex()
       for id in ids { index.append(id: id, height: 128) }
+      // Measured at the old width.
+      dropPrepared()
     }
     func origin() -> CGFloat {
       let bottom = max(0, index.height + 32 - rect.height)
@@ -710,6 +743,8 @@ public class CanvasScrollView: NSScrollView {
           row.appearance = effectiveAppearance
         }
         let (view, height) = measure(i, width, reused)
+        // The row changed renderer since it was made: nothing else would take the old view out.
+        if let reused, reused !== view, reused !== mounted[i] { reused.removeFromSuperview() }
         if mounted[i] == nil, let incoming = view as? AtlasRow, incoming.superview == nil,
           let donor = donors.popLast(), let attached = mounted[donor] as? AtlasRow,
           attached.exchangeContent(with: incoming)
@@ -742,7 +777,6 @@ public class CanvasScrollView: NSScrollView {
     for i in mounted.keys where !range.contains(i) {
       recycle(i)
     }
-    dropPrepared(around: range)
     let mountedAt = begin.map { _ in CACurrentMediaTime() }
     let size = NSSize(width: rect.width, height: max(rect.height, index.height + 32))
     if page.frame.size != size { page.setFrameSize(size) }
@@ -753,6 +787,7 @@ public class CanvasScrollView: NSScrollView {
         height: index.offset(of: i + 1) - y - 14)
       if mounted[i]?.frame != frame { mounted[i]?.frame = frame }
     }
+    placePrepared()
     let y = origin()
     if abs(contentView.bounds.minY - y) > 0.5 {
       pendingWheel = nil

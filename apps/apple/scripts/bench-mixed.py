@@ -5,6 +5,7 @@ canvas.
 usage: bench-mixed.py scroll [ROUNDS] | report FILE
 """
 from collections import defaultdict
+from datetime import datetime
 import importlib.util
 import json
 import os
@@ -132,7 +133,8 @@ def main():
          "reuse_build=1\n" + head + remote.DESKTOP + script],
         input=archive.getvalue(), stdout=subprocess.PIPE, timeout=2400)
     text = f"HEAD {revision} {kind}\n" + result.stdout.decode()
-    path = Path(f".build/bench-mixed-{kind}-{revision[:8]}.txt")
+    # Named by time too: a second run of a commit must not replace the first.
+    path = Path(f".build/bench-mixed-{kind}-{revision[:8]}-{datetime.now():%m%d-%H%M%S}.txt")
     path.parent.mkdir(exist_ok=True)
     path.write_text(text)
     if result.returncode:

@@ -221,6 +221,9 @@ final class ProjectSession: Identifiable {
   /// Both renderers read this on mount. Saving it must not invalidate the session pane.
   @MainActor final class ScrollMemory {
     var top: String?
+    /// The cards and blocks of thinking the reader opened, whichever renderer draws them.
+    let cards = CardDisclosure()
+    let thinking = ThinkingDisclosure()
   }
   let scrollMemory = ScrollMemory()
   /// The transcript's summary, read at restore and kept current as the file changes: a row

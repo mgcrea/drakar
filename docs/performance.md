@@ -807,10 +807,10 @@ range of the four rounds:
 - **It halves the main-thread work of a scroll**, and streaming takes 1.8 ms a token against
   2.8 (two rounds each, `d723e5ba` only: at `93a7698f` mixed stopped following the reply, so
   that figure is void).
-- **It dropped frames the standard transcript did not.** Each long frame mounted two or three
-  hosted rows, 17 to 21 ms of main thread together (37 to 40 for a table and a diff). None
-  was an image. Drawing ahead causes it: the covered moves mount nothing, and the next one
-  mounts all they put off. `CanvasScrollView.spreadsMounts` now mounts one row past the edge
+- **It dropped frames the standard transcript did not.** In `d723e5ba`, the run that names
+  rows, each of the 18 long frames followed the mounting of two or three rows, with 17 to
+  23 ms of main thread (37 to 41 for a table and a diff). None was an image. The likely cause
+  is drawing ahead: the covered moves mount nothing, and the next one mounts all they put off. `CanvasScrollView.spreadsMounts` now mounts one row past the edge
   on each covered move. **Not measured yet**: Eva's desktop was locked.
 - **It uses 40 MiB more at rest and about 70 after a few sweeps**, 202 against 129.
 
@@ -825,7 +825,8 @@ step so that each step asks for a frame. Over two runs, 96 scrolls of 30 steps p
 | On | 48 | 108 | 2,598 of 2,880 | 34.1 ms |
 
 The two runs agree and the differences are within what one offset varies from run to run. The
-link was removed. The code and its benchmark are in `d723e5ba`. The driver calls `scrollWheel`
+link was removed. The code and its benchmark are in `66190cd9` (of the
+first run only the printed totals are left: the second overwrote its file). The driver calls `scrollWheel`
 from the main queue, so a cause in the window server's event delivery would not show here, and
 120 Hz was not tried.
 

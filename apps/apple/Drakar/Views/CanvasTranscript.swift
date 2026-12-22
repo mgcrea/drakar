@@ -316,7 +316,7 @@ struct CanvasTranscript: NSViewRepresentable {
       }
       // Shown again later (a search closed), it must not go back to an old request.
       if initial {
-        return top ?? next.flatMap { $0.at.timeIntervalSinceNow > -2 ? $0.callID : nil }
+        return next.flatMap { $0.at.timeIntervalSinceNow > -2 ? $0.callID : nil } ?? top
       }
       if reveal != next {
         promptCursor = nil
@@ -471,6 +471,14 @@ struct CanvasTranscript: NSViewRepresentable {
     let hosted = coordinator.hosted
     if mixed {
       hosted.actions.set(cancelQueued: cancelQueued, sendQueuedNow: sendQueuedNow)
+      if hosted.actions.thinking !== scrollMemory.thinking {
+        hosted.actions.thinking = scrollMemory.thinking
+      }
+      hosted.isUnanswered = { [transcript] id in
+        guard case .tool(let call)? = transcript.entry(withID: String(id.dropFirst(4)))?.kind
+        else { return false }
+        return call.result == nil
+      }
       hosted.actions.thinking.setOrder { [transcript] in
         TranscriptView.thinkingOrder(earlier: [], transcript: transcript)
       }

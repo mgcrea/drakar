@@ -146,7 +146,12 @@ struct TaskOutputSection: View {
   /// From the call's result, or the notification that the task ended.
   let outputFile: URL?
   @Environment(\.taskControls) private var controls
-  @State private var isExpanded = false
+  @Environment(\.cardDisclosure) private var cards
+  private var card: CardOpen { CardOpen(id: "output:" + taskID, cards: cards) }
+  private var isExpanded: Bool {
+    get { card.isOpen }
+    nonmutating set { card.binding.wrappedValue = newValue }
+  }
   /// The window the section is in, by identity, and whether any of it is on screen.
   @State private var window: ObjectIdentifier?
   @State private var isWindowVisible = false
@@ -163,7 +168,7 @@ struct TaskOutputSection: View {
   var body: some View {
     let output = controls?.outputs[taskID]
     let text = output?.displayText ?? ""
-    DisclosureGroup(isExpanded: $isExpanded) {
+    DisclosureGroup(isExpanded: card.binding) {
       VStack(alignment: .leading, spacing: 4) {
         if text.isEmpty {
           Text(TaskControl.noOutput)

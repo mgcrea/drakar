@@ -342,10 +342,14 @@ struct MixedTranscriptBench {
       var travel = 0.0
       var hosts = 0
       // What each interval mounted, by kind. The standard transcript has no canvas to ask.
-      var mounted = item.find.canvas?.mountedIDs ?? []
+      // A row counts when it is built, which may be ahead of the pass that shows it.
+      func built() -> Set<String>? {
+        item.find.canvas.map { $0.mountedIDs.union($0.preparedIDs) }
+      }
+      var mounted = built() ?? []
       var arrivals: [[String]] = []
       let sweep = Sweep(count: 240) { index in
-        if let now = item.find.canvas?.mountedIDs {
+        if let now = built() {
           arrivals.append(now.subtracting(mounted).map { kinds[$0] ?? $0 }.sorted())
           mounted = now
         }

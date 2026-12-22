@@ -43,6 +43,8 @@ struct TranscriptView: View {
   var earlier: [EarlierPart] = []
   /// ⌘F here; nil where the transcript is not a session tab's.
   var find: TranscriptFind? = nil
+  /// The session's own open and closed thinking; nil where the transcript is not a session's.
+  var sessionThinking: ThinkingDisclosure? = nil
 
   @State private var position = ScrollPosition(edge: .bottom)
   /// Whether new output scrolls into view. Scrolling up to read stops it; scrolling back
@@ -68,7 +70,8 @@ struct TranscriptView: View {
   /// `revision` when following stopped, so the follow button can tell output that arrived
   /// since from a transcript that is merely scrolled up.
   @State private var revisionWhenLeft: Int?
-  @State private var thinkingDisclosure = ThinkingDisclosure()
+  @State private var ownThinking = ThinkingDisclosure()
+  private var thinkingDisclosure: ThinkingDisclosure { sessionThinking ?? ownThinking }
   @State private var revealed: TranscriptReveal?
   /// The row the transcript was left at, asked for on appear before it was listed: scrolled
   /// to if the next revision, the history catching up, lists it. Dropped then either way, so
@@ -932,7 +935,12 @@ struct ToolCallView: View {
   let call: Transcript.ToolCall
   /// What the CLI reported of the task it runs the call as, if it made one.
   var task: AgentTask? = nil
-  @State private var isExpanded = false
+  @Environment(\.cardDisclosure) private var cards
+  private var card: CardOpen { CardOpen(id: call.id, cards: cards) }
+  private var isExpanded: Bool {
+    get { card.isOpen }
+    nonmutating set { card.binding.wrappedValue = newValue }
+  }
   @Environment(\.taskControls) private var controls
 
   private var state: TaskCardState {
@@ -970,7 +978,7 @@ struct ToolCallView: View {
     let diffCounts = Self.diffCounts(for: changes)
     let readRange = Self.readRange(for: call)
     VStack(alignment: .leading, spacing: 6) {
-      DisclosureGroup(isExpanded: $isExpanded) {
+      DisclosureGroup(isExpanded: card.binding) {
         VStack(alignment: .leading, spacing: 8) {
           // After the fact a Write's previous content is gone, so it shows as all added.
           if !changes.isEmpty {
@@ -1088,7 +1096,7 @@ struct ToolCallView: View {
       }
     }
     // Opened by a find stepping to a match inside it.
-    .modifier(OpensOnReveal(callID: call.id, isExpanded: $isExpanded))
+    .modifier(OpensOnReveal(callID: call.id, isExpanded: card.binding))
     // A container, so the controls inside keep their own identifiers.
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("tool.\(call.id)")

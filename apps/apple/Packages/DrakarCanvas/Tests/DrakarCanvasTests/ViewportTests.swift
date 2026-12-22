@@ -760,6 +760,96 @@ extension ViewportTests {
     #expect(surface.rows.contains { $0.0.attributedString.string == "row 0" })
   }
 
+  /// Rows taller than the index's estimate, a row that grows, a new width and a row that
+  /// changes renderer: none may leave a prepared view on screen, or in the tree unowned.
+  @Test func preparedRowsStayOutOfSight() throws {
+    let scroll = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
+    scroll.drawsAhead = true
+    scroll.detachesRows = true
+    scroll.spreadsMounts = true
+    var heights: [Int: CGFloat] = [:]
+    var views: [Int: NSView] = [:]
+    let ids = (0..<120).map(String.init)
+    func apply(jump: String? = nil) {
+      scroll.apply(ids: ids, jump: jump) { i, _, _ in
+        let view = views[i] ?? NSView()
+        views[i] = view
+        return (view, heights[i] ?? (i % 3 == 0 ? 500 : 60))
+      } visible: { _ in
+      }
+    }
+    let page = try #require(scroll.documentView)
+    func check(_ line: Int = #line) {
+      let shown = scroll.contentView.bounds
+      let known = scroll.mountedIDs.union(scroll.preparedIDs).compactMap { views[Int($0)!] }
+      for id in scroll.preparedIDs {
+        #expect(!views[Int(id)!]!.frame.intersects(shown), "row \(id), line \(line)")
+      }
+      for view in page.subviews where !(view is AtlasSurface) {
+        #expect(known.contains { $0 === view }, "unowned view, line \(line)")
+      }
+    }
+    apply(jump: "40")
+    for step in [24.0, -24] {
+      for _ in 0..<80 {
+        let y = scroll.contentView.bounds.minY + step
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        check()
+      }
+      #expect(!scroll.preparedIDs.isEmpty)
+      // A card on screen opens, then closes again.
+      let on = try #require(
+        scroll.mountedIDs.compactMap(Int.init).first {
+          views[$0]!.frame.intersects(scroll.contentView.bounds)
+        })
+      let old = heights[on]
+      for height in [900, 30, old] {
+        heights[on] = height
+        apply()
+        check()
+      }
+    }
+    // Another renderer takes over a prepared row.
+    let ready = try #require(scroll.preparedIDs.compactMap(Int.init).first)
+    let replaced = try #require(views[ready])
+    views[ready] = NSView()
+    apply(jump: "\(ready)")
+    #expect(replaced.superview == nil)
+    check()
+    scroll.setFrameSize(NSSize(width: 500, height: 480))
+    scroll.layoutSubtreeIfNeeded()
+    check()
+  }
+
+  /// Output that arrives with a finger resting on the trackpad, at the end, is still followed.
+  @Test func aLiveScrollThatNeverLeftTheEndKeepsFollowing() {
+    let scroll = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
+    scroll.drawsAhead = true
+    func apply(_ count: Int) {
+      scroll.apply(ids: (0..<count).map(String.init), jump: nil) { _, _, old in
+        (old ?? NSView(), 60)
+      } visible: { _ in
+      }
+    }
+    func post(_ name: Notification.Name) {
+      NotificationCenter.default.post(name: name, object: scroll)
+    }
+    apply(40)
+    post(NSScrollView.willStartLiveScrollNotification)
+    apply(45)
+    #expect(!scroll.isNearEnd, "Held back while the scroll lasts")
+    post(NSScrollView.didEndLiveScrollNotification)
+    #expect(scroll.isFollowing)
+    scroll.layoutSubtreeIfNeeded()
+    #expect(scroll.isNearEnd)
+    // Scrolled away during the gesture, it stays away.
+    post(NSScrollView.willStartLiveScrollNotification)
+    scroll.contentView.scroll(to: NSPoint(x: 0, y: scroll.contentView.bounds.minY - 300))
+    apply(50)
+    post(NSScrollView.didEndLiveScrollNotification)
+    #expect(!scroll.isFollowing)
+  }
+
   /// Each move that needs no tiling mounts one row the next pass will want, out of sight, and
   /// changes nothing about where the rows on screen are.
   @Test func coveredMovesPrepareTheRowsAhead() throws {

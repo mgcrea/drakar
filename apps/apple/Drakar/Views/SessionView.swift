@@ -1038,6 +1038,10 @@ private struct LiveTranscript: View {
   var sendQueuedNow: (() -> Void)?
 
   var body: some View {
+    content.environment(\.cardDisclosure, scrollMemory.cards)
+  }
+
+  @ViewBuilder private var content: some View {
     let transcript = session.displayedTranscript
     if let mode = CanvasTranscript.resolvedMode(
       enabled: experimentalTranscript, voiceOver: voiceOver, renderer: transcriptRenderer),
@@ -1078,7 +1082,7 @@ private struct LiveTranscript: View {
           get: { [scrollMemory] in scrollMemory.top },
           set: { [scrollMemory] in scrollMemory.top = $0 }),
         reveal: reveal, cancelQueued: cancelQueued, sendQueuedNow: sendQueuedNow,
-        earlier: earlier, find: find
+        earlier: earlier, find: find, sessionThinking: scrollMemory.thinking
       )
       .environment(\.promptOrigins, session.promptOrigins)
     }

@@ -90,7 +90,6 @@ struct CanvasHostedRowTests {
       try await Task.sleep(for: .milliseconds(20))
       window.contentView?.layoutSubtreeIfNeeded()
     }
-    #expect(top.keepsState)
     #expect(below.view.frame.minY - before == top.height - closed)
     // Closed again, it is a row like any other.
     rows.actions.thinking.setAll(expanded: false)
@@ -99,7 +98,6 @@ struct CanvasHostedRowTests {
       try await Task.sleep(for: .milliseconds(20))
       window.contentView?.layoutSubtreeIfNeeded()
     }
-    #expect(!top.keepsState)
   }
 
   @Test func aNewEnvironmentMeasuresTheRowAgain() {
@@ -113,20 +111,22 @@ struct CanvasHostedRowTests {
     values.lineSpacing = 20
     rows.environment.set(values)
     #expect(row.update(inputs, width: 600) > before)
-    #expect(!row.keepsState)
   }
 
   @Test func onlyAFreshRevealMovesACanvasShownAgain() {
     var transcript = Transcript()
     transcript.addPrompt("one")
     let id = transcript.entries[0].id
-    func opened(_ at: Date) -> String? {
+    func opened(_ at: Date, top: String? = nil) -> String? {
       CanvasTranscript.Coordinator().destination(
         nil, transcript: transcript, visible: [], following: true,
-        reveal: RevealRequest(callID: id, serial: 1, at: at), top: nil)
+        reveal: RevealRequest(callID: id, serial: 1, at: at), top: top)
     }
     #expect(opened(.now) == id)
     #expect(opened(.now.addingTimeInterval(-60)) == nil)
+    // Asked for in a session left scrolled up, it comes before the saved place.
+    #expect(opened(.now, top: "saved") == id)
+    #expect(opened(.now.addingTimeInterval(-60), top: "saved") == "saved")
   }
 
   /// A canvas that hosts cards has to be asked to open one, not only to scroll to it.
@@ -161,9 +161,101 @@ struct CanvasHostedRowTests {
     let asked = CanvasRowInputs(item: .entry(transcript.entries[0]))
     let other = CanvasRowInputs(item: .entry(transcript.entries[1]))
     let rows = CanvasHostedRows()
+    var isWaiting = true
+    rows.isUnanswered = { $0 == "q" && isWaiting }
     let first = rows.row("q", asked, agentName: "Claude")
-    for i in 0...CanvasHostedRows.limit { _ = rows.row("\(i)", other, agentName: "Claude") }
+    func fill(_ name: String) {
+      for i in 0...CanvasHostedRows.limit {
+        _ = rows.row("\(name)\(i)", other, agentName: "Claude")
+      }
+    }
+    fill("a")
     #expect(rows.row("q", asked, agentName: "Claude") === first)
+    // Its result came while it was off screen, where nothing updates the row.
+    isWaiting = false
+    fill("b")
+    #expect(rows.count == CanvasHostedRows.limit)
+    #expect(rows.row("q", asked, agentName: "Claude") !== first)
+  }
+
+  private func calls(_ count: Int) throws -> [Transcript.Entry] {
+    let pixel = try #require(
+      Data(
+        base64Encoded:
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9"
+          + "awAAAABJRU5ErkJggg=="))
+    let image = ToolResultImage(
+      thumbnail: pixel, pixelWidth: 800, pixelHeight: 455, mediaType: "image/png", file: nil,
+      data: pixel)
+    let input = JSONValue.object(["command": .string("shot")])
+    return (0..<count).map {
+      .init(
+        id: "\($0)",
+        kind: .tool(
+          .init(
+            id: "\($0)", name: "Bash", input: input,
+            kind: ClaudeTools.kind(name: "Bash", input: input),
+            result: .init(content: "a\nb", isError: false, images: [image]))))
+    }
+  }
+
+  /// What the reader opened is the session's: a row made anew shows it, and has its height.
+  @Test func anOpenCardOutlivesItsRow() throws {
+    let inputs = CanvasRowInputs(item: .entry(try calls(1)[0]))
+    let cards = CardDisclosure()
+    func height() -> CGFloat {
+      let rows = CanvasHostedRows()
+      var values = EnvironmentValues()
+      values.cardDisclosure = cards
+      rows.environment.set(values)
+      return rows.row("0", inputs, agentName: "Claude").update(inputs, width: 600)
+    }
+    let closed = height()
+    cards.set("0", open: true)
+    let open = height()
+    #expect(open != closed)
+    cards.set("0", open: false)
+    #expect(height() == closed)
+  }
+
+  /// A strip of images scrolls sideways. A vertical scroll with the pointer over it is the
+  /// transcript's.
+  @Test func aScrollOverACardsImagesMovesTheTranscript() async throws {
+    let window = HostedWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 500))
+    defer { window.close() }
+    let scroll = CanvasScrollView(frame: CGRect(x: 0, y: 0, width: 700, height: 500))
+    scroll.drawsAhead = true
+    window.contentView = scroll
+    let entries = try calls(20)
+    let rows = CanvasHostedRows()
+    scroll.apply(ids: entries.map(\.id), jump: "5") { i, width, _ in
+      let inputs = CanvasRowInputs(item: .entry(entries[i]))
+      let row = rows.row(entries[i].id, inputs, agentName: "Claude")
+      return (row.view, row.update(inputs, width: width))
+    } visible: { _ in
+    }
+    func strip(in view: NSView) -> NSScrollView? {
+      if let found = view as? NSScrollView, found !== scroll { return found }
+      return view.subviews.lazy.compactMap { strip(in: $0) }.first
+    }
+    let deadline = ContinuousClock.now + .seconds(5)
+    while strip(in: scroll) == nil {
+      try #require(ContinuousClock.now < deadline, "no strip of images")
+      window.layoutIfNeeded()
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    let images = try #require(strip(in: scroll))
+    let before = scroll.contentView.bounds.minY
+    let wheel = try #require(
+      CGEvent(
+        scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -40, wheel2: 0,
+        wheel3: 0))
+    images.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
+    while scroll.contentView.bounds.minY == before {
+      try #require(ContinuousClock.now < deadline, "the scroll was swallowed")
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(scroll.contentView.bounds.minY > before)
   }
 
   @Test func theMixedModeTakesAnyTranscriptAndDrawsAhead() throws {

@@ -42,7 +42,12 @@ struct AgentCallView: View {
   var childTasks: [String: AgentTask] = [:]
   /// The model its newest streamed request ran on, in a session this app runs.
   var streamedModel: String?
-  @State private var isExpanded = false
+  @Environment(\.cardDisclosure) private var cards
+  private var card: CardOpen { CardOpen(id: call.id, cards: cards) }
+  private var isExpanded: Bool {
+    get { card.isOpen }
+    nonmutating set { card.binding.wrappedValue = newValue }
+  }
   /// Made when the card is first opened, never for one kept closed.
   @State private var feed: SubagentFeed?
   /// The window the card is in, by identity, and whether any of it is on screen.
@@ -108,7 +113,7 @@ struct AgentCallView: View {
 
   var body: some View {
     let offer = TaskOffer.of(call: call, task: task, controls: controls)
-    DisclosureGroup(isExpanded: $isExpanded) {
+    DisclosureGroup(isExpanded: card.binding) {
       VStack(alignment: .leading, spacing: 10) {
         // Not the file's, which it opens with: that one is not drawn among its entries.
         if let prompt = task?.prompt ?? call.input["prompt"]?.stringValue {
@@ -190,7 +195,7 @@ struct AgentCallView: View {
     .modifier(CardFrame(id: call.id))
     // Opened by the agent map or a find, also when the lazy stack makes it as the scroll
     // lands.
-    .modifier(OpensOnReveal(callID: call.id, isExpanded: $isExpanded))
+    .modifier(OpensOnReveal(callID: call.id, isExpanded: card.binding))
     .background(
       WindowReader { found in
         // Not during the update that put the view in its window.
@@ -345,10 +350,15 @@ struct PlanCallView: View {
   let call: Transcript.ToolCall
   /// Its panel is up; otherwise a plan without a result was never answered, its process gone.
   let isAsked: Bool
-  @State private var isExpanded = false
+  @Environment(\.cardDisclosure) private var cards
+  private var card: CardOpen { CardOpen(id: call.id, cards: cards) }
+  private var isExpanded: Bool {
+    get { card.isOpen }
+    nonmutating set { card.binding.wrappedValue = newValue }
+  }
 
   var body: some View {
-    DisclosureGroup(isExpanded: $isExpanded) {
+    DisclosureGroup(isExpanded: card.binding) {
       VStack(alignment: .leading, spacing: 8) {
         if let plan = PlanApproval.plan(call.input) {
           MarkdownView(text: plan).copyOnHover(plan)
@@ -373,7 +383,7 @@ struct PlanCallView: View {
       .onTapGesture { withAnimation(.snappy) { isExpanded.toggle() } }
     }
     .modifier(CardFrame(id: call.id))
-    .modifier(OpensOnReveal(callID: call.id, isExpanded: $isExpanded))
+    .modifier(OpensOnReveal(callID: call.id, isExpanded: card.binding))
   }
 
   @ViewBuilder private var outcome: some View {

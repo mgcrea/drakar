@@ -32,7 +32,12 @@ extension EnvironmentValues {
 /// is where it is answered: the question is read where it was asked, after what led to it.
 struct QuestionCallView: View {
   let call: Transcript.ToolCall
-  @State private var isExpanded = true
+  @Environment(\.cardDisclosure) private var cards
+  private var card: CardOpen { CardOpen(id: call.id, initially: true, cards: cards) }
+  private var isExpanded: Bool {
+    get { card.isOpen }
+    nonmutating set { card.binding.wrappedValue = newValue }
+  }
   @Environment(\.askedQuestion) private var asked
   @Environment(\.agentName) private var agentName
 
@@ -61,7 +66,7 @@ struct QuestionCallView: View {
   }
 
   private var record: some View {
-    DisclosureGroup(isExpanded: $isExpanded) {
+    DisclosureGroup(isExpanded: card.binding) {
       VStack(alignment: .leading, spacing: 12) {
         if case .declined(let reason?) = outcome {
           Text("Reason: \(reason)").font(.callout).textSelection(.enabled)
