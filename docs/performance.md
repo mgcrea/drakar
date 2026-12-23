@@ -916,13 +916,61 @@ ms as median and range, a late frame being over 12.5 ms between display-link cal
 The fast sweeps go 36 pt a step, so 4,320 pt/s, twice Eva's speed. Most of mixed's late frames
 mount one hosted row that takes 8 to 14 ms of main thread (a table, Edit, Read or Bash card):
 within a frame at 60 Hz, over the 8.3 ms of one here. `spreadsMounts` gives each its own
-frame and cannot split it. Making such a row cheaper to mount is what stands between mixed and
-being a default on these displays. A Time Machine backup ended during the first of the eight
+frame. Since then a slow row is split over two (below), and this has not been measured again. A Time Machine backup ended during the first of the eight
 passes, a mixed one, which has 13 of the 50 late frames. Other agents were at work on the Mac,
 and its owner says they were using it, so take the counts of late frames as rough.
 These are callbacks, not presentation times, and the scrolls were made by the driver. For
 fingers and momentum, `DRAKAR_BENCH_MIXED=hand` opens a window to scroll by hand and counts the
 frames the text moved in. Nobody has scrolled it yet.
+
+**Cheaper cards: no long frame left at 60 Hz.** A slow tick of a mixed scroll was one card's
+measuring (7 to 8 ms, in the scroll handler) and its first layout in the window (about 6 ms, in
+the same frame's commit). The card alone in a loop takes 2 to 3 ms, a table 7: the rest is a
+processor that slows down between ticks. Three changes, kit `0.1.3-scroll.10`:
+
+- **A card that takes over 2 ms to measure goes into the window on the next move**
+  (`splitsMountsOver`), so no frame pays for both halves.
+- **The canvas watches the pointer for its cards** (`onRowHover`). Each hosted card is a hosting
+  view of its own, and one holding an `onHover` updates its graph at every tick: 14 of them took
+  2.9 ms a tick to move, against 1.15 without. Tips, taps, buttons, menus and disclosure cost
+  nothing measurable. A card with an `NSTextView` costs as much as `onHover` did, and still does.
+- **The composer holds its draft as a `SessionValue`, not a `Binding`.** SwiftUI cannot compare
+  bindings, so the composer's body ran again whenever anything around it changed: 40 to 60 times
+  a sweep in mixed, 97 in standard. Now none. The standard transcript gains from it too.
+
+Eva M2 at 60 Hz, December 23 2026, `c46968a3` (before, six rounds) against `24d87dac` (after,
+four), runs in the order before, before, after, before, after. Medians per 240-tick sweep. A
+slow tick is one with over 8.33 ms of main thread, the length of a frame at 120 Hz:
+
+| Sweep | Main ms, before | After | Long frames, before | After | Slow ticks, before | After |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mixed, first pass | 1,079 | 1,117 | 2 | 0 | 49 | 32 |
+| Mixed, back | 987 | 1,026 | 3 | 0 | 35 | 21 |
+| Mixed, again | 1,016 | 1,082 | 4 | 0 | 35 | 23 |
+| Mixed, slow | 847 | 661 | 0 | 0 | 7 | 7 |
+| Standard, first pass | 1,609 | 1,545 | 0 | 0 | 87 | 70 |
+| Standard, back | 1,708 | 1,616 | 1 | 0 | 85 | 65 |
+| Standard, again | 1,587 | 1,556 | 0 | 0 | 84 | 74 |
+| Standard, slow | 1,434 | 1,368 | 0 | 0 | 44 | 40 |
+
+Long frames are totals over the rounds. The longest gap in mixed went from 33.4 to 18.4 ms. The
+split costs 4 to 6% more main thread on the fast sweeps, for a reason not found. The slow ticks
+say what to expect at 120 Hz and are no measurement of it.
+
+Two things learned on the way:
+
+- **Mounting a card before measuring it: no gain** (2.47 ms against 2.51 for a Bash card, 7.52
+  against 7.53 for a table). Removed.
+- **A view's `visibleRect` can be larger than its bounds** when it does not clip, and an
+  `.inVisibleRect` tracking area with it. The first version of the pointer tracking gave each
+  card such an area, and with a real cursor on Eva every card that had passed stayed lit. The
+  unit test called the event methods itself and passed. `RENDERKIT_LIVE_HOVER=1` on the kit's
+  `HostedRowTests` scrolls cards under a real cursor; it takes the cursor, so run it on Eva.
+  Over ssh it may not post mouse events, so it checks rows moving under the pointer, and not the
+  pointer moving over rows. The driving channel cannot: its hovers reach no tracking area.
+
+`bench-mixed.py mount` and `move` time one card of each kind being mounted, and a screenful being
+moved. `trace` records the sweeps with Instruments, for `scripts/slow-ticks.py` to break down.
 
 ### Incremental geometry and visibility recovery
 
