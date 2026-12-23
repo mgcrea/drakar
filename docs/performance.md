@@ -786,7 +786,7 @@ together, each covered by a test in ViewportTests:
 
 `DRAKAR_CANVAS=mixed` draws prose replies with Metal and hosts everything else (prompts,
 thinking, tool cards, code, tables, images) as the standard transcript's own SwiftUI views,
-placed by the same scroll view. It has no Settings choice. It exists because the viewport
+placed by the same scroll view. It is what people see unless they turn Metal off. It exists because the viewport
 alone suits almost no real session: of 632 local Claude sessions over 20 KB, 616 hold a tool
 call. Over 60 sampled sessions the rows were 49% calls, 31% thinking, 14% replies and 7%
 prompts, with a median of 85 rows a session and 450 at the 90th percentile.
@@ -902,7 +902,7 @@ first run only the printed totals are left: the second overwrote its file). The 
 from the main queue, so a cause in the window server's event delivery would not show here, and
 120 Hz was not tried.
 
-**At 120 Hz mixed does less work and is late more often.** M5 Max, built-in display at 120 Hz,
+**At 120 Hz, before the cheaper cards, mixed did less work and was late more often.** M5 Max, built-in display at 120 Hz,
 2026-12-22, commit `4152c9e3`, four passes per renderer in balanced order (240 steps a sweep, main-thread
 ms as median and range, a late frame being over 12.5 ms between display-link callbacks):
 
@@ -916,7 +916,8 @@ ms as median and range, a late frame being over 12.5 ms between display-link cal
 The fast sweeps go 36 pt a step, so 4,320 pt/s, twice Eva's speed. Most of mixed's late frames
 mount one hosted row that takes 8 to 14 ms of main thread (a table, Edit, Read or Bash card):
 within a frame at 60 Hz, over the 8.3 ms of one here. `spreadsMounts` gives each its own
-frame. Since then a slow row is split over two (below), and this has not been measured again. A Time Machine backup ended during the first of the eight
+frame. Since then a slow row is split over two, and mixed is no longer late more often (measured
+again below). A Time Machine backup ended during the first of the eight
 passes, a mixed one, which has 13 of the 50 late frames. Other agents were at work on the Mac,
 and its owner says they were using it, so take the counts of late frames as rough.
 These are callbacks, not presentation times, and the scrolls were made by the driver. For
@@ -925,8 +926,9 @@ frames the text moved in. Nobody has scrolled it yet.
 
 **Cheaper cards: no long frame left at 60 Hz.** A slow tick of a mixed scroll was one card's
 measuring (7 to 8 ms, in the scroll handler) and its first layout in the window (about 6 ms, in
-the same frame's commit). The card alone in a loop takes 2 to 3 ms, a table 7: the rest is a
-processor that slows down between ticks. Three changes, kit `0.1.3-scroll.10`:
+the same frame's commit). The card alone in a loop takes 2 to 3 ms, a table 7. The rest is
+probably a processor that slows down between ticks (not checked), so a card timed in a loop
+says about a third of what it costs in a scroll. Three changes, kit `0.1.3-scroll.10`:
 
 - **A card that takes over 2 ms to measure goes into the window on the next move**
   (`splitsMountsOver`), so no frame pays for both halves.
@@ -954,20 +956,47 @@ slow tick is one with over 8.33 ms of main thread, the length of a frame at 120 
 | Standard, slow | 1,434 | 1,368 | 0 | 0 | 44 | 40 |
 
 Long frames are totals over the rounds. The longest gap in mixed went from 33.4 to 18.4 ms. The
-split costs 4 to 6% more main thread on the fast sweeps, for a reason not found. The slow ticks
-say what to expect at 120 Hz and are no measurement of it.
+split costs 4 to 6% more main thread on the fast sweeps, for a reason not found.
+
+**At 120 Hz mixed is now late no more often than standard**, for 44% less main thread. M5 Max,
+built-in display, December 23 2026, on battery, `c46968a3` (before) against `089a84c7`, alternated
+in one session; the last five passes of mixed and of standard came after the last one of before. Medians
+per 240-tick sweep, late as above (over 12.5 ms between display-link callbacks):
+
+| Sweep | Main ms, standard | Mixed before | Mixed | Late, standard | Mixed before | Mixed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Up, first time | 899 | 706 | 611 | 25 of 2,640 | 61 of 1,440 | 11 of 2,400 |
+| Back down | 977 | 710 | 525 | 28 | 82 | 41 |
+| Up again | 870 | 606 | 521 | 27 | 53 | 11 |
+| Slow, down | 571 | 255 | 200 | 8 | 2 | 5 |
+| All, per pass | | | | 8.0 (3–14) | 33 (22–50) | 6.8 (4–12) |
+
+- Mixed is still late more often on the way back down (4.1 a pass against 2.5). One place repeats,
+  ticks 130 and 131, late in most passes, with no more than about 12 ms of main thread. Before the
+  change a table was mounted there.
+- Stalls of 50 to 105 ms, nearly all main-thread work, came once or twice in 5 of 10 mixed passes,
+  4 of 11 standard ones and all 6 of before. They move from pass to pass. A trace of one pass caught
+  none, so the cause is not known. A disk scan and Spotlight were running during the first passes, and
+  stalls were rarer after (2 of the last 10).
+- One more mixed pass stopped on the benchmark's "it barely moved" check. Someone touched the Mac
+  during it, and it did not come back in the 10 others, but its log was lost: cause not proved.
+
+These are callbacks from driven scrolling, not presentation times. Fingers and momentum are not
+measured.
 
 Two things learned on the way:
 
 - **Mounting a card before measuring it: no gain** (2.47 ms against 2.51 for a Bash card, 7.52
   against 7.53 for a table). Removed.
-- **A view's `visibleRect` can be larger than its bounds** when it does not clip, and an
-  `.inVisibleRect` tracking area with it. The first version of the pointer tracking gave each
-  card such an area, and with a real cursor on Eva every card that had passed stayed lit. The
-  unit test called the event methods itself and passed. `RENDERKIT_LIVE_HOVER=1` on the kit's
+- **A view's `visibleRect` is larger than its bounds** when it does not clip, the default: an
+  80 × 30 view in a 300 × 200 window answers the whole window. The first pointer tracking
+  asked it whether the pointer was inside, and with a real cursor on Eva every card that had
+  passed stayed lit. The unit test called the event methods itself and passed. Test against
+  `bounds`. `RENDERKIT_LIVE_HOVER=1` on the kit's
   `HostedRowTests` scrolls cards under a real cursor; it takes the cursor, so run it on Eva.
   Over ssh it may not post mouse events, so it checks rows moving under the pointer, and not the
-  pointer moving over rows. The driving channel cannot: its hovers reach no tracking area.
+  pointer moving over rows. The driving channel does neither: its hovers light nothing in
+  Drakar's transcript.
 
 `bench-mixed.py mount` and `move` time one card of each kind being mounted, and a screenful being
 moved. `trace` records the sweeps with Instruments, for `scripts/slow-ticks.py` to break down.
@@ -1138,16 +1167,17 @@ and visible. An exhausted scene uses Core Graphics until the scene changes.
 The cache holds at most 48 detached rows with an estimated
 4 MiB budget. It excludes per-row Metal textures.
 
-Settings → Appearance → Use experimental transcript renderer switches eligible
-open conversations to hybrid mode without restarting. The switch defaults to
-off and stays on this Mac. VoiceOver uses the standard transcript.
+Settings → Appearance → Draw the transcript with Metal is on by default since December 23 2026
+and means mixed mode (below). It takes effect in open conversations without restarting and stays
+on this Mac. VoiceOver, a search and a session moved from another provider use the standard
+transcript. Hybrid and the viewport were choices in 1.27.0 and are now for benchmarks only.
 
 For development, a valid `DRAKAR_CANVAS` launch override (`cpu`, `metal`, `atlas`,
-`retained` or `hybrid`) disables the switch. Remove it and relaunch to restore
+`retained`, `hybrid` or `mixed`) disables the switch. Remove it and relaunch to restore
 the saved preference. `DRAKAR_BENCH` ignores the saved preference so a baseline
 run uses the standard transcript.
 
-All five modes use RenderKitScroll's flipped AppKit document, estimated row
+All six modes use RenderKitScroll's flipped AppKit document, estimated row
 heights with a Fenwick index and a viewport margin. Geometry changes cost logarithmic
 time per row. The adapter still scans the transcript to check eligibility and row IDs.
 Each visible text row uses Core Text. Metal uploads a premultiplied bitmap of the row and
@@ -1345,6 +1375,10 @@ Bastion’s `bench-log.sh eva` acquires the lock itself.
   (the macro's `shouldNotifyObservers`, in Swift 6.2 and later, and in 1.2.0's CI build with
   Xcode 26.6: `nm` shows the helpers). Reassigning an unchanged `Equatable` value is not a
   redraw; a non-`Equatable` one, or a mutation through `_modify`, always is.
+- **A `Binding` parameter defeats SwiftUI's comparison of a view's inputs.** The body runs again
+  whenever its parent's does or its environment changes, the bound value untouched. A costly
+  view near something that moves takes a `SessionValue` instead, as `ComposerView` does.
+  `SessionValueTests.aBindingRunsTheBodyForAnythingAround` fails the day SwiftUI compares them.
 - **Nothing O(n) in a `ForEach` row.** Home read a computed `stats` that walked every
   transcript folder once per row: 13 rows × 42 ms a redraw. Compute once above the list and
   let the rows read the result.
