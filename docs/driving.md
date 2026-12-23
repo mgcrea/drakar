@@ -91,11 +91,11 @@ all reopened.
 - **Transcript**: `transcript`, an `AXScrollArea` whose rows are behind SwiftUI's opaque list
   provider: accessibility lists none of them. Read it by picture (below). Scrolling it through the
   channel works, in lines or pixels; positive `dy` goes up.
-- **Experimental transcripts** (2026-12-22): once the copy runs, and before opening a session,
-  `defaults write io.mgcrea.Drakar.driven drakar.experimentalTranscript -bool YES` and
-  `defaults write io.mgcrea.Drakar.driven drakar.transcriptRenderer mixed` (or `viewport`,
-  `hybrid`). A session already open keeps its renderer, and the next launch empties both. In
-  mixed mode, unlike the standard transcript, the cards are listed by accessibility
+- **Metal and standard transcripts** (2026-12-23): Metal draws the transcript by default. For the
+  standard one, once the copy runs and before opening a session,
+  `defaults write io.mgcrea.Drakar.driven drakar.metalTranscript -bool NO`. A session already open
+  keeps its renderer, and the next launch empties it. In the Metal
+  one, unlike the standard transcript, the cards are listed by accessibility
   (`tool.<call id>.output`, `.image.0`): press them and read their positions back. The Metal
   canvas takes a first click in a driven copy (`CanvasScrollView.takesFirstMouse`), and two
   `click` steps on it are two single clicks: ask for a double click with `count: 2`. It keeps 64

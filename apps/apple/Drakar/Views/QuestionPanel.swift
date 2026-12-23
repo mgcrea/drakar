@@ -2,6 +2,15 @@ import AppKit
 import DrakarKit
 import SwiftUI
 
+/// What is picked and typed in a question's panel before it is answered.
+@MainActor @Observable final class QuestionDraft {
+  var current = 0
+  var picked: [String: Set<String>] = [:]
+  /// The questions whose "Other" is picked, and what was typed in each.
+  var otherPicked: Set<String> = []
+  var other: [String: String] = [:]
+}
+
 /// An `AskUserQuestion`, answered in its transcript card or in place of the composer: a
 /// tab per question, its options as radio buttons (checkboxes when it takes several), an
 /// "Other" with its own field, and a preview beside the options when they carry one. The
@@ -24,12 +33,28 @@ struct QuestionPanel: View {
   var isEarlier: Bool = false
   /// The card's request and call, for the words dictated to it; nil takes no voice.
   var voiceCard: VoiceCardID?
+  /// Kept outside the panel where the view holding it can be replaced: a search swaps the
+  /// transcript's renderer, and the answer half written goes on. Nil keeps the panel's own.
+  var draft: QuestionDraft?
 
-  @State private var current = 0
-  @State private var picked: [String: Set<String>] = [:]
-  /// The questions whose "Other" is picked, and what was typed in each.
-  @State private var otherPicked: Set<String> = []
-  @State private var other: [String: String] = [:]
+  @State private var own = QuestionDraft()
+  private var written: QuestionDraft { draft ?? own }
+  private var current: Int {
+    get { written.current }
+    nonmutating set { written.current = newValue }
+  }
+  private var picked: [String: Set<String>] {
+    get { written.picked }
+    nonmutating set { written.picked = newValue }
+  }
+  private var otherPicked: Set<String> {
+    get { written.otherPicked }
+    nonmutating set { written.otherPicked = newValue }
+  }
+  private var other: [String: String] {
+    get { written.other }
+    nonmutating set { written.other = newValue }
+  }
   /// The row under the keyboard or the pointer; `options.count` is "Other".
   @State private var highlighted: Int?
   @State private var advance: Task<Void, Never>?

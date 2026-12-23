@@ -17,6 +17,20 @@ import SwiftUI
     return card
   }
 
+  private var drafts: [String: QuestionDraft] = [:]
+
+  /// The answer being written in a question's card, by call. Made once, so the card finds it
+  /// again when another view draws the transcript.
+  func draft(_ id: String) -> QuestionDraft {
+    if let draft = drafts[id] { return draft }
+    let draft = QuestionDraft()
+    drafts[id] = draft
+    return draft
+  }
+
+  /// Once the question no longer waits: an answer can be a secret.
+  func dropDraft(_ id: String) { drafts[id] = nil }
+
   /// For a card outside any session's transcript. Call IDs are unique across sessions.
   static let shared = CardDisclosure()
 

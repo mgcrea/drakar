@@ -1037,10 +1037,7 @@ private struct LiveTranscript: View {
   @State private var canvasPosition = CanvasPosition()
   @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
   @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
-  @AppStorage(PreferenceKey.experimentalTranscript) private var experimentalTranscript = false
-  @AppStorage(PreferenceKey.fastScrollStart) private var fastScrollStart = false
-  @AppStorage(PreferenceKey.transcriptRenderer) private var transcriptRenderer = CanvasTranscript
-    .Renderer.hybrid
+  @AppStorage(PreferenceKey.metalTranscript) private var metalTranscript = true
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   let session: AgentSession
   var earlier: [EarlierPart] = []
@@ -1056,8 +1053,7 @@ private struct LiveTranscript: View {
 
   @ViewBuilder private var content: some View {
     let transcript = session.displayedTranscript
-    if let mode = CanvasTranscript.resolvedMode(
-      enabled: experimentalTranscript, voiceOver: voiceOver, renderer: transcriptRenderer),
+    if let mode = CanvasTranscript.resolvedMode(enabled: metalTranscript, voiceOver: voiceOver),
       earlier.isEmpty, find?.state.isPresented != true,
       CanvasTranscript.supports(transcript, mode: mode)
     {
@@ -1065,7 +1061,7 @@ private struct LiveTranscript: View {
       let enabled = mode.usesAtlasLayout
       let inset = showsTimeline && enabled && canvasRail.shown ? TimelineRail.room : 0
       CanvasTranscript(
-        fastScrollStart: fastScrollStart, transcript: transcript, mode: mode, reveal: reveal,
+        transcript: transcript, mode: mode, reveal: reveal,
         find: find, promptStep: find?.promptStep,
         rail: enabled ? canvasRail : nil, railInset: inset, agent: session.agent,
         scrollMemory: scrollMemory, displaySerial: session.displaySerial,
@@ -1078,7 +1074,6 @@ private struct LiveTranscript: View {
       }
       .environment(\.promptOrigins, session.promptOrigins)
       .id(mode)
-      .id(mode.usesViewport && fastScrollStart)
       .preference(key: TimelineInset.self, value: inset)
       .preference(key: DrawnCanvasMode.self, value: mode)
       .overlay(alignment: .trailing) {

@@ -142,10 +142,9 @@ enum PreferenceKey {
   static let pinsLastPrompt = "drakar.pinsLastPrompt"
   /// Whether the transcript shows its timeline rail; on unless turned off.
   static let showsTimeline = "drakar.showsTimeline"
-  /// Local to this Mac while the canvas is experimental.
-  static let fastScrollStart = "drakar.fastScrollStart"
-  static let transcriptRenderer = "drakar.transcriptRenderer"
-  static let experimentalTranscript = "drakar.experimentalTranscript"
+  /// Whether Metal draws the transcript; on unless turned off. Local to this Mac, whose
+  /// graphics may be the reason to turn it off. 1.27.0's opt-in had keys of its own, left unread.
+  static let metalTranscript = "drakar.metalTranscript"
   /// Whether a prompt shows the time it was sent, and the day it starts above it; on unless
   /// turned off.
   static let showsMessageTimes = "drakar.showsMessageTimes"
@@ -629,10 +628,7 @@ struct AppearancePane: View {
   @AppStorage(PreferenceKey.editorLeads) private var editorLeads = false
   @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
   @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
-  @AppStorage(PreferenceKey.experimentalTranscript) private var experimentalTranscript = false
-  @AppStorage(PreferenceKey.fastScrollStart) private var fastScrollStart = false
-  @AppStorage(PreferenceKey.transcriptRenderer) private var transcriptRenderer = CanvasTranscript
-    .Renderer.hybrid
+  @AppStorage(PreferenceKey.metalTranscript) private var metalTranscript = true
   @AppStorage(PreferenceKey.showsMessageTimes) private var showsTimes = true
   @AppStorage(PreferenceKey.contextHighlight) private var contextHighlight =
     ContextGauge.defaultHighlight
@@ -703,27 +699,15 @@ struct AppearancePane: View {
         )
       }
       Section {
-        Toggle("Use experimental transcript renderer", isOn: $experimentalTranscript)
-          .accessibilityIdentifier("settings.experimentalTranscript")
+        Toggle("Draw the transcript with Metal", isOn: $metalTranscript)
+          .accessibilityIdentifier("settings.metalTranscript")
           .disabled(CanvasTranscript.launchMode != nil)
-        if experimentalTranscript && CanvasTranscript.launchMode == nil {
-          Picker("Transcript renderer", selection: $transcriptRenderer) {
-            Text("Hybrid").tag(CanvasTranscript.Renderer.hybrid)
-            Text("Metal viewport").tag(CanvasTranscript.Renderer.viewport)
-          }
-          .accessibilityIdentifier("settings.transcriptRenderer")
-          if transcriptRenderer == .viewport {
-            Toggle("Accelerate scroll start", isOn: $fastScrollStart)
-              .accessibilityIdentifier("settings.fastScrollStart")
-              .help("Ask Metal to display the first two scroll movements immediately.")
-          }
-        }
       } footer: {
         if CanvasTranscript.launchMode != nil {
           Text("DRAKAR_CANVAS overrides this setting. Remove it and relaunch to use the switch.")
         } else {
           Text(
-            "Hybrid caches history and draws live replies with Metal. Metal viewport draws all visible messages with Metal. Search, tool calls and VoiceOver use the standard view. The session's footer says Metal while it is in use."
+            "Scrolling takes less work from this Mac. Turn it off if text looks wrong. Search and VoiceOver use the standard view either way, and the session's footer says Metal while it is in use."
           )
         }
       }

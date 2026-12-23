@@ -406,7 +406,7 @@ struct CanvasHostedRowTests {
     #expect(CanvasTranscript.drawsAhead(.mixed, benchmark: true))
     #expect(
       CanvasTranscript.resolvedMode(
-        enabled: true, voiceOver: false, renderer: .mixed, override: nil, benchmark: false)
+        enabled: true, voiceOver: false, override: nil, benchmark: false)
         == .mixed)
   }
 }

@@ -13,7 +13,7 @@ import Testing
 /// `settings.pane.*` accessibility identifiers and what a screenshot stage names.
 @Suite("Settings panes")
 struct SettingsPaneTests {
-  @Test @MainActor func experimentalTranscriptRouting() {
+  @Test @MainActor func metalTranscriptRouting() {
     func mode(
       _ enabled: Bool, voiceOver: Bool = false, override: CanvasTranscript.Mode? = nil,
       benchmark: Bool = false
@@ -21,30 +21,18 @@ struct SettingsPaneTests {
       CanvasTranscript.resolvedMode(
         enabled: enabled, voiceOver: voiceOver, override: override, benchmark: benchmark)
     }
+    #expect(mode(true) == .mixed)
     #expect(mode(false) == nil)
-    #expect(mode(true) == .hybrid)
-    func viewport(
-      _ enabled: Bool = true, voiceOver: Bool = false,
-      override: CanvasTranscript.Mode? = nil, benchmark: Bool = false
-    ) -> CanvasTranscript.Mode? {
-      CanvasTranscript.resolvedMode(
-        enabled: enabled, voiceOver: voiceOver,
-        renderer: .viewport, override: override, benchmark: benchmark)
-    }
-    #expect(viewport() == .atlas)
-    #expect(viewport(false) == nil)
-    #expect(viewport(voiceOver: true) == nil)
-    // Only the viewport draws ahead, and never over a benchmark arm's own placement.
+    #expect(mode(true, voiceOver: true) == nil)
+    #expect(mode(true, voiceOver: true, override: .atlas) == nil)
+    #expect(mode(true, benchmark: true) == nil)
+    #expect(mode(false, override: .atlas, benchmark: true) == .atlas)
+    #expect(mode(true, override: .retained) == .retained)
+    // Never over a benchmark arm's own placement.
     #expect(CanvasTranscript.drawsAhead(.atlas, benchmark: false))
     #expect(!CanvasTranscript.drawsAhead(.hybrid, benchmark: false))
     #expect(!CanvasTranscript.drawsAhead(.retained, benchmark: false))
     #expect(!CanvasTranscript.drawsAhead(.atlas, benchmark: true))
-    #expect(viewport(benchmark: true) == nil)
-    #expect(viewport(override: .hybrid) == .hybrid)
-    #expect(mode(true, voiceOver: true) == nil)
-    #expect(mode(true, benchmark: true) == nil)
-    #expect(mode(false, override: .atlas, benchmark: true) == .atlas)
-    #expect(mode(true, override: .retained) == .retained)
   }
 
   @Test @MainActor func duplicateTeamHasIndependentWorkersAndUniqueName() throws {

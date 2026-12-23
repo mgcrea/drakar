@@ -586,20 +586,20 @@ nonisolated enum Changelog {
         entries: [
           Entry(
             ordinal: 0,
-            headline: "The session's footer says Metal while the experimental transcript renderer draws the conversation.",
+            headline: "The session's footer says Metal while Metal draws the conversation.",
             body: [
-              "The mark goes when the conversation falls back to the standard view, at its first tool call or thinking for instance. Hover it to see which renderer is on.",
+              "The mark goes while a search or VoiceOver shows the standard view.",
             ]),
         ]),
       Section(
-        name: "Fixed",
+        name: "Changed",
         lead: [],
         entries: [
           Entry(
             ordinal: 1,
-            headline: "Text no longer changes size when a new conversation leaves the experimental transcript renderer.",
+            headline: "Metal now draws the transcript, for every conversation.",
             body: [
-              "Your messages, and replies holding a table or code, were drawn larger there than in the standard view.",
+              "Scrolling a long session takes a little over half the work it did. Replies are drawn with Metal; tool calls, thinking, tables and images are the same cards as before. To go back, turn off Draw the transcript with Metal in Settings › Appearance. It replaces the experimental renderer of 1.27.0 and its Hybrid and Metal viewport choices, and is on even if you had turned that one off.",
             ]),
         ]),
     ])

@@ -7,6 +7,16 @@ import Testing
 
 @Suite("Answering a question in the panel")
 struct QuestionPanelTests {
+  /// ⌘F swaps the transcript's renderer, and its card with it.
+  @Test @MainActor func aHalfWrittenAnswerOutlivesItsCard() {
+    let cards = CardDisclosure()
+    cards.draft("a").other["Which?"] = "the second"
+    #expect(cards.draft("a").other["Which?"] == "the second")
+    #expect(cards.draft("b").other.isEmpty)
+    cards.dropDraft("a")
+    #expect(cards.draft("a").other.isEmpty)
+  }
+
   private let which = UserQuestion(
     question: "Which?", header: "File",
     options: [.init(label: "a.txt", description: nil), .init(label: "b.txt", description: nil)],

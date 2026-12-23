@@ -169,10 +169,10 @@ struct DrawnCanvasMode: SwiftUI.PreferenceKey {
   }
 }
 
-/// Opt-in rendering experiment for simple conversations. Rich interactive rows stay
-/// with TranscriptView. The runtime picker exposes hybrid and atlas rendering.
+/// The transcript people see unless they turn Metal off: prose drawn with Metal, every other
+/// row a standard view (`.mixed`). `TranscriptView` takes over for a search, VoiceOver and a
+/// session moved from another provider. The other modes are for benchmarks, by `DRAKAR_CANVAS`.
 struct CanvasTranscript: NSViewRepresentable {
-  enum Renderer: String { case hybrid, viewport, mixed }
   enum Mode: String {
     case cpu, metal, atlas, retained, hybrid, mixed
     var usesAtlasLayout: Bool { self != .cpu && self != .metal }
@@ -185,16 +185,16 @@ struct CanvasTranscript: NSViewRepresentable {
       case .hybrid:
         String(
           localized:
-            "Experimental transcript renderer: Hybrid. Metal draws the reply being written; the rest is cached images."
+            "Hybrid. Metal draws the reply being written; the rest is cached images."
         )
       case .metal, .atlas:
         String(
           localized:
-            "Experimental transcript renderer: Metal viewport. Metal draws the visible messages.")
+            "Metal viewport. Metal draws the visible messages.")
       case .mixed:
         String(
           localized:
-            "Experimental transcript renderer: Mixed. Metal draws the text of replies; the rest is standard views."
+            "Metal draws the text of replies. Turn it off in Settings › Appearance."
         )
       }
     }
@@ -205,18 +205,13 @@ struct CanvasTranscript: NSViewRepresentable {
   private static let benchmarking = ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
 
   static func resolvedMode(
-    enabled: Bool, voiceOver: Bool, renderer: Renderer = .hybrid, override: Mode? = launchMode,
+    enabled: Bool, voiceOver: Bool, override: Mode? = launchMode,
     benchmark: Bool = benchmarking
   ) -> Mode? {
     guard !voiceOver else { return nil }
-    // A baseline benchmark must stay on the standard transcript even on an opted-in Mac.
+    // A baseline benchmark must stay on the standard transcript.
     if let override { return override }
-    guard enabled, !benchmark else { return nil }
-    switch renderer {
-    case .hybrid: return .hybrid
-    case .viewport: return .atlas
-    case .mixed: return .mixed
-    }
+    return enabled && !benchmark ? .mixed : nil
   }
 
   /// Benchmark arms choose their own placement: the viewport people run is `wheelFlat`.
@@ -231,7 +226,6 @@ struct CanvasTranscript: NSViewRepresentable {
     rebuildIndicator
     || (ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
       && ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] == "hosted")
-  let fastScrollStart: Bool
   private static let wheelExperiment =
     benchmarking
     && [
@@ -476,8 +470,7 @@ struct CanvasTranscript: NSViewRepresentable {
   func makeCoordinator() -> Coordinator { Coordinator() }
   func makeNSView(context: Context) -> CanvasScrollView {
     let view = CanvasScrollView.make(
-      acceleratingStart: mode.usesViewport
-        && (Self.benchmarking ? Self.wheelExperiment : fastScrollStart))
+      acceleratingStart: mode.usesViewport && Self.wheelExperiment)
     NotificationCenter.default.addObserver(
       context.coordinator, selector: #selector(Coordinator.beganScroll(_:)),
       name: NSScrollView.willStartLiveScrollNotification, object: view)

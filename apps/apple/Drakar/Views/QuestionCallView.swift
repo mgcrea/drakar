@@ -55,13 +55,14 @@ struct QuestionCallView: View {
       QuestionPanel(
         questions: questions, answer: asked.answer, skip: asked.skip,
         focusRequest: asked.focusRequest, agentName: agentName, isEarlier: asked.requestID == nil,
-        voiceCard: VoiceCardID(requestID: asked.requestID, callID: asked.callID)
+        voiceCard: VoiceCardID(requestID: asked.requestID, callID: asked.callID),
+        draft: (cards ?? .shared).draft(call.id)
       )
       .id(call.id)
       .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
       .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.tint.opacity(0.6)))
     } else {
-      record
+      record.onAppear { (cards ?? .shared).dropDraft(call.id) }
     }
   }
 
