@@ -390,8 +390,12 @@ struct CanvasTranscript: NSViewRepresentable {
         // Where the standard transcript and the hosted replies have it: right of the text, by
         // its last line, or the last one in sight of a reply taller than the pane.
         origin.x = row.frame.maxX - side
+        // Latest floats over that corner while the reader is away from the end.
+        let covered =
+          CanvasPosition.showsFollow(scroll) ? CanvasFollowOverlay.room : CopyPlacement.bottom
         origin.y = max(
-          origin.y, min(row.frame.maxY, viewport.maxY) - CopyPlacement.bottom - side)
+          origin.y,
+          min(row.frame.maxY - CopyPlacement.bottom, viewport.maxY - covered) - side)
       }
       origin.y = max(origin.y, viewport.minY)
       let frame = CGRect(origin: origin, size: CGSize(width: side, height: side))

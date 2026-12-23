@@ -106,6 +106,12 @@ struct CanvasIndicatorTests {
     #expect(button.frame.maxX == row.frame.maxX)
     // In sight, though the reply ends below the pane.
     #expect(scroll.contentView.bounds.contains(button.frame))
+    // Clear of Latest, which floats over the pane's corner: a click on Copy must not jump.
+    #expect(CanvasPosition.showsFollow(scroll))
+    let latest = NSHostingView(rootView: FollowButton(isRunning: true, hasUnseenOutput: true) {})
+    #expect(latest.fittingSize.height > 20)
+    let latestTop = scroll.contentView.bounds.maxY - 12 - latest.fittingSize.height
+    #expect(button.frame.maxY <= latestTop)
     // The row leaves the button's column alone, even mounted over it.
     let over = CGPoint(x: button.frame.midX, y: button.frame.midY)
     #expect(row.hitTest(over) == nil)

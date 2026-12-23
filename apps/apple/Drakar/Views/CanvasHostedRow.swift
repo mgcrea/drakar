@@ -120,11 +120,19 @@ struct CanvasRowView: View {
   }
 
   private func next(_ canvas: CanvasScrollView) -> (Bool, Bool) {
-    (!canvas.isFollowing && !canvas.isNearEnd, canvas.isFollowing)
+    (Self.showsFollow(canvas), canvas.isFollowing)
+  }
+
+  static func showsFollow(_ canvas: CanvasScrollView) -> Bool {
+    !canvas.isFollowing && !canvas.isNearEnd
   }
 }
 
 struct CanvasFollowOverlay: View {
+  private static let margin: CGFloat = 12
+  /// What the button takes from the pane's bottom, its margin and a gap above it included.
+  static let room: CGFloat = 48
+
   let position: CanvasPosition
   let isRunning: Bool
   let revision: Int
@@ -135,7 +143,7 @@ struct CanvasFollowOverlay: View {
         FollowButton(
           isRunning: isRunning, hasUnseenOutput: position.leftAt.map { revision > $0 } ?? false
         ) { position.canvas?.followEnd() }
-        .padding(12)
+        .padding(Self.margin)
         .transition(.opacity)
       }
     }
