@@ -750,7 +750,9 @@ So `CanvasScrollView.detachesRows` keeps text rows out of the view tree. The sur
 draws their text anyway. A row joins the tree when it is pressed or asked for a menu,
 when it has a selection to draw, and for good once accessibility reads the document.
 The document forwards that first press, its drag and its release. Hit testing itself
-attaches nothing. A detached view inherits no appearance, so tiling hands each row the
+attaches nothing, so over a row nobody has clicked it finds the document: find the row with
+`mountedRow(atDocumentY:)`, never by casting the view hit. The pointer's shape did the cast, and
+worked only over replies already clicked; a test that clicks first misses it. A detached view inherits no appearance, so tiling hands each row the
 scroll view's. Don't leave that set on a row that goes back to being an ordinary view.
 
 **Streaming.** `--ahead` streams 1,000 tokens at a steady pace into the viewport, four
@@ -998,6 +1000,14 @@ Two things learned on the way:
   pointer moving over rows. The driving channel does neither: its hovers light nothing in
   Drakar's transcript.
 
+To count late frames at 120 Hz, on the Mac you are at: `bench-mixed.py` only runs over ssh, so do
+its `RUN` build by hand, without the other test files (`EXCLUDED_SOURCE_FILE_NAMES`), in this
+worktree and in one at the commit to compare with. Alternate `scrolling()` between them, 17 s a
+pass. `bench-mixed.py report` reads the output, each pass under a `Round <arm>` line. The window
+floats over the person's work, and their input can spoil a pass. Don't profile a pass you count:
+under `sample` at 1 ms standard had 44 late frames and mixed 87, against about 8 (December 23
+2026, one pass each).
+
 `bench-mixed.py mount` and `move` time one card of each kind being mounted, and a screenful being
 moved. `trace` records the sweeps with Instruments, for `scripts/slow-ticks.py` to break down.
 
@@ -1210,7 +1220,8 @@ What differs from the standard transcript in mixed mode, December 23 2026: openi
 the middle of a reply taller than the pane goes to that reply's top; the text of a plain reply is
 one accessibility element, whose links the keyboard cannot reach (its Copy is an accessibility
 action); its menu has no Services, Speech or Translate. Replies with a quote or struck text are
-hosted, since the canvas draws neither the bar nor the strike.
+hosted, since the canvas draws neither the bar nor the strike. The copy button of a reply taller
+than the pane stays in sight, where the standard one is at the reply's end.
 
 The other modes are read-only rendering experiments, for benchmarks. They support plain prompt
 and text histories. Earlier parts, tool and thinking entries, queues and active search use the

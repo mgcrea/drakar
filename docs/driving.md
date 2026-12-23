@@ -60,7 +60,8 @@ person's real paths: don't click one, it would open the real file in the editor.
 
 A transcript written by hand works too, as compact JSON (`"cwd":"…"`, no space after the colon;
 Python's `separators=(",", ":")`), as Claude Code writes it. The script rewrites only that form:
-with spaces the `cwd` stays as it was, and the project showed "No sessions" (2026-12-22).
+with spaces the `cwd` stays as it was, and the project showed "No sessions" (2026-12-22). Its row
+is named after the file, not the `sessionId` inside: `marks.jsonl` is `sessions.ended.marks`.
 
 The fixture's fake `claude` (`home/bin/claude`, a Perl script) answers every control request
 with an empty success, so `initialize` lists no commands and the composer's `/` menu stays empty.
@@ -88,8 +89,10 @@ all reopened.
   a row does nothing: the list ignores a first click in a window that is not key.
 - **Tabs**: `sessions.tab.<session id>` for a session with one, else `sessions.tab.<tab uuid>`
   (a new session's uuid changes at every launch: look it up). Pressing a tab shows it.
-- **Transcript**: `transcript`, an `AXScrollArea` whose rows are behind SwiftUI's opaque list
-  provider: accessibility lists none of them. Read it by picture (below). Scrolling it through the
+- **Transcript**: `transcript`, an `AXScrollArea`. In the standard one its rows are behind
+  SwiftUI's opaque list provider: accessibility lists none of them, so read it by picture (below).
+  Metal's, the default, lists its cards (next item). Its copy button and pointer shapes follow a
+  key window only, so a driven copy never shows them. Scrolling it through the
   channel works, in lines or pixels; positive `dy` goes up.
 - **Metal and standard transcripts** (2026-12-23): Metal draws the transcript by default. For the
   standard one, once the copy runs and before opening a session,
@@ -114,7 +117,7 @@ all reopened.
 
 ## Reading back
 
-The transcript has no accessibility rows, so read it from a capture of the driven window alone,
+The standard transcript has no accessibility rows, so read it from a capture of the driven window alone,
 never by bundle id (both copies' windows are the same size in the same place). Find the window by
 pid with `CGWindowListCopyWindowInfo` (`kCGWindowOwnerPID`, layer 0) and capture it with
 `screencapture -x -o -l <window number>`. It captures the driven window's own content even though
@@ -141,7 +144,8 @@ take the large one (`kCGWindowIsOnscreen`, or the biggest bounds), or the captur
   `NSEvent` local monitor (`FindRouting`), which a channel key never passes through, and ⌘P is
   a SwiftUI command, disabled in a copy that is never active. After a press on a Files row the
   keys stay with the sidebar's hosting view: a file's text view never takes them, so a key
-  typed next goes nowhere useful. Check those with unit tests and by hand. Links in a rendered
+  typed next goes nowhere useful. Check those with unit tests and by hand, the swap a search makes
+  from the Metal transcript to the standard one included. Links in a rendered
   Markdown file are `AXLink`s, and pressing one follows it.
 - **Quit through the menu**: `press_menu ["Drakar", "Quit Drakar"]` by pid. It quits at once
   (an isolated launch asks nothing). Then check `ps -p <pid>` is gone and the person's Drakar is
