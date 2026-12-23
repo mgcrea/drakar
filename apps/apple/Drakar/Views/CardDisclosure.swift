@@ -1,3 +1,4 @@
+import DrakarKit
 import SwiftUI
 
 /// Which cards of a transcript the reader opened or closed, by call. Kept with the session
@@ -28,8 +29,21 @@ import SwiftUI
     return draft
   }
 
-  /// Once the question no longer waits: an answer can be a secret.
-  func dropDraft(_ id: String) { drafts[id] = nil }
+  private var forms: [String: ElicitationDraft] = [:]
+
+  /// The same for an MCP server's form, by request.
+  func form(_ requestID: String, _ content: Elicitation.Content) -> ElicitationDraft {
+    if let form = forms[requestID] { return form }
+    let form = ElicitationDraft(content)
+    forms[requestID] = form
+    return form
+  }
+
+  /// Forgets what was typed for a question no longer waiting: it can be a secret.
+  func keepDrafts(question: String?, forms requests: [String]) {
+    drafts = drafts.filter { $0.key == question }
+    forms = forms.filter { requests.contains($0.key) }
+  }
 
   /// For a card outside any session's transcript. Call IDs are unique across sessions.
   static let shared = CardDisclosure()

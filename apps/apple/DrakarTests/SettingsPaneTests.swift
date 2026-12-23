@@ -28,6 +28,9 @@ struct SettingsPaneTests {
     #expect(mode(true, benchmark: true) == nil)
     #expect(mode(false, override: .atlas, benchmark: true) == .atlas)
     #expect(mode(true, override: .retained) == .retained)
+    #expect(
+      CanvasTranscript.resolvedMode(
+        enabled: true, voiceOver: false, override: nil, benchmark: false, hasMetal: false) == nil)
     // Never over a benchmark arm's own placement.
     #expect(CanvasTranscript.drawsAhead(.atlas, benchmark: false))
     #expect(!CanvasTranscript.drawsAhead(.hybrid, benchmark: false))

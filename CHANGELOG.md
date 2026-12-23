@@ -14,11 +14,11 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 
 ### Added
 
-- **The session's footer says Metal while Metal draws the conversation.** The mark goes while a search or VoiceOver shows the standard view.
+- **The session's footer says Metal while Metal draws the conversation.** The mark goes while the standard view is shown: during a search, with VoiceOver or Switch Control, or in a session moved from another agent.
 
 ### Changed
 
-- **Metal now draws the transcript, for every conversation.** Scrolling a long session takes a little over half the work it did. Replies are drawn with Metal; tool calls, thinking, tables and images are the same cards as before. To go back, turn off Draw the transcript with Metal in Settings › Appearance. It replaces the experimental renderer of 1.27.0 and its Hybrid and Metal viewport choices, and is on even if you had turned that one off.
+- **Metal now draws the transcript.** Scrolling a long session takes a little over half the work it did. Plain replies are drawn with Metal; tool calls, thinking, code, quotes, tables and images look and work as before. A search, VoiceOver, Switch Control and sessions moved from another agent keep the standard view. To go back, turn off Draw the transcript with Metal in Settings › Appearance. It replaces the experimental renderer of 1.27.0 and its Hybrid and Metal viewport choices, and is on even if you had turned that one off.
 
 ## [1.27.0] - 2026-12-22
 

@@ -158,8 +158,7 @@ struct CanvasPromptBar: View {
   }
 }
 
-/// The canvas mode drawing the pane's transcript, for the footer. Nil for the standard one,
-/// which a conversation falls back to at its first tool call or thinking.
+/// The canvas mode drawing the pane's transcript, for the footer. Nil for the standard one.
 struct DrawnCanvasMode: SwiftUI.PreferenceKey {
   static let defaultValue: CanvasTranscript.Mode? = nil
   static func reduce(
@@ -203,15 +202,18 @@ struct CanvasTranscript: NSViewRepresentable {
     Mode(rawValue: $0)
   }
   private static let benchmarking = ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil
+  /// Without a device the canvas would draw on the processor, for nothing gained.
+  private static let hasMetal = MTLCreateSystemDefaultDevice() != nil
 
+  /// `voiceOver` for any assistive technology that needs the standard transcript's elements.
   static func resolvedMode(
     enabled: Bool, voiceOver: Bool, override: Mode? = launchMode,
-    benchmark: Bool = benchmarking
+    benchmark: Bool = benchmarking, hasMetal: Bool = hasMetal
   ) -> Mode? {
     guard !voiceOver else { return nil }
     // A baseline benchmark must stay on the standard transcript.
     if let override { return override }
-    return enabled && !benchmark ? .mixed : nil
+    return enabled && !benchmark && hasMetal ? .mixed : nil
   }
 
   /// Benchmark arms choose their own placement: the viewport people run is `wheelFlat`.
@@ -290,10 +292,29 @@ struct CanvasTranscript: NSViewRepresentable {
     @objc func mouseMoved(with event: NSEvent) {
       tracking = true
       positionCopy(at: event.locationInWindow)
+      point(at: event.locationInWindow)
+    }
+
+    /// The pointer over drawn text, as a text view shows it. Cards set their own.
+    private var pointed = false
+    private func point(at location: NSPoint) {
+      let hit = scroll?.window?.contentView.flatMap { content in
+        content.hitTest(content.superview?.convert(location, from: nil) ?? location)
+      }
+      if let row = hit as? CanvasRow {
+        row.cursor(at: row.convert(location, from: nil)).set()
+        pointed = true
+      } else if pointed {
+        pointed = false
+        // A text view or a link in a card has set its own by now or will on this event.
+        if !(hit is NSTextView) { NSCursor.arrow.set() }
+      }
     }
     @objc func mouseExited(with event: NSEvent) {
       tracking = false
       hideCopy()
+      if pointed { NSCursor.arrow.set() }
+      pointed = false
     }
 
     @objc func lostKey(_ note: Notification) {
@@ -845,11 +866,16 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
     return url
   }
 
+  /// Any link the standard transcript opens. A runner's file is not this Mac's: `file.swift:12`
+  /// reads as a scheme with a dot in it.
   private func allowsLink(_ url: URL) -> Bool {
     if let localFolder, FileLink(url, relativeTo: localFolder) != nil { return true }
-    guard let scheme = url.scheme?.lowercased() else { return false }
-    return (scheme == "https" || scheme == "http") && url.host?.isEmpty == false
+    guard let scheme = url.scheme?.lowercased(), scheme != "file", !scheme.contains(".")
+    else { return false }
+    return (scheme != "https" && scheme != "http") || url.host?.isEmpty == false
   }
+
+  func cursor(at point: CGPoint) -> NSCursor { link(at: point) == nil ? .iBeam : .pointingHand }
 
   fileprivate func clearInteraction() {
     anchor = nil
@@ -996,8 +1022,39 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
   }
   override func mouseDragged(with event: NSEvent) {
     extendSelection(to: convert(event.locationInWindow, from: nil))
+    dragged = event
+    guard dragScroll == nil, scrollsDrag(event) else { return }
+    // No event comes while the pointer rests past the edge.
+    dragScroll = Task { [weak self] in
+      while !Task.isCancelled, let self, let event = dragged, anchor != nil, scrollsDrag(event) {
+        _ = autoscroll(with: event)
+        extendSelection(to: convert(event.locationInWindow, from: nil))
+        try? await Task.sleep(for: .milliseconds(33))
+      }
+      if !Task.isCancelled { self?.dragScroll = nil }
+    }
   }
+
+  private var dragged: NSEvent?
+  private var dragScroll: Task<Void, Never>?
+
+  /// Past an edge of the pane, with more of this message beyond it. A selection stays in one
+  /// message, so scrolling on would only lose its row.
+  private func scrollsDrag(_ event: NSEvent) -> Bool {
+    guard let clip = enclosingScrollView?.contentView else { return false }
+    return Self.scrollsDrag(
+      to: clip.convert(event.locationInWindow, from: nil).y, visible: clip.bounds,
+      row: clip.convert(bounds, from: self))
+  }
+
+  static func scrollsDrag(to y: CGFloat, visible: CGRect, row: CGRect) -> Bool {
+    (y < visible.minY && row.minY < visible.minY) || (y > visible.maxY && row.maxY > visible.maxY)
+  }
+
   override func mouseUp(with event: NSEvent) {
+    dragScroll?.cancel()
+    dragScroll = nil
+    dragged = nil
     endSelection(at: convert(event.locationInWindow, from: nil))
   }
 
@@ -1024,11 +1081,30 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
 
   override func menu(for event: NSEvent) -> NSMenu? {
     let menu = NSMenu()
+    menuPoint = convert(event.locationInWindow, from: nil)
+    menuLink = link(at: menuPoint)
+    if menuLink != nil {
+      menu.addItem(withTitle: "Open Link", action: #selector(openMenuLink(_:)), keyEquivalent: "")
+        .target = self
+      menu.addItem(withTitle: "Copy Link", action: #selector(copyMenuLink(_:)), keyEquivalent: "")
+        .target = self
+      menu.addItem(.separator())
+    }
+    if let selectedText {
+      menu.addItem(
+        withTitle: "Look Up “\(selectedText.prefix(30))\(selectedText.count > 30 ? "…" : "")”",
+        action: #selector(lookUp(_:)), keyEquivalent: ""
+      ).target = self
+      menu.addItem(.separator())
+    }
     if selectedRange != nil {
       menu.addItem(withTitle: "Copy", action: #selector(copy(_:)), keyEquivalent: "c").target = self
       // Replies only, as in the standard transcript.
       if let selectedText, case .text = previous?.kind {
         ReplyQuoteRouter.shared.addItem(to: menu, quoting: selectedText, from: self)
+      }
+      if let selectedText {
+        menu.addItem(NSSharingServicePicker(items: [selectedText]).standardShareMenuItem)
       }
     }
     if messageText != nil {
@@ -1041,6 +1117,35 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
         withTitle: at.formatted(date: .complete, time: .standard), action: nil, keyEquivalent: "")
     }
     return menu.items.isEmpty ? nil : menu
+  }
+
+  private var menuPoint = CGPoint.zero
+  private var menuLink: URL?
+
+  @objc private func openMenuLink(_ sender: Any?) {
+    if let menuLink { openURL?(menuLink) }
+  }
+
+  @objc private func copyMenuLink(_ sender: Any?) {
+    if let menuLink { write(menuLink.absoluteString) }
+  }
+
+  @objc private func lookUp(_ sender: Any?) {
+    guard let selectedRange else { return }
+    let text = (styled.string as NSString).substring(
+      with: NSRange(location: selectedRange.location + bodyOffset, length: selectedRange.length))
+    showDefinition(for: NSAttributedString(string: text), at: menuPoint)
+  }
+
+  /// For Voice Control and Full Keyboard Access, which cannot reach a button shown on hover.
+  override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+    guard messageText != nil else { return nil }
+    return [
+      NSAccessibilityCustomAction(name: String(localized: "Copy message")) { [weak self] in
+        self?.copyMessage(nil)
+        return self != nil
+      }
+    ]
   }
 
   override func exchangeContent(with other: AtlasRow) -> Bool {
@@ -1064,8 +1169,8 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
     return true
   }
 
-  /// The standard transcript's sizes: a conversation moves to it at its first tool call, and
-  /// text that changed size there would jump.
+  /// The standard transcript's sizes: a conversation moves to it for a search, and text that
+  /// changed size there would jump.
   static let textSize = NSFont.systemFontSize
   static let codeSize = NSFont.preferredFont(forTextStyle: .callout).pointSize
 

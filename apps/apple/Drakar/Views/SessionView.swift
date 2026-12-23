@@ -13,7 +13,7 @@ struct SessionView: View {
   /// Room the timeline rail takes on each side of the column, so the composer stays centred
   /// on the transcript. Zero while the rail is hidden.
   @State private var timelineInset: CGFloat = 0
-  /// The experimental renderer showing the transcript now, for the footer.
+  /// The canvas mode showing the transcript now, for the footer.
   @State private var canvasMode: CanvasTranscript.Mode?
   @AppStorage(PreferenceKey.newSessionAccount) private var settingsAccount = ""
 
@@ -96,6 +96,9 @@ struct SessionView: View {
       item.questionFocusRequest += 1
       try? await Task.sleep(for: .milliseconds(150))
       if askedQuestion != nil { item.questionFocusRequest += 1 }
+    }
+    .onChange(of: waitingDrafts, initial: true) { _, waiting in
+      item.scrollMemory.cards.keepDrafts(question: waiting.question, forms: waiting.forms)
     }
     // What a moved session continues: remembered once it has an id, read once shown.
     .task(id: item.sessionID) { await project.loadEarlier(item) }
@@ -563,6 +566,19 @@ struct SessionView: View {
     session.status.pendingPermissions.first { $0.request.isChoice }
   }
 
+  /// The questions whose half-written answers are kept.
+  private var waitingDrafts: WaitingDrafts {
+    WaitingDrafts(
+      session: item.id, question: askedQuestion?.callID,
+      forms: session.status.pendingElicitations.map(\.requestID))
+  }
+
+  private struct WaitingDrafts: Equatable {
+    let session: ProjectSession.ID
+    let question: String?
+    let forms: [String]
+  }
+
   /// The question answered in its card in the transcript: the one waiting, or the one the
   /// conversation ended on before its process had an answer. Nil for a request whose call
   /// the transcript lacks, which the composer's place answers instead.
@@ -622,6 +638,7 @@ struct SessionView: View {
     let session = session
     return ElicitationPanel(
       elicitation: pending.elicitation,
+      draft: item.scrollMemory.cards.form(pending.requestID, pending.elicitation.content),
       position: (1, session.status.pendingElicitations.count),
       answer: { session.answer(pending, $0) }, focusRequest: item.questionFocusRequest,
       isDocked: isDocked, hostLogsAnswers: session.hostLogsAnswersInFull,
@@ -1039,6 +1056,7 @@ private struct LiveTranscript: View {
   @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
   @AppStorage(PreferenceKey.metalTranscript) private var metalTranscript = true
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
   let session: AgentSession
   var earlier: [EarlierPart] = []
   let scrollMemory: ProjectSession.ScrollMemory
@@ -1053,7 +1071,8 @@ private struct LiveTranscript: View {
 
   @ViewBuilder private var content: some View {
     let transcript = session.displayedTranscript
-    if let mode = CanvasTranscript.resolvedMode(enabled: metalTranscript, voiceOver: voiceOver),
+    if let mode = CanvasTranscript.resolvedMode(
+      enabled: metalTranscript, voiceOver: voiceOver || switchControl),
       earlier.isEmpty, find?.state.isPresented != true,
       CanvasTranscript.supports(transcript, mode: mode)
     {

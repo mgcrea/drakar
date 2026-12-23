@@ -542,6 +542,48 @@ struct CanvasIndicatorTests {
     #expect(replacement.subviews.isEmpty)
   }
 
+  /// Links as the standard transcript opens them, with the pointer and the menu saying so.
+  @Test func everyKindOfLinkWorks() throws {
+    func row(_ source: String) throws -> (CanvasRow, CGPoint) {
+      let row = CanvasRow()
+      let entry = Transcript.Entry(
+        id: "a", kind: .text(source), parentToolUseID: nil, context: nil,
+        messageID: nil, thinkingSince: nil, thinkingDuration: nil)
+      row.frame.size = CGSize(
+        width: 320, height: row.update(entry, width: 320, mode: .mixed))
+      let rect = try #require(
+        row.textLayout?.selectionRects(for: NSRange(location: 0, length: 1)).first)
+      return (row, CGPoint(x: rect.midX, y: rect.midY))
+    }
+    for url in ["https://example.com/a", "mailto:a@example.com", "vscode://file/a"] {
+      let (row, point) = try row("[hello](\(url)) there")
+      #expect(row.link(at: point)?.absoluteString == url)
+      #expect(row.cursor(at: point) == .pointingHand)
+      #expect(row.cursor(at: CGPoint(x: 300, y: point.y)) == .iBeam)
+    }
+    // A file with no folder to find it in: a runner's.
+    for url in ["file:///tmp/a.swift", "a.swift:12", "https:///a"] {
+      let (row, point) = try row("[hello](\(url)) there")
+      #expect(row.link(at: point) == nil, "\(url)")
+    }
+    let (linked, point) = try row("[hello](mailto:a@example.com) there")
+    let event = try #require(
+      NSEvent.mouseEvent(
+        with: .rightMouseDown, location: linked.convert(point, to: nil), modifierFlags: [],
+        timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    #expect(linked.menu(for: event)?.items.prefix(2).map(\.title) == ["Open Link", "Copy Link"])
+  }
+
+  @Test func aDragScrollsOnlyWhereItsMessageGoesOn() {
+    let pane = CGRect(x: 0, y: 100, width: 300, height: 200)
+    let tall = CGRect(x: 0, y: 50, width: 300, height: 400)
+    let short = CGRect(x: 0, y: 150, width: 300, height: 50)
+    #expect(CanvasRow.scrollsDrag(to: 310, visible: pane, row: tall))
+    #expect(CanvasRow.scrollsDrag(to: 90, visible: pane, row: tall))
+    #expect(!CanvasRow.scrollsDrag(to: 200, visible: pane, row: tall))
+    #expect(!CanvasRow.scrollsDrag(to: 310, visible: pane, row: short))
+  }
+
   @Test func canvasInteractionsReuseLayout() throws {
     let source = "[hello](https://example.com) 🌍"
     let entry = Transcript.Entry(

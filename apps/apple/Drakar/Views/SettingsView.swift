@@ -707,7 +707,7 @@ struct AppearancePane: View {
           Text("DRAKAR_CANVAS overrides this setting. Remove it and relaunch to use the switch.")
         } else {
           Text(
-            "Scrolling takes less work from this Mac. Turn it off if text looks wrong. Search and VoiceOver use the standard view either way, and the session's footer says Metal while it is in use."
+            "Scrolling takes less work from this Mac. Turn it off if text looks wrong. Search, VoiceOver, Switch Control and sessions moved from another agent use the standard view either way, and the session's footer says Metal while it is in use."
           )
         }
       }

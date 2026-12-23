@@ -62,7 +62,7 @@ struct QuestionCallView: View {
       .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
       .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.tint.opacity(0.6)))
     } else {
-      record.onAppear { (cards ?? .shared).dropDraft(call.id) }
+      record
     }
   }
 

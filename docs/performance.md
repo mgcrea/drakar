@@ -5,7 +5,7 @@ every window, every session's stream and every file watcher end up there. This i
 measure it, the rules that keep a streamed token from redrawing the app, and what was tried.
 Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
 
-## Experimental transcript canvas
+## Transcript canvas
 
 `make bench-canvas` runs the hosted UI workload four times from one Release build
 on the SSH host, in order: standard, per-row Metal, Core Graphics, then atlas. See the hosted benchmark
@@ -1169,8 +1169,8 @@ The cache holds at most 48 detached rows with an estimated
 
 Settings → Appearance → Draw the transcript with Metal is on by default since December 23 2026
 and means mixed mode (below). It takes effect in open conversations without restarting and stays
-on this Mac. VoiceOver, a search and a session moved from another provider use the standard
-transcript. Hybrid and the viewport were choices in 1.27.0 and are now for benchmarks only.
+on this Mac. VoiceOver, Switch Control, a search, a session moved from another provider and a Mac
+without a Metal device use the standard transcript. Hybrid and the viewport were choices in 1.27.0 and are now for benchmarks only.
 
 For development, a valid `DRAKAR_CANVAS` launch override (`cpu`, `metal`, `atlas`,
 `retained`, `hybrid` or `mixed`) disables the switch. Remove it and relaunch to restore
@@ -1206,8 +1206,14 @@ What is the kit's and what is Drakar's: scrolling, mounting, drawing ahead, the 
 row shows, selection, links, Find and quoting. The kit reads its benchmark switches under
 `ScrollBenchmark.prefix`, which `DrakarApp` sets to `DRAKAR_`: the scripts kept their names.
 
-The prototype is a read-only rendering experiment. It supports plain prompt and text
-histories. Earlier parts, tool and thinking entries, queues and active search use the
+What differs from the standard transcript in mixed mode, December 23 2026: opening a search in
+the middle of a reply taller than the pane goes to that reply's top; the text of a plain reply is
+one accessibility element, whose links the keyboard cannot reach (its Copy is an accessibility
+action); its menu has no Services, Speech or Translate. Replies with a quote or struck text are
+hosted, since the canvas draws neither the bar nor the strike.
+
+The other modes are read-only rendering experiments, for benchmarks. They support plain prompt
+and text histories. Earlier parts, tool and thinking entries, queues and active search use the
 standard view. Prompt styling and code blocks are simplified. Tables, images, rules and
 directives can show source text. Hybrid supports dragging within one message, copying its
 source and opening web and local session file links. Selection survives reflow and

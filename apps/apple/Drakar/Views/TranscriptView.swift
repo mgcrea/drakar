@@ -63,6 +63,7 @@ struct TranscriptView: View {
   /// The entries with any part on screen, for the bar: a prompt taller than the view is never
   /// 60% visible, yet it is in sight.
   @State private var onScreenIDs: Set<String> = []
+  @State private var firstOnScreen: String?
   /// The bar stays up even while the prompt is in view, instead of only once it scrolled away.
   @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
   @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
@@ -168,17 +169,20 @@ struct TranscriptView: View {
       let ids = Set(visible)
       Task { @MainActor in
         if onScreenIDs != ids { onScreenIDs = ids }
+        if firstOnScreen != visible.first { firstOnScreen = visible.first }
       }
     }
     .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.6) { visible in
       Task { @MainActor in
         if visibleIDs != visible { visibleIDs = visible }
         find?.visibleRows = visible
-        if !isFollowing, anchor != visible.first { anchor = visible.first }
+        // One reply taller than the pane leaves no row mostly visible. Nil would mean following,
+        // and the Metal transcript, back after a search, would open at the end.
+        if !isFollowing, let top = visible.first ?? firstOnScreen, anchor != top { anchor = top }
       }
     }
     .onChange(of: isFollowing) { _, following in
-      anchor = following ? nil : visibleIDs.first
+      anchor = following ? nil : visibleIDs.first ?? firstOnScreen
       revisionWhenLeft = following ? nil : transcript.revision
     }
     .onAppear {

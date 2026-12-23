@@ -588,7 +588,7 @@ nonisolated enum Changelog {
             ordinal: 0,
             headline: "The session's footer says Metal while Metal draws the conversation.",
             body: [
-              "The mark goes while a search or VoiceOver shows the standard view.",
+              "The mark goes while the standard view is shown: during a search, with VoiceOver or Switch Control, or in a session moved from another agent.",
             ]),
         ]),
       Section(
@@ -597,9 +597,9 @@ nonisolated enum Changelog {
         entries: [
           Entry(
             ordinal: 1,
-            headline: "Metal now draws the transcript, for every conversation.",
+            headline: "Metal now draws the transcript.",
             body: [
-              "Scrolling a long session takes a little over half the work it did. Replies are drawn with Metal; tool calls, thinking, tables and images are the same cards as before. To go back, turn off Draw the transcript with Metal in Settings › Appearance. It replaces the experimental renderer of 1.27.0 and its Hybrid and Metal viewport choices, and is on even if you had turned that one off.",
+              "Scrolling a long session takes a little over half the work it did. Plain replies are drawn with Metal; tool calls, thinking, code, quotes, tables and images look and work as before. A search, VoiceOver, Switch Control and sessions moved from another agent keep the standard view. To go back, turn off Draw the transcript with Metal in Settings › Appearance. It replaces the experimental renderer of 1.27.0 and its Hybrid and Metal viewport choices, and is on even if you had turned that one off.",
             ]),
         ]),
     ])

@@ -13,8 +13,15 @@ struct QuestionPanelTests {
     cards.draft("a").other["Which?"] = "the second"
     #expect(cards.draft("a").other["Which?"] == "the second")
     #expect(cards.draft("b").other.isEmpty)
-    cards.dropDraft("a")
+    let form = Elicitation.Content.unsupported
+    cards.form("r", form).inputs["name"] = .text("Ada")
+    cards.keepDrafts(question: "a", forms: ["r"])
+    #expect(cards.draft("a").other["Which?"] == "the second")
+    #expect(cards.form("r", form).inputs["name"] == .text("Ada"))
+    // Over: what was typed is forgotten.
+    cards.keepDrafts(question: nil, forms: [])
     #expect(cards.draft("a").other.isEmpty)
+    #expect(cards.form("r", form).inputs.isEmpty)
   }
 
   private let which = UserQuestion(

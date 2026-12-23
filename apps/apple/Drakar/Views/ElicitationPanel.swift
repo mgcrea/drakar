@@ -84,13 +84,25 @@ struct MCPCallView: View {
   }
 }
 
+/// What is filled in an MCP server's form before it is sent.
+@MainActor @Observable final class ElicitationDraft {
+  var inputs: [String: ElicitationInput] = [:]
+  /// The fields changed so far: only they say what is wrong with them.
+  var edited: Set<String> = []
+
+  init(_ content: Elicitation.Content) {
+    if case .form(let form) = content { inputs = form.initialInputs }
+  }
+}
+
 /// An MCP server's question, in its call's card or in place of the composer: the server and
 /// what it asks, then its form, its link, a link it won't open, or word that Drakar can't
 /// show it.
 ///
 /// Submit sends the form once every field holds; Open in Browser accepts and then opens the
 /// link, on a click or ⌘↩ and never by itself; Decline, or Esc, tells the server no. What is
-/// typed lives in the panel's state until Submit, and nothing here writes it anywhere. The
+/// typed lives in its draft, in memory, until the question ends, and nothing here writes it
+/// anywhere. The
 /// caller gives each request its own panel (`.id`), so a second question starts empty.
 struct ElicitationPanel: View {
   let elicitation: Elicitation
@@ -116,9 +128,17 @@ struct ElicitationPanel: View {
   /// this Mac's browser, where a `localhost` callback lands.
   var runner: String? = nil
 
-  @State private var inputs: [String: ElicitationInput]
-  /// The fields changed so far: only they say what is wrong with them.
-  @State private var edited: Set<String> = []
+  /// Kept outside the panel, whose card is replaced when a search swaps the transcript's
+  /// renderer.
+  private let draft: ElicitationDraft
+  private var inputs: [String: ElicitationInput] {
+    get { draft.inputs }
+    nonmutating set { draft.inputs = newValue }
+  }
+  private var edited: Set<String> {
+    get { draft.edited }
+    nonmutating set { draft.edited = newValue }
+  }
   @FocusState private var focus: Focus?
 
   private enum Focus: Hashable {
@@ -127,11 +147,12 @@ struct ElicitationPanel: View {
   }
 
   init(
-    elicitation: Elicitation, position: (index: Int, count: Int)?,
+    elicitation: Elicitation, draft: ElicitationDraft, position: (index: Int, count: Int)?,
     answer: @escaping (ElicitationAnswer) -> Void, focusRequest: Int? = nil, isDocked: Bool = false,
     hostLogsAnswers: Bool = false, isReconnecting: Bool = false, runner: String? = nil
   ) {
     self.elicitation = elicitation
+    self.draft = draft
     self.position = position
     self.answer = answer
     self.focusRequest = focusRequest
@@ -139,11 +160,6 @@ struct ElicitationPanel: View {
     self.hostLogsAnswers = hostLogsAnswers
     self.isReconnecting = isReconnecting
     self.runner = runner
-    if case .form(let form) = elicitation.content {
-      _inputs = State(initialValue: form.initialInputs)
-    } else {
-      _inputs = State(initialValue: [:])
-    }
   }
 
   /// "1 of 3", or nil while it waits alone.

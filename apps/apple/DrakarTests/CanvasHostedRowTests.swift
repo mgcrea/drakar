@@ -13,7 +13,7 @@ struct CanvasHostedRowTests {
     #expect(CanvasProse.isProse("Plain **bold** text.\n\n- one\n- two"))
     for rich in [
       "a\n\n```swift\nlet x = 1\n```", "| a | b |\n|---|---|\n| 1 | 2 |", "![shot](/tmp/a.png)",
-      "a\n\n---\n\nb",
+      "a\n\n---\n\nb", "a\n\n> quoted", "~~Delete it~~ Keep it",
     ] {
       #expect(!CanvasProse.isProse(rich), "\(rich)")
     }
