@@ -213,7 +213,83 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_27_0, v1_26_0, v1_25_2, v1_25_1, v1_25_0]
+  static let releases: [Release] = [v1_28_0, v1_27_0, v1_26_0, v1_25_2, v1_25_1]
+
+  // swift-format-ignore
+  private static let v1_28_0: Release = Release(
+    version: "1.28.0",
+    date: "2026-12-23",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Dismiss a team's question.",
+            body: [
+              "In the lead's team inbox, a question or blocker you do not want to answer can be dismissed, and the agents waiting on it are told not to wait.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "The session's footer says Metal while Metal draws the conversation.",
+            body: [
+              "The mark goes while the standard view is shown: during a search, with VoiceOver or Switch Control, or in a session moved from another agent.",
+            ]),
+        ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 2,
+            headline: "Metal now draws the transcript.",
+            body: [
+              "Scrolling a long session takes a little over half the work it did. Plain replies are drawn with Metal; tool calls, thinking, code, quotes, tables and images look and work as before. A search, VoiceOver, Switch Control and sessions moved from another agent keep the standard view. To go back, turn off Draw the transcript with Metal in Settings › Appearance. It replaces the experimental renderer of 1.27.0 and its Hybrid and Metal viewport choices, and is on even if you had turned that one off.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: "Cards you opened stay open",
+            body: [
+              ", and a half-written answer to a question stays written, when you search or scroll far away in a conversation.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 4,
+            headline: "An agent team survives a restart of Drakar.",
+            body: [
+              "Leads and workers still at work keep their links, their roles, their review round and the questions still open between them. Before, an agent calling with the ID it had been given was refused after a restart. Teams already at work when you install this update are not covered: only those this version has saved.",
+            ]),
+          Entry(
+            ordinal: 5,
+            headline: "Grok Build's plan usage shows again with Grok 2",
+            body: [
+              ", which had dropped the request Drakar read it from.",
+            ]),
+          Entry(
+            ordinal: 6,
+            headline: "Team notes reach the agent that needs them.",
+            body: [
+              "Your answer to a worker's question is passed to its lead too, a question whose author has gone is closed instead of waiting forever, and an agent that writes to a teammate no longer at work is told so.",
+            ]),
+          Entry(
+            ordinal: 7,
+            headline: "A lead's choice of an agent known to be out of usage is refused at once",
+            body: [
+              ", naming the team's other choices, instead of starting a worker that fails.",
+            ]),
+          Entry(
+            ordinal: 8,
+            headline: "Reviewers in a parallel review work alone.",
+            body: [
+              "Other workers can no longer write to them, nor they see one another.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_27_0: Release = Release(
@@ -494,117 +570,11 @@ nonisolated enum Changelog {
         ]),
     ])
 
-  // swift-format-ignore
-  private static let v1_25_0: Release = Release(
-    version: "1.25.0",
-    date: "2026-12-17",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Parallel workers for every role.",
-            body: [
-              "In Settings › Teams, each role is either Fallback, one worker at a time trying your agents in order, or Parallel, where the lead runs several at once and picks an agent for each from the ones you list. Max workers sets how many, from 1 to 6, within the team's own limit. A team that preferred a review panel now has Review on Parallel.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Keys to change agent.",
-            body: [
-              "⌃⌘1 to ⌃⌘4 move the selected session to Claude Code, Codex, Antigravity or Grok, also in the Session menu under Move to Provider.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 2,
-            headline: "Home keeps the window around it.",
-            body: [
-              "The sidebar, the toolbar and the inspector stay where they are when you open a project tab, choose a project or close one; only the page changes. On Home, the sidebar lists the live sessions of every project, the ones that need you first, and Next Session Needing You works from there too.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: nil,
-            body: [
-              "A new project tab opens with the same columns as the tab you came from, as wide as you left them.",
-            ]),
-          Entry(
-            ordinal: 4,
-            headline: "The sidebar panes' keys are now ⌥⌘1 to ⌥⌘5",
-            body: [
-              ", instead of ⌃⌘1 to ⌃⌘5, which now change agent.",
-            ]),
-          Entry(
-            ordinal: 5,
-            headline: "A team's roles are Off, Auto or Always",
-            body: [
-              ", instead of Disabled, Optional and Preferred. Always is firmer than Preferred was: the lead is told to delegate whenever the role applies, even if it could do the work itself.",
-            ]),
-          Entry(
-            ordinal: 6,
-            headline: nil,
-            body: [
-              "The lead can ask for a specific reviewer only when Review is on Parallel. On Fallback, it gets the first one with usage left.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 7,
-            headline: nil,
-            body: [
-              "Drakar no longer quits unexpectedly when you confirm closing a tab that has an unsent message or is still working.",
-            ]),
-          Entry(
-            ordinal: 8,
-            headline: "A session keeps its team when Drakar reopens it.",
-            body: [
-              "Restored tabs used to go back to Solo.",
-            ]),
-        ]),
-    ])
-
   /// Work that is written down but not shipped.
   ///
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  // swift-format-ignore
-  private static let unreleasedRelease: Release = Release(
-    version: "Unreleased",
-    date: "",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "The session's footer says Metal while Metal draws the conversation.",
-            body: [
-              "The mark goes while the standard view is shown: during a search, with VoiceOver or Switch Control, or in a session moved from another agent.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 1,
-            headline: "Metal now draws the transcript.",
-            body: [
-              "Scrolling a long session takes a little over half the work it did. Plain replies are drawn with Metal; tool calls, thinking, code, quotes, tables and images look and work as before. A search, VoiceOver, Switch Control and sessions moved from another agent keep the standard view. To go back, turn off Draw the transcript with Metal in Settings › Appearance. It replaces the experimental renderer of 1.27.0 and its Hybrid and Metal viewport choices, and is on even if you had turned that one off.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  static let unreleased: Release? = unreleasedRelease
+  static let unreleased: Release? = nil
   // </generated:changelog>
 }

@@ -4,21 +4,33 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.27.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.28.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
-## [Unreleased]
+## [1.28.0] - 2026-12-23
+
+**Long conversations scroll with far less work.** Metal now draws the transcript, and your tool calls, code and images look and work as before. Agent teams also carry on where they were after Drakar restarts.
 
 ### Added
 
+- **Dismiss a team's question.** In the lead's team inbox, a question or blocker you do not want to answer can be dismissed, and the agents waiting on it are told not to wait.
 - **The session's footer says Metal while Metal draws the conversation.** The mark goes while the standard view is shown: during a search, with VoiceOver or Switch Control, or in a session moved from another agent.
 
 ### Changed
 
 - **Metal now draws the transcript.** Scrolling a long session takes a little over half the work it did. Plain replies are drawn with Metal; tool calls, thinking, code, quotes, tables and images look and work as before. A search, VoiceOver, Switch Control and sessions moved from another agent keep the standard view. To go back, turn off Draw the transcript with Metal in Settings › Appearance. It replaces the experimental renderer of 1.27.0 and its Hybrid and Metal viewport choices, and is on even if you had turned that one off.
+- **Cards you opened stay open**, and a half-written answer to a question stays written, when you search or scroll far away in a conversation.
+
+### Fixed
+
+- **An agent team survives a restart of Drakar.** Leads and workers still at work keep their links, their roles, their review round and the questions still open between them. Before, an agent calling with the ID it had been given was refused after a restart. Teams already at work when you install this update are not covered: only those this version has saved.
+- **Grok Build's plan usage shows again with Grok 2**, which had dropped the request Drakar read it from.
+- **Team notes reach the agent that needs them.** Your answer to a worker's question is passed to its lead too, a question whose author has gone is closed instead of waiting forever, and an agent that writes to a teammate no longer at work is told so.
+- **A lead's choice of an agent known to be out of usage is refused at once**, naming the team's other choices, instead of starting a worker that fails.
+- **Reviewers in a parallel review work alone.** Other workers can no longer write to them, nor they see one another.
 
 ## [1.27.0] - 2026-12-22
 
