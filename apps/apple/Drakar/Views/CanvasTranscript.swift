@@ -298,11 +298,9 @@ struct CanvasTranscript: NSViewRepresentable {
     /// The pointer over drawn text, as a text view shows it. Cards set their own.
     private var pointed = false
     private func point(at location: NSPoint) {
-      let hit = scroll?.window?.contentView.flatMap { content in
-        content.hitTest(content.superview?.convert(location, from: nil) ?? location)
-      }
-      if let row = hit as? CanvasRow {
-        row.cursor(at: row.convert(location, from: nil)).set()
+      let hit = hit(at: location)
+      if let cursor = textCursor(at: location, hit: hit) {
+        cursor.set()
         pointed = true
       } else if pointed {
         pointed = false
@@ -310,6 +308,25 @@ struct CanvasTranscript: NSViewRepresentable {
         if !(hit is NSTextView) { NSCursor.arrow.set() }
       }
     }
+
+    func hit(at location: NSPoint) -> NSView? {
+      scroll?.window?.contentView.flatMap { content in
+        content.hitTest(content.superview?.convert(location, from: nil) ?? location)
+      }
+    }
+
+    /// Nil off the drawn text. The canvas keeps a row out of the view tree until it is clicked,
+    /// so over most of them the view hit is the document: the row is found by its place.
+    func textCursor(at location: NSPoint, hit: NSView?) -> NSCursor? {
+      guard let scroll, let page = scroll.documentView, hit === page || hit is CanvasRow
+      else { return nil }
+      let point = page.convert(location, from: nil)
+      guard let row = scroll.mountedRow(atDocumentY: point.y) as? CanvasRow,
+        row.frame.contains(point), point.x <= row.frame.maxX - row.copyRoom
+      else { return nil }
+      return row.cursor(at: CGPoint(x: point.x - row.frame.minX, y: point.y - row.frame.minY))
+    }
+
     @objc func mouseExited(with event: NSEvent) {
       tracking = false
       hideCopy()
@@ -340,7 +357,7 @@ struct CanvasTranscript: NSViewRepresentable {
       let viewport = scroll.contentView.bounds
       guard viewport.contains(point),
         let row = scroll.mountedRow(atDocumentY: point.y) as? CanvasRow,
-        row.frame.minX >= 24, row.frame.maxY > viewport.minY,
+        row.copyRoom > 0 || row.frame.minX >= 24, row.frame.maxY > viewport.minY,
         row.frame.minY < viewport.maxY
       else {
         hideCopy()
@@ -367,8 +384,17 @@ struct CanvasTranscript: NSViewRepresentable {
         button = control
       }
       hovered = row
-      let frame = CGRect(
-        x: row.frame.minX - 24, y: max(row.frame.minY, viewport.minY), width: 22, height: 22)
+      let side = CopyPlacement.side
+      var origin = CGPoint(x: row.frame.minX - 24, y: row.frame.minY)
+      if row.copyRoom > 0 {
+        // Where the standard transcript and the hosted replies have it: right of the text, by
+        // its last line, or the last one in sight of a reply taller than the pane.
+        origin.x = row.frame.maxX - side
+        origin.y = max(
+          origin.y, min(row.frame.maxY, viewport.maxY) - CopyPlacement.bottom - side)
+      }
+      origin.y = max(origin.y, viewport.minY)
+      let frame = CGRect(origin: origin, size: CGSize(width: side, height: side))
       if control.frame != frame { control.frame = frame }
       if control.isHidden { control.isHidden = false }
     }
@@ -672,10 +698,12 @@ struct CanvasTranscript: NSViewRepresentable {
       row.openURL = openURL
       row.selection = selection
       row.position = i
+      row.copyRoom = mixed ? CopyPlacement.room : 0
       return (
         row,
         row.update(
-          rows[i], width: width, mode: mode, localFolder: localFolder, showsTimes: displayTimes,
+          rows[i], width: width - row.copyRoom, mode: mode, localFolder: localFolder,
+          showsTimes: displayTimes,
           startsDay: dayStarts.contains(rows[i].id))
       )
     } visible: { [weak find, weak view, weak coordinator] ids in
@@ -812,6 +840,13 @@ final class CanvasSelection: NSView, NSUserInterfaceValidations {
 
 final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
   private(set) var preparedCost = 0
+  /// Kept free at the trailing edge for the copy button, which would otherwise be under the
+  /// row: a row mounted after it is above it.
+  var copyRoom: CGFloat = 0
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    if copyRoom > 0, convert(point, from: superview).x > bounds.maxX - copyRoom { return nil }
+    return super.hitTest(point)
+  }
   private lazy var label = MetalTextView(frame: .zero)
   private var previous: Transcript.Entry?
   private var styled = NSAttributedString()

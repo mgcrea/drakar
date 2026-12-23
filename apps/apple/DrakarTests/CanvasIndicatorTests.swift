@@ -73,6 +73,45 @@ struct CanvasIndicatorTests {
     #expect(!rail.shown)
   }
 
+  /// The Metal transcript draws plain replies itself and hosts the others: both wrap at the same
+  /// words, and the copy button is on the same side.
+  @Test func aDrawnReplyWrapsAndCopiesLikeAHostedOne() throws {
+    let width: CGFloat = 928
+    var transcript = Transcript()
+    transcript.addPrompt("prompt")
+    var entry = try #require(transcript.entries.first)
+    // One word longer each time, so that some of them wrap in the copy button's column.
+    for count in stride(from: 150, through: 180, by: 3) {
+      entry.kind = .text(Array(repeating: "word", count: count).joined(separator: " "))
+      let hosted = CanvasHostedRows().rows.row(entry.id, CanvasRowInputs(item: .entry(entry)))
+      let expected = hosted.update(CanvasRowInputs(item: .entry(entry)), width: width)
+      let drawn = CanvasRow().update(entry, width: width - CopyPlacement.room, mode: .mixed)
+      #expect(abs(drawn - expected) < 2, "\(count) words: \(drawn) drawn, \(expected) hosted")
+    }
+
+    let scroll = CanvasScrollView(frame: CGRect(x: 0, y: 0, width: 400, height: 140))
+    scroll.horizontalMargin = 28
+    let page = try #require(scroll.documentView)
+    let coordinator = CanvasTranscript.Coordinator()
+    coordinator.scroll = scroll
+    scroll.apply(ids: ["row:tall"], jump: "row:tall") { _, _, _ in
+      let row = CanvasRow()
+      row.copyRoom = CopyPlacement.room
+      return (row, 600)
+    } visible: { _ in
+    }
+    let row = try #require(scroll.mountedRow(atDocumentY: 20) as? CanvasRow)
+    coordinator.positionCopy(at: page.convert(CGPoint(x: 60, y: 20), to: nil))
+    let button = try #require(page.subviews.compactMap { $0 as? NSButton }.first)
+    #expect(button.frame.maxX == row.frame.maxX)
+    // In sight, though the reply ends below the pane.
+    #expect(scroll.contentView.bounds.contains(button.frame))
+    // The row leaves the button's column alone, even mounted over it.
+    let over = CGPoint(x: button.frame.midX, y: button.frame.midY)
+    #expect(row.hitTest(over) == nil)
+    #expect(row.hitTest(CGPoint(x: row.frame.minX + 10, y: over.y)) === row)
+  }
+
   @Test func promptCommandsAreConsumedOnce() throws {
     var transcript = Transcript()
     transcript.addPrompt("one")
@@ -445,6 +484,14 @@ struct CanvasIndicatorTests {
       at: page.convert(CGPoint(x: first.frame.midX, y: first.frame.midY), to: nil))
     let button = try #require(page.subviews.compactMap { $0 as? NSButton }.first)
     #expect(!button.isHidden && first.superview == nil)
+    // So is the pointer's shape, over the text and beside it.
+    func cursor(x: CGFloat) -> NSCursor? {
+      let at = page.convert(CGPoint(x: x, y: first.frame.midY), to: nil)
+      return coordinator.textCursor(at: at, hit: coordinator.hit(at: at))
+    }
+    #expect(cursor(x: first.frame.minX + 10) == .iBeam)
+    #expect(cursor(x: first.frame.maxX + 5) == nil)
+    #expect(first.superview == nil)
     // Drag across the line.
     let y = first.frame.minY + 6
     try send(.leftMouseDown, CGPoint(x: first.frame.minX, y: y))

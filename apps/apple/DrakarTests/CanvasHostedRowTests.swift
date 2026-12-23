@@ -303,9 +303,12 @@ struct CanvasHostedRowTests {
       CGEvent(
         scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -40, wheel2: 0,
         wheel3: 0))
-    images.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
+    let event = try #require(NSEvent(cgEvent: wheel))
+    // A strip SwiftUI has just built can drop its first event (3 runs in 14, 2026-12-23) and
+    // takes the next. A scroll is many events, so send them until one moves the transcript.
     while scroll.contentView.bounds.minY == before {
       try #require(ContinuousClock.now < deadline, "the scroll was swallowed")
+      images.scrollWheel(with: event)
       try await Task.sleep(for: .milliseconds(20))
     }
     #expect(scroll.contentView.bounds.minY > before)

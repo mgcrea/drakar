@@ -1266,6 +1266,13 @@ struct CodeBlock: View {
 /// Where a hover copy button sits. The extension hides every one of these until the pointer
 /// is over the thing it copies.
 enum CopyPlacement {
+  static let side: CGFloat = 22
+  static let gap: CGFloat = 6
+  static let bottom: CGFloat = 4
+  /// What `.beside` takes from the text's width. The Metal transcript leaves it too, so a
+  /// reply breaks its lines at the same words in both.
+  static let room = side + gap
+
   /// The top-trailing corner of a block, over a chip so it stays readable on the text.
   case corner
   /// The bottom edge, beside the text. A corner would cover a one-line turn.
@@ -1310,13 +1317,13 @@ private struct CopyOnHover: ViewModifier {
         .rowHoverTracked { isHovering = $0 }
     case .beside:
       if let text {
-        HStack(alignment: .bottom, spacing: 6) {
+        HStack(alignment: .bottom, spacing: CopyPlacement.gap) {
           content
           CopyIconButton(
             text: text, label: label, isHovering: isHovering, showsChrome: false,
             identifier: identifier
           )
-          .padding(.bottom, 4)
+          .padding(.bottom, CopyPlacement.bottom)
         }
         .rowHoverTracked { isHovering = $0 }
       } else {
@@ -1350,7 +1357,7 @@ private struct CopyIconButton: View {
       Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
         .font(showsChrome ? .caption : .callout)
         .foregroundStyle(.secondary)
-        .frame(width: 22, height: 22)
+        .frame(width: CopyPlacement.side, height: CopyPlacement.side)
         .background {
           if showsChrome {
             RoundedRectangle(cornerRadius: 4).fill(.background.secondary)
