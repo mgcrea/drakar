@@ -1269,6 +1269,7 @@ enum CopyPlacement {
   static let side: CGFloat = 22
   static let gap: CGFloat = 6
   static let bottom: CGFloat = 4
+  static let height = side + bottom
   /// What `.beside` takes from the text's width. The Metal transcript leaves it too, so a
   /// reply breaks its lines at the same words in both.
   static let room = side + gap

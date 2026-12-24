@@ -207,7 +207,7 @@ struct MarkdownText: NSViewRepresentable {
     let result = NSMutableAttributedString()
     switch block {
     case .heading(let level, let text):
-      let paragraph = NSMutableParagraphStyle()
+      let paragraph = paragraphStyle()
       paragraph.paragraphSpacingBefore = isFirst ? 0 : 4
       paragraph.paragraphSpacing = isLast ? 0 : 8
       let font = headingFont(level: level)
@@ -217,7 +217,7 @@ struct MarkdownText: NSViewRepresentable {
           inline, color: .labelColor, baseFont: font, paragraphStyle: paragraph))
 
     case .paragraph(let text):
-      let paragraph = NSMutableParagraphStyle()
+      let paragraph = paragraphStyle()
       paragraph.paragraphSpacing = isLast ? 0 : 8
       let inline = parseInline(text, stripFileLinks: stripFileLinks, folder: folder)
       result.append(
@@ -246,7 +246,7 @@ struct MarkdownText: NSViewRepresentable {
 
       let prefixWidth = ceil(markerPrefix.size().width)
       let baseIndent = CGFloat(indent) * 18
-      let paragraph = NSMutableParagraphStyle()
+      let paragraph = paragraphStyle()
       paragraph.firstLineHeadIndent = baseIndent
       paragraph.headIndent = baseIndent + prefixWidth
       paragraph.paragraphSpacing = isLast ? 0 : 8
@@ -260,7 +260,7 @@ struct MarkdownText: NSViewRepresentable {
         LinkText.styled(inline, color: .labelColor, paragraphStyle: paragraph))
 
     case .quote(let text):
-      let paragraph = NSMutableParagraphStyle()
+      let paragraph = paragraphStyle()
       paragraph.firstLineHeadIndent = 10
       paragraph.headIndent = 10
       paragraph.paragraphSpacing = isLast ? 0 : 8
@@ -273,7 +273,7 @@ struct MarkdownText: NSViewRepresentable {
       result.append(styled)
 
     case .rule:
-      let paragraph = NSMutableParagraphStyle()
+      let paragraph = paragraphStyle()
       paragraph.minimumLineHeight = 1
       paragraph.maximumLineHeight = 1
       paragraph.paragraphSpacing = isLast ? 0 : 8
@@ -293,10 +293,20 @@ struct MarkdownText: NSViewRepresentable {
     return result
   }
 
+  /// A text view puts natural text on the left, whatever its script; Core Text, which draws the
+  /// same string in the Metal transcript, puts Arabic and Hebrew on the right.
+  private static func paragraphStyle() -> NSMutableParagraphStyle {
+    let style = NSMutableParagraphStyle()
+    style.alignment = .left
+    return style
+  }
+
   private static func headingFont(level: Int) -> NSFont {
     let style: NSFont.TextStyle =
       level == 1 ? .title2 : level == 2 ? .title3 : .headline
     let preferred = NSFont.preferredFont(forTextStyle: style)
+    // The headline style is the bold body font with a leading that only Core Text adds.
+    if style == .headline { return .boldSystemFont(ofSize: preferred.pointSize) }
     return NSFontManager.shared.convert(preferred, toHaveTrait: .boldFontMask)
   }
 

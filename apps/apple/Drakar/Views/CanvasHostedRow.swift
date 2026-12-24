@@ -153,7 +153,8 @@ struct CanvasFollowOverlay: View {
 
 /// Which replies the canvas can draw as they are: prose alone. Code, tables, images, rules and
 /// directives have layouts and buttons of their own, and the canvas draws neither a quote's bar
-/// nor a strike, without which struck text reads as current.
+/// nor a strike, without which struck text reads as current. Past the last tab stop a text view
+/// starts a new line, and Core Text does not.
 struct CanvasProse {
   private var known: [String: (text: String, isProse: Bool)] = [:]
 
@@ -169,7 +170,7 @@ struct CanvasProse {
   }
 
   static func isProse(_ text: String) -> Bool {
-    !text.contains("~~")
+    !text.contains("~~") && !text.contains("\t")
       && MarkdownBlock.parse(text).allSatisfy {
         switch $0 {
         case .code, .table, .image, .directive, .rule, .quote: false

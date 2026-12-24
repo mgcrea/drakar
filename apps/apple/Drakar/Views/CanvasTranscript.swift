@@ -324,7 +324,8 @@ struct CanvasTranscript: NSViewRepresentable {
       guard let row = scroll.mountedRow(atDocumentY: point.y) as? CanvasRow,
         row.frame.contains(point), point.x <= row.frame.maxX - row.copyRoom
       else { return nil }
-      return row.cursor(at: CGPoint(x: point.x - row.frame.minX, y: point.y - row.frame.minY))
+      // The page counts down from its top, a row's text up from its bottom.
+      return row.cursor(at: CGPoint(x: point.x - row.frame.minX, y: row.frame.maxY - point.y))
     }
 
     @objc func mouseExited(with event: NSEvent) {
@@ -485,6 +486,12 @@ struct CanvasTranscript: NSViewRepresentable {
     }
 
     @objc func beganScroll(_ note: Notification) { promptCursor = nil }
+    /// Other text is under a pointer that has not moved. Once, not on every step of the scroll.
+    @objc func endedScroll(_ note: Notification) {
+      if tracking, let window = scroll?.window {
+        point(at: window.mouseLocationOutsideOfEventStream)
+      }
+    }
     var indicator: NSHostingView<HostedIndicator>?
     var nativeIndicator: CanvasWorkingIndicator?
     private(set) var expiry: Task<Void, Never>?
@@ -529,6 +536,9 @@ struct CanvasTranscript: NSViewRepresentable {
       NotificationCenter.default.addObserver(
         context.coordinator, selector: #selector(Coordinator.lostKey(_:)),
         name: NSWindow.didResignKeyNotification, object: nil)
+      NotificationCenter.default.addObserver(
+        context.coordinator, selector: #selector(Coordinator.endedScroll(_:)),
+        name: NSScrollView.didEndLiveScrollNotification, object: view)
       context.coordinator.scroll = view
       view.addTrackingArea(
         NSTrackingArea(
@@ -851,9 +861,15 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
     if copyRoom > 0, convert(point, from: superview).x > bounds.maxX - copyRoom { return nil }
     return super.hitTest(point)
   }
+  /// A press or a menu asked for there reaches a row outside the view tree without `hitTest`.
+  private func isCopyRoom(_ event: NSEvent) -> Bool {
+    copyRoom > 0 && convert(event.locationInWindow, from: nil).x > bounds.maxX - copyRoom
+  }
   private lazy var label = MetalTextView(frame: .zero)
   private var previous: Transcript.Entry?
   private var styled = NSAttributedString()
+  /// `styled` with room above it, where it is shorter than its copy button.
+  private var raised: NSAttributedString?
   private var blocks: [MarkdownText.RenderedBlock] = []
 
   var openURL: OpenURLAction?
@@ -1049,6 +1065,7 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
   }
 
   override func mouseDown(with event: NSEvent) {
+    if isCopyRoom(event) { return }
     if let selection, let superview {
       if selection.superview !== superview { superview.addSubview(selection) }
       window?.makeFirstResponder(selection)
@@ -1119,6 +1136,7 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
   }
 
   override func menu(for event: NSEvent) -> NSMenu? {
+    if isCopyRoom(event) { return nil }
     let menu = NSMenu()
     menuPoint = convert(event.locationInWindow, from: nil)
     menuLink = link(at: menuPoint)
@@ -1201,11 +1219,28 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
     swap(&showsPromptTime, &other.showsPromptTime)
     swap(&openURL, &other.openURL)
     swap(&styled, &other.styled)
+    swap(&raised, &other.raised)
     swap(&blocks, &other.blocks)
     swap(&preparedCost, &other.preparedCost)
     setAccessibilityLabel(styled.string)
     other.setAccessibilityLabel(other.styled.string)
     return true
+  }
+
+  /// The standard transcript stands a one-line reply at the foot of its copy button's height.
+  /// Core Text puts all that a multiple adds above the line, and half of what a minimum does.
+  private static func raised(_ text: NSAttributedString, from height: CGFloat)
+    -> NSAttributedString
+  {
+    let raised = NSMutableAttributedString(attributedString: text)
+    let all = NSRange(location: 0, length: text.length)
+    text.enumerateAttribute(.paragraphStyle, in: all) { value, range, _ in
+      let old = value as? NSParagraphStyle ?? .default
+      guard let style = old.mutableCopy() as? NSMutableParagraphStyle else { return }
+      style.lineHeightMultiple = CopyPlacement.height / height
+      raised.addAttribute(.paragraphStyle, value: style, range: range)
+    }
+    return raised
   }
 
   /// The standard transcript's sizes: a conversation moves to it for a search, and text that
@@ -1291,7 +1326,7 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
           value, range, _ in
           guard let url = value as? URL, allowsLink(url) else { return }
           if linked == nil { linked = NSMutableAttributedString(attributedString: styled) }
-          linked?.addAttribute(.foregroundColor, value: NSColor.linkColor, range: range)
+          linked?.addAttribute(.foregroundColor, value: NSColor.controlAccentColor, range: range)
         }
         if let linked { styled = linked }
       }
@@ -1330,7 +1365,13 @@ final class CanvasRow: AtlasRow, PreparedCanvasRow, NSUserInterfaceValidations {
       setAccessibilityLabel(styled.string)
     }
     if mode.usesAtlasLayout {
-      let height = configureAtlas(styled, width: width)
+      if reflow { raised = nil }
+      var height = configureAtlas(raised ?? styled, width: width)
+      if reflow, mode == .mixed, height > 0, height < CopyPlacement.height {
+        let text = Self.raised(styled, from: height)
+        raised = text
+        height = configureAtlas(text, width: width)
+      }
       if interacting {
         let end = selectedRange.map { NSMaxRange($0) } ?? anchor ?? 0
         // A closing Markdown delimiter can rewrite earlier glyphs. Compare exact UTF-16
