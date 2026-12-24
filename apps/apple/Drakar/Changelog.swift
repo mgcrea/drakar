@@ -575,6 +575,42 @@ nonisolated enum Changelog {
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  static let unreleased: Release? = nil
+  // swift-format-ignore
+  private static let unreleasedRelease: Release = Release(
+    version: "Unreleased",
+    date: "",
+    sections: [
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "A team's lead learns that a worker is stuck.",
+            body: [
+              "When a worker stops on a permission prompt or a question for you, the lead waiting for it is told which one and what it waits for, instead of waiting without a word.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "A worker's question reaches you when its lead can't answer.",
+            body: [
+              "If a worker is waiting on an answer and the lead's turn is over, the lead's session is marked as needing you and Drakar notifies you, as for a session's own question.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 2,
+            headline: "Switching teams no longer cuts off workers already running.",
+            body: [
+              "They stay in the lead's team inbox, with their open questions, after you pick another team or Solo.",
+            ]),
+        ]),
+    ])
+
+  // swift-format-ignore
+  static let unreleased: Release? = unreleasedRelease
   // </generated:changelog>
 }

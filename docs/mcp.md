@@ -187,7 +187,7 @@ JSON format. A plain-text reply stays available in full.
 
 Call `drakar_team` with `member` set to your tab UUID from the team instructions.
 Drakar checks the pending call in that tab and limits the roster to the lead and
-open workers delegated under the same preset in that window. The roster lists
+open workers it delegated in that window, whichever team it leads now. The roster lists
 tab UUIDs alongside session IDs. Use session IDs for the `sessions` list in waits.
 
 To post, include `to` (another member's tab UUID, `lead`, or `all` for a lead
@@ -207,7 +207,12 @@ Each call returns up to eight notes, each starting with `#` and its number. A li
 starting with `|` continues the text of the note above it, so text can never pass for
 another note. Pass the returned cursor as `after` to read
 the next page without posting again. Each tab retains its latest 64 notes in
-memory. Switching presets clears the lead's inbox. Closing a tab discards its inbox.
+memory. Picking another team, or Solo, cuts off nobody: workers already started stay on the
+roster, and their notes in the lead's inbox. With none open, the old team's notes go at the
+lead's next prompt. Closing a tab discards its inbox.
+When a worker at work waits on a question or blocker and the lead's turn is over, as is that of
+anyone else asked, the lead's session wants the person: marked, counted and notified as a
+session's own question is.
 The lead’s inbox panel shows pending questions and blockers, the roster and recent
 exchanges including messages between workers. A person can answer directly, which
 also tells the members that were asked, dismiss a question or
@@ -250,6 +255,11 @@ ended sessions immediately, including replies that arrived between waits. Remove
 those IDs from subsequent waits. Keep tabs open because background hosts can report
 idle while work continues, so background idle rows are excluded. Check connectivity
 on timeout. A pause for permission or a lost connection alone does not count as completion.
+
+A worker that stops on a permission prompt or a question for the person ends the wait once,
+with that session in `waiting` and `moved` empty. `waiting` is in every later answer too, a
+timeout's included, for as long as the worker is stopped, so waiting again does not return at
+once. Its `waitingFor` says on what. Tell the person, and keep the session in the next wait.
 
 
 Each `drakar_wait` takes a fresh snapshot. With `until: "turn_end"` it reports workers

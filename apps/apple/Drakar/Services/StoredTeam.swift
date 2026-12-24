@@ -87,8 +87,8 @@ extension ProjectSession {
   /// (`Project.adopt`): a session the host held comes back as a new row.
   func carryTeam(from row: ProjectSession) {
     memberID = row.memberID
-    // First: a team that changes clears the inbox and the notes.
     teamID = row.teamID
+    notesTeam = row.notesTeam
     needsSoloNotice = row.needsSoloNotice
     lastPromptTeam = row.lastPromptTeam
     workerRole = row.workerRole
@@ -150,14 +150,11 @@ extension Project {
       item.panelSeat = (restored, index)
     }
     item.pendingPanels = (seat.pendingPanels ?? []).compactMap(reviewPanel)
-    // Last, as setting the team clears them. With its team deleted, only the cursor stays, so
-    // that a number an agent remembers never stands for another note.
+    // Its team deleted meanwhile, its workers may be at work still: `keepMembers` closes what
+    // those gone asked.
     item.teamInbox = TeamInbox(seat.inbox)
-    if item.teamID == seat.selection?.teamID {
-      item.teamActivity.restore(seat.openNotes ?? [])
-    } else {
-      item.teamInbox.clear()
-    }
+    item.teamActivity.restore(seat.openNotes ?? [])
+    item.notesTeam = seat.selection?.teamID
   }
 
   /// One instance for the lead and its reviewers, as at the start: each writes the whole file.
@@ -175,7 +172,10 @@ extension Project {
     waitingSeats = []
     restoredPanels = [:]
     let present = Set(sessions.map(\.memberID))
-    for lead in sessions { lead.teamActivity.keepMembers(present) }
+    for lead in sessions {
+      lead.teamActivity.know(sessions)
+      lead.teamActivity.keepMembers(present)
+    }
     for item in sessions {
       if let lead = item.cleanupLeadID, !present.contains(lead) { item.cleanupLeadID = nil }
     }
@@ -190,6 +190,7 @@ extension Project {
     }
     guard !unread.isEmpty else {
       isTakingTeamsBack = false
+      tellAsksTakenBack()
       return nil
     }
     return Task {
@@ -201,7 +202,13 @@ extension Project {
       let ended = sessions.filter(missed)
       for item in ended { settlePanels(of: item) }
       for item in ended { finishDelegations(of: item) }
+      tellAsksTakenBack()
     }
+  }
+
+  /// A lead's turn that ended while no app ran left its workers' questions to the person.
+  private func tellAsksTakenBack() {
+    for lead in sessions where !lead.teamActivity.pending.isEmpty { teamAskChanged(by: lead) }
   }
 
   /// Whether part of the team `member` leads or works in is still to come back from the host,

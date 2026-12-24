@@ -2,7 +2,8 @@ import DrakarKit
 import SwiftUI
 
 /// The inbox of the team a session leads, beside its Team pill: how many notes are unread, and
-/// whether a teammate waits on an answer. Nothing while the session works solo.
+/// whether a teammate waits on an answer. Nothing while the session works solo, unless workers
+/// of the team it led are open still.
 ///
 /// The composer knows its session, not the tab holding it, so the tab is looked up in the open
 /// projects. Read here and not in the composer, so that a note redraws this button alone.
@@ -11,8 +12,9 @@ struct TeamInboxButton: View {
   @Binding var teamID: UUID?
 
   var body: some View {
-    if let teamID, TeamStore.shared.teams.contains(where: { $0.id == teamID }),
-      let (project, lead) = place
+    if let (project, lead) = place,
+      TeamStore.shared.teams.contains(where: { $0.id == teamID })
+        || project.teamMembers(for: lead).count > 1
     {
       // Another lead or team starts with empty fields: a draft never goes to the wrong one.
       InboxPill(project: project, lead: lead).id([lead.id, teamID])

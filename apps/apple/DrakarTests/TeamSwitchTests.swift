@@ -104,6 +104,7 @@ struct TeamSwitchTests {
     #expect(solo.contains(#"Team "Alpha" is off"#))
     #expect(solo.contains("Solo"))
     #expect(solo.contains("Workers already started keep running"))
+    #expect(solo.contains(lead.memberID.uuidString))
     #expect(!solo.contains("You are the lead"))
     #expect(lead.lastPromptTeam == nil)
     #expect(lead.teamInstructions(for: "Work", store: store) == nil)

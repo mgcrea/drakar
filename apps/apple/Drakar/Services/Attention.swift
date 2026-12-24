@@ -164,8 +164,25 @@ final class Attention: NSObject, UNUserNotificationCenterDelegate {
     post(title: item.displayTitle, body: body, item: item, wantsAnswer: true)
   }
 
-  func turnEnded(_ item: ProjectSession, in project: Project) {
+  /// A worker of the team `lead` leads waits on an answer that only the person can give now.
+  /// Once for each question. True when it was one to tell of, and was told.
+  @discardableResult func teammateAsked(_ lead: ProjectSession, in project: Project) -> Bool {
     refresh()
+    let asks = lead.asksForPerson.filter { !lead.teamActivity.alertedAsks.contains($0.id) }
+    guard let ask = asks.first else { return false }
+    lead.teamActivity.alertedAsks.formUnion(asks.map(\.id))
+    guard AttentionChoice.isOn(.question, .notifies), !inView(lead, in: project) else {
+      return false
+    }
+    let body =
+      asks.count == 1 ? ask.asked : String(localized: "\(asks.count) teammates wait on an answer")
+    post(title: lead.displayTitle, body: body, item: lead, wantsAnswer: true)
+    return true
+  }
+
+  func turnEnded(_ item: ProjectSession, in project: Project) {
+    // A lead's turn is over: what its workers asked it holds them up, and goes first.
+    if teammateAsked(item, in: project) { return }
     // A usage limit is no ask, but says when the session can go on rather than "Finished".
     if let line = item.limitLine {
       guard AttentionChoice.notifiesTurnEnds, !inView(item, in: project) else { return }

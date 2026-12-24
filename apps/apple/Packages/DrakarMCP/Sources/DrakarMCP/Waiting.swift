@@ -61,4 +61,17 @@ enum Waiting {
     guard let watched else { return candidates }
     return candidates.filter { watched.contains($0.id) }
   }
+
+  /// The `watched` sessions stopped on the person, for `settled`, which none of them is.
+  static func stuck(in rows: [SessionRow], watched: Set<String>?, until: WaitUntil) -> [SessionRow]
+  {
+    guard until == .settled, let watched else { return [] }
+    return rows.filter { $0.state == .waiting && watched.contains($0.id) }
+  }
+
+  /// Whether `new` holds a session, or something a session waits for, that `old` lacks: news
+  /// ends the wait once, so that waiting again on a session still stuck waits its time out.
+  static func isNews(_ new: [SessionRow], since old: [SessionRow]) -> Bool {
+    new.contains { row in !old.contains { $0.id == row.id && $0.waitingFor == row.waitingFor } }
+  }
 }

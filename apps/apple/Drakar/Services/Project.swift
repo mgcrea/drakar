@@ -2940,6 +2940,7 @@ final class Project {
       !item.session.status.isWaitingOnPerson,
       item.session.earlierQuestion == nil,
       item.closingAsk?.kind != .question,
+      item.asksForPerson.isEmpty,
       closeAsk(for: item) == nil
     else { return false }
     closeTab(item)
@@ -2965,6 +2966,7 @@ final class Project {
   /// "Finished" wait for the turn after the last, or, should none come, for the tasks to end.
   /// What it asked is said at once.
   private func turnEnded(_ item: ProjectSession) {
+    if item.teamLeadTab != nil { teamAskChanged(by: item) }
     // A moved session has its id by the end of its first turn.
     linkEarlier(item)
     // Its children's tabs take its title again: it may have been named since the start.
@@ -3049,6 +3051,7 @@ final class Project {
     // A start that failed reports no stop: its slot in a batch is freed all the same.
     session.onFailed = { [weak self, weak item] in
       guard let self, let item else { return }
+      self.teamAskChanged(by: item)
       self.finishDelegations(of: item, successful: false)
       item.closesAfterTurn = false
       self.fanOutFinished(item)
@@ -3084,6 +3087,7 @@ final class Project {
     session.onStopped = { [weak self, weak item] in
       Attention.shared.refresh()
       guard let self, let item else { return }
+      self.teamAskChanged(by: item)
       self.finishDelegations(of: item, successful: false)
       item.closesAfterTurn = false
       // Its background tasks went with it: their end is not a turn's.

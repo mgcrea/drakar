@@ -102,6 +102,8 @@ struct TeamNote: Identifiable, Codable, Equatable {
   var needsResponse: Bool { asks || kind == "directive" }
   var answeredBy: Set<UUID> = []
   var isAnsweredByAll: Bool { Set(recipients).isSubset(of: answeredBy) }
+  /// Who asks what, for the person.
+  var asked: String { String(localized: "\(senderName) asks: \(text)") }
 
   /// Not `outcome`: only an open note is kept between launches.
   private enum CodingKeys: String, CodingKey {
@@ -113,6 +115,27 @@ struct TeamNote: Identifiable, Codable, Equatable {
   private(set) var notes: [TeamNote] = []
   private(set) var unread = 0
   var pending: [TeamNote] { notes.filter { $0.asks && !$0.resolved } }
+  /// The tabs the notes name. Weak: a closed one is nobody to ask, nor to answer.
+  private struct Member { weak var tab: ProjectSession? }
+  private var members: [UUID: Member] = [:]
+
+  /// The asks, oldest first, with their sender at work, waiting, and nobody asked at work to
+  /// answer. A sender whose own turn is over waits no more, and says what stopped it in its
+  /// reply.
+  fileprivate var unheardAsks: [TeamNote] {
+    pending.filter { note in
+      members[note.sender]?.tab?.isPastReadingNotes == false
+        && note.recipients.allSatisfy { members[$0]?.tab?.isPastReadingNotes != false }
+    }
+  }
+  /// The asks the person was alerted to, once each.
+  @ObservationIgnored var alertedAsks: Set<UUID> = []
+
+  func know(_ tabs: [ProjectSession]) {
+    for tab in tabs where members[tab.memberID]?.tab !== tab {
+      members[tab.memberID] = Member(tab: tab)
+    }
+  }
   /// Whether `id` asked something, or was asked something, still unanswered. A directive it
   /// never acknowledged does not count: a worker whose turn is over reads no more notes, and
   /// would stay open for good.
@@ -157,6 +180,7 @@ struct TeamNote: Identifiable, Codable, Equatable {
   func markRead() { unread = 0 }
   func clear() {
     notes.removeAll()
+    alertedAsks = []
     markRead()
   }
 
@@ -203,6 +227,7 @@ struct TeamNote: Identifiable, Codable, Equatable {
       updated.remove(at: index)
     }
     updated.append(note)
+    know([sender] + targets)
     notes = updated
     if !human { unread += 1 }
     let link = replyTo.map { " replying to \($0.uuidString)" } ?? ""
@@ -255,6 +280,8 @@ extension Project {
     let id = try lead.teamActivity.post(
       sender: lead, targets: targets, kind: replyingTo == nil ? "update" : "answer", text: text,
       replyTo: replyingTo, human: true)
+    // Another's question may be what waits now.
+    teamAskChanged(by: lead)
     guard let asked else { return }
     // Those asked, the lead mostly, learn what the person decided rather than answer too.
     for member in members where asked.recipients.contains(member.memberID) {
@@ -268,12 +295,39 @@ extension Project {
   /// The person needs no answer given to `note`: its sender, and those it asked, are told.
   func dismissTeamNote(_ note: TeamNote, of lead: ProjectSession) {
     guard lead.teamActivity.dismiss(note.id) else { return }
+    teamAskChanged(by: lead)
     for member in teamMembers(for: lead)
     where member.memberID == note.sender || note.recipients.contains(member.memberID) {
       member.teamInbox.post(
         "dismissed \(note.id.uuidString) from \(TeamActivity.person)",
         text: "The person dismissed this \(note.kind). Do not wait for an answer.")
     }
+  }
+
+  /// What `item`'s next prompt carries for its team. The notes of a team it leads no more go,
+  /// unless workers of that team are open still: theirs is the inbox they go on writing to.
+  func teamInstructions(for item: ProjectSession, text: String, store: TeamStore = .shared)
+    -> String?
+  {
+    let instructions = item.teamInstructions(for: text, store: store)
+    if teamMembers(for: item).count <= 1 {
+      if let team = item.notesTeam, team != item.teamID {
+        item.teamInbox.clear()
+        item.teamActivity.clear()
+      }
+      item.notesTeam = item.teamID
+    }
+    return instructions
+  }
+
+  /// `item`, of a team, asked something or stopped reading what it is asked: the person is
+  /// told when that leaves a teammate waiting on nobody but them.
+  func teamAskChanged(by item: ProjectSession) {
+    let leadID = item.teamLeadTab ?? item.memberID
+    guard !isStopped, let lead = sessions.first(where: { $0.memberID == leadID }) else { return }
+    // A tab may have taken another's place since, under the same ID (`carryTeam`).
+    lead.teamActivity.know(teamMembers(for: lead))
+    Attention.shared.teammateAsked(lead, in: self)
   }
 
   /// `item` is going from this window: its lead waits on nothing from it any more.
@@ -284,22 +338,39 @@ extension Project {
 }
 
 extension ProjectSession {
-  /// Its turn is over: it reads its inbox only once a message starts another.
-  var isPastReadingNotes: Bool { !session.isAtWork && session.phase != .starting }
+  /// Its turn is over: it reads its inbox only once a message, or a background task's end,
+  /// starts another.
+  var isPastReadingNotes: Bool {
+    !session.status.isRunning && !session.status.isWaitingOnPerson && session.phase != .starting
+  }
+
+  /// The asks of teammates that only the person can still answer: this lead's turn is over too.
+  var asksForPerson: [TeamNote] {
+    let asks = teamActivity.unheardAsks
+    return asks.isEmpty || !isPastReadingNotes ? [] : asks
+  }
+
+  /// The oldest of `asksForPerson`, in words.
+  var teammateAsk: String? { asksForPerson.first?.asked }
 }
 
 extension SessionMCPSource: TeamSource, TeamWaitSource {
+  /// The lead, and the open workers it delegated, whichever team it was leading then: the
+  /// person picking another, or Solo, cuts off nobody at work. Nobody for a session that never
+  /// led a team. One that did reads its inbox still, once its last worker is gone.
   @MainActor static func members(_ lead: ProjectSession, in tabs: [ProjectSession])
     -> [ProjectSession]
   {
-    guard tabs.contains(where: { $0 === lead }), let team = lead.teamID,
-      lead.startedBy == nil, !lead.isWatching, let session = lead.sessionID
+    guard tabs.contains(where: { $0 === lead }), lead.startedBy == nil, !lead.isWatching,
+      let session = lead.sessionID
     else { return [] }
-    return tabs.filter {
+    let members = tabs.filter {
       $0 === lead
-        || ($0.teamLeadTab == lead.memberID && $0.delegatedTeam == team
+        || ($0.teamLeadTab == lead.memberID && $0.delegatedTeam != nil
           && $0.startedBy?.sessionID == session && !$0.isWatching)
     }
+    let hasLed = lead.teamID != nil || members.count > 1 || lead.teamInbox.stored != nil
+    return hasLed ? members : []
   }
 
   @MainActor private func caller(member: UUID, arguments: JSONValue, waiting: Bool) async throws
@@ -342,13 +413,12 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
     -> TeamReader
   {
     let (project, sender) = try await caller(member: member, arguments: arguments, waiting: true)
-    let team = sender.delegatedTeam ?? sender.teamID
     return { @MainActor [weak project, weak sender] in
       guard let project, let sender,
         let lead = project.sessions.first(where: {
           $0.memberID == (sender.teamLeadTab ?? sender.memberID)
         }),
-        lead.teamID == team, project.teamMembers(for: lead).contains(where: { $0 === sender })
+        project.teamMembers(for: lead).contains(where: { $0 === sender })
       else { throw SessionError("This team is no longer active.") }
       return sender.teamInbox.cursor == after ? nil : sender.teamInbox.read(after: after)
     }
@@ -357,7 +427,9 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
   @MainActor func team(_ request: TeamRequest) async throws -> String {
     let (project, sender) = try await caller(
       member: request.member, arguments: request.arguments, waiting: false)
-    return try Self.exchange(request, from: sender, in: project.sessions)
+    let answer = try Self.exchange(request, from: sender, in: project.sessions)
+    if request.kind != nil { project.teamAskChanged(by: sender) }
+    return answer
   }
 
   @MainActor static func exchange(

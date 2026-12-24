@@ -10,6 +10,17 @@ from this file, which is the curated summary. `### Internal` sections are left o
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
+## [Unreleased]
+
+### Changed
+
+- **A team's lead learns that a worker is stuck.** When a worker stops on a permission prompt or a question for you, the lead waiting for it is told which one and what it waits for, instead of waiting without a word.
+- **A worker's question reaches you when its lead can't answer.** If a worker is waiting on an answer and the lead's turn is over, the lead's session is marked as needing you and Drakar notifies you, as for a session's own question.
+
+### Fixed
+
+- **Switching teams no longer cuts off workers already running.** They stay in the lead's team inbox, with their open questions, after you pick another team or Solo.
+
 ## [1.28.0] - 2026-12-23
 
 **Long conversations scroll with far less work.** Metal now draws the transcript, and your tool calls, code and images look and work as before. Agent teams also carry on where they were after Drakar restarts.

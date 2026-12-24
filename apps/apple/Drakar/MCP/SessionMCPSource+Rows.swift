@@ -25,7 +25,8 @@ extension SessionMCPSource {
       id: id, title: item.knownTitle, agent: Self.mcpAgent(session.agent),
       folder: ProjectPath.normalize(project.folder),
       cwd: Self.cwd(session.folder, apartFrom: project.folder), runner: project.runnerName,
-      state: Self.state(of: session), waitingFor: item.waitingFor ?? item.closingAsk?.text,
+      state: Self.state(of: session),
+      waitingFor: item.waitingFor ?? item.teammateAsk ?? item.closingAsk?.text,
       model: session.runningModel ?? item.preview?.modelID, contextUsed: gauge?.used,
       contextLimit: gauge?.window.limit, lastActivity: item.lastActivity, place: .window,
       followedOnly: session.isReadOnly || session.heldElsewhere != nil,
@@ -125,6 +126,9 @@ extension SessionMCPSource {
     // A held message holds up no turn: the ask the turn ended on stands beside it.
     let held = item.session.status.pendingPeerMessages.map {
       AttentionItem(session: row, kind: .heldMessage, text: $0.sender, holdID: $0.holdID)
+    }
+    if waiting.isEmpty, let ask = item.teammateAsk {
+      return [AttentionItem(session: row, kind: .askedInText, text: ask)] + held
     }
     guard waiting.isEmpty, let ask = item.closingAsk else { return waiting + held }
     let kind: AttentionKind = ask.kind == .question ? .askedInText : .offeredInText

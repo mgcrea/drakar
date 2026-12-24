@@ -275,7 +275,7 @@ struct SessionView: View {
                   let canAccept = session.canSend || session.canQueue
                   session.send(
                     text, context: context, attachments: item.attachments,
-                    teamInstructions: item.teamInstructions(for: text))
+                    teamInstructions: project.teamInstructions(for: item, text: text))
                   if autoClose, canAccept, !session.isReadOnly { item.closesAfterTurn = true }
                 }
                 workspace.pinned = []

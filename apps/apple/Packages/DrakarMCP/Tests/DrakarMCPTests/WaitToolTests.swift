@@ -202,9 +202,9 @@ struct WaitToolTests {
     #expect(result.structuredContent?["moved"]?[1]?["state"] == "ended")
   }
 
-  @Test("settled waits out a running turn and its questions, then gives the reply")
+  @Test("settled waits out a running turn and a question it knew of, then gives the reply")
   func settledWaitsForTurnEnd() async {
-    source.sessions = [Self.row(Self.a, .working), Self.row(Self.b, .idle)]
+    source.sessions = [Self.row(Self.a, .waiting), Self.row(Self.b, .idle)]
     source.liveThen = [
       [Self.row(Self.a, .waiting), Self.row(Self.b, .idle)],
       [Self.row(Self.a, .working), Self.row(Self.b, .idle)],
@@ -221,7 +221,7 @@ struct WaitToolTests {
 
   @Test(
     "settled times out on a session in its turn or out of reach, whatever others do",
-    arguments: [SessionState.working, .waiting, .reconnecting, .unreachable])
+    arguments: [SessionState.working, .reconnecting, .unreachable])
   func settledTimesOut(_ state: SessionState) async {
     source.sessions = [Self.row(Self.a, state), Self.row(Self.b, .idle)]
     let result = await wait([
@@ -229,6 +229,47 @@ struct WaitToolTests {
     ])
     #expect(result.structuredContent == ["moved": [], "timedOut": true])
     #expect(result.text == "Nothing settled in 1 s.")
+  }
+
+  @Test("settled says once that a session stopped on the person, then lists it as it waits on")
+  func settledNamesStuckSessions() async {
+    var stuck = Self.row(Self.a, .waiting)
+    stuck.waitingFor = "Bash: make test"
+    source.sessions = [Self.row(Self.a, .working), Self.row(Self.b, .working)]
+    source.liveThen = [[stuck, Self.row(Self.b, .waiting)]]
+    let arguments: MCPKit.JSONValue = [
+      "sessions": [.string(Self.a)], "until": "settled", "timeout_seconds": 1,
+    ]
+    let clock = ContinuousClock()
+    let started = clock.now
+    var result = await wait(arguments)
+    #expect(clock.now - started < .milliseconds(900))
+    #expect(Self.movedIDs(result) == [])
+    #expect(result.structuredContent?["timedOut"] == false)
+    #expect(result.structuredContent?["waiting"]?.arrayValue?.count == 1)
+    #expect(result.structuredContent?["waiting"]?[0]?["id"] == .string(Self.a))
+    #expect(result.structuredContent?["waiting"]?[0]?["waitingFor"] == "Bash: make test")
+    #expect(result.text == "0 sessions settled. 1 session is stopped, waiting on the person.")
+
+    // Known by now: a lead waiting again does not spin.
+    source.sessions = [stuck]
+    result = await wait(arguments)
+    #expect(result.structuredContent?["timedOut"] == true)
+    #expect(result.structuredContent?["waiting"]?[0]?["id"] == .string(Self.a))
+  }
+
+  @Test("A session stopped on something else is news; one still stopped, or answered, is not")
+  func whatIsNewsOfAStuckSession() {
+    var first = Self.row(Self.a, .waiting)
+    first.waitingFor = "Bash: make"
+    var second = first
+    second.waitingFor = "Bash: git push"
+    #expect(Waiting.isNews([first], since: []))
+    #expect(!Waiting.isNews([first], since: [first]))
+    #expect(Waiting.isNews([second], since: [first]))
+    #expect(!Waiting.isNews([], since: [first]))
+    #expect(Waiting.stuck(in: [first], watched: [Self.a], until: .turnEnd).isEmpty)
+    #expect(Waiting.stuck(in: [first], watched: [Self.b], until: .settled).isEmpty)
   }
 
   @Test func inboxAndCompletionTogether() async {

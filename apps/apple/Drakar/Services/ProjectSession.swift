@@ -151,14 +151,11 @@ final class ProjectSession: Identifiable {
   var isChildPinned = false
   /// Restored for local leads only. Workers start solo.
   var needsSoloNotice = false
-  var teamID: UUID? {
-    didSet {
-      if oldValue != teamID {
-        teamInbox.clear()
-        teamActivity.clear()
-      }
-    }
-  }
+  /// The team it leads. Its inbox outlives a change: workers already started still write there
+  /// (`Project.teamInstructions(for:text:)`).
+  var teamID: UUID?
+  /// The team the notes in its inbox are from.
+  @ObservationIgnored var notesTeam: UUID?
   /// Snapshot sent with the last eligible composer prompt, including preset edits.
   var lastPromptTeam: AgentTeam?
   /// Delegation role at launch, independent of later changes to the lead's preset.
@@ -329,6 +326,7 @@ final class ProjectSession: Identifiable {
     if let waiting = [permission, question, held, unanswered].compactMap(\.self).max() {
       return waiting
     }
+    if !asksForPerson.isEmpty { return .question }
     switch closingAsk?.kind {
     case .question: return .question
     case .offer: return .offer
@@ -352,7 +350,7 @@ final class ProjectSession: Identifiable {
     if session.phase == .ready, let unanswered = session.earlierQuestion {
       return UserQuestion.list(unanswered.input).first?.question ?? closingAsk?.text
     }
-    return closingAsk?.text ?? waitingFor
+    return teammateAsk ?? closingAsk?.text ?? waitingFor
   }
 
   /// The question or offer the newest turn ended on, while it waits: nil once a prompt

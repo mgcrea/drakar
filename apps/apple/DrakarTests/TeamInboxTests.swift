@@ -99,6 +99,101 @@ struct TeamInboxTests {
     #expect(kept.map(\.id) == [lead.teamActivity.notes[1].id])
   }
 
+  @Test func anotherTeamKeepsTheNotesOnlyWhileWorkersAreOpen() throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let store = TeamStore(defaults: try #require(UserDefaults(suiteName: suite)))
+    store.teams = [AgentTeam(), AgentTeam()]
+    let teams = store.teams
+    lead.teamID = teams[0].id
+    _ = project.teamInstructions(for: lead, text: "Work", store: store)
+    let a = worker("s-a")
+    try post("question", "Which API?", from: a, to: "lead")
+
+    lead.teamID = teams[1].id
+    _ = project.teamInstructions(for: lead, text: "Work", store: store)
+    #expect(project.teamMembers(for: lead).count == 2)
+    let asked = try #require(lead.teamActivity.pending.first)
+    #expect(asked.text == "Which API?")
+    try project.postTeamNote(from: lead, to: a.id, text: "v2", replyingTo: asked.id)
+    #expect(a.teamInbox.read(after: 0).contains("v2"))
+
+    // Solo, its worker still answers to it.
+    lead.teamID = nil
+    #expect(project.teamMembers(for: lead).count == 2)
+    lead.teamID = teams[1].id
+    project.closeTab(a)
+    #expect(!lead.teamActivity.notes.isEmpty)
+    lead.teamID = nil
+    // It may read what its workers wrote still, until its next prompt.
+    #expect(project.teamMembers(for: lead).map(\.id) == [lead.id])
+    // None is left: the old team's notes go with it.
+    _ = project.teamInstructions(for: lead, text: "Work", store: store)
+    #expect(lead.teamActivity.notes.isEmpty)
+    #expect(!lead.teamInbox.read(after: 0).contains("Which API?"))
+
+    // A worker open at the switch keeps them till a prompt finds it gone.
+    lead.teamID = teams[0].id
+    _ = project.teamInstructions(for: lead, text: "Work", store: store)
+    let b = worker("s-b")
+    try post("update", "Halfway", from: b, to: "lead")
+    lead.teamID = teams[1].id
+    _ = project.teamInstructions(for: lead, text: "Work", store: store)
+    #expect(!lead.teamActivity.notes.isEmpty)
+    project.closeTab(b)
+    _ = project.teamInstructions(for: lead, text: "Work", store: store)
+    #expect(lead.teamActivity.notes.isEmpty)
+  }
+
+  /// A worker at work whose question nobody at work can answer wants the person.
+  @Test func aQuestionTheLeadNoLongerReadsWantsThePerson() async throws {
+    let bin = FileManager.default.temporaryDirectory.appending(
+      path: "drakar-ask-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+    defer {
+      project.stopAll()
+      try? FileManager.default.removeItem(at: bin)
+    }
+    let fake = bin.appending(path: "claude")
+    try Data("#!/bin/sh\nexec sleep 30\n".utf8).write(to: fake)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o755], ofItemAtPath: fake.path(percentEncoded: false))
+    let a = worker("s-a")
+    try post("question", "Which API?", from: a, to: "lead")
+    // Its own turn is over too: its reply says what stopped it.
+    #expect(lead.asksForPerson.isEmpty)
+    #expect(lead.urgency == nil)
+
+    a.session.executableOverride = fake
+    a.session.send("Go on")
+    #expect(!a.isPastReadingNotes)
+    let ask = try #require(lead.asksForPerson.first)
+    #expect(lead.urgency == .question)
+    #expect(lead.wants == "\(ask.senderName) asks: Which API?")
+    #expect(project.waitingCount == 1)
+    #expect(a.urgency == nil)
+    project.teamAskChanged(by: a)
+    #expect(lead.teamActivity.alertedAsks == [ask.id])
+    // One more, asked while the first waits, is news of its own.
+    try post("blocker", "No access", from: a, to: "lead")
+    project.teamAskChanged(by: a)
+    #expect(lead.teamActivity.alertedAsks.count == 2)
+    #expect(lead.wants == ask.asked)
+
+    // At work, the lead answers for itself.
+    lead.session.executableOverride = fake
+    lead.session.send("Go on")
+    #expect(lead.asksForPerson.isEmpty)
+    #expect(lead.urgency == nil)
+    lead.session.stop()
+    #expect(lead.asksForPerson.first?.id == ask.id)
+    try project.postTeamNote(from: lead, to: a.id, text: "v2", replyingTo: ask.id)
+    let blocker = try #require(lead.asksForPerson.first)
+    #expect(blocker.text == "No access")
+    project.dismissTeamNote(blocker, of: lead)
+    #expect(lead.urgency == nil)
+  }
+
   @Test func closingTheAskerClosesItsQuestion() throws {
     let a = worker("s-a")
     let b = worker("s-b")

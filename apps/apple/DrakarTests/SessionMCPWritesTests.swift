@@ -429,9 +429,13 @@ struct SessionMCPWritesTests {
     _ = try exchange(ack, child)
     #expect(!lead.teamActivity.needsWorker(child.id))
     #expect(throws: SessionError.self) { try exchange(ack, child) }
-    lead.teamID = UUID()
-    #expect(lead.teamActivity.notes.isEmpty)
-    #expect(throws: SessionError.self) { try exchange(question, child) }
+    // Another team, or none, cuts off nobody at work.
+    for other in [UUID(), nil] {
+      lead.teamID = other
+      #expect(!lead.teamActivity.notes.isEmpty)
+      #expect(try exchange(check, lead).contains(child.memberID.uuidString))
+      _ = try exchange(question, child)
+    }
     lead.teamID = team.id
     #expect(child.knownTitle == "Reviewer #1")
     #expect(child.workerCleanup == .afterReview)

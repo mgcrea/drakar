@@ -297,7 +297,10 @@ public enum Tools {
           + "now idle or ended, or loses its connection; stopping to wait on the person is not "
           + "an end), settled (requires named sessions, returns ended sessions "
           + "and idle tabs immediately or as they finish. Keep worker tabs open since background "
-          + "idle states can be estimates. Omit finished IDs on later calls), change (a "
+          + "idle states can be estimates. Omit finished IDs on later calls. Also returns, "
+          + "once, when a named session stops on the person mid-turn: waiting lists those, in "
+          + "every answer while they are stopped, waitingFor says on what, and they are not "
+          + "finished), change (a "
           + "session's state changed, or one started or ended). Returns "
           + "moved, the sessions that moved as they are now (one that went, with state "
           + "ended), and timedOut. With turn_end and settled each also has reply, what its "
@@ -369,9 +372,28 @@ public enum Tools {
     }
   }
 
-  private static func timedOut(until: WaitUntil, timeout: Int) -> ToolResult {
+  private static func timedOut(until: WaitUntil, timeout: Int, stuck: [SessionRow] = [])
+    -> ToolResult
+  {
     let verb = until == .settled ? "settled" : "moved"
-    return .answer("Nothing \(verb) in \(timeout) s.", ["moved": [], "timedOut": true])
+    return .answer(
+      "Nothing \(verb) in \(timeout) s." + stuckNote(stuck),
+      withStuck(stuck, ["moved": [], "timedOut": true]))
+  }
+
+  private static func stuckNote(_ stuck: [SessionRow]) -> String {
+    switch stuck.count {
+    case 0: ""
+    case 1: " 1 session is stopped, waiting on the person."
+    default: " \(stuck.count) sessions are stopped, waiting on the person."
+    }
+  }
+
+  private static func withStuck(_ stuck: [SessionRow], _ fields: [String: MCPKit.JSONValue])
+    -> MCPKit.JSONValue
+  {
+    guard !stuck.isEmpty else { return .object(fields) }
+    return .object(fields).merging(["waiting": .array(stuck.map { Encoding.row($0) })])
   }
 
   /// `drakar_wait`'s work, `trace` kept up to date with the step under way.
@@ -401,14 +423,15 @@ public enum Tools {
         from: [], attention: [], to: before.rows, attention: before.attention, until: until,
         watched: watched)
     }
+    var stuck = Waiting.stuck(in: before.rows, watched: watched, until: until)
     trace.enter(.inbox)
     if let notes = try await inbox?() {
       trace.enter(.answer)
-      return await movedAnswer(ready, until: until, from: source, notes: notes)
+      return await movedAnswer(ready, until: until, from: source, notes: notes, stuck: stuck)
     }
     if !ready.isEmpty {
       trace.enter(.answer)
-      return await movedAnswer(ready, until: until, from: source)
+      return await movedAnswer(ready, until: until, from: source, stuck: stuck)
     }
     trace.enter(.waiting)
     for await _ in ticks(on: changes, every: recheckInterval, until: deadline) {
@@ -419,23 +442,27 @@ public enum Tools {
         until: until, watched: watched)
       trace.enter(.inbox)
       let notes = try await inbox?()
-      if notes != nil || !moved.isEmpty {
+      let nowStuck = Waiting.stuck(in: now.rows, watched: watched, until: until)
+      if notes != nil || !moved.isEmpty || Waiting.isNews(nowStuck, since: stuck) {
         trace.enter(.answer)
-        return await movedAnswer(moved, until: until, from: source, notes: notes)
+        return await movedAnswer(moved, until: until, from: source, notes: notes, stuck: nowStuck)
       }
+      stuck = nowStuck
       before = now
       trace.enter(.waiting)
     }
     try Task.checkCancellation()
-    return timedOut(until: until, timeout: timeout)
+    return timedOut(until: until, timeout: timeout, stuck: stuck)
   }
 
   /// `drakar_wait`'s answer when `moved` did, or had already settled.
   private static func movedAnswer(
-    _ moved: [SessionRow], until: WaitUntil, from source: some SessionSource, notes: String? = nil
+    _ moved: [SessionRow], until: WaitUntil, from source: some SessionSource, notes: String? = nil,
+    stuck: [SessionRow] = []
   ) async -> ToolResult {
     let verb = until == .settled ? "settled" : "moved"
-    let lede = "\(moved.count) \(moved.count == 1 ? "session" : "sessions") \(verb)."
+    let lede =
+      "\(moved.count) \(moved.count == 1 ? "session" : "sessions") \(verb)." + stuckNote(stuck)
     var rows: [MCPKit.JSONValue] = []
     for row in moved {
       rows.append(until.givesReplies ? await withReply(row, from: source) : Encoding.row(row))
@@ -443,9 +470,10 @@ public enum Tools {
     if let notes {
       return .answer(
         "Team inbox updated. " + lede,
-        ["moved": .array(rows), "timedOut": false, "inbox": .string(notes)])
+        withStuck(
+          stuck, ["moved": .array(rows), "timedOut": false, "inbox": .string(notes)]))
     }
-    return .answer(lede, ["moved": .array(rows), "timedOut": false])
+    return .answer(lede, withStuck(stuck, ["moved": .array(rows), "timedOut": false]))
   }
 
   /// The rows of `watched` that the live sessions `rows` lack: ended ones, however long ago.
