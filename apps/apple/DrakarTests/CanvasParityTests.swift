@@ -123,16 +123,19 @@ struct CanvasParityTests {
       let drawn = lines(of: layout)
       let standard = lines(of: view)
       // Core Text rounds a line in a fallback font up where the text view rounds it down.
-      var slack: CGFloat = Self.fallback.contains(name) ? CGFloat(standard.count) : 0
+      let perLine: CGFloat = Self.fallback.contains(name) ? 1 : 0
       // A title's font has a leading, which a text view keeps under its last line.
-      if name == "a heading alone" { slack = 1.5 }
-      #expect(abs(drawnHeight - height) <= 1 + slack, "\(name): \(drawnHeight), \(height)")
+      let title: CGFloat = name == "a heading alone" ? 1.5 : 0
+      #expect(
+        abs(drawnHeight - height) <= 1 + perLine * CGFloat(standard.count),
+        "\(name): \(drawnHeight), \(height)")
       #expect(drawn.map(\.text) == standard.map(\.text), "\(name): line breaks")
       // The hosted text can stand lower in its row than the top, beside the copy button.
       let top = view.convert(view.bounds, to: hosted.view).minY
-      for (a, b) in zip(drawn, standard) {
+      for (i, (a, b)) in zip(drawn, standard).enumerated() {
+        let slack = 1 + title + perLine * CGFloat(i + 1)
         #expect(abs(a.x - b.x) < 1, "\(name): \(a), \(b)")
-        #expect(abs(a.baseline - b.baseline - top) < 1 + slack, "\(name): \(a), \(b) + \(top)")
+        #expect(abs(a.baseline - b.baseline - top) < slack, "\(name): \(a), \(b) + \(top)")
       }
       checkStyle(of: layout.attributedString, against: view, name)
     }
@@ -145,25 +148,33 @@ struct CanvasParityTests {
     drawn.enumerateAttributes(in: all) { attributes, range, _ in
       // The line ends between blocks carry no font and no ink.
       if drawn.attributedSubstring(from: range).string.allSatisfy(\.isWhitespace) { return }
-      let standard = storage.attributes(at: range.location, effectiveRange: nil)
-      // A text view writes the fallback font it chose over the one asked for: compare the style.
-      if let a = attributes[.font] as? NSFont, let b = standard[.font] as? NSFont {
-        let traits: NSFontDescriptor.SymbolicTraits = [.bold, .italic, .monoSpace]
-        #expect(a.pointSize == b.pointSize, "\(name): \(a), \(b)")
-        #expect(
-          a.fontDescriptor.symbolicTraits.intersection(traits)
-            == b.fontDescriptor.symbolicTraits.intersection(traits), "\(name): \(a), \(b)")
-      } else {
-        Issue.record("\(name): no font")
+      storage.enumerateAttributes(in: range) { standard, _, _ in
+        compare(attributes, standard, view, name)
       }
-      let isLink = standard[.link] != nil
-      let color = (isLink ? view.linkTextAttributes?[.foregroundColor] : standard[.foregroundColor])
-      #expect(attributes[.foregroundColor] as? NSColor == color as? NSColor, "\(name): colour")
-      for ink in [
-        NSAttributedString.Key.backgroundColor, .underlineStyle, .strikethroughStyle, .attachment,
-      ] {
-        #expect(attributes[ink] == nil, "\(name): \(ink.rawValue)")
-      }
+    }
+  }
+
+  private func compare(
+    _ attributes: [NSAttributedString.Key: Any], _ standard: [NSAttributedString.Key: Any],
+    _ view: NSTextView, _ name: String
+  ) {
+    // A text view writes the fallback font it chose over the one asked for: compare the style.
+    if let a = attributes[.font] as? NSFont, let b = standard[.font] as? NSFont {
+      let traits: NSFontDescriptor.SymbolicTraits = [.bold, .italic, .monoSpace]
+      #expect(a.pointSize == b.pointSize, "\(name): \(a), \(b)")
+      #expect(
+        a.fontDescriptor.symbolicTraits.intersection(traits)
+          == b.fontDescriptor.symbolicTraits.intersection(traits), "\(name): \(a), \(b)")
+    } else {
+      Issue.record("\(name): no font")
+    }
+    let isLink = standard[.link] != nil
+    let color = (isLink ? view.linkTextAttributes?[.foregroundColor] : standard[.foregroundColor])
+    #expect(attributes[.foregroundColor] as? NSColor == color as? NSColor, "\(name): colour")
+    for ink in [
+      NSAttributedString.Key.backgroundColor, .underlineStyle, .strikethroughStyle, .attachment,
+    ] {
+      #expect(attributes[ink] == nil, "\(name): \(ink.rawValue)")
     }
   }
 
@@ -211,6 +222,32 @@ struct CanvasParityTests {
     #expect(page.menu(for: beside) == nil)
     row.mouseDown(with: try press(x: row.frame.minX + 8))
     #expect(row.selectedText == "last")
+  }
+
+  /// One line stands at the foot of its copy button's height, and only while it is one line.
+  @Test func aShortReplyKeepsItsPlaceAsItChanges() throws {
+    let row = CanvasRow()
+    func update(_ text: String, width: CGFloat = 400) -> CGFloat {
+      let entry = Transcript.Entry(
+        id: "a", kind: .text(text), parentToolUseID: nil, context: nil, messageID: nil,
+        thinkingSince: nil, thinkingDuration: nil)
+      return row.update(entry, width: width, mode: .mixed)
+    }
+    let link = "[Site](https://example.com) and more"
+    #expect(update(link) == CopyPlacement.height)
+    let layout = row.textLayout
+    #expect(update(link) == CopyPlacement.height)
+    #expect(row.textLayout === layout, "laid out again for nothing")
+    // Its link and its selection are where the text is, at the foot.
+    #expect(row.link(at: CGPoint(x: 8, y: 6)) != nil)
+    let selection = try #require(
+      row.textLayout?.selectionRects(for: NSRange(location: 0, length: 4)).first)
+    #expect(selection.minY >= 0 && selection.maxY <= 17)
+
+    #expect(update(link, width: 60) == 32)
+    #expect(update(link) == CopyPlacement.height)
+    #expect(update(link + "\n\nsecond") == 40)
+    #expect(update("Done.") == CopyPlacement.height)
   }
 
   private func textView(in view: NSView) -> MarkdownNSTextView? {

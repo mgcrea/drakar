@@ -1220,8 +1220,11 @@ What differs from the standard transcript in mixed mode, December 23 2026: openi
 the middle of a reply taller than the pane goes to that reply's top; the text of a plain reply is
 one accessibility element, whose links the keyboard cannot reach (its Copy is an accessibility
 action); its menu has no Services, Speech or Translate. Replies with a quote or struck text are
-hosted, since the canvas draws neither the bar nor the strike. The copy button of a reply taller
-than the pane stays in sight, where the standard one is at the reply's end.
+hosted, since the canvas draws neither the bar nor the strike, and so are those with a tab, which
+Core Text wraps elsewhere. The copy button of a reply taller than the pane stays in sight, where
+the standard one is at the reply's end. A line in a fallback font (Arabic, Hindi, Thai) is up to a
+point taller. `CanvasParityTests` holds the rest to the standard transcript, line by line: add a
+case there for any new Markdown the canvas draws.
 
 The other modes are read-only rendering experiments, for benchmarks. They support plain prompt
 and text histories. Earlier parts, tool and thinking entries, queues and active search use the
