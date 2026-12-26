@@ -4,13 +4,15 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.28.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.29.0` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
-## [Unreleased]
+## [1.29.0] - 2026-12-26
+
+**Agent teams stop waiting in silence.** A lead now learns when one of its workers is stuck, and a worker's question reaches you when its lead can't answer it. Conversations drawn with Metal also look and behave more like the standard view.
 
 ### Changed
 
@@ -20,6 +22,8 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 ### Fixed
 
 - **Switching teams no longer cuts off workers already running.** They stay in the lead's team inbox, with their open questions, after you pick another team or Solo.
+- **The pointer turns into a hand over the link, not over another line.** In a reply of several lines drawn with Metal, the hand showed over the wrong line. It also follows the text once a scroll ends.
+- **Replies drawn with Metal match the standard view.** Links take your accent colour, a one-line reply keeps its height, and Arabic and Hebrew sit where they do in the standard view, so nothing jumps when a search switches between the two.
 
 ## [1.28.0] - 2026-12-23
 
