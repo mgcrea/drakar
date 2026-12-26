@@ -4,16 +4,19 @@ Notable changes to this repository. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and every published artifact follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.29.0` being the newest.
+Releases are tagged `app-v<version>` the way the sibling repos are, `app-v1.29.1` being the newest.
 The GitHub release notes, the Sparkle update dialog and the app's What's New pane are all rendered
 from this file, which is the curated summary. `### Internal` sections are left out of all three.
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
-## [Unreleased]
+## [1.29.1] - 2026-12-27
+
+**Less lag while agents wait on each other.** Drakar does much less work behind your typing and tab switches when a team is running. A session also keeps its team when you move it, fork it or reopen its tab.
 
 ### Fixed
 
+- **Agents waiting for one another slow Drakar down less.** Each time an agent checked on the others, Drakar sorted all your sessions again, on the same thread that handles typing and switching tabs. It now keeps the sorted list until a session changes.
 - **A session keeps its team when you move it, fork it or reopen its tab.** Moved to another provider, a lead goes on with its workers and their open questions. A fork leads the same team with workers of its own, and so does a session moved or forked into another project. A tab reopened in its window takes its place in the team again, a read-only worker staying read-only.
 - **One setting Drakar can't read no longer loses all your teams.** After going back to an older version, an agent or option it does not know now costs that one setting instead of the whole list.
 - **A team role moves on when a model is gone.** If an agent no longer offers the model a role names, its next choice starts instead, or the lead is told which others there are.

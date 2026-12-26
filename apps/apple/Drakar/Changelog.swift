@@ -213,7 +213,49 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_29_0, v1_28_0, v1_27_0, v1_26_0, v1_25_2]
+  static let releases: [Release] = [v1_29_1, v1_29_0, v1_28_0, v1_27_0, v1_26_0]
+
+  // swift-format-ignore
+  private static let v1_29_1: Release = Release(
+    version: "1.29.1",
+    date: "2026-12-27",
+    sections: [
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Agents waiting for one another slow Drakar down less.",
+            body: [
+              "Each time an agent checked on the others, Drakar sorted all your sessions again, on the same thread that handles typing and switching tabs. It now keeps the sorted list until a session changes.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "A session keeps its team when you move it, fork it or reopen its tab.",
+            body: [
+              "Moved to another provider, a lead goes on with its workers and their open questions. A fork leads the same team with workers of its own, and so does a session moved or forked into another project. A tab reopened in its window takes its place in the team again, a read-only worker staying read-only.",
+            ]),
+          Entry(
+            ordinal: 2,
+            headline: "One setting Drakar can't read no longer loses all your teams.",
+            body: [
+              "After going back to an older version, an agent or option it does not know now costs that one setting instead of the whole list.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: "A team role moves on when a model is gone.",
+            body: [
+              "If an agent no longer offers the model a role names, its next choice starts instead, or the lead is told which others there are.",
+            ]),
+          Entry(
+            ordinal: 4,
+            headline: "A reviewer that crashes or is closed is no longer shown as awaiting its reply.",
+            body: [
+              "The review round says it stopped.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_29_0: Release = Release(
@@ -533,114 +575,11 @@ nonisolated enum Changelog {
         ]),
     ])
 
-  // swift-format-ignore
-  private static let v1_25_2: Release = Release(
-    version: "1.25.2",
-    date: "2026-12-17",
-    sections: [
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Drakar for iPhone sees every session in full.",
-            body: [
-              "A session whose tab was not on screen on the Mac reached the phone cut short, or empty, and stopped moving there. The phone now gets its whole transcript and follows it live.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "The phone's Working… and Stop clear when a turn ends",
-            body: [
-              ", even a turn that ended without new output.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "The phone link recovers on its own.",
-            body: [
-              "A phone connection that fails starts again instead of going silent, and your Mac notices within seconds that its connection to Drakar's relay has died, after a wake or a network change, rather than minutes later.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "Drakar's relay no longer leaves the phone on \"Connecting to your Mac…\"",
-            body: [
-              "after a network change. The relay is fixed on Drakar's side, whichever version you run.",
-            ]),
-          Entry(
-            ordinal: 4,
-            headline: "Changes stay where they belong on the phone.",
-            body: [
-              "An update to an older message no longer shows up again at the bottom of the phone's transcript.",
-            ]),
-          Entry(
-            ordinal: 5,
-            headline: nil,
-            body: [
-              "On the phone, a shortened text ends in \"…\", and a command waiting for your approval shows up to 500 characters instead of 200.",
-            ]),
-          Entry(
-            ordinal: 6,
-            headline: "Drakar for iPhone, with its own next update",
-            body: [
-              ", notices a dead connection and a stalled first handshake sooner, opens a new session from its notification, keeps the earlier messages you loaded when it reconnects, counts App Lock's grace period across sleep, and clears its badge when you unpair it.",
-            ]),
-          Entry(
-            ordinal: 7,
-            headline: "Team calls hold up when your Mac is busy.",
-            body: [
-              "A lead's or worker's call to Drakar no longer fails because the app was busy for a moment, a delegation call starts its worker only once, and a lead waits for its workers in 50-second turns, so its own client's timeout does not end the wait.",
-            ]),
-          Entry(
-            ordinal: 8,
-            headline: nil,
-            body: [
-              "With several project windows open, Drakar reads each project's sessions once per refresh instead of once per window.",
-            ]),
-        ]),
-    ])
-
   /// Work that is written down but not shipped.
   ///
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  // swift-format-ignore
-  private static let unreleasedRelease: Release = Release(
-    version: "Unreleased",
-    date: "",
-    sections: [
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "A session keeps its team when you move it, fork it or reopen its tab.",
-            body: [
-              "Moved to another provider, a lead goes on with its workers and their open questions. A fork leads the same team with workers of its own, and so does a session moved or forked into another project. A tab reopened in its window takes its place in the team again, a read-only worker staying read-only.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "One setting Drakar can't read no longer loses all your teams.",
-            body: [
-              "After going back to an older version, an agent or option it does not know now costs that one setting instead of the whole list.",
-            ]),
-          Entry(
-            ordinal: 2,
-            headline: "A team role moves on when a model is gone.",
-            body: [
-              "If an agent no longer offers the model a role names, its next choice starts instead, or the lead is told which others there are.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "A reviewer that crashes or is closed is no longer shown as awaiting its reply.",
-            body: [
-              "The review round says it stopped.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  static let unreleased: Release? = unreleasedRelease
+  static let unreleased: Release? = nil
   // </generated:changelog>
 }
