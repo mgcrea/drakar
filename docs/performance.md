@@ -1341,6 +1341,11 @@ Bastion’s `bench-log.sh eva` acquires the lock itself.
   replay's own. Run it in Release with the bench's `-derivedDataPath .build/bench` and
   `-only-testing:'DrakarTests/ReattachTests/aLongLogReplaysQuickly()'`. On 2026-12-09:
   1.77–2.31 s with `JSONDecoder`, 0.80 s with `JSONParser`, ticker 23 ms both ways.
+- **What each `drakar_wait` costs the main thread**: `SessionMCPSourceTests/waitCost`, run in
+  Release like the replay one with `TEST_RUNNER_DRAKAR_BENCH=1`, lists 500 transcripts under 30
+  projects and prints `BENCH wait naming` (once a call), `look` (at least every 5 s) and
+  `change` (up to once a second). Nothing is written meanwhile, so the kept lists always hit:
+  live gains on the last two are smaller.
 - **Drawing a streaming reply's Markdown**: `MarkdownTextTests/streamingUpdateCost` takes the
   bench's reply 3 tokens at a time and prints each step's cost per update (`BENCH markdown:
   …`); run it like the replay one. Far steadier than the streaming bench for this path: on
@@ -1416,6 +1421,14 @@ Bastion’s `bench-log.sh eva` acquires the lock itself.
   `summary(forFile:)`, so every row observed `byFile` and was drawn again on every line any
   agent wrote; it was dropped (2026-12-05) rather than fed per folder.
 
+- **An agent waiting is main-thread work, paid once per wait.** The MCP server reads the app on
+  the main actor, for each `drakar_wait` under way, and `AwayNotifier` reads the same lists. On
+  2026-12-26 (1.28.0, nine windows, teams running) that was 35, 45 and 47% of the main thread's
+  samples: `SessionMonitor.all` sorted every summary at each read, about five times a look, and
+  each ended session's row built `ProjectPath.Owners` again, a `realpath` per project. `all` and
+  `byID` are now kept until `byFile` changes, and a listing builds its owners once
+  (`OpenSessions.owners()`). Medians: naming 92.9 to 1.5 ms, a look 9.1 to 2.3, a change 3.4 to
+  0.3; not yet measured in the live app. Build owners outside the loop, not in a row.
 - **Observe per folder, never all transcripts.** `SessionMonitor.byFile` changes on every
   line any agent on the Mac writes. A body reading it (through `summaries(under:)`, or the
   Edit menu's Mention item) was redrawn, and every window regrouped all ~1,100 transcripts,
