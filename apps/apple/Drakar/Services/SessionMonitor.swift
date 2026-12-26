@@ -24,7 +24,16 @@ final class SessionMonitor {
   /// By transcript path, its folder resolved (`key(_:)`): one id can have a transcript per
   /// account.
   /// Changed through `set(_:)`, which tells the folders' lists what changed.
-  private(set) var byFile: [String: SessionSummary] = [:]
+  private(set) var byFile: [String: SessionSummary] = [:] {
+    // Never reads `oldValue`: that would copy the dictionary on each change.
+    didSet {
+      keptAll = nil
+      keptByID = nil
+    }
+  }
+  /// `all` and `byID` as last worked out, until `byFile` changes.
+  @ObservationIgnored private var keptAll: [SessionSummary]?
+  @ObservationIgnored private var keptByID: [String: SessionSummary]?
   private(set) var isLoaded = false
   private var providerSessions: [SessionSummary] = [] {
     didSet { refreshFolders() }
@@ -142,7 +151,26 @@ final class SessionMonitor {
   /// The ids a `claude` process has open now.
   var liveIDs: Set<String> { Set(live.values.flatMap(\.keys)) }
 
-  var all: [SessionSummary] { byFile.values.sorted { $0.modified > $1.modified } }
+  /// Every transcript's summary, newest first. Kept between changes: each `drakar_wait` under
+  /// way reads it several times a look, and sorting the 500 or more summaries each time
+  /// held the main thread.
+  var all: [SessionSummary] {
+    access(keyPath: \.byFile)
+    if let keptAll { return keptAll }
+    let sorted = byFile.values.sorted { $0.modified > $1.modified }
+    keptAll = sorted
+    return sorted
+  }
+
+  /// The summaries by session id, the newest of an id's transcripts. Kept as `all` is.
+  var byID: [String: SessionSummary] {
+    access(keyPath: \.byFile)
+    if let keptByID { return keptByID }
+    let index = Dictionary(
+      all.map { ($0.sessionID, $0) }, uniquingKeysWith: { newest, _ in newest })
+    keptByID = index
+    return index
+  }
 
   /// The transcripts and other agents' sessions whose `cwd` is `folder` or below it. A view
   /// asking is redrawn when they change, not when another folder's do.

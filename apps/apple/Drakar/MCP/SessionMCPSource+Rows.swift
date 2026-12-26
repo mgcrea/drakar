@@ -216,8 +216,10 @@ extension SessionMCPSource {
 
   /// A session live in another process: read-only, where it runs, in the state its registry
   /// says, wanting what its level says.
-  func elsewhereRow(_ summary: SessionSummary, dismissed: String?) -> SessionRow {
-    var row = endedRow(summary)
+  func elsewhereRow(
+    _ summary: SessionSummary, dismissed: String?, among owners: ProjectPath.Owners
+  ) -> SessionRow {
+    var row = endedRow(summary, among: owners)
     row.state = Self.state(of: summary.live)
     row.waitingFor = level(of: summary, dismissed: dismissed)?.wants(of: summary)
     row.lastActivity = summary.live?.updatedAt.map { max($0, summary.modified) } ?? summary.modified
@@ -227,13 +229,13 @@ extension SessionMCPSource {
   }
 
   /// A session no process has open, from its transcript's summary, under the project that
-  /// owns its folder.
-  func endedRow(_ summary: SessionSummary) -> SessionRow {
+  /// owns its folder, found among `owners` (`OpenSessions.owners()`).
+  func endedRow(_ summary: SessionSummary, among owners: ProjectPath.Owners) -> SessionRow {
     let gauge = Self.gauge(of: summary, accountModel: monitor.accountModel(for: summary.account))
     return SessionRow(
       id: summary.sessionID, title: Self.title(of: summary), agent: .claude,
-      folder: summary.cwd.map { openSessions.ownerFolder(forCwd: $0) } ?? "", state: .ended,
-      model: summary.modelID ?? summary.context?.modelID, contextUsed: gauge?.used,
+      folder: summary.cwd.map { openSessions.ownerFolder(forCwd: $0, among: owners) } ?? "",
+      state: .ended, model: summary.modelID ?? summary.context?.modelID, contextUsed: gauge?.used,
       contextLimit: gauge?.window.limit, lastActivity: summary.modified, place: .elsewhere,
       lastLine: summary.closingAsk.flatMap { SessionRow.lastLine(of: $0.text) })
   }

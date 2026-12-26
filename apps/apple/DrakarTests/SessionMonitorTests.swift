@@ -1,6 +1,7 @@
 import DrakarKit
 import Foundation
 import Observation
+import Synchronization
 import Testing
 
 @testable import Drakar
@@ -59,6 +60,39 @@ struct SessionMonitorTests {
     }
     #expect(monitor.liveIDs == ["live1"])
     monitor.stop()
+  }
+
+  /// `all` and `byID` are kept between changes: a write or a delete must reach both.
+  @Test func theKeptListsFollowEveryChange() async throws {
+    let (home, account, projects) = try fixture()
+    defer { try? FileManager.default.removeItem(at: home) }
+    let old = projects.appending(path: "old.jsonl")
+    let new = projects.appending(path: "new.jsonl")
+    try Data(Self.line.utf8).write(to: old)
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date.now.addingTimeInterval(-600)], ofItemAtPath: old.path)
+    let monitor = SessionMonitor(accounts: [account])
+    await monitor.start()
+    defer { monitor.stop() }
+    #expect(monitor.all.map(\.sessionID) == ["old"])
+    #expect(Set(monitor.byID.keys) == ["old"])
+
+    let redrawn = Mutex(false)
+    withObservationTracking {
+      _ = monitor.all
+    } onChange: {
+      redrawn.withLock { $0 = true }
+    }
+    try Data(Self.line.utf8).write(to: new)
+    for _ in 0..<100 where monitor.all.count < 2 { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(monitor.all.map(\.sessionID) == ["new", "old"])
+    #expect(Set(monitor.byID.keys) == ["new", "old"])
+    #expect(redrawn.withLock { $0 }, "a reader of the kept list is still told of a change")
+
+    try FileManager.default.removeItem(at: new)
+    for _ in 0..<100 where monitor.all.count > 1 { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(monitor.all.map(\.sessionID) == ["old"])
+    #expect(monitor.byID["new"] == nil)
   }
 
   @Test func aDeletedTranscriptDisappears() async throws {

@@ -293,6 +293,44 @@ struct SessionMCPSourceTests {
   }
 
   /// A session in a window is listed once, as the window's, whatever the monitor says of it.
+  /// What each `drakar_wait` costs the main thread, with as many transcripts as the app lists
+  /// at launch: naming its sessions once, then a look (the sessions, then attention) at least
+  /// every 5 s, and what its change stream reads up to once a second.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["DRAKAR_BENCH"] != nil))
+  func waitCost() async throws {
+    let home = try folder()
+    defer { try? FileManager.default.removeItem(at: home) }
+    let account = ClaudeAccount(directory: home.appending(path: ".claude"), isDefault: true)
+    for index in 0..<500 {
+      let projects = account.directory.appending(path: "projects/-w-p\(index % 30)")
+      try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+      let line =
+        #"{"type":"user","cwd":"/w/p\#(index % 30)","message":{"role":"user","content":"go"}}"#
+      try Data(line.utf8).write(to: projects.appending(path: "bench-\(index).jsonl"))
+    }
+    let monitor = SessionMonitor(accounts: [account])
+    await monitor.start()
+    defer { monitor.stop() }
+    #expect(monitor.all.count == 500)
+    let open = OpenSessions()
+    for index in 0..<30 {
+      open.register(Project(folder: URL(filePath: "/w/p\(index)")), window: UUID())
+    }
+    let source = source(open, monitor: monitor)
+    source.listHosts = { HostListings() }
+    func median(_ name: String, _ work: () async -> Void) async {
+      var times: [Duration] = []
+      for _ in 0..<30 { times.append(await ContinuousClock().measure { await work() }) }
+      print("BENCH wait \(name): \(times.sorted()[15])")
+    }
+    await median("naming") { _ = await source.sessions(includeEnded: true, endedLimit: 200) }
+    await median("look") {
+      _ = await source.sessions(includeEnded: false, endedLimit: 0)
+      _ = await source.attention()
+    }
+    await median("change") { _ = source.observedSessions() }
+  }
+
   @Test func aWindowsSessionIsNotListedAgainFromTheMonitor() async throws {
     let (project, open, window) = try window()
     defer {

@@ -1086,12 +1086,13 @@ extension SessionMCPSource {
       listed.insert(summary.sessionID).inserted
     }
     let dismissed = dismissedElsewhere()
+    let owners = openSessions.owners()
     found += unlisted.filter { $0.live != nil }.map {
-      .monitored($0, elsewhereRow($0, dismissed: dismissed[$0.sessionID]))
+      .monitored($0, elsewhereRow($0, dismissed: dismissed[$0.sessionID], among: owners))
     }
     if includeEnded {
       found += unlisted.filter { $0.live == nil }.prefix(max(endedLimit, 0))
-        .map { .monitored($0, endedRow($0)) }
+        .map { .monitored($0, endedRow($0, among: owners)) }
     }
     return found
   }
@@ -1107,7 +1108,7 @@ extension SessionMCPSource {
     }) {
       return found
     }
-    return summariesByID()[id].map { .monitored($0, endedRow($0)) }
+    return summariesByID()[id].map { .monitored($0, endedRow($0, among: openSessions.owners())) }
   }
 
   /// Each open window's rows that have an id, once each: a row the window holds before one it
@@ -1164,9 +1165,7 @@ extension SessionMCPSource {
   }
 
   /// The monitor's summaries by session id, the newest of an id's transcripts.
-  @MainActor func summariesByID() -> [String: SessionSummary] {
-    Dictionary(monitor.all.map { ($0.sessionID, $0) }, uniquingKeysWith: { newest, _ in newest })
-  }
+  @MainActor func summariesByID() -> [String: SessionSummary] { monitor.byID }
 
   // MARK: - Detail and attention
 

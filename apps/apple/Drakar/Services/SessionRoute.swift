@@ -189,10 +189,17 @@ final class OpenSessions {
 
   /// The open or tracked project that would own `cwd` (a linked worktree's by its main
   /// checkout), or `cwd` itself for a new window.
-  func ownerFolder(forCwd cwd: String) -> String {
-    let path = SessionMonitor.shared.checkout(of: cwd)
-    return ProjectPath.owner(of: path, among: folders + ProjectList.shared.tracked.paths)
-      ?? ProjectPath.normalize(cwd)
+  func ownerFolder(forCwd cwd: String) -> String { ownerFolder(forCwd: cwd, among: owners()) }
+
+  /// The same among `owners`, for a loop over many sessions.
+  func ownerFolder(forCwd cwd: String, among owners: ProjectPath.Owners) -> String {
+    owners.owner(of: SessionMonitor.shared.checkout(of: cwd)) ?? ProjectPath.normalize(cwd)
+  }
+
+  /// The open and tracked projects' folders, their links resolved on disk: built once for a
+  /// whole list of sessions, never per row.
+  func owners() -> ProjectPath.Owners {
+    ProjectPath.Owners(folders + ProjectList.shared.tracked.paths)
   }
 
   /// The open project `route` names: its folder, on its runner or here.
