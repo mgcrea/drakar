@@ -454,7 +454,17 @@ extension Project {
   /// waiting on it alone.
   func reviewerStopped(_ reviewer: ProjectSession) {
     guard !isStopped else { return }
-    if let (panel, index) = reviewer.panelSeat { panel.stopped(reviewer, index: index) }
+    reviewer.isReadingHandover = false
+    if let (panel, index) = reviewer.panelSeat {
+      if reviewer.hasReplied {
+        // Its turn's end waited on tasks that went with its process.
+        panel.finish(reviewer, index: index)
+        reviewer.panelSeat = nil
+      } else {
+        panel.stopped(
+          reviewer, index: index, closed: !sessions.contains { $0 === reviewer })
+      }
+    }
     guard let id = reviewer.reviewOf,
       let origin = sessions.first(where: { origin in
         origin.id == id && origin.reviews.contains { $0.reviewerID == reviewer.id }

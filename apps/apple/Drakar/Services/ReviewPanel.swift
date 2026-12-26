@@ -121,13 +121,20 @@ extension TeamWorker {
     persist()
   }
 
-  /// The reviewer's process ended with its turn unfinished. Resumed, it may reply still, which
-  /// `finish` then records.
-  func stopped(_ item: ProjectSession, index: Int) {
+  /// The reviewer's process ended with its turn unfinished, or its tab was `closed`, in which
+  /// case it may be at work still. Resumed or opened again, it may reply, which `finish` then
+  /// records.
+  func stopped(_ item: ProjectSession, index: Int, closed: Bool) {
+    let ended = String(localized: "Stopped before it replied")
+    let left = String(localized: "Its tab was closed before it replied")
+    // Why it never started, or a reply already in, says more.
+    guard workers[index].reply == nil,
+      workers[index].error.map({ [ended, left].contains($0) }) ?? true
+    else { return }
     workers[index].session = item.sessionID ?? workers[index].session
     workers[index].model = item.session.runningModel ?? workers[index].model
     workers[index].finished = .now
-    workers[index].error = String(localized: "Stopped before it replied")
+    workers[index].error = closed ? left : ended
     persist()
   }
 

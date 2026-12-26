@@ -153,6 +153,8 @@ struct ProjectTests {
     let project = Project(folder: folder)
     let lead = project.attach(target("a"))
     lead.teamID = alpha.id
+    // Told of its team, so it is owed the notice once the team is gone.
+    #expect(lead.teamInstructions(for: "Start", store: store) != nil)
     project.forkSelected()
     project.selected?.teamID = beta.id
     project.attach(target("b")).teamID = nil

@@ -293,6 +293,31 @@ struct CloseTabTests {
     #expect(await app.held().first?.attachedApp == getpid())
   }
 
+  /// It takes the place of the blank tab a window shows meanwhile, and not that tab's team:
+  /// a new tab leads the default one, which this session was never given.
+  @Test func aSoloTabClosedAtWorkComesBackSoloOverABlankOne() async throws {
+    defer { cleanUp() }
+    let app = app()
+    let project = window(on: app)
+    defer { project.stopAll() }
+    let live = await start("go-stream", in: project)
+    #expect(await eventually { says(live, "one") })
+    project.monitor = try await monitor(listing: try #require(live.sessionID))
+    let row = try #require(project.sessions.first { $0.session === live })
+    // Whatever this Mac's own default team is.
+    row.teamID = nil
+    project.closeTab(row)
+    #expect(await eventually { await app.held().first?.attachedApp == nil })
+    project.newSession()
+    let blank = try #require(project.sessions.first)
+    blank.teamID = UUID()
+    project.openElsewhere(try #require(project.groups.elsewhere.first))
+    #expect(await eventually { project.sessions.first?.session.isHosted == true })
+    #expect(project.sessions.count == 1)
+    #expect(project.sessions.first !== blank)
+    #expect(project.sessions.first?.teamID == nil)
+  }
+
   /// A double-click on its row opens it twice: the second open, landing while the first
   /// takes the process back, finds it still being reopened, so one live tab comes of both
   /// and no preview is opened beside it.

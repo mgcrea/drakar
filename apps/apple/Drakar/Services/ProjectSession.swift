@@ -168,6 +168,8 @@ final class ProjectSession: Identifiable {
   /// Captured at launch. A later preset change cannot claim a worker from another turn.
   var panelSeat: (ReviewPanel, Int)?
   var pendingPanels: [ReviewPanel] = []
+  /// Moved from another provider, its first turn only says that it has the context.
+  @ObservationIgnored var isReadingHandover = false
   var workerCleanup: WorkerCleanup?
   /// Live ownership survives turn cleanup, but ends when the person writes to the child.
   @ObservationIgnored var closeWithLeadID: UUID?

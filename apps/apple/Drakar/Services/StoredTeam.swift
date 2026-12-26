@@ -20,6 +20,8 @@ struct StoredTeamSeat: Codable, Equatable {
   var pendingPanels: [StoredReviewPanel]?
   /// The notes still open, with their ids: an answer names one.
   var openNotes: [TeamNote]?
+  /// The team its notes are from, when another was picked since.
+  var notesTeam: UUID?
 
   var role: String?
   var lead: UUID?
@@ -34,6 +36,14 @@ struct StoredTeamSeat: Codable, Equatable {
   var reviewerBypass: Bool?
 
   var inbox: TeamInbox.Stored?
+}
+
+/// The seat of a tab closed in a window still open, with its panels themselves: each writes its
+/// whole file, so a second one read back from it would undo what the first is told.
+struct ClosedSeat {
+  var seat: StoredTeamSeat
+  var panel: (ReviewPanel, Int)?
+  var pendingPanels: [ReviewPanel]
 }
 
 /// A panel's file, and the reviewer's place in it.
@@ -65,6 +75,7 @@ extension ProjectSession {
     return StoredTeamSeat(
       member: memberID, process: process, session: sessionID, selection: selection,
       pendingPanels: panels.isEmpty ? nil : panels, openNotes: notes.isEmpty ? nil : notes,
+      notesTeam: notesTeam,
       role: workerRole, lead: teamLeadTab, delegatedTeam: delegatedTeam,
       cleanup: workerCleanup?.rawValue, cleanupLead: cleanupLeadID,
       closeWithLead: closeWithLeadID, startedBy: startedBy,
@@ -72,6 +83,13 @@ extension ProjectSession {
       readsOnly: workerRole != nil && session.readsOnly ? true : nil,
       reviewerBypass: workerRole != nil && session.reviewerBypass ? true : nil,
       inbox: teamInbox.stored)
+  }
+
+  /// Its newest turn ended on a reply, though tasks it started may run on.
+  var hasReplied: Bool {
+    let transcript = session.transcript
+    return !session.status.isRunning && transcript.turnEnd == .completed
+      && transcript.closingText != nil
   }
 
   /// A row back from a relaunch with no process says how its last turn ended only by its
@@ -135,29 +153,41 @@ extension Project {
     take(waitingSeats.remove(at: index), for: item)
   }
 
-  /// A tab going from this window, for one opened on its session again. Not its place in a
-  /// review panel, told that it stopped, nor its end with the lead's turn: the person who
-  /// opens it again wants it open.
+  /// A tab going from this window, for one opened on its session again. Not its end with the
+  /// lead's turn: the person who opens it again wants it open.
   func keepSeat(of item: ProjectSession) {
-    guard runner == nil, let id = item.session.sessionID else { return }
+    // A preview never took its session's seat.
+    guard runner == nil, !item.isWatching, let id = item.session.sessionID else { return }
     let member = item.memberID
     let isNamed =
       sessions.contains { $0.teamLeadTab == member || $0.closeWithLeadID == member }
-      || closedSeats.values.contains { $0.lead == member || $0.closeWithLead == member }
+      || closedSeats.values.contains { $0.seat.lead == member || $0.seat.closeWithLead == member }
     var seat = item.storedTeamSeat(isNamed: isNamed)
     seat?.process = nil
     seat?.panel = nil
     seat?.pendingPanels = nil
     seat?.cleanupLead = nil
-    closedSeats[id] = seat
+    closedSeats[id] = seat.map {
+      ClosedSeat(
+        seat: $0, panel: item.hasReplied ? nil : item.panelSeat, pendingPanels: item.pendingPanels)
+    }
+  }
+
+  /// A preview of a session whose tab closed here says which team it led. The seat waits for
+  /// `takeOver`: looking at a session must not end what its team still asks.
+  func showClosedSeat(on item: ProjectSession) {
+    guard let id = item.sessionID, let closed = closedSeats[id] else { return }
+    item.restoreTeam(closed.seat.selection, store: teamStore)
   }
 
   /// Gives `item`, opened on a session whose tab closed in this window, that tab's seat.
   func claimClosedSeat(for item: ProjectSession) {
     guard let id = item.sessionID,
-      let seat = closedSeats.removeValue(forKey: id)
+      let closed = closedSeats.removeValue(forKey: id)
     else { return }
-    take(seat, for: item)
+    take(closed.seat, for: item)
+    item.panelSeat = closed.panel
+    item.pendingPanels = closed.pendingPanels
     // Those that left meanwhile answer no more.
     let present = sessions + [item]
     item.teamActivity.know(present)
@@ -186,7 +216,7 @@ extension Project {
     // those gone asked.
     item.teamInbox = TeamInbox(seat.inbox)
     item.teamActivity.restore(seat.openNotes ?? [])
-    item.notesTeam = seat.selection?.teamID
+    item.notesTeam = seat.notesTeam ?? seat.selection?.teamID
   }
 
   /// One instance for the lead and its reviewers, as at the start: each writes the whole file.

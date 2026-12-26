@@ -338,6 +338,12 @@ extension Project {
 }
 
 extension ProjectSession {
+  /// The sessions its workers may name as the one that started them: moved to another
+  /// provider, the one it was, till its new one is known (`relinkChildren`).
+  var startingIDs: Set<String> {
+    Set([sessionID].compactMap(\.self) + earlier.compactMap(\.target?.sessionID))
+  }
+
   /// Its turn is over: it reads its inbox only once a message, or a background task's end,
   /// starts another.
   var isPastReadingNotes: Bool {
@@ -363,10 +369,7 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
   {
     guard tabs.contains(where: { $0 === lead }), lead.startedBy == nil, !lead.isWatching
     else { return [] }
-    // Moved to another provider, its workers name the session it was till its new one is known
-    // (`relinkChildren`).
-    let ids = Set(
-      [lead.sessionID].compactMap(\.self) + lead.earlier.compactMap(\.target?.sessionID))
+    let ids = lead.startingIDs
     guard !ids.isEmpty else { return [] }
     let members = tabs.filter {
       $0 === lead

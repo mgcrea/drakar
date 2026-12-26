@@ -405,7 +405,8 @@ extension ProjectSession {
     guard !session.isOnRunner, !session.readsOnly, startedBy == nil, reviewOf == nil,
       teamID != nil || needsSoloNotice || lastPromptTeam != nil
     else { return nil }
-    return StoredTeamSelection(teamID: teamID)
+    return StoredTeamSelection(
+      teamID: teamID, wasTold: needsSoloNotice || lastPromptTeam != nil)
   }
 
   func restoreTeam(_ selection: StoredTeamSelection?, store: TeamStore) {
@@ -415,7 +416,7 @@ extension ProjectSession {
     teamID = store.teams.first { $0.id == selection.teamID }?.id
     // Its conversation holds the instructions of a lead: Solo picked before the next prompt,
     // which tells it otherwise, is said too.
-    needsSoloNotice = true
+    needsSoloNotice = selection.wasTold ?? true
   }
 
   /// What the lead's next prompt carries: the team's instructions, after a notice when the

@@ -69,6 +69,9 @@ struct TeamCarryTests {
     try project.postTeamNote(
       from: lead, to: worker.id, text: "Start with the parser", replyingTo: nil)
     let member = lead.memberID
+    let panel = ReviewPanel(
+      lead: "s-lead", prompt: "Review", choices: ["codex"], directory: folder)
+    lead.pendingPanels = [panel]
     #expect(await project.moveProvider(lead, to: .codex))
     let moved = try #require(project.sessions.first { $0.session.agent == .codex })
     #expect(moved !== lead)
@@ -77,6 +80,11 @@ struct TeamCarryTests {
     // Before the new session has an id its workers could name.
     #expect(project.teamMembers(for: moved).map(\.id) == [moved.id, worker.id].sorted(by: order))
     #expect(!moved.teamActivity.notes.isEmpty)
+    // Its reply to the handover is not its verdict on the reviews.
+    moved.session.onTurnEnded?()
+    #expect(moved.pendingPanels.map(\.id) == [panel.id])
+    moved.session.onTurnEnded?()
+    #expect(moved.pendingPanels.isEmpty)
   }
 
   /// `teamMembers` goes by the tabs' order.
@@ -196,6 +204,131 @@ struct TeamCarryTests {
     failed.panelSeat = (panel, 1)
     failed.session.onFailed?()
     #expect(panel.workers[1].error != nil)
+  }
+
+  /// Closed at work it may go on in the session host, and reply once it is opened again.
+  @Test func aReopenedReviewerKeepsItsPlaceInTheRound() throws {
+    let lead = try lead()
+    let reviewer = try worker("s-reviewer", of: lead)
+    let panel = ReviewPanel(
+      lead: "s-lead", prompt: "Review", choices: ["claude/default"],
+      directory: folder.appending(path: "panels"))
+    reviewer.panelSeat = (panel, 0)
+    project.closeTab(reviewer)
+    #expect(panel.workers[0].error?.contains("closed") == true)
+    project.reopenClosedTab()
+    let back = try #require(project.sessions.first { $0.sessionID == "s-reviewer" })
+    // The round's own panel, not another read from its file.
+    #expect(back.panelSeat?.0 === panel)
+  }
+
+  @Test func aReviewerStoppedAfterItsReplyIsRecorded() async throws {
+    let lead = try lead()
+    let reviewer = try worker("s-reviewer", of: lead)
+    await reviewer.session.loadHistory()
+    try #require(reviewer.hasReplied)
+    let panel = ReviewPanel(
+      lead: "s-lead", prompt: "Review", choices: ["claude/default"],
+      directory: folder.appending(path: "panels"))
+    reviewer.panelSeat = (panel, 0)
+    reviewer.session.onStopped?()
+    #expect(panel.workers[0].reply == "Hi.")
+    #expect(panel.workers[0].error == nil)
+    #expect(reviewer.panelSeat == nil)
+  }
+
+  /// To another project and back: what it was here before is not taken up again.
+  @Test func aTabThatLeftComesBackWithNoSeat() throws {
+    let lead = try lead()
+    let worker = try worker("s-worker", of: lead)
+    let member = worker.memberID
+    project.remove(worker)
+    let back = project.attach(try target("s-worker"))
+    #expect(back.memberID != member)
+    #expect(back.workerRole == nil)
+    #expect(back.closeWithLeadID == nil)
+    project.remove(lead)
+    #expect(project.attach(try target("s-lead")).teamID == nil)
+  }
+
+  @Test func aClosedPreviewOfALeadClosesNoWorker() async throws {
+    let lead = try lead()
+    let worker = try worker("s-worker", of: lead)
+    await worker.session.loadHistory()
+    worker.isChildPinned = true
+    project.closeTab(lead)
+    worker.isChildPinned = false
+    let preview = project.attach(try target("s-lead"), watching: true)
+    #expect(preview.teamID == team.id)
+    #expect(project.canCloseWithLead(worker))
+    project.closeTab(preview)
+    #expect(project.sessions.contains { $0 === worker })
+  }
+
+  /// Looking at a closed lead leaves what its team asked it for the tab opened again.
+  @Test func aPreviewLeavesTheSeatItShows() throws {
+    let lead = try lead()
+    let worker = try worker("s-worker", of: lead)
+    let member = lead.memberID
+    let ask = try lead.teamActivity.post(
+      sender: worker, targets: [lead], kind: "question", text: "Which parser?", replyTo: nil)
+    worker.isChildPinned = true
+    project.closeTab(lead)
+    let preview = project.attach(try target("s-lead"), watching: true)
+    #expect(preview.teamID == team.id)
+    #expect(preview.memberID != member)
+    project.closeTab(preview)
+    let again = project.attach(try target("s-lead"), watching: true)
+    project.takeOver(again)
+    #expect(again.memberID == member)
+    #expect(again.teamID == team.id)
+    #expect(again.teamActivity.notes.map(\.id) == [ask])
+    #expect(project.closedSeats["s-lead"] == nil)
+  }
+
+  @Test func soloPickedOnAPreviewStays() throws {
+    let lead = try lead()
+    _ = project.teamInstructions(for: lead, text: "Work", store: store)
+    project.closeTab(lead)
+    let preview = project.attach(try target("s-lead"), watching: true)
+    preview.teamID = nil
+    project.takeOver(preview)
+    #expect(preview.teamID == nil)
+    #expect(preview.teamInstructions(for: "Work", store: store)?.contains("Solo") == true)
+  }
+
+  @Test func whyAReviewerNeverStartedIsKept() throws {
+    let lead = try lead()
+    let reviewer = try worker("s-review", of: lead)
+    let panel = ReviewPanel(lead: "s-lead", prompt: "Review", choices: ["codex"], directory: folder)
+    panel.workers[0].error = "Not signed in"
+    reviewer.panelSeat = (panel, 0)
+    project.closeTab(reviewer)
+    #expect(panel.workers[0].error == "Not signed in")
+  }
+
+  @Test func theNotesOfTheTeamBeforeGoWithItAfterAReopen() throws {
+    var beta = AgentTeam()
+    beta.name = "Beta"
+    store.teams.append(beta)
+    let lead = try lead()
+    _ = project.teamInstructions(for: lead, text: "Work", store: store)
+    let worker = try worker("s-worker", of: lead)
+    try project.postTeamNote(from: lead, to: worker.id, text: "Alpha's", replyingTo: nil)
+    project.closeTab(worker)
+    lead.teamID = beta.id
+    project.closeTab(lead)
+    project.reopenClosedTab()
+    let back = try #require(project.sessions.first)
+    #expect(back.teamID == beta.id)
+    #expect(back.notesTeam == team.id)
+  }
+
+  @Test func aForkNeverToldOfATeamIsNotToldOfSolo() throws {
+    let fork = project.fork(try lead())
+    #expect(fork.teamID == team.id)
+    fork.teamID = nil
+    #expect(fork.teamInstructions(for: "Work", store: store) == nil)
   }
 
   @Test func aModelNoLongerOfferedIsPassedOver() throws {

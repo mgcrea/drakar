@@ -98,6 +98,9 @@ struct StoredFork: Codable, Equatable {
 struct StoredTeamSelection: Codable, Equatable {
   /// Nil keeps a pending Solo notice until the next eligible prompt.
   var teamID: UUID?
+  /// Whether the conversation was told of a team, and so has to be told of Solo. Nil, from an
+  /// older version, counts as told.
+  var wasTold: Bool?
 }
 
 /// Each project's `StoredProject`, app-wide in `UserDefaults` by folder and runner: the only

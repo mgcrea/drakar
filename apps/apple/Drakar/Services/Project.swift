@@ -112,7 +112,7 @@ final class Project {
   @ObservationIgnored var waitingSeats: [StoredTeamSeat] = []
   @ObservationIgnored var restoredPanels: [UUID: ReviewPanel] = [:]
   /// The seats of the tabs that closed in this window, by session id (`claimClosedSeat`).
-  @ObservationIgnored var closedSeats: [String: StoredTeamSeat] = [:]
+  @ObservationIgnored var closedSeats: [String: ClosedSeat] = [:]
   /// From the launch until the teams are whole again (`settleTeamsTakenBack`).
   @ObservationIgnored var isTakingTeamsBack = false
   /// The Run in Each Subfolder sheet, while shown.
@@ -661,6 +661,7 @@ final class Project {
     fanOutFinished(item)
     Attention.shared.refresh()
     if let handover {
+      replacement.isReadingHandover = true
       // The document as an attachment, so the new transcript shows a chip; inline only if
       // it could not be one.
       if let document = try? Attachment.text(
@@ -1453,8 +1454,7 @@ final class Project {
       folder: URL(filePath: target.cwd, directoryHint: .isDirectory), resuming: target)
     session.isReadOnly = readOnly
     if target.forks == true, let name = forkName(for: target) { session.rename(to: name) }
-    let item = make(session)
-    item.isWatching = watching
+    let item = make(session, watching: watching)
     item.dismissedAsk = dismissedElsewhere[target.sessionID]
     let index = watching ? replacePreview() ?? opensAt : opensAt
     sessions.insert(item, at: index)
@@ -1513,6 +1513,10 @@ final class Project {
   func takeOver(_ item: ProjectSession) {
     guard item.isWatching else { return }
     item.isWatching = false
+    // The team its pill shows, picked there or its tab's when it closed.
+    let shown = item.teamID
+    claimClosedSeat(for: item)
+    if item.startedBy == nil { item.teamID = shown }
   }
 
   /// The preview tab, or its row in the sidebar, double-clicked: kept as one of the window's
@@ -2601,8 +2605,9 @@ final class Project {
       item.preview = row.preview
       item.restoredTitle = row.restoredTitle
       session.restoredModel = session.restoredModel ?? row.session.restoredModel
-      // Neither from the blank row a window opens with, which leads the default team at most.
-      if !hasOwnSeat {
+      // Neither from the blank row a window opens with: its default team is no pick for a
+      // session that ran Solo.
+      if !hasOwnSeat, !isBlank(row) {
         item.carryTeam(from: row)
         carryReview(from: row, to: item)
       }
@@ -2665,6 +2670,8 @@ final class Project {
   /// longer is).
   func remove(_ item: ProjectSession) {
     drop(item) { $0.stop() }
+    // Back from another project, it is a tab of its own.
+    if let id = item.sessionID { closedSeats[id] = nil }
   }
 
   /// Closing a tab (session tabs spec, Closing): its session at work goes on in the session
@@ -2999,8 +3006,13 @@ final class Project {
       return
     }
     item.turnEndAwaitsTasks = false
-    settlePanels(of: item)
-    finishDelegations(of: item)
+    if item.isReadingHandover {
+      // Its reply is to the handover: the reviews and the workers wait for the next.
+      item.isReadingHandover = false
+    } else {
+      settlePanels(of: item)
+      finishDelegations(of: item)
+    }
     fanOutFinished(item)
     if autoCloseIfNeeded(item) { return }
     if item.id != selectedID { item.isUnread = true }
@@ -3034,7 +3046,7 @@ final class Project {
     }
   }
 
-  func make(_ session: AgentSession) -> ProjectSession {
+  func make(_ session: AgentSession, watching: Bool = false) -> ProjectSession {
     if let executableOverride { session.executableOverride = executableOverride }
     session.windowFolder = folder
     session.runner = runner
@@ -3046,7 +3058,8 @@ final class Project {
       item.startedBy = link
     }
     claimTeamSeat(for: item)
-    claimClosedSeat(for: item)
+    item.isWatching = watching
+    if watching { showClosedSeat(on: item) } else { claimClosedSeat(for: item) }
     claimDraft(for: item)
     session.onTurnEnded = { [weak self, weak item] in
       guard let self, let item else { return }

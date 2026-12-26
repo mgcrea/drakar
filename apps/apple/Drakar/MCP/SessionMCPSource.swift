@@ -287,8 +287,10 @@ extension SessionMCPSource {
           ?? StartedSession.pendingDelegations(
             in: parent.session.transcript, lead: lead, role: role, prompt: prompt, choice: choice)
         guard let id = parent.sessionID, !calls.isEmpty else { continue }
+        let starters = parent.startingIDs
         let active = openSessions.projects.values.flatMap(\.sessions).filter {
-          $0.startedBy?.sessionID == id && ($0.session.isAtWork || $0.session.phase == .starting)
+          $0.startedBy.map { starters.contains($0.sessionID) } == true
+            && ($0.session.isAtWork || $0.session.phase == .starting)
         }
         guard active.count + (models?.count ?? 1) <= team.limit else {
           throw SessionError(
@@ -489,8 +491,10 @@ extension SessionMCPSource {
       // Count completed calls and workers still waiting for their launch result once each.
       let recorded = parent.session.status.startedSessions.filter { $0.role == role }
       let ids = Set(recorded.map(\.sessionID))
+      let starters = parent.startingIDs
       let pending = openSessions.projects.values.flatMap(\.sessions).filter {
-        $0 !== item && $0.startedBy?.sessionID == parent.sessionID && $0.workerRole == role
+        $0 !== item && $0.startedBy.map { starters.contains($0.sessionID) } == true
+          && $0.workerRole == role
           && !ids.contains($0.sessionID ?? "")
       }
       let name =
