@@ -523,21 +523,44 @@ extension SessionMCPSource {
   @MainActor private static func model(named name: String, for session: AgentSession) throws
     -> String
   {
-    guard session.agent != .claude else { return name }
+    try model(named: name, of: session.agent, in: SessionPills.models(for: session, account: nil))
+  }
+
+  /// Why a start of `worker` would be refused for its model; nil when it would not be.
+  @MainActor static func modelRefusal(of worker: TeamWorker) -> String? {
+    let name = worker.model.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty else { return nil }
+    let models: [ModelOption]? =
+      switch worker.agent {
+      case .claude: nil
+      case .codex: ModelCatalog.shared.codexModels
+      case .grok: ModelCatalog.shared.grokModels
+      case .agy: ModelCatalog.shared.agyModels
+      }
+    do {
+      _ = try model(named: name, of: worker.agent, in: models)
+      return nil
+    } catch { return error.localizedDescription }
+  }
+
+  @MainActor private static func model(
+    named name: String, of kind: AgentKind, in models: [ModelOption]?
+  ) throws -> String {
+    guard kind != .claude else { return name }
     // Loads a list not read yet, or checks the one known still comes from the binary on disk.
     let load = {
-      switch session.agent {
+      switch kind {
       case .codex: ModelCatalog.shared.loadCodex()
       case .agy: ModelCatalog.shared.loadAgy()
       case .grok: ModelCatalog.shared.loadGrok()
       case .claude: break
       }
     }
-    guard let models = SessionPills.models(for: session, account: nil), !models.isEmpty else {
+    guard let models, !models.isEmpty else {
       load()
       return name
     }
-    let agent = session.agent.name
+    let agent = kind.name
     switch ModelOption.match(name, in: models) {
     case .model(let value):
       return value

@@ -20,6 +20,13 @@ enum WorkerStrategy: String, Codable {
   case fallback, parallel
 }
 
+/// A value of a list, nil when it can't be read: another version may know what this one doesn't,
+/// and one such value must not lose the rest of the list.
+private struct Readable<Value: Decodable>: Decodable {
+  let value: Value?
+  init(from decoder: Decoder) { value = try? Value(from: decoder) }
+}
+
 struct TeamWorker: Codable, Equatable {
   var agent: AgentKind
   var mode: RoleMode = .optional
@@ -61,11 +68,22 @@ struct TeamWorker: Codable, Equatable {
     mode =
       values.contains(.mode)
       ? (try? values.decode(RoleMode.self, forKey: .mode)) ?? .disabled : .optional
-    strategy = try values.decodeIfPresent(WorkerStrategy.self, forKey: .strategy) ?? .fallback
-    maxWorkers = min(6, max(1, try values.decodeIfPresent(Int.self, forKey: .maxWorkers) ?? 3))
-    agent = try values.decode(AgentKind.self, forKey: .agent)
-    model = try values.decode(String.self, forKey: .model)
-    fallbacks = try values.decodeIfPresent([TeamWorker].self, forKey: .fallbacks) ?? []
+    strategy = (try? values.decodeIfPresent(WorkerStrategy.self, forKey: .strategy)) ?? .fallback
+    maxWorkers = min(6, max(1, (try? values.decodeIfPresent(Int.self, forKey: .maxWorkers)) ?? 3))
+    var others =
+      ((try? values.decodeIfPresent([Readable<TeamWorker>].self, forKey: .fallbacks)) ?? [])
+      .compactMap(\.value)
+    do {
+      agent = try values.decode(AgentKind.self, forKey: .agent)
+      model = (try? values.decodeIfPresent(String.self, forKey: .model)) ?? ""
+    } catch {
+      // An agent this version doesn't know: the role goes to its next choice, if it has one.
+      guard !others.isEmpty else { throw error }
+      let next = others.removeFirst()
+      agent = next.agent
+      model = next.model
+    }
+    fallbacks = others
   }
 }
 
@@ -307,35 +325,41 @@ final class TeamStore {
     defaultTeamID = defaults.string(forKey: Self.defaultKey).flatMap(UUID.init(uuidString:))
     teams =
       defaults.data(forKey: Self.key).flatMap {
-        try? JSONDecoder().decode([AgentTeam].self, from: $0)
+        try? JSONDecoder().decode([Readable<AgentTeam>].self, from: $0).compactMap(\.value)
       } ?? []
   }
 }
 
 extension AgentTeam {
-  /// Keys may be missing from a preset saved by an older Drakar, and an
-  /// unknown cleanup reads as the default.
+  /// Keys may be missing from a preset saved by an older Drakar, and a value from a newer one
+  /// unknown here: it reads as the default, and a role whose agent is unknown as off.
   init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     let defaults = AgentTeam()
-    id = try values.decodeIfPresent(UUID.self, forKey: .id) ?? defaults.id
-    name = try values.decodeIfPresent(String.self, forKey: .name) ?? defaults.name
-    limit = try values.decodeIfPresent(Int.self, forKey: .limit) ?? defaults.limit
-    proactive = try values.decodeIfPresent(Bool.self, forKey: .proactive) ?? defaults.proactive
-    research =
-      try values.decodeIfPresent(TeamWorker.self, forKey: .research) ?? defaults.research
-    implementation =
-      try values.decodeIfPresent(TeamWorker.self, forKey: .implementation)
-      ?? defaults.implementation
-    review = try values.decodeIfPresent(TeamWorker.self, forKey: .review) ?? defaults.review
+    func read<Value: Decodable>(_ key: CodingKeys, or missing: Value) -> Value {
+      (try? values.decodeIfPresent(Value.self, forKey: key)) ?? missing
+    }
+    func role(_ key: CodingKeys, or missing: TeamWorker) -> TeamWorker {
+      guard values.contains(key) else { return missing }
+      if let worker = try? values.decode(TeamWorker.self, forKey: key) { return worker }
+      var off = missing
+      off.mode = .disabled
+      return off
+    }
+    id = read(.id, or: defaults.id)
+    name = read(.name, or: defaults.name)
+    limit = read(.limit, or: defaults.limit)
+    proactive = read(.proactive, or: defaults.proactive)
+    research = role(.research, or: defaults.research)
+    implementation = role(.implementation, or: defaults.implementation)
+    review = role(.review, or: defaults.review)
     let legacy = try decoder.container(keyedBy: LegacyKeys.self)
-    if try legacy.decodeIfPresent(Bool.self, forKey: .reviewPanel) == true {
+    if (try? legacy.decodeIfPresent(Bool.self, forKey: .reviewPanel)) == true {
       review.strategy = .parallel
       review.maxWorkers = min(6, max(1, limit))
     }
-    factResearch =
-      try values.decodeIfPresent(TeamWorker.self, forKey: .factResearch) ?? defaults.factResearch
-    testing = try values.decodeIfPresent(TeamWorker.self, forKey: .testing) ?? defaults.testing
+    factResearch = role(.factResearch, or: defaults.factResearch)
+    testing = role(.testing, or: defaults.testing)
     cleanup =
       (try? values.decodeIfPresent(String.self, forKey: .cleanup))
       .flatMap(WorkerCleanup.init(rawValue:)) ?? defaults.cleanup
@@ -389,7 +413,9 @@ extension ProjectSession {
       reviewOf == nil
     else { return }
     teamID = store.teams.first { $0.id == selection.teamID }?.id
-    needsSoloNotice = teamID == nil
+    // Its conversation holds the instructions of a lead: Solo picked before the next prompt,
+    // which tells it otherwise, is said too.
+    needsSoloNotice = true
   }
 
   /// What the lead's next prompt carries: the team's instructions, after a notice when the

@@ -132,7 +132,39 @@ extension Project {
       let index = waitingSeats.firstIndex(where: { $0.process != nil && $0.process == process })
         ?? waitingSeats.firstIndex(where: { $0.session != nil && $0.session == sessionID })
     else { return }
-    let seat = waitingSeats.remove(at: index)
+    take(waitingSeats.remove(at: index), for: item)
+  }
+
+  /// A tab going from this window, for one opened on its session again. Not its place in a
+  /// review panel, told that it stopped, nor its end with the lead's turn: the person who
+  /// opens it again wants it open.
+  func keepSeat(of item: ProjectSession) {
+    guard runner == nil, let id = item.session.sessionID else { return }
+    let member = item.memberID
+    let isNamed =
+      sessions.contains { $0.teamLeadTab == member || $0.closeWithLeadID == member }
+      || closedSeats.values.contains { $0.lead == member || $0.closeWithLead == member }
+    var seat = item.storedTeamSeat(isNamed: isNamed)
+    seat?.process = nil
+    seat?.panel = nil
+    seat?.pendingPanels = nil
+    seat?.cleanupLead = nil
+    closedSeats[id] = seat
+  }
+
+  /// Gives `item`, opened on a session whose tab closed in this window, that tab's seat.
+  func claimClosedSeat(for item: ProjectSession) {
+    guard let id = item.sessionID,
+      let seat = closedSeats.removeValue(forKey: id)
+    else { return }
+    take(seat, for: item)
+    // Those that left meanwhile answer no more.
+    let present = sessions + [item]
+    item.teamActivity.know(present)
+    item.teamActivity.keepMembers(Set(present.map(\.memberID)))
+  }
+
+  private func take(_ seat: StoredTeamSeat, for item: ProjectSession) {
     item.memberID = seat.member
     item.startedBy = item.startedBy ?? seat.startedBy
     item.workerRole = seat.role

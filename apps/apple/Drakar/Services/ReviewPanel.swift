@@ -121,6 +121,16 @@ extension TeamWorker {
     persist()
   }
 
+  /// The reviewer's process ended with its turn unfinished. Resumed, it may reply still, which
+  /// `finish` then records.
+  func stopped(_ item: ProjectSession, index: Int) {
+    workers[index].session = item.sessionID ?? workers[index].session
+    workers[index].model = item.session.runningModel ?? workers[index].model
+    workers[index].finished = .now
+    workers[index].error = String(localized: "Stopped before it replied")
+    persist()
+  }
+
   func save() throws {
     try FileManager.default.createDirectory(
       at: directory, withIntermediateDirectories: true,

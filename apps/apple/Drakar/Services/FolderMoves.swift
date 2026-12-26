@@ -163,6 +163,7 @@ extension Project {
     var effort: String?
     var draft: String
     var attachments: [Attachment]
+    var team: StoredTeamSelection?
 
     init(_ item: ProjectSession) {
       mode = item.session.modePick
@@ -170,6 +171,7 @@ extension Project {
       effort = item.session.effortPick
       draft = item.draft
       attachments = item.attachments
+      team = item.storedTeamSelection
     }
 
     func apply(to item: ProjectSession) {
@@ -178,6 +180,7 @@ extension Project {
       if let effort { item.session.setEffort(effort) }
       if !draft.isEmpty { item.draft = draft }
       if !attachments.isEmpty { item.attachments = attachments }
+      item.restoreTeam(team, store: .shared)
     }
   }
 

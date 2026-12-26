@@ -453,7 +453,9 @@ extension Project {
   /// A reviewer's process failed, stopped or went: the rest of its round may have been
   /// waiting on it alone.
   func reviewerStopped(_ reviewer: ProjectSession) {
-    guard !isStopped, let id = reviewer.reviewOf,
+    guard !isStopped else { return }
+    if let (panel, index) = reviewer.panelSeat { panel.stopped(reviewer, index: index) }
+    guard let id = reviewer.reviewOf,
       let origin = sessions.first(where: { origin in
         origin.id == id && origin.reviews.contains { $0.reviewerID == reviewer.id }
       })

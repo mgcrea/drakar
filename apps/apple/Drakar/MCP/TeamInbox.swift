@@ -361,13 +361,17 @@ extension SessionMCPSource: TeamSource, TeamWaitSource {
   @MainActor static func members(_ lead: ProjectSession, in tabs: [ProjectSession])
     -> [ProjectSession]
   {
-    guard tabs.contains(where: { $0 === lead }), lead.startedBy == nil, !lead.isWatching,
-      let session = lead.sessionID
+    guard tabs.contains(where: { $0 === lead }), lead.startedBy == nil, !lead.isWatching
     else { return [] }
+    // Moved to another provider, its workers name the session it was till its new one is known
+    // (`relinkChildren`).
+    let ids = Set(
+      [lead.sessionID].compactMap(\.self) + lead.earlier.compactMap(\.target?.sessionID))
+    guard !ids.isEmpty else { return [] }
     let members = tabs.filter {
       $0 === lead
         || ($0.teamLeadTab == lead.memberID && $0.delegatedTeam != nil
-          && $0.startedBy?.sessionID == session && !$0.isWatching)
+          && $0.startedBy.map { ids.contains($0.sessionID) } == true && !$0.isWatching)
     }
     let hasLed = lead.teamID != nil || members.count > 1 || lead.teamInbox.stored != nil
     return hasLed ? members : []

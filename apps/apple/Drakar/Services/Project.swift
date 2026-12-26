@@ -111,6 +111,8 @@ final class Project {
   /// the host gives it back; and the panels those back share (`claimTeamSeat`).
   @ObservationIgnored var waitingSeats: [StoredTeamSeat] = []
   @ObservationIgnored var restoredPanels: [UUID: ReviewPanel] = [:]
+  /// The seats of the tabs that closed in this window, by session id (`claimClosedSeat`).
+  @ObservationIgnored var closedSeats: [String: StoredTeamSeat] = [:]
   /// From the launch until the teams are whole again (`settleTeamsTakenBack`).
   @ObservationIgnored var isTakingTeamsBack = false
   /// The Run in Each Subfolder sheet, while shown.
@@ -628,6 +630,9 @@ final class Project {
     }
     let replacement = make(newSession)
     carryReview(from: item, to: replacement)
+    // A lead goes on leading, under the ID its workers write to. A worker's lead waits on the
+    // session that ended here.
+    if item.startedBy == nil { replacement.carryTeam(from: item) }
     replacement.earlier = earlier
     replacement.draft = item.draft
     replacement.prefill = item.prefill
@@ -1633,7 +1638,9 @@ final class Project {
       var target = item.session.savedTarget ?? item.session.resuming
     else { return item }
     target.forks = true
-    return attach(target)
+    let forked = attach(target)
+    forked.restoreTeam(item.storedTeamSelection, store: teamStore)
+    return forked
   }
 
   /// Forks `item` as it was before the turn its prompt `messageID` opened, with an empty
@@ -1759,12 +1766,14 @@ final class Project {
       target.forks = true
       target.resumeAt = message
       forked = attach(target)
+      forked.restoreTeam(item.storedTeamSelection, store: teamStore)
     case .start:
       // Before the first turn there is nothing to copy: the composer's Fork, which keeps no
       // prompt, would make a blank session, no fork. A prompt's keeps its text, even mid-turn.
       if duringTurn { return nil }
       forked = newSession(
         agent: item.session.agent, folder: item.session.folder, account: target.account)
+      if item.startedBy == nil, item.reviewOf == nil { forked.teamID = item.teamID }
       if let mode = item.session.modePick { forked.session.setMode(mode) }
       if let model = item.session.modelPick { forked.session.setModel(model) }
     }
@@ -2573,8 +2582,9 @@ final class Project {
   /// takes the place of.
   private func adopt(_ session: AgentSession, replacing hostID: String? = nil) {
     let waiting = waitingSeats.count
+    let closed = closedSeats.count
     let item = make(session)
-    let hasOwnSeat = waitingSeats.count < waiting
+    let hasOwnSeat = waitingSeats.count < waiting || closedSeats.count < closed
     let replaced = sessions.firstIndex { row in
       if let hostID, row.session.heldElsewhere == hostID { return true }
       guard !row.session.isProcessRunning else { return false }
@@ -2812,6 +2822,7 @@ final class Project {
   /// `neighbour` is shown in its place.
   private func drop(_ item: ProjectSession, stopping stop: (AgentSession) -> Void) {
     item.cancelHeldResume()
+    keepSeat(of: item)
     // Only while waiting out its own stale relay: a `detach` sent on a live connection is never
     // answered `released` to this app, and a Bring Back after it is for this window to take.
     // Handed over, its owner is gone, and a Bring Back of it is this window's too.
@@ -3035,6 +3046,7 @@ final class Project {
       item.startedBy = link
     }
     claimTeamSeat(for: item)
+    claimClosedSeat(for: item)
     claimDraft(for: item)
     session.onTurnEnded = { [weak self, weak item] in
       guard let self, let item else { return }

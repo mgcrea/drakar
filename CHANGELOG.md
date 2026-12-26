@@ -10,6 +10,15 @@ from this file, which is the curated summary. `### Internal` sections are left o
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
+## [Unreleased]
+
+### Fixed
+
+- **A session keeps its team when you move it, fork it or reopen its tab.** Moved to another provider, a lead goes on with its workers and their open questions. A fork leads the same team with workers of its own, and so does a session moved or forked into another project. A tab reopened in its window takes its place in the team again, a read-only worker staying read-only.
+- **One setting Drakar can't read no longer loses all your teams.** After going back to an older version, an agent or option it does not know now costs that one setting instead of the whole list.
+- **A team role moves on when a model is gone.** If an agent no longer offers the model a role names, its next choice starts instead, or the lead is told which others there are.
+- **A reviewer that crashes or is closed is no longer shown as awaiting its reply.** The review round says it stopped.
+
 ## [1.29.0] - 2026-12-26
 
 **Agent teams stop waiting in silence.** A lead now learns when one of its workers is stuck, and a worker's question reaches you when its lead can't answer it. Conversations drawn with Metal also look and behave more like the standard view.

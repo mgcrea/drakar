@@ -10,10 +10,12 @@ struct WorkerRoute {
 
   /// `alternatives`: the role's other choices, when the lead named `primary` among several. One
   /// known to be out of usage is then refused naming them, not started to fail the same way.
+  /// `modelRefusal`: why a choice's agent has not its model any more; such a one is passed over.
   static func choose(
     _ primary: TeamWorker, folder: URL, store: AccountStore,
     defaults: UserDefaults, windows: OpenSessions, automatic: Bool,
-    alternatives: [String] = [], now: Date = .now
+    alternatives: [String] = [], now: Date = .now,
+    modelRefusal: @MainActor (TeamWorker) -> String? = SessionMCPSource.modelRefusal(of:)
   ) throws -> WorkerRoute {
     let checksUsage = !primary.fallbacks.isEmpty || !alternatives.isEmpty
     let preferred = store.windowAccount(for: folder)
@@ -28,6 +30,10 @@ struct WorkerRoute {
         limited.filter { tab in
           tab.session.status.usageLimit.map { Self.limit($0, holds: candidate.model) } == true
         }.compactMap { $0.session.effectiveAccount?.key })
+      if let refusal = modelRefusal(candidate) {
+        skipped.append(refusal)
+        continue
+      }
       var account: ClaudeAccount?
       var reason = "First available choice"
       if candidate.agent == .claude {
