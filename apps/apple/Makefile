@@ -112,7 +112,7 @@ test: ## Run the DrakarKit, DrakarMCP and DrakarRemote tests (offline, no Xcode)
 # an `openUntitledDocumentAndDisplay(true)` or a bare `showWindows()` draws over their work.
 # Checked before every run, so the next helper written the old way fails here instead.
 # Two exceptions, both by name. The benchmarks run only under `make bench` and
-# `make bench-window`, never in `test-app`, and measure windows drawing on screen, so theirs
+# `make bench-window` (`bench-redraws` stays off screen), never in `test-app`, and measure windows drawing on screen, so theirs
 # are real ones. The
 # MCP windows suite's stand-ins override `makeKeyAndOrderFront` to record it and never reach
 # the window server; only that call is let through there.
@@ -234,6 +234,15 @@ bench-window: sparkle ## Main-thread cost of whole project windows, by their num
 	TEST_RUNNER_DRAKAR_BENCH=1 xcodebuild test $(XCODE_PLUGIN_FLAGS) -project $(PROJECT) -scheme $(SCHEME) \
 		-configuration Release ENABLE_TESTABILITY=YES -destination '$(DESTINATION)' \
 		-derivedDataPath $(DERIVED_DATA)/bench -only-testing:DrakarTests/ProjectWindowBench \
+		$(VERSION_ARGS) $(XCARGS) \
+		| grep -E 'BENCH|error:|failed|TEST (SUCCEEDED|FAILED)'
+
+# What one defaults write, one agent's token count and one letter typed cost eight project
+# windows. Off screen, about a minute once built.
+bench-redraws: sparkle ## Main-thread cost of one small change across eight project windows
+	TEST_RUNNER_DRAKAR_BENCH=1 xcodebuild test $(XCODE_PLUGIN_FLAGS) -project $(PROJECT) -scheme $(SCHEME) \
+		-configuration Release ENABLE_TESTABILITY=YES -destination '$(DESTINATION)' \
+		-derivedDataPath $(DERIVED_DATA)/bench -only-testing:DrakarTests/RedrawTriggerBench \
 		$(VERSION_ARGS) $(XCARGS) \
 		| grep -E 'BENCH|error:|failed|TEST (SUCCEEDED|FAILED)'
 
@@ -512,5 +521,5 @@ screenshots-clean: ## Remove generated captures and composites (keeps goldens)
 clean: ## Remove build products
 	rm -rf $(DERIVED_DATA) $(KIT)/.build $(MCP)/.build
 
-.PHONY: help sparkle build build-release build-mobile archive-ios export-ios validate-ios upload-ios testflight-ios test test-app hosted-windows-check test-all profile bench bench-remote bench-remote-ui bench-canvas bench-jumps bench-presentation bench-timing bench-native bench-predraw bench-indicator profile-jumps bench-window quit run \
+.PHONY: help sparkle build build-release build-mobile archive-ios export-ios validate-ios upload-ios testflight-ios test test-app hosted-windows-check test-all profile bench bench-remote bench-remote-ui bench-canvas bench-jumps bench-presentation bench-timing bench-native bench-predraw bench-indicator profile-jumps bench-window bench-redraws quit run \
 	swift-format-version format-swift format-swift-check blame-setup icon clean
