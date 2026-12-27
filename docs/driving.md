@@ -69,6 +69,18 @@ A `seed/bin/claude` replaces it: copy the fixture's and have it answer `initiali
 `{commands: [{name, description, argumentHint, builtin?}]}` (done 2026-12-09 to check the `/`
 menu). Remove `seed/bin` afterwards.
 
+### A turn that ends
+
+The scripted reply stops at its permission request and has no `result`, so its session stays
+Working, and Fork and Move to another agent stay disabled: a press on them answers as done and
+does nothing. The fake `claude` reads `home/.demo/claude-reply.jsonl` at each process's first
+prompt, so it can be rewritten while the copy runs: an `init`, an `assistant` message and a
+`result`, with a `session_id` of its own (2026-12-26).
+
+Fork also needs the session's transcript on disk, which the fake never writes. Put a
+`<session id>.jsonl` in the project's folder under `home/.claude/projects/`, beside the
+fixture's.
+
 ### Reopening windows at launch
 
 A `seed/reopen-windows.json` holding project names under the home's `Projects/`
@@ -103,7 +115,14 @@ all reopened.
   canvas takes a first click in a driven copy (`CanvasScrollView.takesFirstMouse`), and two
   `click` steps on it are two single clicks: ask for a double click with `count: 2`. It keeps 64
   cards, so a check of what it frees needs a session with far more than that.
-- **Composer**: `composer.field`, `composer.send`, `composer.mode`, `session.start`.
+- **Composer**: `composer.field`, `composer.send`, `composer.mode`, `session.start`. Its menus
+  (`composer.provider`, `composer.team`) open on a press, and their `AXMenuItem`s take one too.
+- **Closing a tab**: a channel click on the × at the right end of the selected tab.
+- **Teams** (2026-12-26): `composer.team` is there only once a team exists. `drakar.teams` written
+  with `defaults` after launch was not picked up, so add one in the copy's Settings:
+  `press_menu ["Drakar", "Settings…"]`, `select` the Teams row (an `AXRow` with no name, the
+  second under Sessions), press `settings.teams.add`. With `settings.team.default` on, a new
+  session leads it. Turn it off again before checking that a team is carried over.
 - **HTML preview** (2026-12-13): an `.html` file opened from the Files pane (`files.header`,
   then `file.<name>`) shows its page. Unlike the transcript, WebKit lists the page's
   elements by accessibility: its texts are `AXStaticText` values (have a test page write
@@ -127,10 +146,11 @@ take the large one (`kCGWindowIsOnscreen`, or the biggest bounds), or the captur
 
 ## Traps
 
-- **Keeping a preview tab is out of reach.** A single press opens an Ended row in the preview tab,
-  which the next one replaces. The double click that keeps it, and the row's context menu
-  (Resume in This Window), don't reach a copy that is never active: `show_menu` hangs and
-  opens nothing. So a check holds one ended session open at a time, beside the new-session tab.
+- **A preview tab is kept by sending a prompt in it.** A single press opens an Ended row in the
+  preview tab, which the next one replaces. The double click that keeps it, and the row's context
+  menu (Resume in This Window), don't reach a copy that is never active: `show_menu` hangs and
+  opens nothing. A prompt does (2026-12-26): `set_value` on `composer.field`, then press
+  `composer.send`.
 - **Menu shortcuts and SwiftUI commands** are disabled in an app that is never active; reach the
   same thing by a button.
 - **An app-modal alert comes to the front, over the person's work** (2026-12-17). `runModal()`
@@ -139,7 +159,8 @@ take the large one (`kCGWindowIsOnscreen`, or the biggest bounds), or the captur
 - **A send opens a permission sheet.** The fixture's scripted reply asks for a permission
   (`permission.deny`, `permission.allow`), and while that sheet is up, typed keys go to it
   (`responder: SheetPresentationWindow`) and Quit Drakar does nothing. Press
-  `permission.deny` first (2026-12-09).
+  `permission.deny` first (2026-12-09). Denied, the turn still never ends: see
+  "A turn that ends" above.
 - **⌘F, ⌘P and the editor's focus are out of reach** (2026-12-11). ⌘F is caught by an
   `NSEvent` local monitor (`FindRouting`), which a channel key never passes through, and ⌘P is
   a SwiftUI command, disabled in a copy that is never active. After a press on a Files row the
@@ -162,4 +183,4 @@ take the large one (`kCGWindowIsOnscreen`, or the biggest bounds), or the captur
 - A long seeded transcript (5 MB) opened at its end; switching tabs and back, at the end or
   scrolled thousands of points up, drew it each time. The blank-on-focus the person reported
   was not reproduced this way: the deck kept the tab's view built (it keeps 6), and rebuilding one
-  needs seven kept tabs, which the preview trap above prevents.
+  needs seven kept tabs, which this check did not make.
