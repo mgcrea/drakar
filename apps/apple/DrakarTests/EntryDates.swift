@@ -12,15 +12,16 @@ extension Array where Element == Transcript.Entry {
     }
   }
 
-  /// Every entry dated as `other`'s is, to within `tolerance`, and undated where it is.
-  func datesAgree(with other: [Transcript.Entry], within tolerance: TimeInterval = 1) -> Bool {
-    count == other.count
+  /// Every entry dated where `other`'s is and undated where it is, each date within `run`, the
+  /// time the live session took, and none before the one above it. Not compared to the second:
+  /// a prompt is dated when it is sent live and when it is written in the log, which a busy
+  /// main actor sets seconds apart. A replay dating its entries itself would fall after `run`.
+  func datesAgree(with other: [Transcript.Entry], during run: ClosedRange<Date>) -> Bool {
+    let dates = compactMap(\.at)
+    return
+      count == other.count && dates == dates.sorted() && dates.allSatisfy(run.contains)
       && zip(self, other).allSatisfy { a, b in
-        switch (a.at, b.at) {
-        case (nil, nil): true
-        case (let x?, let y?): abs(x.timeIntervalSince(y)) <= tolerance
-        default: false
-        }
+        (a.at == nil) == (b.at == nil)
       }
   }
 }

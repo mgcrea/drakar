@@ -147,14 +147,16 @@ struct SessionReplayTests {
   }
 
   @Test func replayRebuildsTheTranscript() async throws {
+    let began = Date.now
     let (live, recorder) = try await liveTurn()
     defer { live.stop() }
     // A prompt to a running process, which the stand-in never answers.
     live.send("again")
+    let run = began...Date.now
     let replayed = await AgentSession(replaying: recorder.records, meta: meta)
     #expect(live.transcript.entries.compactMap(\.headline) == ["hi", "again"])
     #expect(replayed.transcript.entries.undated == live.transcript.entries.undated)
-    #expect(replayed.transcript.entries.datesAgree(with: live.transcript.entries))
+    #expect(replayed.transcript.entries.datesAgree(with: live.transcript.entries, during: run))
     #expect(replayed.transcript.isRunning)
     #expect(replayed.sessionID == "s-replay")
   }
@@ -547,6 +549,7 @@ struct SessionReplayTests {
   }
 
   private func codexReplay() async throws {
+    let began = Date.now
     let codex = try codexStandIn()
     let live = AgentSession(folder: folder, agent: .codex)
     defer { live.stop() }
@@ -562,12 +565,13 @@ struct SessionReplayTests {
     try await waitFor { live.transcript.turnEnd != nil }
     #expect(live.transcript.turnEnd == .interrupted)
     #expect(live.codexTurnsBeforeProcess == 0)
+    let run = began...Date.now
 
     let meta = codexMeta(codex)
     let replayed = await AgentSession(replaying: recorder.records, meta: meta)
     #expect(replayed.agent == .codex)
     #expect(replayed.transcript.entries.undated == live.transcript.entries.undated)
-    #expect(replayed.transcript.entries.datesAgree(with: live.transcript.entries))
+    #expect(replayed.transcript.entries.datesAgree(with: live.transcript.entries, during: run))
     #expect(replayed.sessionID == "thr-1")
     #expect((replayed.process as? ReplayTransport)?.owed.isEmpty == true)
 

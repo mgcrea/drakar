@@ -266,10 +266,20 @@ struct AgentSessionTests {
     #expect(lines.filter { $0.contains(#""subtype":"initialize""#) }.count == 2)
   }
 
-  /// Yields until the spawn the first prompt started is suspended in one of its awaits.
-  private func untilStarting(_ session: AgentSession) async {
-    for _ in 0..<1000 where session.phase != .starting { await Task.yield() }
+  /// Sends a first prompt and holds its spawn in the last of its awaits, until the closure
+  /// given back is called.
+  private func startHeld(_ session: AgentSession) async -> () -> Void {
+    let (reached, reach) = AsyncStream.makeStream(of: Void.self)
+    let (opened, open) = AsyncStream.makeStream(of: Void.self)
+    session.makeTransport = { configuration in
+      reach.finish()
+      for await _ in opened {}
+      return AgentProcess(configuration)
+    }
+    session.send("hello")
+    for await _ in reached {}
     #expect(session.phase == .starting)
+    return { open.finish() }
   }
 
   /// Nothing reached the stand-in: no process was started, or none was written to.
@@ -294,11 +304,9 @@ struct AgentSessionTests {
   @Test func aStopDuringTheStartStartsNothing() async throws {
     let session = AgentSession(folder: folder)
     session.executableOverride = fake
-    // Warm the shared shell environment so the start's awaits don't count against the 1 s window.
-    _ = await AgentSession.environment.value
-    session.send("hello")
-    await untilStarting(session)
+    let goOn = await startHeld(session)
     session.stop()
+    goOn()
     try await expectNothingStarted(session)
     #expect(session.phase == .exited(status: 0))
   }
@@ -308,11 +316,9 @@ struct AgentSessionTests {
   @Test func aSessionOpenedElsewhereDuringTheStartIsNotWritten() async throws {
     let session = AgentSession(folder: folder)
     session.executableOverride = fake
-    // Warm the shared shell environment so the start's awaits don't count against the 1 s window.
-    _ = await AgentSession.environment.value
-    session.send("hello")
-    await untilStarting(session)
+    let goOn = await startHeld(session)
     session.isReadOnly = true
+    goOn()
     try await expectNothingStarted(session)
     #expect(session.phase == .idle)
     #expect(!session.transcript.isRunning)

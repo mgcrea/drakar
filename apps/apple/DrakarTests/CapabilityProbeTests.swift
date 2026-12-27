@@ -71,9 +71,10 @@ struct CapabilityProbeTests {
         + "while read c; do echo '\(pending("probe-mcp-2"))'; done")
     let started = ContinuousClock.now
     let outcome = await CapabilityProbe.run(
-      folder: folder, executableOverride: claude, grace: .milliseconds(200),
-      connectingLimit: .milliseconds(1500))
-    #expect(ContinuousClock.now - started < .seconds(5))
+      folder: folder, executableOverride: claude, timeout: .seconds(60),
+      grace: .milliseconds(200), connectingLimit: .milliseconds(1500))
+    // By `connectingLimit`, not `timeout`: far apart, so a busy Mac can't blur them.
+    #expect(ContinuousClock.now - started < .seconds(40))
     #expect(outcome.capabilities.skills?.map(\.name) == ["check"])
     #expect(outcome.capabilities.mcpServers?.map(\.status) == [.pending])
   }
