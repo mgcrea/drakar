@@ -10,6 +10,10 @@ struct RemoteControlControl {
   /// Why it can't be turned on now (`AgentSession.remoteControlRefusal`); nil when it can.
   let refusal: String?
   let set: (Bool) -> Void
+
+  /// Off, only where Settings › Appearance asks for the button. Connecting or on, always: it
+  /// holds the link and Turn Off, for a session `/remote-control` connected too.
+  func isShown(whileOff: Bool) -> Bool { whileOff || state != .off }
 }
 
 /// Remote Control, on the composer's toolbar after Fork: connects the session to

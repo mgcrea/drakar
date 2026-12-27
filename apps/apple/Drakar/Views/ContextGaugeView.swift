@@ -6,7 +6,7 @@ import SwiftUI
 /// tooltip.
 struct ContextGaugeView: View {
   let gauge: ContextGauge
-  @AppStorage(PreferenceKey.contextHighlight) private var highlightFrom =
+  @Preference(PreferenceKey.contextHighlight) private var highlightFrom =
     ContextGauge.defaultHighlight
 
   var body: some View {

@@ -29,7 +29,7 @@ private struct SessionDetails: View {
   let item: ProjectSession
   /// The agent's slash commands, as last listed.
   let commands: [SkillEntry]
-  @AppStorage(PreferenceKey.compactionFirst) private var compactionFirst = ""
+  @Preference(PreferenceKey.compactionFirst) private var compactionFirst = ""
 
   private var session: AgentSession { item.session }
 
@@ -39,7 +39,7 @@ private struct SessionDetails: View {
   }
 
   /// Only what `status` carries: the tab is not redrawn as text streams in.
-  private var transcript: Transcript.Status { session.status }
+  private var transcript: SessionStatus { session.status }
 
   private var gauge: ContextGauge? {
     item.gauge(

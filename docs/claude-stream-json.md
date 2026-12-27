@@ -319,7 +319,8 @@ the one the VS Code extension's toggle sends:
 - The extension also sends `reattach_session_id`, `keep_session_on_exit` and `work_secret`,
   for the desktop app's own sessions. Drakar sends none of them.
 
-What Drakar does (`AgentSession.setRemoteControl`): the composer's Remote Control button, or
+What Drakar does (`AgentSession.setRemoteControl`): the composer's Remote Control button
+(hidden while off unless Settings › Appearance shows it), or
 `/remote-control [name]` typed in the composer, sends the request off the note log. The
 request id says which way it went (`remote-on-` or `remote-off-`), so a replay, which sent
 nothing, reads the answer from the log as the live session did, and a relaunch shows a

@@ -19,7 +19,7 @@ nonisolated enum Notice: Equatable, Sendable {
 
 /// Settings › iPhone › Notify, read from `UserDefaults` at each look.
 nonisolated struct NotifySettings: Equatable, Sendable {
-  enum Mode: String, CaseIterable, Sendable {
+  enum Mode: String, CaseIterable, Sendable, PreferenceStorable {
     /// When the person is away from this Mac: the default.
     case away
     case always

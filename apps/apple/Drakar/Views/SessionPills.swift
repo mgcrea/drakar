@@ -49,43 +49,46 @@ struct SessionPills {
   }
 
   /// The model, its effort when it takes one, and why the last change was refused if it was
-  /// (in red), or that it takes from the next turn.
-  var model: some View {
+  /// (in red), or that it takes from the next turn. Laid out by the toolbar's own row, not one
+  /// of theirs: their labels fold in turn with the team's and the mode's (`LabelFold`).
+  @ViewBuilder var model: some View {
     let models = Self.models(for: session, account: account)
-    return HStack(spacing: 6) {
-      // Left of the model, as the extension has it.
-      if Self.promptCache(of: session) != nil || session.status.lastTurn?.cachedReadTokens != nil
-        || gauge != nil
-      {
-        ContextPill(session: session, gauge: gauge, actions: contextActions)
-      }
-      agents
-      provider
-      modelMenu(models)
-      let levels = Self.effortLevels(session, models: models)
-      if !levels.isEmpty { effortMenu(levels) }
-      if session.agent == .codex, let option = Self.option(for: session, in: models),
-        !option.serviceTiers.isEmpty
-      {
-        speedMenu(option)
-      }
-      if let note = session.pillNote {
-        Text(note).font(.caption)
-          .foregroundStyle(
-            session.pillNoteIsRefusal ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)
-          )
-          .lineLimit(1).help(note)
-      }
+    // Left of the model, as the extension has it.
+    if Self.promptCache(of: session) != nil || session.status.lastTurn?.cachedReadTokens != nil
+      || gauge != nil
+    {
+      ContextPill(session: session, gauge: gauge, actions: contextActions)
     }
-    .onAppear {
-      // A runner session's list comes from its process alone: no probe of this Mac's.
-      if session.isOnRunner { return }
-      switch session.agent {
-      case .codex: catalog.loadCodex()
-      case .grok: catalog.loadGrok()
-      case .agy: catalog.loadAgy()
-      case .claude: if let account { catalog.load(folder: folder, account: account) }
-      }
+    agents
+    provider
+    modelMenu(models)
+      .onAppear(perform: loadModels)
+    let levels = Self.effortLevels(session, models: models)
+    if !levels.isEmpty { effortMenu(levels) }
+    if session.agent == .codex, let option = Self.option(for: session, in: models),
+      !option.serviceTiers.isEmpty
+    {
+      speedMenu(option)
+    }
+    if let note = session.pillNote {
+      Text(note).font(.caption)
+        .foregroundStyle(
+          session.pillNoteIsRefusal ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)
+        )
+        .lineLimit(1).help(note)
+        // Cut before any label folds for it: the tooltip has it whole.
+        .layoutPriority(LabelFold.beforeAll)
+    }
+  }
+
+  private func loadModels() {
+    // A runner session's list comes from its process alone: no probe of this Mac's.
+    if session.isOnRunner { return }
+    switch session.agent {
+    case .codex: catalog.loadCodex()
+    case .grok: catalog.loadGrok()
+    case .agy: catalog.loadAgy()
+    case .claude: if let account { catalog.load(folder: folder, account: account) }
     }
   }
 
@@ -110,6 +113,8 @@ struct SessionPills {
       let bypass = session.reviewerBypass && ClaudeChoice.allowsBypass
       Label(bypass ? "Read only · Bypass" : "Read only", systemImage: "lock")
         .pill(filled: false)
+        .fixedSize()
+        .foldsLabel(.mode)
         .help(
           bypass
             ? "A reviewer reads and writes nothing. It took Bypass from the session it reviews."
@@ -172,12 +177,14 @@ struct SessionPills {
         .pill(filled: false)
     }
     .pillMenu()
-    .help("Permission mode. ⇧Tab moves to the next.")
+    .foldsLabel(.mode)
+    .help("Permission mode: \(PermissionMode.title(of: shown)). ⇧Tab moves to the next.")
     .accessibilityIdentifier("composer.mode")
   }
 
   private func modelMenu(_ models: [ModelOption]?) -> some View {
     let current = Self.option(for: session, in: models)
+    let name = Self.modelLabel(for: session, in: models)
     return Menu {
       if let models = Self.offeredModels(session, models: models) {
         ForEach(models) { option in
@@ -196,16 +203,18 @@ struct SessionPills {
         Text(loadingText)
       }
     } label: {
-      Label(Self.modelLabel(for: session, in: models), systemImage: "cpu")
+      Label(name, systemImage: "cpu")
         .pill(filled: true)
     }
     .pillMenu()
-    .help("Model")
+    .foldsLabel(.model)
+    .help("Model: \(name)")
     .accessibilityIdentifier("composer.model")
   }
 
   private func effortMenu(_ levels: [String]) -> some View {
     let shown = session.shownEffort
+    let title = Self.effortLabel(for: session)
     return Menu {
       ForEach(levels, id: \.self) { level in
         Button {
@@ -217,11 +226,12 @@ struct SessionPills {
         }
       }
     } label: {
-      Label(Self.effortLabel(for: session), systemImage: EffortLevel.symbol(of: shown))
+      Label(title, systemImage: EffortLevel.symbol(of: shown))
         .pill(filled: false)
     }
     .pillMenu()
-    .help("Effort: how hard the model thinks before it answers.")
+    .foldsLabel(.effort)
+    .help("Effort: \(title). How hard the model thinks before it answers.")
     .accessibilityIdentifier("composer.effort")
   }
 
@@ -373,7 +383,32 @@ struct SessionPills {
   }
 }
 
+/// The composer toolbar's labels that fold to their icon when the row is too narrow for them
+/// all, first to fold first. Each is a layout priority in the row: a stack gives the higher ones
+/// their width first, keeping the lower ones' icons. Everything else in the row is
+/// `fixedSize`, else it is what gives way: the cache timer wrapped to a letter a line.
+enum LabelFold: Double {
+  case team = -4
+  case effort = -3
+  /// Late: Bypass is worth reading at a glance.
+  case mode = -2
+  case model = -1
+
+  /// For what gives way before any label does.
+  static let beforeAll: Double = -5
+}
+
 extension View {
+  /// The label whole where the row has room for it, else its icon alone, folding in `fold`'s
+  /// turn. The tooltip has to say what the label did.
+  func foldsLabel(_ fold: LabelFold) -> some View {
+    ViewThatFits(in: .horizontal) {
+      labelStyle(.titleAndIcon)
+      labelStyle(.iconOnly)
+    }
+    .layoutPriority(fold.rawValue)
+  }
+
   /// A composer toolbar pill's menu: its label drawn as is, with no indicator, as the extension's.
   func pillMenu() -> some View {
     self
@@ -428,6 +463,7 @@ struct PromptCacheLabel: View {
             .foregroundStyle(state.isCostlyCold ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary))
         }
       }
+      .fixedSize()
       .help(state.help ?? "")
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(state.help ?? "")
@@ -445,6 +481,7 @@ struct CachedInputLabel: View {
       localized: "Cached input tokens on the last turn: \(count.formatted())")
     Label(SessionDetailsFormat.tokens(count), systemImage: "tray")
       .monospacedDigit()
+      .fixedSize()
       .help(description)
       .accessibilityLabel(description)
       .accessibilityIdentifier("cachedInputTokens")
@@ -458,7 +495,7 @@ struct ContextUsageLabel: View {
   let gauge: ContextGauge
   /// Where the session compacts itself, as far as Drakar knows.
   var autoCompaction: AutoCompaction? = nil
-  @AppStorage(PreferenceKey.contextHighlight) private var highlightFrom =
+  @Preference(PreferenceKey.contextHighlight) private var highlightFrom =
     ContextGauge.defaultHighlight
 
   var body: some View {

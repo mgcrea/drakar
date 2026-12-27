@@ -33,7 +33,7 @@ final class MCPServerController {
 
   /// The next free pair after the fleet's 8787–8810. A copy run from Xcode takes the second,
   /// so it runs beside the released one without either losing its port. Nonisolated so a
-  /// test and the `@AppStorage` defaults can read it off the main actor.
+  /// test and the `@Preference` defaults can read it off the main actor.
   #if DEBUG
     nonisolated static let defaultPort = 8812
   #else
@@ -109,7 +109,7 @@ final class MCPServerController {
   }
 
   /// The pane's port field, decided. The stored port is kept rather than written again,
-  /// because `@AppStorage` persists any write: the field is filled from the stored port as
+  /// because `@Preference` persists any write: the field is filled from the stored port as
   /// the pane appears, and writing that back would pin this build's default into the
   /// preferences the Debug and released copies share (both are `io.mgcrea.Drakar`), so the
   /// other one would then listen on this one's port.

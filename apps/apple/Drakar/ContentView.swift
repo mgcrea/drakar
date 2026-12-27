@@ -26,7 +26,7 @@ struct ContentView: View {
   /// The editor's share of the window beside the session, kept per window.
   @SceneStorage("drakar.editorFraction") private var editorFraction = 0.5
   /// The editor left of the session rather than right (Settings).
-  @AppStorage(PreferenceKey.editorLeads) private var editorLeads = false
+  @Preference(PreferenceKey.editorLeads) private var editorLeads = false
   /// Whether this window floats above other apps' windows, kept per window.
   @SceneStorage("drakar.keepsOnTop") private var keepsOnTop = false
   /// Whether the inspector column is shown, kept per window.

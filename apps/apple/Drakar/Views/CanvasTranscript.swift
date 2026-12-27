@@ -237,7 +237,7 @@ struct CanvasTranscript: NSViewRepresentable {
       "wheelDirect3",
     ]
     .contains(ProcessInfo.processInfo.environment["DRAKAR_PRESENT"] ?? "")
-  @AppStorage(PreferenceKey.showsMessageTimes) private var showsTimes = true
+  @Preference(PreferenceKey.showsMessageTimes) private var showsTimes = true
   let transcript: Transcript
   let mode: Mode
   let reveal: RevealRequest?

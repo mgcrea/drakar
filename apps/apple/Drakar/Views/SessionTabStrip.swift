@@ -244,8 +244,8 @@ private struct TabStripLayout: Layout {
 /// alternate agent and a right-click menu to pick any agent, matching the sidebar's button.
 private struct NewSessionTabButton: View {
   let project: Project
-  @AppStorage(PreferenceKey.defaultAgent) private var defaultAgentRaw = AgentKind.claude.rawValue
-  @AppStorage(PreferenceKey.agentForFolder) private var agentPicks = ""
+  @Preference(PreferenceKey.defaultAgent) private var defaultAgentRaw = AgentKind.claude.rawValue
+  @Preference(PreferenceKey.agentForFolder) private var agentPicks = ""
   @State private var isHovered = false
 
   private var defaultAgent: AgentKind {

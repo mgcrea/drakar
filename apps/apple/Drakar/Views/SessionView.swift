@@ -7,7 +7,7 @@ struct SessionView: View {
   @Bindable var item: ProjectSession
   let project: Project
   /// Read only to redraw the footer's account when a pick or the Settings default changes.
-  @AppStorage(PreferenceKey.accountForFolder) private var picks = ""
+  @Preference(PreferenceKey.accountForFolder) private var picks = ""
   /// A drag of files or images is over the pane.
   @State private var isDropTargeted = false
   /// Room the timeline rail takes on each side of the column, so the composer stays centred
@@ -15,7 +15,7 @@ struct SessionView: View {
   @State private var timelineInset: CGFloat = 0
   /// The canvas mode showing the transcript now, for the footer.
   @State private var canvasMode: CanvasTranscript.Mode?
-  @AppStorage(PreferenceKey.newSessionAccount) private var settingsAccount = ""
+  @Preference(PreferenceKey.newSessionAccount) private var settingsAccount = ""
 
   /// How far above the bottom bar the transcript starts fading out.
   private static let fade: CGFloat = 24
@@ -351,11 +351,6 @@ struct SessionView: View {
               shortcutAgents: toMarked ? nil : project.shortcutAgents(for: item)
             )
             .padding(.horizontal, timelineInset)
-            // The menu's list comes from a short probe, read once the first `/` is typed,
-            // anywhere a name can start: a Codex prompt naming a skill needs its path.
-            .onChange(of: SlashCommand.mayName(in: item.draft)) { _, typed in
-              if typed { project.loadSlashCommands(for: session) }
-            }
           }
         }
         let _ = (picks, settingsAccount)
@@ -1052,9 +1047,9 @@ private struct LiveTranscript: View {
   @State private var canvasRail = CanvasRail()
   @State private var canvasEnvironment = HostedRowEnvironment()
   @State private var canvasPosition = CanvasPosition()
-  @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
-  @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
-  @AppStorage(PreferenceKey.metalTranscript) private var metalTranscript = true
+  @Preference(PreferenceKey.showsTimeline) private var showsTimeline = true
+  @Preference(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
+  @Preference(PreferenceKey.metalTranscript) private var metalTranscript = true
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
   let session: AgentSession

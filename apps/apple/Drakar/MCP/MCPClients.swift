@@ -21,7 +21,7 @@ extension MCPSetup {
   /// The port in Settings, not the one bound, so the address matches the listener the switch
   /// will start.
   private static var storedPort: Int {
-    SupportDefaults.store.object(forKey: MCPSettingsKey.port) as? Int
+    SupportDefaults.store.observed(MCPSettingsKey.port) as? Int
       ?? MCPServerController.defaultPort
   }
 

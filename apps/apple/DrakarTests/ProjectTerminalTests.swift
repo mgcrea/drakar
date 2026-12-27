@@ -99,10 +99,9 @@ struct ProjectTerminalTests {
     func root(shown: Bool) -> some View {
       VStack {
         if shown {
-          ProjectTerminalPane(terminal: terminal, folder: folder, hide: {})
+          ProjectTerminalPane(terminal: terminal, folder: folder, store: defaults, hide: {})
         }
       }
-      .defaultAppStorage(defaults)
     }
     let host = NSHostingView(rootView: root(shown: true))
     window.contentView = host

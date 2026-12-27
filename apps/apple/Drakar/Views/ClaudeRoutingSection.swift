@@ -4,9 +4,9 @@ import SwiftUI
 /// Settings › Teams: whether Drakar picks the account for Claude Code sessions other agents
 /// start and for Claude Code reviews, how it picks, and which accounts it may pick from.
 struct ClaudeRoutingSection: View {
-  @AppStorage("drakar.routing.delegates") private var routesDelegates = false
-  @AppStorage("drakar.routing.reviews") private var routesReviews = false
-  @AppStorage("drakar.routing.strategy") private var strategy = Strategy.expiringFirst.rawValue
+  @Preference("drakar.routing.delegates") private var routesDelegates = false
+  @Preference("drakar.routing.reviews") private var routesReviews = false
+  @Preference("drakar.routing.strategy") private var strategy = Strategy.expiringFirst.rawValue
 
   private typealias Strategy = AccountRouting.Strategy
 
@@ -69,11 +69,11 @@ struct ClaudeRoutingSection: View {
 /// How much of an agent's usage its team workers leave to the person.
 private struct AgentReserveRow: View {
   let agent: AgentKind
-  @AppStorage private var reserve: Int
+  @Preference private var reserve: Int
 
   init(agent: AgentKind) {
     self.agent = agent
-    _reserve = AppStorage(
+    _reserve = Preference(
       wrappedValue: WorkerCapacity.defaultReserve, WorkerCapacity.reserveKey(agent))
   }
 
@@ -90,13 +90,13 @@ private struct AgentReserveRow: View {
 /// One account's switch, and its reserve once it is on.
 private struct RoutingAccountRow: View {
   let account: ClaudeAccount
-  @AppStorage private var isEnabled: Bool
-  @AppStorage private var reserve: Int
+  @Preference private var isEnabled: Bool
+  @Preference private var reserve: Int
 
   init(account: ClaudeAccount) {
     self.account = account
-    _isEnabled = AppStorage(wrappedValue: false, "drakar.routing.enabled.\(account.key)")
-    _reserve = AppStorage(wrappedValue: 10, "drakar.routing.reserve.\(account.key)")
+    _isEnabled = Preference(wrappedValue: false, "drakar.routing.enabled.\(account.key)")
+    _reserve = Preference(wrappedValue: 10, "drakar.routing.reserve.\(account.key)")
   }
 
   var body: some View {

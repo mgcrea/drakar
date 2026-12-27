@@ -86,7 +86,8 @@ struct AgentSessionStatusTests {
 
     let statusChanged = ObservedFlag()
     withObservationTracking {
-      _ = (session.status, session.sessionID, session.title, session.isAtWork)
+      _ = (session.status.isRunning, session.status.contextUsage)
+      _ = (session.sessionID, session.title, session.isAtWork)
     } onChange: {
       statusChanged.value = true
     }

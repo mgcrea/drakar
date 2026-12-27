@@ -32,6 +32,47 @@ struct SessionMonitorTests {
     monitor.stop()
   }
 
+  /// A scan of the other agents' sessions tells a folder's list what changed under it, and
+  /// nothing when what changed is elsewhere.
+  @Test func aProviderScanTellsOnlyTheFoldersItChanged() async throws {
+    let (home, account, _) = try fixture()
+    defer { try? FileManager.default.removeItem(at: home) }
+    let monitor = SessionMonitor(accounts: [account])
+    func summary(_ id: String, in cwd: String, size: Int = 1) -> SessionSummary {
+      var summary = SessionSummary(
+        sessionID: id, account: account, file: URL(filePath: "/tmp/\(id).jsonl"),
+        modified: Date(timeIntervalSince1970: 1), size: size)
+      summary.cwd = cwd
+      return summary
+    }
+    func listed() -> [String: Int] {
+      Dictionary(
+        uniqueKeysWithValues: monitor.summaries(under: "/w/drakar").map { ($0.sessionID, $0.size) })
+    }
+    #expect(listed().isEmpty)
+    let (a, b) = (summary("a", in: "/w/drakar"), summary("b", in: "/w/drakar/sub"))
+    monitor.setProviders([a, b, summary("c", in: "/w/other")])
+    #expect(listed() == ["a": 1, "b": 1])
+
+    let told = Mutex(false)
+    withObservationTracking {
+      _ = monitor.summaries(under: "/w/drakar")
+    } onChange: {
+      told.withLock { $0 = true }
+    }
+    // The other folder's grew, one went and one came: none of this folder's business.
+    monitor.setProviders([a, b, summary("c", in: "/w/other", size: 2)])
+    monitor.setProviders([b, a, summary("d", in: "/w/other")])
+    #expect(!told.withLock { $0 })
+
+    // One grew, and one moved away.
+    monitor.setProviders([summary("a", in: "/w/drakar", size: 5), summary("b", in: "/w/other")])
+    #expect(told.withLock { $0 })
+    #expect(listed() == ["a": 5])
+    monitor.setProviders([])
+    #expect(listed().isEmpty)
+  }
+
   private func fixture() throws -> (home: URL, account: ClaudeAccount, projects: URL) {
     let home = FileManager.default.temporaryDirectory.appending(path: "monitor-\(UUID())")
     let account = ClaudeAccount(directory: home.appending(path: ".claude"), isDefault: true)

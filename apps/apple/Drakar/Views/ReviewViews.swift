@@ -29,8 +29,8 @@ struct ReviewControl {
 /// picked is ticked. ⌥-click skips the menu: the ticked agent reviews the guessed subject.
 struct ReviewButton: View {
   let control: ReviewControl
-  @AppStorage(PreferenceKey.reviewerAgent) private var picked = ""
-  @AppStorage(PreferenceKey.reviewSendsBack) private var sendsBack = true
+  @Preference(PreferenceKey.reviewerAgent) private var picked = ""
+  @Preference(PreferenceKey.reviewSendsBack) private var sendsBack = true
 
   private var reviewer: AgentKind { control.reviewer(picked: picked) }
 
@@ -100,7 +100,7 @@ struct ReviewButton: View {
 /// of them.
 struct ReviewPlanButton: View {
   let control: ReviewControl
-  @AppStorage(PreferenceKey.reviewerAgent) private var picked = ""
+  @Preference(PreferenceKey.reviewerAgent) private var picked = ""
 
   var body: some View {
     let ticked = control.reviewer(picked: picked)

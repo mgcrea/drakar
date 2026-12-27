@@ -11,7 +11,7 @@ struct TeamPill: View {
     if !teams.isEmpty {
       let selected = teams.first { $0.id == teamID }
       let name = selected.map(Self.name(of:)) ?? String(localized: "Solo")
-      let menu = Menu {
+      Menu {
         Picker("Team", selection: Binding(get: { selected?.id }, set: { teamID = $0 })) {
           Text("Solo").tag(UUID?.none)
           ForEach(teams) { team in
@@ -24,12 +24,7 @@ struct TeamPill: View {
           .pill(filled: false)
       }
       .pillMenu()
-
-      ViewThatFits(in: .horizontal) {
-        menu.labelStyle(.titleAndIcon)
-        menu.labelStyle(.iconOnly)
-      }
-      .layoutPriority(-1)
+      .foldsLabel(.team)
       .help(
         selected == nil
           ? String(localized: "Solo: this session works alone. Pick a team for it to lead.")

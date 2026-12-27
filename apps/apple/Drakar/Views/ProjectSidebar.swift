@@ -110,14 +110,14 @@ struct ProjectSidebar: View {
 struct SessionListView: View {
   let project: Project
   @Binding var isCollapsed: Bool
-  @AppStorage(PreferenceKey.autoArchiveDays) private var autoArchiveDays = 0
+  @Preference(PreferenceKey.autoArchiveDays) private var autoArchiveDays = 0
   /// Read only to redraw the account badges when a pick or the Settings default changes.
-  @AppStorage(PreferenceKey.accountForFolder) private var picks = ""
-  @AppStorage(PreferenceKey.newSessionAccount) private var settingsAccount = ""
+  @Preference(PreferenceKey.accountForFolder) private var picks = ""
+  @Preference(PreferenceKey.newSessionAccount) private var settingsAccount = ""
   /// The default agent, observed so the New Session button's labels follow Settings and the
   /// folder's toolbar pick.
-  @AppStorage(PreferenceKey.defaultAgent) private var defaultAgentRaw = AgentKind.claude.rawValue
-  @AppStorage(PreferenceKey.agentForFolder) private var agentPicks = ""
+  @Preference(PreferenceKey.defaultAgent) private var defaultAgentRaw = AgentKind.claude.rawValue
+  @Preference(PreferenceKey.agentForFolder) private var agentPicks = ""
   private var defaultAgent: AgentKind {
     let _ = (defaultAgentRaw, agentPicks)
     return ClaudeChoice.agent(forNewSessionIn: project.folder)
@@ -601,9 +601,7 @@ struct OpenSessionRow: View {
               .help("Runs under the account in \(ContentView.abbreviated(other.directory))")
           }
         }
-        if let detail {
-          Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-        }
+        detail.font(.caption).foregroundStyle(.secondary).lineLimit(1)
       }
       Spacer(minLength: 4)
       if let gauge = item.gauge(
@@ -628,14 +626,25 @@ struct OpenSessionRow: View {
     return account
   }
 
-  private var detail: String? {
+  @ViewBuilder private var detail: some View {
+    let (before, after) = (detailBeforeAge, detailAfterAge)
+    if let when = item.lastActivity {
+      AgeText(date: when) { (before + [$0] + after).joined(separator: " · ") }
+    } else if !before.isEmpty || !after.isEmpty {
+      Text((before + after).joined(separator: " · "))
+    }
+  }
+
+  private var detailBeforeAge: [String] {
     var parts: [String] = []
     if let lead = item.wants ?? item.limitLine ?? item.stopReason { parts.append(lead) }
     // After what it wants, which matters more when the line is cut.
     if let name = parent?.name { parts.append("↳ \(name)") }
-    if let when = item.lastActivity {
-      parts.append(when.formatted(.relative(presentation: .named)))
-    }
+    return parts
+  }
+
+  private var detailAfterAge: [String] {
+    var parts: [String] = []
     if let subfolder { parts.append(subfolder) }
     if let worktreeName { parts.append(worktreeName) }
     if let cost = item.session.status.costUSD {
@@ -643,7 +652,7 @@ struct OpenSessionRow: View {
       let billing = Billing(apiKeySource: item.session.status.session?.apiKeySource)
       parts.append(billing == .subscription ? "≈ \(amount)" : amount)
     }
-    return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    return parts
   }
 
   /// The worktree's folder name, for a session running below the project root.
@@ -747,7 +756,7 @@ struct SummaryRow: View {
           SidebarProviderIcon(agent: summary.agentKind)
           Text(summary.displayTitle).lineLimit(1)
         }
-        Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        detail.font(.caption).foregroundStyle(.secondary).lineLimit(1)
       }
       Spacer(minLength: 4)
       if let gauge {
@@ -762,19 +771,23 @@ struct SummaryRow: View {
     return RowState(elsewhere: summary, urgency: urgency)
   }
 
-  private var detail: String {
-    let when = (summary.live?.updatedAt ?? summary.modified)
-      .formatted(.relative(presentation: .named))
-    var parts = [when]
+  private var detail: some View {
     let wants =
       OpenSessions.shared.locate(summary.sessionID)?.1.wants
       ?? urgency?.wants(of: summary) ?? summary.live?.waitingFor
-    if let wants { parts.insert(wants, at: 0) }
+    let after = detailAfterAge
+    return AgeText(date: summary.live?.updatedAt ?? summary.modified) {
+      ([wants, $0].compactMap(\.self) + after).joined(separator: " · ")
+    }
+  }
+
+  private var detailAfterAge: [String] {
+    var parts: [String] = []
     if let host { parts.append(host) }
     if summary.live.map({ IDEBridge.shared.connectedPIDs.contains($0.pid) }) == true {
       parts.append(String(localized: "connected"))
     }
-    return parts.joined(separator: " · ")
+    return parts
   }
 
   private var gauge: ContextGauge? {

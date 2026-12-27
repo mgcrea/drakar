@@ -1280,7 +1280,8 @@ Bastion’s `bench-log.sh eva` acquires the lock itself.
 - **`make -C apps/apple profile`** attaches Time Profiler to the running Drakar and prints
   the main thread's busy share, its heaviest app functions (inclusive) and its heaviest leaves.
   Profile a Release build made here (`make build-release`): Debug inflates the app's own
-  frames. Whether Time Profiler attaches to a notarized build is untried; `sample` does (below).
+  frames. Time Profiler attaches to the notarized app too (2026-12-27, 1.29.0):
+  `xcrun xctrace record --template 'Time Profiler' --attach <pid> --time-limit 12s --output x.trace`.
 - **`make -C apps/apple bench`** runs `DrakarTests/SessionStreamingBench`: a stand-in
   `claude` writes 60 replies, then streams 1,000 tokens at about 60 a second into a
   `SessionView` on screen, and the test prints the main thread's CPU per token
@@ -1316,6 +1317,10 @@ Bastion’s `bench-log.sh eva` acquires the lock itself.
   attributes nothing to Drakar unless the same workload is compared on a quiet Mac. In that
   sample, drawing inside the process (CoreText, CGContext, backing stores) was 1–2% of the
   main thread and glass 0.4%. Whether a 6K display at 95 Hz costs more is still unmeasured.
+- **`make -C apps/apple bench-redraws`** runs `DrakarTests/RedrawTriggerBench`: what one
+  defaults write, one agent's token count and one letter typed cost the main thread with eight
+  project windows open, off screen. Run it after touching a preference, `SessionStatus` or
+  anything every window reads.
 - **`make -C apps/apple bench-window`** runs `DrakarTests/ProjectWindowBench`: 1, 4 and 8
   project windows as tabs of one group, small (1100×700) and large (2600×1500), each with its
   sidebar (4 sessions live elsewhere, 40 ended), tab strip, session pane and Next Session
@@ -1371,6 +1376,18 @@ Bastion’s `bench-log.sh eva` acquires the lock itself.
 
 ## Rules that keep a token from redrawing the app
 
+- **A preference in a view is a `@Preference`, never `@AppStorage`**, and a computed one reads
+  `defaults.observed(key)`. SwiftUI follows a key with a dot in it, as all of ours have, by
+  running the view again on any write to any key. The app writes its own state every few
+  seconds while agents work, so each write redrew every window whole: in a 30 s trace of 1.29.0
+  with twelve windows and some sixteen working sessions, nine writes lined up with nine stalls
+  of 0.4 to 1.3 s. `PreferenceTests` fails on an `@AppStorage`.
+- **`session.status` is followed field by field** (`SessionStatus`): `status.isRunning` hears
+  nothing of `status.contextUsage`. As one observed value, a token count from any session
+  redrew every window's sidebar, which asks every session for its id. Don't hand the whole
+  struct (`unobserved`) to a body.
+- **What an age says needs a clock.** "5 minutes ago" written in a row's body moves only when
+  the row is redrawn; those rows were kept true by the redraws above. Use `AgeText`.
 - **Outside the transcript view, read `session.status`, never `session.transcript`.** A view
   body that reads any `session.transcript.X` observes the whole transcript, which changes on
   every token: before `Transcript.Status` existed, a token in any session redrew every
@@ -1531,26 +1548,33 @@ was measured.
   `ChangesTabView`) poll in every project window, hidden tabs and covered windows included:
   about 130 `git` processes a minute per window with every pane open, about 32 with all
   folded. Window visibility belongs in each `RefreshID`, read as `ComposerOnScreen` reads it.
-  `AttentionDefaults` bumps `revision` on any `UserDefaults` write in any suite, and
-  `StoredProjectTracker` writes on every tab switch (decoding and encoding the whole of
-  `drakar.projectSessions` on main), so each switch redraws every window root and accent view
-  250 ms later; AppKit's frame autosave does the same on a resize. A second thing redraws
-  them on the same writes, found on 2026-12-15: `@AppStorage` whose key contains a dot, as all
-  of Drakar's do (`drakar.…`). In a probe of its own, writing an unrelated key ran the body of
-  a view reading a dotted key and left one reading a plain key alone. In the app
-  `_logChanges()` named `_editorLeads` (`ContentView`) and `_picks` (`SessionListView`), which
-  nobody had written. Bumping `revision` only for a value that changed was tried: those views
-  still redrew, so it takes both. Not tried: both at once, or what either saves on a tab
-  switch. Until then, don't write the defaults at each letter or drag step. The Teams pane's
-  name did: with six nearly empty project windows, in Debug, each letter kept the main run loop
-  busy 222 ms (median of 10; 211–244). Saved once the typing pauses (`TeamStore.unsavedName`)
-  it is 5.5 ms, then 270 ms once for the save. That is main-thread time after a letter, not
-  the time to the letter on screen, which was not measured. `FolderWatcher` handles each
-  FSEvents batch path by path on the main thread, and a build writes thousands of paths a
-  batch into a watched folder. The provider scan in `SessionMonitor` runs every 15 s whether
-  or not the app is active, where `Fleet` skips its tick while it is not.
+  Each write still encodes on the main thread: `ProjectMemory.remember` about 145 KB, 7 to
+  13 ms, at most every 250 ms a window. So don't write the defaults at each letter or drag
+  step. The Teams pane's name did: with six nearly empty project windows, in Debug, each
+  letter kept the main run loop busy 222 ms (median of 10; 211–244). Saved once the typing
+  pauses (`TeamStore.unsavedName`) it is 5.5 ms, then 270 ms once for the save. That is
+  main-thread time after a letter, not the time to the letter on screen, which was not
+  measured. `FolderWatcher` handles each FSEvents batch path by path on the main thread, and
+  a build writes thousands of paths a batch into a watched folder. The provider scan in
+  `SessionMonitor` runs every 15 s whether or not the app is active, where `Fleet` skips its
+  tick while it is not.
 
 ## Where it stands
+
+`RedrawTriggerBench`, 2026-12-27 and 28, Debug, eight windows, on a loaded Mac, main thread for
+each change (doing nothing reads 2 to 5 ms). Two runs before, seven after:
+
+| | before | after |
+| --- | --- | --- |
+| a defaults write | 54.5–55.9 ms | 2.1–4.2 ms |
+| another agent's token count | 25.9–26.9 ms | 2.8–4.3 ms |
+| a letter typed | 17.5–22.8 ms | 9.9–20.8 ms |
+
+The first two now cost what doing nothing does. The letter's ranges overlap, so no gain is
+shown for the letter itself: what typing gains is not waiting behind the other two.
+
+The live app with these changes has not been measured. Nothing in the traces pointed at
+drawing: the time was SwiftUI's graph, layout and toolbars, so Metal would not have helped.
 
 `make bench` per token: 9.46 ms on e59b6cb; 7.5–8.7 ms after 9d9c95b (only `LiveTranscript`
 reads the transcript in the session pane); 5.2–5.5 ms after 06ebcc8 (20 updates a second).

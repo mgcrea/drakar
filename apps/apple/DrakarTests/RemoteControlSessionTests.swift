@@ -200,11 +200,33 @@ struct RemoteControlSessionTests {
     #expect(session.remoteControlRefusal == "Your organization turned Remote Control off.")
     session.setRemoteControl(true)
     #expect(requests(transport).isEmpty)
+    // The typed command has no tooltip to say why.
+    #expect(
+      session.transcript.entries.contains {
+        if case .notice(let text) = $0.kind {
+          text == "Your organization turned Remote Control off."
+        } else {
+          false
+        }
+      })
     try transport.write(
       #"{"type":"control_response","response":{"subtype":"success","request_id":"init-1","response":{"commands":[],"remote_control_available":false}}}"#
     )
     try await waitFor { !session.offersRemoteControl }
     #expect(!session.offersRemoteControl)
+  }
+
+  /// Hidden by default, but never while a session is connected: Turn Off is in it.
+  @Test func theButtonShowsWhileOffOnlyWhenAsked() throws {
+    let url = try #require(URL(string: "https://claude.ai/code/session_1"))
+    let link = RemoteControlLink(sessionURL: url)
+    func control(_ state: RemoteControlState) -> RemoteControlControl {
+      RemoteControlControl(state: state, refusal: nil, set: { _ in })
+    }
+    #expect(!control(.off).isShown(whileOff: false))
+    #expect(control(.off).isShown(whileOff: true))
+    #expect(control(.connecting).isShown(whileOff: false))
+    #expect(control(.on(link)).isShown(whileOff: false))
   }
 
   @Test func aReplayReadsItFromTheLog() async throws {

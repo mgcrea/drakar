@@ -127,12 +127,12 @@ enum PreferenceKey {
   /// The configuration directory a new session runs under; empty for the login shell's.
   static let newSessionAccount = "drakar.newSessionAccount"
   /// Folder path → account directory, as a JSON object: the account a folder's new sessions
-  /// start under. A string so a view can observe it with `@AppStorage`.
+  /// start under. A string so a view can observe it with `@Preference`.
   static let accountForFolder = "drakar.accountForFolder"
   /// Whether an account picked in a window's toolbar becomes every project's. On by default.
   static let accountPickEverywhere = "drakar.accountPickEverywhere"
   /// Folder path → agent raw value, as a JSON object: the agent a folder's new sessions start
-  /// under. A string so a view can observe it with `@AppStorage`.
+  /// under. A string so a view can observe it with `@Preference`.
   static let agentForFolder = "drakar.agentForFolder"
   /// Whether a session that finishes its turn while Drakar is in the background says so.
   static let notifiesTurnEnds = "drakar.notifiesTurnEnds"
@@ -151,6 +151,8 @@ enum PreferenceKey {
   /// The context share, in percent, from which the gauges turn amber; unset for
   /// `ContextGauge.defaultHighlight`.
   static let contextHighlight = "drakar.contextHighlight"
+  /// Whether the composer has a Remote Control button while it is off; off unless turned on.
+  static let showsRemoteControl = "drakar.showsRemoteControl"
   /// The find box's Match Case, Whole Word and Regular Expression, in the editor and the
   /// transcript alike.
   static let findMatchCase = "drakar.find.matchCase"
@@ -270,19 +272,16 @@ enum ClaudeChoice {
   /// Sessions start with `--allow-dangerously-skip-permissions`, so the mode pill can offer
   /// Bypass. On by default.
   static var allowsBypass: Bool {
-    _ = AttentionDefaults.shared.revision
-    return defaults.object(forKey: PreferenceKey.allowsBypass) as? Bool ?? true
+    return defaults.observed(PreferenceKey.allowsBypass) as? Bool ?? true
   }
 
   /// The agent New Session starts; ⌥-click starts the other.
   static var defaultAgent: AgentKind {
-    _ = AttentionDefaults.shared.revision
     return stored(PreferenceKey.defaultAgent).flatMap(AgentKind.init(rawValue:)) ?? .claude
   }
 
   /// The agent picked for `folder` in the toolbar; nil when the folder follows Settings.
   static func pickedAgent(for folder: URL) -> AgentKind? {
-    _ = AttentionDefaults.shared.revision
     return agentPicks[folderKey(folder)].flatMap(AgentKind.init(rawValue:))
   }
 
@@ -307,26 +306,22 @@ enum ClaudeChoice {
 
   /// The model new sessions start with, from Settings; nil for Claude Code's default.
   static var defaultModel: String? {
-    _ = AttentionDefaults.shared.revision
     return stored(PreferenceKey.defaultModel)
   }
 
   /// The model new Codex sessions start with, from Settings; nil for Codex's own.
   static var codexDefaultModel: String? {
-    _ = AttentionDefaults.shared.revision
     return stored(PreferenceKey.codexDefaultModel)
   }
 
   /// The model new Antigravity sessions start with, from Settings; nil for Antigravity's
   /// default.
   static var agyDefaultModel: String? {
-    _ = AttentionDefaults.shared.revision
     return stored(PreferenceKey.agyDefaultModel)
   }
 
   /// The model new Grok sessions start with, from Settings; nil for Grok's default.
   static var grokDefaultModel: String? {
-    _ = AttentionDefaults.shared.revision
     return stored(PreferenceKey.grokDefaultModel)
   }
 
@@ -348,13 +343,12 @@ enum ClaudeChoice {
 
   /// An idle session compacts before its prompt cache expires. On by default.
   static var compactsIdle: Bool {
-    defaults.object(forKey: PreferenceKey.compactsIdle) as? Bool ?? true
+    defaults.observed(PreferenceKey.compactsIdle) as? Bool ?? true
   }
 
   /// What `sessionID`'s idle compaction was set to by hand; nil to follow `compactsIdle`.
   static func compactsIdle(sessionID: String) -> Bool? {
-    (defaults.dictionary(forKey: PreferenceKey.compactsIdleByConversation) as? [String: Bool])?[
-      sessionID]
+    (defaults.observed(PreferenceKey.compactsIdleByConversation) as? [String: Bool])?[sessionID]
   }
 
   /// Keeps `sessionID`'s idle compaction as set by hand, whatever the default becomes.
@@ -371,8 +365,7 @@ enum ClaudeChoice {
 
   /// The model menus list older pinned models. Off by default.
   static var showsLegacyModels: Bool {
-    _ = AttentionDefaults.shared.revision
-    return defaults.object(forKey: PreferenceKey.showsLegacyModels) as? Bool ?? false
+    return defaults.observed(PreferenceKey.showsLegacyModels) as? Bool ?? false
   }
 
   /// `models` as the menus offer them: without the older ones unless Settings shows them,
@@ -384,7 +377,6 @@ enum ClaudeChoice {
   /// The mode new sessions start with, from Settings; nil for Claude Code's. Bypass only
   /// while Settings allows it.
   static var defaultMode: PermissionMode? {
-    _ = AttentionDefaults.shared.revision
     let mode = stored(PreferenceKey.defaultMode).flatMap(PermissionMode.init(rawValue:))
     return mode == .bypass && !allowsBypass ? nil : mode
   }
@@ -392,7 +384,6 @@ enum ClaudeChoice {
   /// The mode new Codex sessions start with, from Settings: one Codex offers, Bypass only
   /// while Settings allows it; nil for Ask before edits.
   static var codexDefaultMode: PermissionMode? {
-    _ = AttentionDefaults.shared.revision
     let mode = stored(PreferenceKey.codexDefaultMode).flatMap(PermissionMode.init(rawValue:))
     return mode.flatMap {
       CodexPolicy.offeredModes(allowsBypass: allowsBypass).contains($0) ? $0 : nil
@@ -402,7 +393,6 @@ enum ClaudeChoice {
   /// The mode new Antigravity sessions start with, from Settings: one Antigravity offers,
   /// Bypass only while Settings allows it; nil for Antigravity's default.
   static var agyDefaultMode: PermissionMode? {
-    _ = AttentionDefaults.shared.revision
     let mode = stored(PreferenceKey.agyDefaultMode).flatMap(PermissionMode.init(rawValue:))
     return mode.flatMap {
       AgyPolicy.offeredModes(allowsBypass: allowsBypass).contains($0) ? $0 : nil
@@ -412,7 +402,6 @@ enum ClaudeChoice {
   /// The mode new Grok sessions start with, from Settings: one Grok offers, Bypass only
   /// while Settings allows it; nil for Grok's default.
   static var grokDefaultMode: PermissionMode? {
-    _ = AttentionDefaults.shared.revision
     let mode = stored(PreferenceKey.grokDefaultMode).flatMap(PermissionMode.init(rawValue:))
     return mode.flatMap {
       GrokPolicy.offeredModes(allowsBypass: allowsBypass).contains($0) ? $0 : nil
@@ -422,7 +411,6 @@ enum ClaudeChoice {
   /// The effort new sessions start with, from Settings; nil for Claude Code's
   /// (`settings.json`'s `effortLevel`, else the model's own).
   static var defaultEffort: String? {
-    _ = AttentionDefaults.shared.revision
     return stored(PreferenceKey.defaultEffort)
   }
 
@@ -456,7 +444,7 @@ enum ClaudeChoice {
   }
 
   private static func stored(_ key: String) -> String? {
-    defaults.string(forKey: key).flatMap { $0.isEmpty ? nil : $0 }
+    (defaults.observed(key) as? String).flatMap { $0.isEmpty ? nil : $0 }
   }
 }
 
@@ -473,8 +461,7 @@ enum AttentionChoice {
   static var defaults = SupportDefaults.store
 
   static var recognisesAsks: Bool {
-    _ = AttentionDefaults.shared.revision
-    return defaults.object(forKey: PreferenceKey.recognisesAsks) as? Bool ?? true
+    return defaults.observed(PreferenceKey.recognisesAsks) as? Bool ?? true
   }
 
   static var notifiesTurnEnds: Bool { defaults.bool(forKey: PreferenceKey.notifiesTurnEnds) }
@@ -489,36 +476,12 @@ enum AttentionChoice {
   }
 
   static func isOn(_ level: Urgency, _ feedback: AttentionFeedback) -> Bool {
-    _ = AttentionDefaults.shared.revision
-    return defaults.object(forKey: key(level, feedback)) as? Bool ?? defaultValue(level, feedback)
-  }
-}
-
-/// Bumped whenever a default changes, and read by every `AttentionChoice` question:
-/// `UserDefaults` is not observable, and a switch flipped in the Attention pane has to
-/// redraw the rows and counts that read it; so do the composer's pills, which read the defaults for new sessions.
-@Observable
-final class AttentionDefaults {
-  static let shared = AttentionDefaults()
-
-  private(set) var revision = 0
-  @ObservationIgnored private var observer: (any NSObjectProtocol)?
-
-  private init() {
-    observer = NotificationCenter.default.addObserver(
-      forName: UserDefaults.didChangeNotification, object: nil, queue: nil
-    ) { _ in
-      if Thread.isMainThread {
-        MainActor.assumeIsolated { AttentionDefaults.shared.revision += 1 }
-      } else {
-        Task { @MainActor in AttentionDefaults.shared.revision += 1 }
-      }
-    }
+    return defaults.observed(key(level, feedback)) as? Bool ?? defaultValue(level, feedback)
   }
 }
 
 /// Where a terminal `claude` finds Drakar as its editor (`docs/claude-ide-bridge.md`).
-enum EditorScope: String, CaseIterable {
+enum EditorScope: String, CaseIterable, PreferenceStorable {
   /// The folders of Drakar's open session windows: the default, because a second editor
   /// matching the same folder as VS Code stops `claude --ide` connecting to either.
   case openFolders
@@ -567,9 +530,9 @@ struct SettingsView: View {
 
 /// What runs in the background of a working session, and what a terminal reaches of Drakar.
 struct GeneralPane: View {
-  @AppStorage(PreferenceKey.autoArchiveDays) private var autoArchiveDays = 0
-  @AppStorage(PreferenceKey.editorScope) private var editorScope = EditorScope.openFolders
-  @AppStorage(PreferenceKey.keepsAwake) private var keepsAwake = true
+  @Preference(PreferenceKey.autoArchiveDays) private var autoArchiveDays = 0
+  @Preference(PreferenceKey.editorScope) private var editorScope = EditorScope.openFolders
+  @Preference(PreferenceKey.keepsAwake) private var keepsAwake = true
 
   var body: some View {
     Form {
@@ -623,15 +586,16 @@ struct GeneralPane: View {
 /// its editor's side and what the transcript shows. Picking a default colour again forgets the
 /// key, so a later change to the default reaches everyone who never chose.
 struct AppearancePane: View {
-  @AppStorage(PreferenceKey.accentColor) private var accent = ""
-  @AppStorage(PreferenceKey.tintsComposerByAgent) private var tintsByAgent = true
-  @AppStorage(PreferenceKey.editorLeads) private var editorLeads = false
-  @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
-  @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
-  @AppStorage(PreferenceKey.metalTranscript) private var metalTranscript = true
-  @AppStorage(PreferenceKey.showsMessageTimes) private var showsTimes = true
-  @AppStorage(PreferenceKey.contextHighlight) private var contextHighlight =
+  @Preference(PreferenceKey.accentColor) private var accent = ""
+  @Preference(PreferenceKey.tintsComposerByAgent) private var tintsByAgent = true
+  @Preference(PreferenceKey.editorLeads) private var editorLeads = false
+  @Preference(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
+  @Preference(PreferenceKey.showsTimeline) private var showsTimeline = true
+  @Preference(PreferenceKey.metalTranscript) private var metalTranscript = true
+  @Preference(PreferenceKey.showsMessageTimes) private var showsTimes = true
+  @Preference(PreferenceKey.contextHighlight) private var contextHighlight =
     ContextGauge.defaultHighlight
+  @Preference(PreferenceKey.showsRemoteControl) private var showsRemoteControl = false
 
   var body: some View {
     Form {
@@ -723,6 +687,14 @@ struct AppearancePane: View {
           "The context ring in the composer, the gauge in the sidebar and the inspector's bar turn amber from this share of the context window, and red from 90 %."
         )
       }
+      Section {
+        Toggle("Show Remote Control in the composer", isOn: $showsRemoteControl)
+          .accessibilityIdentifier("settings.showsRemoteControl")
+      } footer: {
+        Text(
+          "A button that continues a Claude Code session from claude.ai or the Claude app. When off, typing /remote-control still does, and the button shows while a session is connected."
+        )
+      }
     }
     .formStyle(.grouped)
   }
@@ -731,12 +703,12 @@ struct AppearancePane: View {
 /// One agent's composer colour. Its own view so each row binds its own key.
 private struct AgentColorRow: View {
   let agent: AgentKind
-  @AppStorage private var stored: String
+  @Preference private var stored: String
   @Environment(\.colorScheme) private var scheme
 
   init(agent: AgentKind) {
     self.agent = agent
-    _stored = AppStorage(wrappedValue: "", PreferenceKey.agentColor(agent))
+    _stored = Preference(wrappedValue: "", PreferenceKey.agentColor(agent))
   }
 
   var body: some View {
@@ -753,8 +725,8 @@ private struct AgentColorRow: View {
 
 /// What wants the person, and how loudly: per level, whether it counts, badges, notifies.
 struct AttentionPane: View {
-  @AppStorage(PreferenceKey.recognisesAsks) private var recognisesAsks = true
-  @AppStorage(PreferenceKey.notifiesTurnEnds) private var notifiesTurnEnds = false
+  @Preference(PreferenceKey.recognisesAsks) private var recognisesAsks = true
+  @Preference(PreferenceKey.notifiesTurnEnds) private var notifiesTurnEnds = false
 
   var body: some View {
     Form {
@@ -816,12 +788,12 @@ struct AttentionPane: View {
 private struct FeedbackToggle: View {
   let level: Urgency
   let feedback: AttentionFeedback
-  @AppStorage private var isOn: Bool
+  @Preference private var isOn: Bool
 
   init(level: Urgency, feedback: AttentionFeedback) {
     self.level = level
     self.feedback = feedback
-    _isOn = AppStorage(
+    _isOn = Preference(
       wrappedValue: AttentionChoice.defaultValue(level, feedback),
       AttentionChoice.key(level, feedback))
   }
@@ -839,8 +811,8 @@ private struct FeedbackToggle: View {
 /// does itself only where it takes the session to be attended, and the command sent first.
 /// Untitled, so it reads as part of the section above it.
 private struct CompactionSection: View {
-  @AppStorage(PreferenceKey.compactsIdle) private var compactsIdle = true
-  @AppStorage(PreferenceKey.compactionFirst) private var first = ""
+  @Preference(PreferenceKey.compactsIdle) private var compactsIdle = true
+  @Preference(PreferenceKey.compactionFirst) private var first = ""
 
   var body: some View {
     Section {

@@ -47,7 +47,7 @@ struct ContextHeadline: View {
   let gauge: ContextGauge?
   let modelID: String?
   let autoCompaction: AutoCompaction?
-  @AppStorage(PreferenceKey.contextHighlight) private var highlightFrom =
+  @Preference(PreferenceKey.contextHighlight) private var highlightFrom =
     ContextGauge.defaultHighlight
 
   var body: some View {
@@ -225,7 +225,7 @@ struct ContextPopover: View {
   let gauge: ContextGauge?
   let actions: ContextPopoverActions
   let dismiss: () -> Void
-  @AppStorage(PreferenceKey.compactionFirst) private var compactionFirst = ""
+  @Preference(PreferenceKey.compactionFirst) private var compactionFirst = ""
 
   private var modelID: String? {
     session.appliedModel
