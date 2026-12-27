@@ -34,3 +34,6 @@ docs/extension-surface/
 # Claude Code and agent per-project folders (local skill symlinks, worktrees): kept on this Mac, never published.
 .claude/
 .agents/
+
+# Python caches from the scripts and their tests.
+__pycache__/
