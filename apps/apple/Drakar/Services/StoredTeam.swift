@@ -93,11 +93,13 @@ extension ProjectSession {
   }
 
   /// A row back from a relaunch with no process says how its last turn ended only by its
-  /// history, not read until it is shown. Any other is left alone: its transcript is live.
+  /// history, not read until it is shown. Any other's transcript is live.
+  var hasUnreadHistory: Bool {
+    session.phase == .idle && session.resuming != nil && !session.hasLoadedHistory
+  }
+
   func readRestoredHistory() async {
-    guard session.phase == .idle, session.resuming != nil, !session.hasLoadedHistory else {
-      return
-    }
+    guard hasUnreadHistory else { return }
     await session.loadHistory()
   }
 

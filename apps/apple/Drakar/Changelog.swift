@@ -637,6 +637,12 @@ nonisolated enum Changelog {
             body: [
               "The review round says it stopped.",
             ]),
+          Entry(
+            ordinal: 4,
+            headline: "Closing a lead closes its finished workers after a relaunch too.",
+            body: [
+              "Drakar had not read what they did yet, so their tabs stayed open. It now reads them first, and keeps any that failed or asked you something.",
+            ]),
         ]),
     ])
 

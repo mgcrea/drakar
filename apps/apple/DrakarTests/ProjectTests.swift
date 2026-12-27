@@ -889,6 +889,42 @@ struct ProjectTests {
     #expect(!c.session.hasLoadedHistory)
   }
 
+  /// A relaunch leaves a worker's history unread, and with it whether its turn succeeded:
+  /// closing its lead reads it first. One that ended on a question stays.
+  @Test func closingARestoredLeadClosesTheWorkersItsHistoryShowsDone() async throws {
+    let project = Project(folder: folder)
+    for (id, reply) in [("done", "Done."), ("asks", "Should I push this commit?"), ("lead", "Ok.")]
+    {
+      let lines = [
+        #"{"type":"user","message":{"role":"user","content":"go"}}"#,
+        #"{"type":"assistant","message":{"id":"m","role":"assistant","content":[{"type":"text","text":"\#(reply)"}],"stop_reason":"end_turn"}}"#,
+      ]
+      try Data(lines.joined(separator: "\n").appending("\n").utf8)
+        .write(to: folder.appending(path: "\(id).jsonl"))
+      project.attach(target(id))
+    }
+    let lead = try #require(project.sessions.first { $0.sessionID == "lead" })
+    for worker in project.sessions where worker !== lead { worker.closeWithLeadID = lead.memberID }
+
+    let restored = try relaunched(project)
+    let rows = Dictionary(
+      uniqueKeysWithValues: restored.sessions.compactMap { item in
+        item.sessionID.map { ($0, item) }
+      })
+    let (shown, done, asks) = (rows["lead"]!, rows["done"]!, rows["asks"]!)
+    restored.select(shown)
+    try #require(!done.session.hasLoadedHistory)
+    restored.closeTab(shown)
+    for _ in 0..<100
+    where restored.sessions.contains(where: { $0 === done }) || !asks.session.hasLoadedHistory {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(restored.sessions.map(\.sessionID) == ["asks"])
+    // The lead comes back first, as when the workers close with it at once.
+    #expect(restored.closedTabs.map(\.sessionID) == ["done", "lead"])
+    #expect(restored.selectedID == asks.id)
+  }
+
   /// A Codex row's last activity is its rollout file's date, as a Claude row's is its
   /// transcript's: read when the window comes back, and again when a turn ends.
   @Test func aCodexRowsLastActivityIsItsRolloutsDate() async throws {

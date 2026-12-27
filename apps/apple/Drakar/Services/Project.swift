@@ -2682,28 +2682,64 @@ final class Project {
     TabSignposts.closeTab { closingTab(item) }
   }
 
-  private func closingTab(_ item: ProjectSession, keeping keptID: UUID? = nil) {
+  /// `leadSession`: the lead closed before it, which Reopen Closed Tab still brings back first.
+  private func closingTab(
+    _ item: ProjectSession, keeping keptID: UUID? = nil, after leadSession: String? = nil
+  ) {
     // Closed already, in the same batch: a review round that went back closes its tabs.
     guard sessions.contains(where: { $0.id == item.id }) else { return }
     let sessionID = item.session.sessionID
     let hostID = item.session.hostID
     let closed = sessionID.map { ClosedTab(item, sessionID: $0) }
     // Close descendants first so Reopen Closed Tab restores the lead first.
-    for child in sessions
-    where child.closeWithLeadID == item.memberID && child.id != keptID && canCloseWithLead(child) {
-      closingTab(child, keeping: keptID)
+    var unread: [ProjectSession] = []
+    for child in sessions where child.closeWithLeadID == item.memberID && child.id != keptID {
+      if canCloseWithLead(child) {
+        closingTab(child, keeping: keptID, after: leadSession)
+      } else if child.hasUnreadHistory, child.id != selectedID,
+        !item.teamActivity.needsWorker(child.memberID)
+      {
+        unread.append(child)
+      }
+    }
+    // One of them shown in its place would be the person's, and stay.
+    if !unread.isEmpty, selectedID == item.id {
+      let gone = Set(unread.map(\.id)).union([item.id])
+      if let next = neighbour(of: item.id, excluding: gone) { show(next) } else { selectedID = nil }
     }
     if let sessionID, let link = item.startedBy { closedStartedBy[sessionID] = link }
     let onRunner = item.session.isOnRunner
     var marked = false
     drop(item) { marked = $0.closeTab() }
     // A runner's idle session has nothing here to come back from.
-    if let closed, marked || !onRunner { remember(closed) }
+    if let closed, marked || !onRunner { remember(closed, before: leadSession) }
+    if !unread.isEmpty { closeOnceRead(unread, of: item.memberID, session: sessionID) }
     guard marked, let sessionID, let hostID else { return }
     closedAtWork[sessionID] = hostID
     watchReleases()
     // Under the host and no longer this app's row: the registry lists it as elsewhere now.
     SessionMonitor.shared.hostedChanged()
+  }
+
+  /// The sessions to close with a lead that a relaunch brought back unread: whether their work
+  /// is done is known once their history is. A lead reopened meanwhile has them back.
+  private func closeOnceRead(_ children: [ProjectSession], of lead: UUID, session: String?) {
+    Task {
+      for child in children {
+        await child.readRestoredHistory()
+        guard !isStopped, !sessions.contains(where: { $0.memberID == lead }) else { break }
+        guard child.closeWithLeadID == lead, sessions.contains(where: { $0 === child }),
+          canCloseWithLead(child)
+        else { continue }
+        closingTab(child, after: session)
+      }
+      // Nothing else was left to show when the lead closed.
+      if !isStopped, selectedID == nil,
+        let kept = children.first(where: { child in sessions.contains { $0 === child } })
+      {
+        select(kept)
+      }
+    }
   }
 
   /// A tab closed in this window, for File › Reopen Closed Tab (⇧⌘T): its session, and what
@@ -2734,9 +2770,10 @@ final class Project {
 
   private static let closedTabsKept = 20
 
-  private func remember(_ closed: ClosedTab) {
+  private func remember(_ closed: ClosedTab, before later: String? = nil) {
     closedTabs.removeAll { $0.sessionID == closed.sessionID }
-    closedTabs.append(closed)
+    let index = closedTabs.firstIndex { $0.sessionID == later } ?? closedTabs.endIndex
+    closedTabs.insert(closed, at: index)
     if closedTabs.count > Self.closedTabsKept { closedTabs.removeFirst() }
   }
 

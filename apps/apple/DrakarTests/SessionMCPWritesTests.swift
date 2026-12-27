@@ -202,6 +202,48 @@ struct SessionMCPWritesTests {
       + #""name":"mcp__drakar__drakar_delegate","input":{"lead":"\#(token)","role":"review","prompt":"Check tests"}}]}}"#
   }
 
+  /// A worker started before its lead moved to another provider names the lead's old session,
+  /// and takes one of the team's places still.
+  @Test func workersFromBeforeAMoveCountTowardTheLimit() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let (teams, team) = delegationTeam(limit: 1)
+    let source = SessionMCPSource(
+      defaults: defaults, openSessions: open, monitor: SessionMonitor(),
+      accountStore: AccountStore(), teamStore: teams)
+    let (worker, _) = try await session("s-early-worker", [], in: project)
+    try #require(worker.session.isAtWork)
+    let lead = project.newSession(agent: .claude, folder: try folder())
+    lead.teamID = team.id
+    lead.earlier = [
+      EarlierPart(
+        agent: .codex,
+        target: ResumeTarget(
+          sessionID: "s-before", cwd: "/tmp", file: "/tmp/s-before.jsonl",
+          accountDirectory: "/tmp", accountIsDefault: false))
+    ]
+    worker.startedBy = StartedBy(sessionID: "s-before", title: nil)
+    worker.workerRole = "review"
+    worker.teamLeadTab = lead.memberID
+    worker.delegatedTeam = team.id
+    let token = lead.id.uuidString
+    lead.session.executableOverride = try fake([Self.initLine("s-after"), Self.delegateUse(token)])
+    lead.session.send("Check this", teamInstructions: team.instructions(lead: lead.id))
+    for _ in 0..<100 where lead.sessionID == nil { try await Task.sleep(for: .milliseconds(50)) }
+    project.executableOverride = try fake([Self.initLine("s-late-worker")])
+    await #expect(
+      throws: SessionError(
+        "The team is at its limit. Wait for a worker to finish before delegating again.")
+    ) {
+      try await source.delegate(
+        lead: token, role: "review", prompt: "Check tests", readsUnasked: false)
+    }
+    #expect(project.sessions.count == 2)
+  }
+
   @Test func replayedSingleDelegationIsRefusedWithCapacityLeft() async throws {
     let (project, open, window) = try window()
     defer {
