@@ -87,7 +87,7 @@ copied: Cadence ported its capture from Armada, and `TapPipe`, `Flag`, the live 
 | Piece | Goes to | From |
 |---|---|---|
 | `LiveDictation` (public init), `DictationRecognizer`, `DictationError` with no app name in it | `SpeechTranscription` | Cadence `CadenceEngines/Dictation` |
-| `AppleDictationRecognizer`, plus contextual strings | `AppleSpeech` | Cadence, hints from Armada |
+| `AppleDictationRecognizer`, plus contextual strings and the reserved-locale release `AppleSpeechEngine` already does (`localesToRelease`; Cadence's recognizer releases none, and a sixth language fails at about 5 per app, observed on macOS 26.5) | `AppleSpeech` | Cadence, hints from Armada |
 | `ParakeetDictationRecognizer(engine: ParakeetEngine, expectedLanguages:)` | `FluidAudioEngines` | Cadence; catalog lookup (`EngineEntry`, `CatalogModels`) stays in Cadence |
 | Microphone capture, `TapPipe`, `SilenceDetector` | new product, `VoiceIO` | Cadence's `DictationCapture` (public API, app-supplied wording), Cadence's `SilenceDetector` |
 | `VoiceAudio` (one engine for mic and speaker, echo cancellation) | `VoiceIO`, with speech out | Armada |
@@ -285,3 +285,5 @@ skipped on macOS 26.4–26.5 for a BNNS crash; the system voice covers the rest.
 Resolved 2026-12-18: the hosts a Parakeet download reaches (measured, see Decisions), and the
 composer's live words (the draft itself). Resolved 2026-12-19: DrakarVoice takes
 swift-audio-models from its 0.12.0 tag.
+
+Resolved 2026-12-20: swift-audio-models is public, so CI builds Drakar.
