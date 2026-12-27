@@ -40,7 +40,7 @@ extension Project {
       return "Drakar can't end its process from here: it is starting, on the runner, "
         + "followed only, moving or reconnecting"
     }
-    if let reason = failure(of: item) { return reason }
+    if let reason = item.turnFailure { return reason }
     if hasMoreToDo(item) {
       return "it still has work running, queued or waiting on the person"
     }
@@ -52,7 +52,7 @@ extension Project {
   }
 
   /// Shown, marked for a prompt to several, kept on the strip, or opened to look at.
-  private func isInPersonsHands(_ item: ProjectSession) -> Bool {
+  func isInPersonsHands(_ item: ProjectSession) -> Bool {
     item.id == selectedID || marked.contains(item.id) || item.isChildPinned || item.isWatching
   }
 
@@ -62,24 +62,6 @@ extension Project {
   private func isReachable(_ session: AgentSession) -> Bool {
     session.sessionID != nil && !session.isOnRunner && !session.isReadOnly && !session.isMoving
       && !session.isReconnecting && !session.waitsForHost && !session.isOutOfReach
-  }
-
-  /// Why its newest turn does not count as done: it did not complete, a limit or a login
-  /// refused it, or it asked something. A limit whose reset has passed counts still: the
-  /// work it refused was not done. Nil when it succeeded.
-  private func failure(of item: ProjectSession) -> String? {
-    let status = item.session.status
-    if status.usageLimit != nil { return "it hit a usage limit" }
-    if status.signInFailure != nil { return "it needs to sign in again" }
-    guard !item.hasStopped, item.session.phase != .starting, status.turnEnd == .completed else {
-      return "its newest turn did not complete"
-    }
-    // Not `closingAsk` nor `earlierQuestion`: a question dismissed, or not marked because
-    // Settings says so, was not answered.
-    if status.unansweredQuestion != nil || item.lastQuestion != nil {
-      return "it ended asking the person a question"
-    }
-    return nil
   }
 
   /// Work running or about to, its own or that of sessions it set going, or something waiting
@@ -102,5 +84,36 @@ extension Project {
     }
     if item.isStartingReview || !item.reviews.isEmpty { return true }
     return children(of: item).contains { $0.isWorking || $0.state == .background }
+  }
+}
+
+extension ProjectSession {
+  /// Why its newest turn does not count as done: it did not complete, a limit or a login
+  /// refused it, or it asked something. A limit whose reset has passed counts still: the
+  /// work it refused was not done. Nil when it succeeded.
+  var turnFailure: String? {
+    let status = session.status
+    if status.usageLimit != nil { return "it hit a usage limit" }
+    if status.signInFailure != nil { return "it needs to sign in again" }
+    guard !hasStopped, session.phase != .starting, status.turnEnd == .completed else {
+      return "its newest turn did not complete"
+    }
+    if isOutcomeUnknown { return "Drakar can't tell how its turn ended before the relaunch" }
+    // Not `closingAsk` nor `earlierQuestion`: a question dismissed, or not marked because
+    // Settings says so, was not answered.
+    if status.unansweredQuestion != nil || lastQuestion != nil {
+      return "it ended asking the person a question"
+    }
+    return nil
+  }
+
+  /// Whether its newest turn is known to have succeeded, for its seat (`isOutcomeUnknown`).
+  /// Only for an agent whose history does not say; not read yet, as its seat said before.
+  var storedSuccess: Bool? {
+    guard session.agent != .claude, closeWithLeadID != nil || cleanupLeadID != nil else {
+      return nil
+    }
+    let succeeded = hasUnreadHistory ? !isOutcomeUnknown : turnFailure == nil
+    return succeeded ? true : nil
   }
 }

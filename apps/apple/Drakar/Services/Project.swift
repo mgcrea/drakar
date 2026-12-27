@@ -115,6 +115,17 @@ final class Project {
   @ObservationIgnored var closedSeats: [String: ClosedSeat] = [:]
   /// From the launch until the teams are whole again (`settleTeamsTakenBack`).
   @ObservationIgnored var isTakingTeamsBack = false
+  @ObservationIgnored private var takingBack: Task<Void, Never>?
+  /// By the member ID of a lead that closed, the workers to judge once they can be
+  /// (`closeOnceJudged`), and those that would close with them in turn. Never shown in the
+  /// place of a tab that goes: shown, one would be the person's, and stay.
+  @ObservationIgnored private var closingLater: [UUID: ClosingLater] = [:]
+  private struct ClosingLater {
+    var session: String?
+    var workers: Set<UUID>
+  }
+  /// A tab went with only such workers left: one that stays is shown once they are judged.
+  @ObservationIgnored private var showsTabLeft = false
   /// The Run in Each Subfolder sheet, while shown.
   var fanOutRequest: FanOutRequest?
   /// Rows marked with ⌘- or ⇧-click: the composer's prompt goes to each of them.
@@ -385,6 +396,7 @@ final class Project {
   /// A session listed elsewhere, shown: in the Drakar window that holds it, taken back as a
   /// live tab when its tab here was closed at work, or watched here.
   func openElsewhere(_ summary: SessionSummary, focusingComposer: Bool = true) {
+    keepWorkers(ofSession: summary.sessionID)
     if let (owner, item) = OpenSessions.shared.locate(summary.sessionID) {
       owner.select(item)
       owner.workspace.window?.makeKeyAndOrderFront(nil)
@@ -1172,11 +1184,9 @@ final class Project {
     let closing = markedSessions.filter { closeAsk(for: $0) == nil }
     let gone = Set(closing.map(\.id))
     if let selectedID, gone.contains(selectedID) {
-      if let next = neighbour(of: selectedID, excluding: gone) {
-        show(next)
-      } else {
-        self.selectedID = nil
-      }
+      let followers = followers(of: Set(closing.map(\.memberID)))
+      let going = gone.union(sessions.filter { followers.contains($0.memberID) }.map(\.id))
+      showNeighbour(neighbour(of: selectedID, excluding: going))
     }
     for item in closing { closeTab(item) }
   }
@@ -1621,12 +1631,20 @@ final class Project {
 
   private func neighbour(of id: UUID, excluding gone: Set<UUID>) -> ProjectSession? {
     guard let index = sessions.firstIndex(where: { $0.id == id }) else { return nil }
+    let later = Set(closingLater.values.flatMap(\.workers))
+    let gone = gone.union(sessions.filter { later.contains($0.memberID) }.map(\.id))
     let right = sessions[(index + 1)...]
     let left = sessions[..<index]
     let visible = Set(visibleTabs.map(\.id)).subtracting(gone)
     // Closing the last visible parent may leave only its newly ungrouped children.
     return right.first { visible.contains($0.id) } ?? left.last { visible.contains($0.id) }
       ?? right.first { !gone.contains($0.id) } ?? left.last { !gone.contains($0.id) }
+  }
+
+  private func showNeighbour(_ next: ProjectSession?) {
+    if let next { return show(next) }
+    selectedID = nil
+    showsTabLeft = true
   }
 
   /// A copy of a session open elsewhere, continued under a new id beside it. Its own
@@ -1874,6 +1892,7 @@ final class Project {
       pendingSwitch = (item.id, TabSignposts.switchBegan(to: item.id))
     }
     selectedID = item.id
+    showsTabLeft = false
     item.isUnread = false
   }
 
@@ -2237,7 +2256,7 @@ final class Project {
     for item in waiting { item.session.waitsForHost = true }
     isTakingTeamsBack = true
     let host = sessionHost
-    return Task {
+    let task = Task {
       // A runner's out of reach is no runner holding nothing: taken back once it is reached.
       let listed = await host?.listedIfRunning()
       let held = listed ?? []
@@ -2257,6 +2276,8 @@ final class Project {
         isTakingTeamsBack = false
       }
     }
+    takingBack = task
+    return task
   }
 
   /// The processes the session host holds for this window (spec §3 Relaunch, §4): those no
@@ -2692,20 +2713,16 @@ final class Project {
     let hostID = item.session.hostID
     let closed = sessionID.map { ClosedTab(item, sessionID: $0) }
     // Close descendants first so Reopen Closed Tab restores the lead first.
-    var unread: [ProjectSession] = []
-    for child in sessions where child.closeWithLeadID == item.memberID && child.id != keptID {
-      if canCloseWithLead(child) {
-        closingTab(child, keeping: keptID, after: leadSession)
-      } else if child.hasUnreadHistory, child.id != selectedID,
-        !item.teamActivity.needsWorker(child.memberID)
-      {
-        unread.append(child)
-      }
+    for child in sessions
+    where child.closeWithLeadID == item.memberID && child.id != keptID && canCloseWithLead(child) {
+      closingTab(child, keeping: keptID, after: leadSession)
     }
-    // One of them shown in its place would be the person's, and stay.
-    if !unread.isEmpty, selectedID == item.id {
-      let gone = Set(unread.map(\.id)).union([item.id])
-      if let next = neighbour(of: item.id, excluding: gone) { show(next) } else { selectedID = nil }
+    let unjudged = sessions.filter {
+      $0.closeWithLeadID == item.memberID && $0.id != keptID && isUnjudged($0)
+    }
+    if !unjudged.isEmpty {
+      closingLater[item.memberID] = ClosingLater(
+        session: sessionID, workers: followers(of: [item.memberID], keeping: keptID))
     }
     if let sessionID, let link = item.startedBy { closedStartedBy[sessionID] = link }
     let onRunner = item.session.isOnRunner
@@ -2713,7 +2730,10 @@ final class Project {
     drop(item) { marked = $0.closeTab() }
     // A runner's idle session has nothing here to come back from.
     if let closed, marked || !onRunner { remember(closed, before: leadSession) }
-    if !unread.isEmpty { closeOnceRead(unread, of: item.memberID, session: sessionID) }
+    if !unjudged.isEmpty {
+      closeOnceJudged(
+        unjudged.map(\.memberID), of: item.memberID, session: sessionID, keeping: keptID)
+    }
     guard marked, let sessionID, let hostID else { return }
     closedAtWork[sessionID] = hostID
     watchReleases()
@@ -2721,23 +2741,66 @@ final class Project {
     SessionMonitor.shared.hostedChanged()
   }
 
-  /// The sessions to close with a lead that a relaunch brought back unread: whether their work
-  /// is done is known once their history is. A lead reopened meanwhile has them back.
-  private func closeOnceRead(_ children: [ProjectSession], of lead: UUID, session: String?) {
+  /// Whether a relaunch leaves it unknown for now if `child` may close with its lead: its
+  /// history is not read, or the host has yet to say whether it holds its process.
+  private func isUnjudged(_ child: ProjectSession) -> Bool {
+    let lead = sessions.first { $0.memberID == child.teamLeadTab }
+    // What keeps it open whatever its history says is known now.
+    return (child.hasUnreadHistory || child.session.waitsForHost) && !isInPersonsHands(child)
+      && !child.session.isReadOnly && !child.session.isOnRunner && closeAsk(for: child) == nil
+      && lead?.teamActivity.needsWorker(child.memberID) != true
+  }
+
+  /// The member IDs of the tabs that close, or may once judged, with those of `leads`, and with
+  /// each other in turn.
+  private func followers(of leads: Set<UUID>, keeping keptID: UUID? = nil) -> Set<UUID> {
+    var found = Set<UUID>()
+    var closing = leads
+    while true {
+      let next = sessions.filter { child in
+        child.closeWithLeadID.map(closing.contains) == true && !closing.contains(child.memberID)
+          && child.id != keptID && (isUnjudged(child) || canCloseWithLead(child))
+      }.map(\.memberID)
+      if next.isEmpty { return found }
+      found.formUnion(next)
+      closing.formUnion(next)
+    }
+  }
+
+  /// A closed lead is asked for back. At work in the host, its tab comes only later: its
+  /// workers stay for it from now on.
+  private func keepWorkers(ofSession id: String) {
+    closingLater = closingLater.filter { $0.value.session != id }
+  }
+
+  /// Whether `lead` is gone still, and nobody has asked for it back.
+  private func closesFollowers(of lead: UUID) -> Bool {
+    !isStopped && closingLater[lead] != nil && !sessions.contains { $0.memberID == lead }
+  }
+
+  /// `workers`, by member ID as one the host gives back is a new row, closed with their lead
+  /// `lead`, gone already, once what a relaunch left unknown of them is known. A lead reopened
+  /// meanwhile has them back.
+  private func closeOnceJudged(
+    _ workers: [UUID], of lead: UUID, session: String?, keeping keptID: UUID?
+  ) {
     Task {
-      for child in children {
+      await takingBack?.value
+      for member in workers {
+        guard closesFollowers(of: lead) else { break }
+        guard let child = sessions.first(where: { $0.memberID == member }) else { continue }
         await child.readRestoredHistory()
-        guard !isStopped, !sessions.contains(where: { $0.memberID == lead }) else { break }
+        guard closesFollowers(of: lead) else { break }
         guard child.closeWithLeadID == lead, sessions.contains(where: { $0 === child }),
           canCloseWithLead(child)
         else { continue }
-        closingTab(child, after: session)
+        closingTab(child, keeping: keptID, after: session)
       }
-      // Nothing else was left to show when the lead closed.
-      if !isStopped, selectedID == nil,
-        let kept = children.first(where: { child in sessions.contains { $0 === child } })
+      closingLater[lead] = nil
+      if !isStopped, selectedID == nil, showsTabLeft, closingLater.isEmpty,
+        let left = visibleTabs.first ?? sessions.first
       {
-        select(kept)
+        select(left)
       }
     }
   }
@@ -2772,7 +2835,10 @@ final class Project {
 
   private func remember(_ closed: ClosedTab, before later: String? = nil) {
     closedTabs.removeAll { $0.sessionID == closed.sessionID }
-    let index = closedTabs.firstIndex { $0.sessionID == later } ?? closedTabs.endIndex
+    // Older than all of them once the lead it closed with has left the list.
+    let index =
+      later == nil
+      ? closedTabs.endIndex : closedTabs.firstIndex { $0.sessionID == later } ?? 0
     closedTabs.insert(closed, at: index)
     if closedTabs.count > Self.closedTabsKept { closedTabs.removeFirst() }
   }
@@ -2789,6 +2855,7 @@ final class Project {
 
   private func reopen(_ tab: ClosedTab) -> Bool {
     let id = tab.sessionID
+    keepWorkers(ofSession: id)
     if let held = session(withID: id), !held.isWatching { return false }
     if let (owner, item) = OpenSessions.shared.locate(id) {
       owner.select(item)
@@ -2877,7 +2944,7 @@ final class Project {
     }
     stop(item.session)
     if selectedID == item.id {
-      if let next = neighbour(of: item) { show(next) } else { selectedID = nil }
+      showNeighbour(neighbour(of: item))
     }
     leaveTeam(item)
     sessions.removeAll { $0.id == item.id }
@@ -3021,6 +3088,7 @@ final class Project {
   /// "Finished" wait for the turn after the last, or, should none come, for the tasks to end.
   /// What it asked is said at once.
   private func turnEnded(_ item: ProjectSession) {
+    item.isOutcomeUnknown = false
     if item.teamLeadTab != nil { teamAskChanged(by: item) }
     // A moved session has its id by the end of its first turn.
     linkEarlier(item)

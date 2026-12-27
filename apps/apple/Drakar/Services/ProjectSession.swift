@@ -174,6 +174,10 @@ final class ProjectSession: Identifiable {
   /// Live ownership survives turn cleanup, but ends when the person writes to the child.
   @ObservationIgnored var closeWithLeadID: UUID?
   var cleanupLeadID: ProjectSession.ID?
+  /// Back from a relaunch, its last turn not known to have succeeded. Only Claude Code's
+  /// history says how a turn ended: another agent's reads as completed whatever happened.
+  /// Until a turn ends here.
+  var isOutcomeUnknown = false
   /// Decision at launch, retained while this tab is open.
   var routingNote: String?
   /// Reviews are being prepared: its history read, its folder's changes looked at. Starts

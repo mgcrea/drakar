@@ -29,6 +29,8 @@ struct StoredTeamSeat: Codable, Equatable {
   var cleanup: String?
   var cleanupLead: UUID?
   var closeWithLead: UUID?
+  /// `ProjectSession.storedSuccess`.
+  var succeeded: Bool?
   var startedBy: StartedBy?
   var panel: StoredReviewPanel?
   /// Its role's footing: a read-only worker resumed after a relaunch could write otherwise.
@@ -78,7 +80,7 @@ extension ProjectSession {
       notesTeam: notesTeam,
       role: workerRole, lead: teamLeadTab, delegatedTeam: delegatedTeam,
       cleanup: workerCleanup?.rawValue, cleanupLead: cleanupLeadID,
-      closeWithLead: closeWithLeadID, startedBy: startedBy,
+      closeWithLead: closeWithLeadID, succeeded: storedSuccess, startedBy: startedBy,
       panel: panelSeat.map { StoredReviewPanel($0.0, index: $0.1) },
       readsOnly: workerRole != nil && session.readsOnly ? true : nil,
       reviewerBypass: workerRole != nil && session.reviewerBypass ? true : nil,
@@ -205,6 +207,10 @@ extension Project {
     item.workerCleanup = seat.cleanup.flatMap(WorkerCleanup.init(rawValue:))
     item.cleanupLeadID = seat.cleanupLead
     item.closeWithLeadID = seat.closeWithLead
+    // One whose process the host kept has its log, which says.
+    item.isOutcomeUnknown =
+      item.session.agent != .claude && seat.succeeded != true && !item.session.isProcessRunning
+      && item.session.hostID == nil
     if seat.readsOnly == true { item.session.readsOnly = true }
     if seat.reviewerBypass == true { item.session.reviewerBypass = true }
     item.restoreTeam(seat.selection, store: teamStore)

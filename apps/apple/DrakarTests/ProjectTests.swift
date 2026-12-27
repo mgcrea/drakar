@@ -915,14 +915,91 @@ struct ProjectTests {
     restored.select(shown)
     try #require(!done.session.hasLoadedHistory)
     restored.closeTab(shown)
-    for _ in 0..<100
-    where restored.sessions.contains(where: { $0 === done }) || !asks.session.hasLoadedHistory {
+    // Shown last of all, once every worker is judged.
+    for _ in 0..<250 where restored.selectedID != asks.id {
       try await Task.sleep(for: .milliseconds(20))
     }
     #expect(restored.sessions.map(\.sessionID) == ["asks"])
     // The lead comes back first, as when the workers close with it at once.
     #expect(restored.closedTabs.map(\.sessionID) == ["done", "lead"])
     #expect(restored.selectedID == asks.id)
+  }
+
+  /// Two marked leads closed at once while the host is still asked what it holds, one with a
+  /// worker of its worker: none of them is shown in a lead's place, which would keep it.
+  @Test func closingRestoredLeadsShowsNoneOfTheirWorkers() async throws {
+    let project = Project(folder: folder)
+    let closesWith = ["w1": "l1", "g1": "w1", "w2": "l2"]
+    for id in ["l1", "w1", "g1", "l2", "w2", "other"] {
+      try Data(
+        #"{"type":"assistant","message":{"id":"m","role":"assistant","content":[{"type":"text","text":"Done."}],"stop_reason":"end_turn"}}"#
+          .appending("\n").utf8
+      ).write(to: folder.appending(path: "\(id).jsonl"))
+      project.attach(target(id))
+    }
+    func rows(_ project: Project) -> [String: ProjectSession] {
+      Dictionary(
+        uniqueKeysWithValues: project.sessions.compactMap { item in
+          item.sessionID.map { ($0, item) }
+        })
+    }
+    let first = rows(project)
+    for (child, lead) in closesWith { first[child]!.closeWithLeadID = first[lead]!.memberID }
+
+    let restored = try relaunched(project)
+    let tabs = rows(restored)
+    restored.select(tabs["l1"]!)
+    restored.click(tabs["l2"]!, .toggle)
+    restored.takeBackHeld()
+    try #require(tabs["w1"]!.session.waitsForHost)
+    restored.closeMarked()
+    #expect(restored.selectedID == tabs["other"]!.id)
+    for _ in 0..<250 where restored.sessions.count > 1 {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(restored.sessions.map(\.sessionID) == ["other"])
+  }
+
+  /// Codex's history reads as completed whatever happened, so a worker closes with its lead
+  /// only when its turn was seen to succeed before the relaunch.
+  @Test func aRestoredCodexWorkerClosesOnlyWhenKnownToHaveSucceeded() async throws {
+    let codex = folder.appending(path: "codex-history")
+    let items =
+      #"{"data":[{"turnId":"t","item":{"type":"userMessage","id":"u","content":[{"type":"text","text":"go"}]}}],"nextCursor":null}"#
+    try Data(
+      """
+      #!/bin/sh
+      while read -r line; do
+        id=$(printf '%s' "$line" | /usr/bin/sed -n 's/.*"id":\\([0-9.]*\\).*/\\1/p')
+        case "$line" in
+          *'"initialize"'*) echo '{"id":'"$id"',"result":{}}' ;;
+          *'"thread/read"'*) echo '{"id":'"$id"',"result":{"thread":{"id":"t"}}}' ;;
+          *'"thread/items/list"'*) echo '{"id":'"$id"',"result":\(items)}' ;;
+        esac
+      done
+      """.utf8
+    ).write(to: codex)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: codex.path)
+    let project = Project(folder: folder)
+    let lead = project.attach(target("lead"))
+    for id in ["done", "failed"] {
+      var target = target(id)
+      target.agent = .codex
+      let worker = project.attach(target)
+      worker.closeWithLeadID = lead.memberID
+      worker.isOutcomeUnknown = id == "failed"
+    }
+    let restored = try relaunched(project)
+    for item in restored.sessions { item.session.executableOverride = codex }
+    let shown = try #require(restored.sessions.first { $0.sessionID == "lead" })
+    let failed = try #require(restored.sessions.first { $0.sessionID == "failed" })
+    restored.select(shown)
+    restored.closeTab(shown)
+    for _ in 0..<500 where restored.selectedID != failed.id {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(failed.session.status.turnEnd == .completed)
+    #expect(restored.sessions.map(\.sessionID) == ["failed"])
   }
 
   /// A Codex row's last activity is its rollout file's date, as a Claude row's is its

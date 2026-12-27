@@ -18,7 +18,7 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 - **One setting Drakar can't read no longer loses all your teams.** After going back to an older version, an agent or option it does not know now costs that one setting instead of the whole list.
 - **A team role moves on when a model is gone.** If an agent no longer offers the model a role names, its next choice starts instead, or the lead is told which others there are.
 - **A reviewer that crashes or is closed is no longer shown as awaiting its reply.** The review round says it stopped.
-- **Closing a lead closes its finished workers after a relaunch too.** Drakar had not read what they did yet, so their tabs stayed open. It now reads them first, and keeps any that failed or asked you something.
+- **Closing a lead closes its finished workers after a relaunch too.** Drakar had not read what they did yet, so their tabs stayed open. It now finds out first, and keeps any that failed, asked you something, or may have failed without a record of it.
 
 ## [1.29.0] - 2026-12-26
 

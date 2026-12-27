@@ -159,6 +159,21 @@ struct SessionReplayTests {
     #expect(replayed.transcript.entries.datesAgree(with: live.transcript.entries, during: run))
     #expect(replayed.transcript.isRunning)
     #expect(replayed.sessionID == "s-replay")
+
+    // Each entry takes its own record's time: the same log, a minute between records.
+    let spaced = recorder.records.enumerated().map { index, record in
+      var record = record
+      record.time = Date(timeIntervalSince1970: 1_700_000_000 + Double(index) * 60)
+      return record
+    }
+    func times(_ text: String) -> [Date] {
+      spaced.filter { String(decoding: $0.bytes, as: UTF8.self).contains(text) }.map(\.time)
+    }
+    let entries = await AgentSession(replaying: spaced, meta: meta).transcript.entries
+    let reply = try #require(entries.first { $0.kind == .text("Done.") }?.at)
+    #expect(times("msg_2") == [reply])
+    let again = try #require(entries.first { $0.headline == "again" }?.at)
+    #expect(times("again").contains(again))
   }
 
   @Test func replayWritesNothing() async throws {
