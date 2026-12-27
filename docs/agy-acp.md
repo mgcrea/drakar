@@ -67,6 +67,8 @@ the first prompt. Grok 1.0.112's `grok agent stdio` returns JSON-RPC -32601 for
   emits `session/update` notifications (`user_message_chunk`, `tool_call`, `agent_message_chunk`,
   `session_info_update`, `usage_update`, `available_commands_update`) and then responds with the
   session metadata. Drakar uses this in a short-lived `AgyOneShot` to restore history.
+  `AgyTranslator.history`, Grok Build's too, ends every turn as completed whatever happened, as
+  Codex's does (`codex-app-server.md`, the usage limit): don't read success from it.
 - **Close**: `session/close {"sessionId": "…"}` → `{}`.
 
 ## Prompts, streaming, and cancellation (verified)

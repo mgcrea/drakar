@@ -283,7 +283,9 @@ Drakar takes the reset from the newest rate limits: the full (or refused) window
 final `error` or the failed `turn/completed` into the usage-limit note Claude's refusals
 carry (the card, the Limited state, Continue When It Resets), once per turn, and ignores
 token counts until the next `turn/started`. `thread/items/list` keeps no turn error, so a
-reopened thread shows no card.
+reopened thread shows no card, and `CodexTranslator.history` ends every turn as completed,
+failed and interrupted ones too: a restored thread's `turnEnd` proves nothing. What needs the
+real outcome after a relaunch must save it before (`StoredTeamSeat.succeeded`).
 
 ### Input
 
