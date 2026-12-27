@@ -201,6 +201,13 @@ private struct TeamEditor: View {
           )
         }
         .accessibilityIdentifier("settings.team.proactive")
+        Toggle(isOn: $team.continuesLimited) {
+          Text("Continue limited workers with another agent")
+          Text(
+            "A worker stopped by a usage limit goes on with another of your Claude accounts, or with its role’s next choice, half-finished edits included."
+          )
+        }
+        .accessibilityIdentifier("settings.team.continuesLimited")
         Picker(selection: $team.cleanup) {
           Text("After the lead reviews it").tag(WorkerCleanup.afterReview)
           Text("When the lead’s turn ends").tag(WorkerCleanup.afterLead)

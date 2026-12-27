@@ -110,8 +110,10 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
     return false
   }
 
+  /// The open `drakar_review` calls asking for `prompt` to be reviewed by `models`, or by
+  /// `count` reviewers of Drakar's choice.
   public static func pendingReviews(
-    in transcript: Transcript, lead: String, prompt: String, models: [String]
+    in transcript: Transcript, lead: String, prompt: String, models: [String], count: Int? = nil
   ) -> [String] {
     transcript.entries.suffix(callScan).compactMap { entry in
       guard case .tool(let call) = entry.kind, call.result == nil,
@@ -122,7 +124,8 @@ public struct StartedSession: Sendable, Equatable, Identifiable {
         input["lead"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
           == lead.lowercased(),
         input["prompt"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) == prompt,
-        let choices = input["models"]?.arrayValue, choices.count == models.count,
+        (input["reviewers"].flatMap { $0.intValue ?? $0.stringValue.flatMap { Int($0) } }) == count,
+        case let choices = input["models"]?.arrayValue ?? [], choices.count == models.count,
         zip(choices, models).allSatisfy({
           $0.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) == $1
         })

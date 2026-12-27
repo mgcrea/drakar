@@ -157,6 +157,18 @@ final class Project {
   @ObservationIgnored private var restoresSidebarFocus = false
   /// The teams set up in Settings, and the one new sessions lead.
   @ObservationIgnored let teamStore: TeamStore
+  /// The windows whose sessions say which limits hold; tests give their own.
+  @ObservationIgnored var openSessions = OpenSessions.shared
+  /// Judges a limited worker's next choices, as a delegation's are; tests give their own.
+  @ObservationIgnored lazy var workerRouter: (URL) -> WorkerRouter = { [weak self] folder in
+    WorkerRouter(
+      folder: folder, windows: self?.openSessions ?? .shared,
+      automatic: SupportDefaults.store.bool(forKey: "drakar.routing.delegates"))
+  }
+  /// Moves a worker's session to another account; tests give their own.
+  @ObservationIgnored var moveWorker:
+    (SessionMoves.Candidate, ClaudeAccount) async -> MoveOutcome? =
+      { await SessionMoves.runInApp([$0], to: $1).first?.outcome }
   /// Drafts kept for sessions with no tab here yet, by session id (`claimDraft`).
   @ObservationIgnored var unclaimedDrafts: [String: StoredDraft] = [:]
   @ObservationIgnored private var draftKeeper: DraftKeeper?
@@ -632,7 +644,7 @@ final class Project {
     _ item: ProjectSession, with agent: AgentKind, handover: TranscriptHandover?,
     earlier: [EarlierPart] = [], title: String? = nil
   ) -> Bool {
-    guard let index = sessions.firstIndex(where: { $0.id == item.id }) else { return false }
+    guard sessions.contains(where: { $0.id == item.id }) else { return false }
     let newSession = AgentSession(folder: item.session.folder, agent: agent)
     if let name = title ?? item.session.name.flatMap(SessionTitle.clean) {
       newSession.rename(to: name)
@@ -646,6 +658,29 @@ final class Project {
     // session that ended here.
     if item.startedBy == nil { replacement.carryTeam(from: item) }
     replacement.earlier = earlier
+    leaveTeam(item)
+    putInPlace(replacement, of: item)
+    if let handover {
+      replacement.isReadingHandover = true
+      // The document as an attachment, so the new transcript shows a chip; inline only if
+      // it could not be one.
+      if let document = try? Attachment.text(
+        handover.document, name: TranscriptHandover.documentName)
+      {
+        replacement.session.send(handover.prompt, attachments: [document])
+      } else {
+        replacement.session.send(handover.prompt + "\n\n" + handover.document)
+      }
+    }
+    return true
+  }
+
+  /// `replacement` in `item`'s tab, with what its composer held.
+  func putInPlace(
+    _ replacement: ProjectSession, of item: ProjectSession, focusingComposer: Bool = true
+  ) {
+    guard let index = sessions.firstIndex(where: { $0.id == item.id }) else { return }
+    let agent = replacement.session.agent
     replacement.draft = item.draft
     replacement.prefill = item.prefill
     if agent.features.acceptsPDF {
@@ -666,25 +701,11 @@ final class Project {
     }
     let wasSelected = selectedID == item.id
     let wasMarked = marked.remove(item.id) != nil
-    leaveTeam(item)
     sessions[index] = replacement
     if wasMarked { marked.insert(replacement.id) }
-    if wasSelected { select(replacement) }
+    if wasSelected { select(replacement, focusingComposer: focusingComposer) }
     fanOutFinished(item)
     Attention.shared.refresh()
-    if let handover {
-      replacement.isReadingHandover = true
-      // The document as an attachment, so the new transcript shows a chip; inline only if
-      // it could not be one.
-      if let document = try? Attachment.text(
-        handover.document, name: TranscriptHandover.documentName)
-      {
-        replacement.session.send(handover.prompt, attachments: [document])
-      } else {
-        replacement.session.send(handover.prompt + "\n\n" + handover.document)
-      }
-    }
-    return true
   }
 
   /// Remembers what `item` continues under its session id once it has one, or, for a tab
@@ -2672,6 +2693,7 @@ final class Project {
   /// The one way a runner's session ends; every other stop lets it go (spec §4).
   func end(_ item: ProjectSession) {
     item.cancelHeldResume(restoring: true)
+    item.continuation.isRunning = false
     item.session.stop(ending: true)
     fanOutFinished(item)
     reviewerStopped(item)
@@ -2679,6 +2701,7 @@ final class Project {
 
   /// Another process took `item` up: its process here stops.
   func gaveWay(_ item: ProjectSession) {
+    item.continuation.isRunning = false
     item.session.stop()
     fanOutFinished(item)
     reviewerStopped(item)
@@ -3087,13 +3110,15 @@ final class Project {
   /// done: each task's report starts a turn of its own, so its batch slot, its auto-close and
   /// "Finished" wait for the turn after the last, or, should none come, for the tasks to end.
   /// What it asked is said at once.
-  private func turnEnded(_ item: ProjectSession) {
+  func turnEnded(_ item: ProjectSession) {
     item.isOutcomeUnknown = false
     if item.teamLeadTab != nil { teamAskChanged(by: item) }
     // A moved session has its id by the end of its first turn.
     linkEarlier(item)
     // Its children's tabs take its title again: it may have been named since the start.
     if !item.session.status.startedSessions.isEmpty { linkStarted(by: item) }
+    // A worker out of usage: its task goes on elsewhere, so this turn's end is not its own.
+    if continueLimited(item) { return Attention.shared.refresh() }
     // A reviewer whose review went back by itself is closed, and one held for the rest of its
     // round says nothing of its own.
     if item.reviewOf != nil, reviewerTurnEnded(item) { return Attention.shared.refresh() }
@@ -3181,6 +3206,7 @@ final class Project {
     // A start that failed reports no stop: its slot in a batch is freed all the same.
     session.onFailed = { [weak self, weak item] in
       guard let self, let item else { return }
+      self.continuationFailed(item)
       self.teamAskChanged(by: item)
       self.finishDelegations(of: item, successful: false)
       item.closesAfterTurn = false
@@ -3201,6 +3227,7 @@ final class Project {
       // nobody's writing: the worker stays its lead's, to close with it.
       if byPerson {
         if self?.isWritingForAgent != true {
+          item?.isPersons = true
           item?.cleanupLeadID = nil
           item?.closeWithLeadID = nil
         }
@@ -3208,6 +3235,8 @@ final class Project {
         // The person wrote themselves: nothing more goes on its own.
         if item?.heldResume != nil { item?.cancelHeldResume() }
       }
+      // A new task: whoever ran out for the last one may have usage again.
+      if item?.isContinuing == false { item?.continuation.startOver() }
       Attention.shared.refresh()
     }
     session.onReplied = { [weak self, weak item] in
@@ -3217,6 +3246,7 @@ final class Project {
     session.onStopped = { [weak self, weak item] in
       Attention.shared.refresh()
       guard let self, let item else { return }
+      self.continuationFailed(item)
       self.teamAskChanged(by: item)
       self.finishDelegations(of: item, successful: false)
       item.closesAfterTurn = false

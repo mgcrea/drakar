@@ -27,11 +27,11 @@ struct ReviewToolTests {
     .array((0..<count).map { .string("codex/model-\($0)") })
   }
 
-  @Test("It takes lead, prompt and models, all required, and nothing else")
+  @Test("It takes lead, prompt, and models or reviewers, and nothing else")
   func schema() throws {
     let tool = try #require(Tools.table(source: source).tool(named: "drakar_review"))
-    #expect(Set(tool.properties.keys) == ["lead", "prompt", "models"])
-    #expect(Set(tool.required) == ["lead", "prompt", "models"])
+    #expect(Set(tool.properties.keys) == ["lead", "prompt", "models", "reviewers"])
+    #expect(Set(tool.required) == ["lead", "prompt"])
     #expect(tool.properties["models"]?["minItems"] == 1)
     #expect(tool.properties["models"]?["maxItems"] == 8)
     #expect(tool.properties["models"]?["uniqueItems"] == true)
@@ -48,8 +48,15 @@ struct ReviewToolTests {
       source.reviewed
         == .init(
           lead: Self.lead, prompt: "Review the parser",
-          models: (0..<count).map { "codex/model-\($0)" }, readsUnasked: false))
+          reviewers: .named((0..<count).map { "codex/model-\($0)" }), readsUnasked: false))
     #expect(source.calls == ["review Review the parser"])
+  }
+
+  @Test("A number of reviewers is the source's to pick", arguments: [2, "2"] as [MCPKit.JSONValue])
+  func passesCount(_ count: MCPKit.JSONValue) async {
+    let result = await call(["lead": .string(Self.lead), "prompt": "Go", "reviewers": count])
+    #expect(!result.isError, "\(result.text)")
+    #expect(source.reviewed?.reviewers == .count(2))
   }
 
   @Test("Reads go unasked only while agents may answer permission prompts")
@@ -87,6 +94,9 @@ struct ReviewToolTests {
       arguments(models: ["codex/a", nil]),
       arguments(models: ["codex/a", 1]),
       arguments(models: ["codex/a", "claude/b", " codex/a "]),
+      ["lead": .string(lead), "prompt": "Go", "reviewers": 0],
+      ["lead": .string(lead), "prompt": "Go", "reviewers": 9],
+      ["lead": .string(lead), "prompt": "Go", "reviewers": 1, "models": ["codex/a"]],
     ] as [MCPKit.JSONValue])
   func refusals(_ arguments: MCPKit.JSONValue) async {
     let result = await call(arguments)

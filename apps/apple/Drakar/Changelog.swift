@@ -586,11 +586,45 @@ nonisolated enum Changelog {
     date: "",
     sections: [
       Section(
-        name: "Fixed",
+        name: "Added",
         lead: [],
         entries: [
           Entry(
             ordinal: 0,
+            headline: "Workers that run out of usage carry on.",
+            body: [
+              "When a team's worker hits its usage limit, Drakar moves it to another of your Claude accounts, or hands its task to the role's next agent in the same tab. Half-finished edits go along, with a warning to check them first. The lead keeps waiting on the same worker and is told who took over. Turn it off per team with \"Continue limited workers with another agent\" in Settings › Teams.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "A reserve for Codex, Antigravity and Grok Build.",
+            body: [
+              "Teams start no worker on an agent down to its last 10%, as with your Claude accounts. Change the share for each under Settings › Teams › Account Routing.",
+            ]),
+        ]),
+      Section(
+        name: "Changed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 2,
+            headline: "Teams choose agents by the usage they have left.",
+            body: [
+              "The lead used to spread work evenly over every vendor, so one with a tight limit ran out first. Now it asks for a role, or a number of reviewers, and Drakar picks. An agent on pace to run out before its week resets works only when no other can.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: "One reviewer without usage no longer stops a review.",
+            body: [
+              "The others start, and the lead is told who was left out and why.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 4,
             headline: "Closing a lead closes its finished workers after a relaunch too.",
             body: [
               "Drakar had not read what they did yet, so their tabs stayed open. It now finds out first, and keeps any that failed, asked you something, or may have failed without a record of it.",

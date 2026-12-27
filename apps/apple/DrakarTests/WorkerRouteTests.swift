@@ -51,7 +51,9 @@ struct WorkerRouteTests {
     #expect(prompt.contains("For Auto roles, delegate only when"))
     team.proactive = true
     #expect(team.instructions(lead: UUID()).contains("must delegate to each Always role"))
-    #expect(prompt.contains("Only for fact_research,"))
+    #expect(prompt.contains("Drakar goes on by itself with a worker"))
+    team.continuesLimited = false
+    #expect(team.instructions(lead: UUID()).contains("Only for fact_research,"))
     let saved = try JSONEncoder().encode(team)
     #expect(try JSONDecoder().decode(AgentTeam.self, from: saved) == team)
   }
@@ -77,8 +79,10 @@ struct WorkerRouteTests {
     #expect(worker.contains("drakar_team with member \"\(member.uuidString)\""))
   }
 
+  /// Limited workers left to the lead, as the setting off says.
   @Test func retriesOnlyReadOnlyRolesWithAlternatives() {
     var team = AgentTeam()
+    team.continuesLimited = false
     let lead = UUID()
     #expect(!team.instructions(lead: lead).contains("once more"))
     #expect(team.instructions(lead: lead, automaticAccounts: true).contains("Only for research,"))
@@ -127,7 +131,90 @@ struct WorkerRouteTests {
     #expect(try choose(at: now.addingTimeInterval(61)).worker.agent == .codex)
     worker.fallbacks = [TeamWorker(agent: .claude)]
     #expect(throws: SessionError.self) { try choose(at: now) }
+    // Alone, it is refused rather than started to fail.
     worker.fallbacks = []
-    #expect(try choose(at: now).worker.agent == .codex)
+    #expect(throws: SessionError.self) { try choose(at: now) }
+  }
+
+  // MARK: - Ready, sparing, blocked
+
+  private let now = Date()
+
+  private func week(_ percent: Int, resetsIn days: Double) -> CodexUsage {
+    CodexUsage(
+      usage: AccountUsage(
+        fiveHour: nil,
+        sevenDay: UsageWindow(percent: percent, resetsAt: now.addingTimeInterval(days * 86_400)),
+        readAt: now, source: .live), plan: nil)
+  }
+
+  private func router(_ store: AccountStore, _ defaults: UserDefaults) -> WorkerRouter {
+    WorkerRouter(
+      folder: FileManager.default.temporaryDirectory, store: store, defaults: defaults,
+      windows: OpenSessions(), automatic: false, now: now, modelRefusal: { _ in nil })
+  }
+
+  private func role(_ agents: AgentKind...) -> TeamWorker {
+    var role = TeamWorker(
+      agent: agents[0], fallbacks: agents.dropFirst().map { TeamWorker(agent: $0) })
+    role.strategy = .parallel
+    return role
+  }
+
+  @Test func oneOnPaceToRunOutWorksOnlyWhenNoOtherCan() throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let store = AccountStore()
+    // Half the week's usage gone in its first day.
+    store.recordCodex(week(50, resetsIn: 6))
+    let router = router(store, defaults)
+    guard case .sparing = router.judge(TeamWorker(agent: .codex)) else {
+      Issue.record("Codex should be spared")
+      return
+    }
+    #expect(try router.route(role(.codex, .grok)).worker.agent == .grok)
+    #expect(try router.route(role(.codex)).worker.agent == .codex)
+    // Named by the lead, it works.
+    #expect(try router.route(role(.codex, .grok).selection("codex/default")).worker.agent == .codex)
+    let (routes, skipped) = try router.panel(role(.codex, .grok, .agy), count: 3)
+    #expect(routes.map(\.worker.agent) == [.grok, .agy])
+    #expect(skipped.map(\.choice) == ["codex/default"])
+    let prompt = AgentTeam(review: role(.codex, .grok)).instructions(lead: UUID(), router: router)
+    #expect(prompt.contains("codex/default (sparing: "))
+  }
+
+  @Test func oneDownToItsReserveIsNeverStarted() throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let store = AccountStore()
+    // At the end of its week, so that its pace is no matter.
+    store.recordCodex(week(80, resetsIn: 0.1))
+    #expect(try router(store, defaults).route(role(.codex)).worker.agent == .codex)
+    defaults.set(25, forKey: WorkerCapacity.reserveKey(.codex))
+    let router = router(store, defaults)
+    #expect(throws: SessionError.self) { try router.route(role(.codex)) }
+    #expect(throws: SessionError.self) { try router.panel(role(.codex), count: 1) }
+    let prompt = AgentTeam(review: role(.codex, .grok)).instructions(lead: UUID(), router: router)
+    #expect(prompt.contains("choices: grok/default."))
+    #expect(!prompt.contains("codex/default"))
+  }
+
+  @Test func workLeftToDrakarGoesToTheLeastBusyVendor() throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let router = router(AccountStore(), defaults)
+    let role = role(.codex, .grok)
+    #expect(try router.route(role).worker.agent == .codex)
+    #expect(try router.route(role, busy: [.codex: 1]).worker.agent == .grok)
+    #expect(try router.route(role, busy: [.codex: 1, .grok: 1]).worker.agent == .codex)
+    // A panel takes each vendor once before one twice.
+    var twice = role
+    twice.fallbacks = [TeamWorker(agent: .codex, model: "other")] + role.fallbacks
+    #expect(
+      try router.panel(twice, count: 3).routes.map(\.worker.reviewName)
+        == ["codex/default", "grok/default", "codex/other"])
   }
 }

@@ -116,17 +116,17 @@ struct SettingsPaneTests {
     #expect(
       afterReview.contains("Keep a worker that failed, hit a usage limit or asked a question open.")
     )
-    #expect(afterReview.contains("delegate the same task once more"))
+    #expect(afterReview.contains("Drakar goes on by itself with a worker"))
     team.cleanup = .afterLead
     let afterLead = team.instructions(lead: lead)
     #expect(!afterLead.contains("close_tab"))
     #expect(afterLead.contains("Drakar closes them after your turn"))
-    #expect(afterLead.contains("delegate the same task once more"))
+    #expect(afterLead.contains("Drakar goes on by itself with a worker"))
     team.cleanup = .manual
     let manual = team.instructions(lead: lead)
     #expect(!manual.contains("close_tab"))
     #expect(manual.contains("the person closes them"))
-    #expect(manual.contains("delegate the same task once more"))
+    #expect(manual.contains("Drakar goes on by itself with a worker"))
   }
 
   /// Duplicate pressed before the typing pause has saved the name.

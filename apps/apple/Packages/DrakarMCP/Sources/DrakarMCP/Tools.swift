@@ -307,7 +307,10 @@ public enum Tools {
           + "turn said last "
           + "(null when it said nothing or its transcript can't be read; cut at 8 KB, "
           + "replyTruncated set when it was): drakar_read_transcript has the rest. "
-          + "usageLimited is true when the agent reports a current usage limit. Call it in "
+          + "usageLimited is true when the agent reports a current usage limit, and notContinued "
+          + "then says why no other took over. A team worker that another agent did take over "
+          + "goes on being waited for under the id you gave: its row has the new id, replaces "
+          + "the old ones, and continued says what happened. Call it in "
           + "a loop to supervise. A client that gives up on "
           + "a tool call sooner than the wait (Codex's default is 60 s) should pass "
           + "timeout_seconds of 50 or less.",
@@ -481,7 +484,7 @@ public enum Tools {
   private static func unlisted(
     _ watched: Set<String>, in rows: [SessionRow], from source: some SessionSource
   ) async throws -> [SessionRow] {
-    let missing = watched.subtracting(rows.map(\.id)).sorted()
+    let missing = watched.subtracting(rows.flatMap { [$0.id] + $0.replaces }).sorted()
     guard !missing.isEmpty else { return [] }
     let listed = await source.sessions(includeEnded: true, endedLimit: endedMaximum)
     var found: [SessionRow] = []

@@ -142,6 +142,14 @@ final class OpenSessions {
         if let id = session.sessionID, rows[id] == nil { rows[id] = (project, session) }
       }
     }
+    // A worker another agent took over from goes by its old ids too.
+    for project in projects.values {
+      for session in project.sessions where !session.isWatching {
+        for id in session.continuation.replaced where rows[id] == nil {
+          rows[id] = (project, session)
+        }
+      }
+    }
     return rows
   }
 
@@ -177,14 +185,29 @@ final class OpenSessions {
   }
 
   /// The window holding `sessionID` as one of its own rows; one only watching it does not
-  /// count.
+  /// count. An id a team's worker had before another agent took over finds that one.
   func locate(_ sessionID: String) -> (Project, ProjectSession)? {
     for project in projects.values {
       if let session = project.session(withID: sessionID), !session.isWatching {
         return (project, session)
       }
     }
+    for project in projects.values {
+      if let session = project.sessions.first(where: {
+        !$0.isWatching && $0.continuation.replaced.contains(sessionID)
+      }) {
+        return (project, session)
+      }
+    }
     return nil
+  }
+
+  /// The limits met by workers who went on elsewhere: no tab stopped by one is left to say so.
+  @ObservationIgnored private(set) var metLimits: [MetLimit] = []
+
+  func note(_ limit: MetLimit, now: Date = .now) {
+    metLimits.removeAll { !$0.holds(at: now) }
+    metLimits.append(limit)
   }
 
   /// The open or tracked project that would own `cwd` (a linked worktree's by its main

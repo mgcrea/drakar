@@ -239,6 +239,22 @@ struct TeamNote: Identifiable, Codable, Equatable {
     return note.id
   }
 
+  /// Drakar's own word to `lead` on what became of `worker`, which reads as nobody else's.
+  func announce(_ text: String, about worker: ProjectSession, to lead: ProjectSession) {
+    if notes.count >= 256, let index = notes.firstIndex(where: { !$0.needsResponse || $0.resolved })
+    {
+      notes.remove(at: index)
+    }
+    let note = TeamNote(
+      sender: worker.memberID, recipients: [lead.memberID], senderName: "Drakar",
+      isPersons: false, kind: "update", text: text, replyTo: nil)
+    notes.append(note)
+    unread += 1
+    lead.teamInbox.post(
+      "update from Drakar about \(worker.workerRole ?? "worker") \(worker.memberID.uuidString)",
+      text: text)
+  }
+
   /// The person, as an inbox names them.
   static let person = "user via team inbox"
 
@@ -309,7 +325,8 @@ extension Project {
   func teamInstructions(for item: ProjectSession, text: String, store: TeamStore = .shared)
     -> String?
   {
-    let instructions = item.teamInstructions(for: text, store: store)
+    let instructions = item.teamInstructions(
+      for: text, store: store, router: { self.workerRouter(item.session.folder) })
     if teamMembers(for: item).count <= 1 {
       if let team = item.notesTeam, team != item.teamID {
         item.teamInbox.clear()

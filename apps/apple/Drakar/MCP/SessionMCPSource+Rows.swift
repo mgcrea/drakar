@@ -18,7 +18,7 @@ extension SessionMCPSource {
     _ item: ProjectSession, in project: Project, summary: SessionSummary?
   ) -> SessionRow {
     let session = item.session
-    let id = item.sessionID ?? ""
+    let id = item.listedID ?? ""
     let gauge = item.gauge(
       accountModel: session.resuming.flatMap { monitor.accountModel(for: $0.account) })
     var row = SessionRow(
@@ -45,6 +45,17 @@ extension SessionMCPSource {
     {
       row.parentID = parentID
       row.role = role
+    }
+    if item.workerRole != nil {
+      // Its process stops and another starts: its task stops for neither. Nor for the moment
+      // between its last background task and the turn end that asks who goes on.
+      let isLimited = item.turnEndAwaitsTasks && session.status.usageLimit != nil
+      if item.isContinuing || isLimited, row.state == .idle || row.state == .ended {
+        row.state = .working
+      }
+      row.replaces = item.continuation.replaced.filter { $0 != id }
+      row.continued = item.continuation.steps
+      row.notContinued = item.continuation.refusal
     }
     if let followed = Self.followed(item, summary: summary) {
       row.state = Self.state(of: followed.live)

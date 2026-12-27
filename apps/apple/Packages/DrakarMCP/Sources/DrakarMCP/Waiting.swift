@@ -34,14 +34,19 @@ enum Waiting {
   ) -> [SessionRow] {
     let before = Dictionary(old.map { ($0.id, $0) }) { first, _ in first }
     let nowIDs = Set(new.map(\.id))
-    var gone = old.filter { !nowIDs.contains($0.id) }
+    // One whose place another session took is not gone: that one is it now.
+    let replaced = Set(new.flatMap(\.replaces))
+    var gone = old.filter { !nowIDs.contains($0.id) && !replaced.contains($0.id) }
     for index in gone.indices { gone[index].state = .ended }
 
     // Waiting on the person is a turn paused, on either side: a turn that waits and then ends
     // without working again (denied with an interrupt) ends when it leaves waiting.
     let inTurn: Set<SessionState> = [.working, .waiting]
+    func was(_ row: SessionRow) -> SessionState? {
+      (before[row.id] ?? row.replaces.lazy.compactMap { before[$0] }.last)?.state
+    }
     func endedTurn(_ row: SessionRow) -> Bool {
-      before[row.id].map { inTurn.contains($0.state) } == true && !inTurn.contains(row.state)
+      was(row).map(inTurn.contains) == true && !inTurn.contains(row.state)
     }
 
     let candidates: [SessionRow]
@@ -56,17 +61,17 @@ enum Waiting {
         (row.state == .idle && row.place != .background) || row.state == .ended
       }
     case .change:
-      candidates = new.filter { before[$0.id]?.state != $0.state } + gone
+      candidates = new.filter { was($0) != $0.state } + gone
     }
     guard let watched else { return candidates }
-    return candidates.filter { watched.contains($0.id) }
+    return candidates.filter { $0.isNamed(in: watched) }
   }
 
   /// The `watched` sessions stopped on the person, for `settled`, which none of them is.
   static func stuck(in rows: [SessionRow], watched: Set<String>?, until: WaitUntil) -> [SessionRow]
   {
     guard until == .settled, let watched else { return [] }
-    return rows.filter { $0.state == .waiting && watched.contains($0.id) }
+    return rows.filter { $0.state == .waiting && $0.isNamed(in: watched) }
   }
 
   /// Whether `new` holds a session, or something a session waits for, that `old` lacks: news

@@ -79,6 +79,23 @@ struct StartedSessionTests {
       ).isEmpty)
   }
 
+  @Test(arguments: [JSONValue.number(2), .string("2")])
+  func aReviewAskedByNumberMatchesThatNumberAlone(_ reviewers: JSONValue) {
+    var transcript = Transcript()
+    let args: JSONValue = .object([
+      "lead": .string("tab"), "prompt": .string("Check"), "reviewers": reviewers,
+    ])
+    let tool = call("c1", tool: "drakar_review", input: args)
+    transcript.apply(.itemStarted(.init(id: "c1", parent: nil, kind: .tool(tool))))
+    func pending(_ models: [String], _ count: Int?) -> [String] {
+      StartedSession.pendingReviews(
+        in: transcript, lead: "tab", prompt: "Check", models: models, count: count)
+    }
+    #expect(pending([], 2) == ["c1"])
+    #expect(pending([], 1).isEmpty)
+    #expect(pending(["claude/opus", "agy/default"], nil).isEmpty)
+  }
+
   @Test func delegateThroughGatewayMatchesOnlyItsOwnCallAndLinksTheResult() {
     var transcript = Transcript()
     transcript.addPrompt("Review this")

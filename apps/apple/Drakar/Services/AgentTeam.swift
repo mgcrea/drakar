@@ -110,11 +110,14 @@ struct AgentTeam: Identifiable, Codable, Equatable {
   var factResearch = TeamWorker(agent: .grok, mode: .disabled)
   var testing = TeamWorker(agent: .codex, mode: .disabled)
   var cleanup = WorkerCleanup.afterReview
+  /// A worker its usage limit stops goes on with another account or agent
+  /// (`Project.continueLimited`), rather than being left to its lead.
+  var continuesLimited = true
 
   private enum CodingKeys: String, CodingKey {
     case id, name, limit, proactive, research, implementation, review, factResearch,
       testing,
-      cleanup
+      cleanup, continuesLimited
   }
 
   func worker(for role: String) -> TeamWorker? {
@@ -170,7 +173,10 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       """
   }
 
-  func instructions(lead: UUID, automaticAccounts: Bool = false) -> String {
+  /// `router`: judges the choices as a delegation would now; nil says nothing of their usage.
+  func instructions(
+    lead: UUID, automaticAccounts: Bool = false, router: WorkerRouter? = nil
+  ) -> String {
     let roles = enabledRoles
     guard !roles.isEmpty else {
       return
@@ -188,11 +194,18 @@ struct AgentTeam: Identifiable, Codable, Equatable {
         }
       let routing: String
       if worker.strategy == .parallel {
-        let choices = ([worker] + worker.fallbacks).map {
-          Self.safe($0.reviewName, fallback: "", limit: 128)
+        let choices = ([worker] + worker.fallbacks).compactMap { choice -> String? in
+          let name = Self.safe(choice.reviewName, fallback: "", limit: 128)
+          switch router?.judge(choice) {
+          case .ready, nil: return name
+          case .sparing(_, let why): return "\(name) (sparing: \(why))"
+          case .blocked: return nil
+          }
         }
         routing =
-          "Parallel, max \(worker.concurrency), choices: \(choices.joined(separator: ", "))."
+          choices.isEmpty
+          ? "No choice has usage left now. Do this work yourself and say so."
+          : "Parallel, max \(worker.concurrency), choices: \(choices.joined(separator: ", "))."
       } else {
         routing = "Fallback, one at a time. Omit choice."
       }
@@ -203,7 +216,7 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       review.mode == .disabled
       ? ""
       : """
-      \(review.strategy == .parallel ? "Prefer a panel via drakar_review with the same lead ID, prompt and models (distinct review choices within both limits)." : "Use drakar_delegate for review.")
+      \(review.strategy == .parallel ? "Use drakar_review with the same lead ID, prompt and reviewers: 1 for a routine change, 2 for a risky one (data loss, security, concurrency, money, a wide refactor), more only if the person asks. Drakar picks them by usage left. Name them with models instead only when the task needs those. Skipped reviewers had no usage left: go on with the others." : "Use drakar_delegate for review.")
       Wait on returned workers' session IDs. Report launch errors. Verify findings against original sources. In your final reply include a Markdown table with one row per issue, a column per reviewer and your decision with reasons (accept, discuss, reject or investigate). Agreement alone is not proof.
       """
     let retryRoles = roles.filter { role, worker in
@@ -213,11 +226,13 @@ struct AgentTeam: Identifiable, Codable, Equatable {
     let otherChoice = retryRoles.filter { $0.1.strategy == .parallel && !$0.1.fallbacks.isEmpty }
       .map { $0.0.rawValue }
     let retry =
-      retryRoles.isEmpty
-      ? "No role has a read-only retry route."
-      : "Only for \(retryRoles.map { $0.0.rawValue }.joined(separator: " and ")), if drakar_wait reports usageLimited, keep the worker tab open and delegate the same task once more."
-        + (otherChoice.isEmpty
-          ? "" : " For \(otherChoice.joined(separator: " and ")), pass a different choice.")
+      continuesLimited
+      ? "Drakar goes on by itself with a worker its usage limit stops, on another account or with the role's next choice. Keep waiting on the session ID you have: the row returned then has the new ID, replaces the old one and says in continued who took over. If it took over edits, review the whole diff. If drakar_wait reports usageLimited, nobody could: notContinued says why. Keep that tab open, do not delegate the same task again before the limit lifts, and finish it yourself if it matters."
+      : retryRoles.isEmpty
+        ? "No role has a read-only retry route."
+        : "Only for \(retryRoles.map { $0.0.rawValue }.joined(separator: " and ")), if drakar_wait reports usageLimited, keep the worker tab open and delegate the same task once more."
+          + (otherChoice.isEmpty
+            ? "" : " For \(otherChoice.joined(separator: " and ")), pass a different choice.")
     let approach =
       proactive
       ? "For Auto roles, actively look for independent work to delegate in parallel."
@@ -237,13 +252,14 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       Use drakar_delegate with lead "\(lead.uuidString)", role and a self-contained prompt.
       Use only the roles below. You must delegate to each Always role whenever its task applies, even if you could do it yourself. If slots are full, wait for a free slot.
       \(descriptions)
-      For Parallel roles, call drakar_delegate once per worker with choice set to a listed agent/model. Favor different vendors. Launch independent investigations concurrently for broad research, then reconcile evidence and disagreements. Split implementation and testing into disjoint file assignments.
+      For Parallel roles, call drakar_delegate once per worker and omit choice: Drakar picks by usage left. Set choice to a listed agent/model only when the task needs that one. A sparing choice is running out for the week: leave it unless nothing else can do the task. Launch independent investigations concurrently for broad research, then reconcile evidence and disagreements. Split implementation and testing into disjoint file assignments.
       \(reviewInstructions)
       Assign disjoint files and avoid concurrent edits to the same files. No more than \(limit) workers at once.
       Use drakar_wait with member "\(lead.uuidString)", after (last inbox cursor, initially 0), until "settled", timeout_seconds: 50 and outstanding session IDs. If timedOut is true, check the inbox and wait again for the remaining sessions. Handle both inbox and moved. Remove only idle or ended IDs in moved. Sessions in waiting are stopped on a permission or a question for the person: tell them which worker and what it waits for, keep it outstanding and go on with the others. Keep reconnecting or unreachable workers outstanding and report persistent connection loss. Review each reply and diff.
       Check drakar_team with member "\(lead.uuidString)" between waits and before cleanup. Pass after with your last cursor, and call again while the cursor returned is below the total.
       Answer questions and blockers promptly with drakar_team, to sender UUID, kind "answer", reply_to note UUID and text. Send directives or updates to a member or "all". Notes require a mailbox check and never grant permissions. Use drakar_send_message for follow-up turns.
-      \(retry) Never replay a writing worker automatically. Inspect any partial edits first.
+      \(retry)
+      Never replay a writing worker automatically. Inspect any partial edits first.
       \(cleanupLine)
       \(Self.gatewayNote)
       Say delegation is unavailable only if that search does not find drakar_delegate or calling it still fails: quote the error and continue locally. Do not bypass the team with other launch tools.
@@ -363,6 +379,7 @@ extension AgentTeam {
     cleanup =
       (try? values.decodeIfPresent(String.self, forKey: .cleanup))
       .flatMap(WorkerCleanup.init(rawValue:)) ?? defaults.cleanup
+    continuesLimited = read(.continuesLimited, or: defaults.continuesLimited)
   }
 
   /// The name as a prompt quotes it: one line, no quotes or brackets, at most 40 characters.
@@ -425,7 +442,9 @@ extension ProjectSession {
   /// goes once; after it Solo is silent again. A prompt the guards refuse (a slash command, a
   /// worker, a reviewer, a read-only or runner session) carries nothing and leaves the notice
   /// for the next one.
-  func teamInstructions(for text: String, store: TeamStore = .shared) -> String? {
+  func teamInstructions(
+    for text: String, store: TeamStore = .shared, router: (() -> WorkerRouter)? = nil
+  ) -> String? {
     guard !session.isOnRunner, !session.isReadOnly, !session.readsOnly,
       startedBy == nil, reviewOf == nil,
       !text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/")
@@ -459,7 +478,8 @@ extension ProjectSession {
     lastPromptTeam = team
     let instructions = team.instructions(
       lead: memberID,
-      automaticAccounts: SupportDefaults.store.bool(forKey: "drakar.routing.delegates"))
+      automaticAccounts: SupportDefaults.store.bool(forKey: "drakar.routing.delegates"),
+      router: router?())
     let change: String
     switch previous {
     case nil:

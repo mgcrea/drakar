@@ -175,8 +175,8 @@ extension Tools {
         name: "drakar_delegate",
         description:
           "Hand a piece of work to a new session of your team, when you are the lead of a tab "
-          + "with one. For Parallel roles, call once per worker with a configured choice. "
-          + "Omit choice for ordered fallback. Workers share your project. "
+          + "with one. For Parallel roles, call once per worker. Leave choice out: Drakar picks "
+          + "among the role's agents by the usage each has left. Workers share your project. "
           + "Use only enabled roles. research, fact_research and review are read-only. Implementation and testing may "
           + "edit files. Returns once the session has an id, with its row as "
           + "drakar_list_sessions gives it. Then call drakar_wait with until settled on that "
@@ -193,7 +193,8 @@ extension Tools {
           ],
           "choice": [
             "type": "string", "minLength": 1,
-            "description": "Exact agent/model from this Parallel role, e.g. claude/default.",
+            "description":
+              "Exact agent/model from this Parallel role, e.g. claude/default. Only when the task needs that one.",
           ],
           "role": [
             "type": "string",

@@ -180,6 +180,18 @@ final class ProjectSession: Identifiable {
   var isOutcomeUnknown = false
   /// Decision at launch, retained while this tab is open.
   var routingNote: String?
+  /// The role's choice at work here (`TeamWorker.reviewName`).
+  var workerChoice: String?
+  /// How this worker went on past the usage limits it met.
+  var continuation = WorkerContinuation()
+  /// The person wrote to this worker: what comes of it is theirs to decide.
+  var isPersons = false
+  /// Stopped by a limit, its task going on elsewhere (`Project.continueLimited`).
+  var isContinuing: Bool { continuation.isRunning }
+  /// The id agents know it by: until who took over has its own, that of who it took over from.
+  var listedID: String? { sessionID ?? continuation.replaced.last }
+  /// Every id it answers to.
+  var allIDs: Set<String> { Set(continuation.replaced + [sessionID].compactMap(\.self)) }
   /// Reviews are being prepared: its history read, its folder's changes looked at. Starts
   /// wait for each other, a batch (Review with All Agents) being one.
   var isStartingReview = false

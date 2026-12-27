@@ -86,6 +86,49 @@ struct WaitToolTests {
     #expect(result.structuredContent?["moved"]?[0]?["usageLimited"] == .bool(true))
   }
 
+  @Test(
+    "A worker another agent took over is waited for under its old id, until that agent is done",
+    arguments: ["settled", "turn_end"])
+  func replacedWhileWaiting(_ until: String) async {
+    var working = Self.row(Self.b, .working)
+    working.replaces = [Self.a]
+    working.continued = ["Codex took over."]
+    var done = working
+    done.state = .idle
+    source.sessions = [Self.row(Self.a, .working)]
+    source.liveThen = [[working], [working], [done]]
+    let result = await wait([
+      "until": .string(until), "sessions": [.string(Self.a)], "timeout_seconds": 5,
+    ])
+    #expect(Self.movedIDs(result) == [.string(Self.b)])
+    #expect(result.structuredContent?["moved"]?[0]?["state"] == "idle")
+    #expect(result.structuredContent?["moved"]?[0]?["replaces"] == [.string(Self.a)])
+    #expect(result.structuredContent?["moved"]?[0]?["continued"] == ["Codex took over."])
+  }
+
+  @Test("A wait begun once it was taken over finds it, though its old session is listed as ended")
+  func replacedBeforeWaiting() async {
+    var working = Self.row(Self.b, .working)
+    working.replaces = [Self.a]
+    source.sessions = [working]
+    source.ended = [Self.row(Self.a, .ended)]
+    source.successors = [Self.a: Self.b]
+    let result = await wait([
+      "until": "settled", "sessions": [.string(Self.a)], "timeout_seconds": 1,
+    ])
+    #expect(result.structuredContent?["timedOut"] == true)
+  }
+
+  @Test("A limited worker nobody took over says why")
+  func notContinued() async {
+    var row = Self.row(Self.a, .idle)
+    row.notContinued = "No other choice has usage left."
+    source.sessions = [row]
+    let result = await wait(["until": "settled", "sessions": [.string(Self.a)]])
+    #expect(
+      result.structuredContent?["moved"]?[0]?["notContinued"] == "No other choice has usage left.")
+  }
+
   @Test("A turn that said nothing since its prompt has no reply")
   func replyNeedsTextSincePrompt() {
     let transcript = Transcript.history(

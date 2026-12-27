@@ -106,8 +106,11 @@ enum Arguments {
   private static func resolve(_ given: String, among known: [String], in source: some SessionSource)
     async throws -> String
   {
+    // Asked first: the session a worker was before stays listed among the ended ones.
+    if let now = await source.successor(of: given) { return now }
     if !known.contains(given), await source.detail(of: given) != nil { return given }
-    return try SessionIDs.resolve(given, among: known)
+    let id = try SessionIDs.resolve(given, among: known)
+    return await source.successor(of: id) ?? id
   }
 
   private static func knownIDs(in source: some SessionSource) async -> [String] {

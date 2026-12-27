@@ -92,8 +92,8 @@ files when working in parallel. The lead can collect replies with `drakar_wait`
 using `until: "settled"`, including workers that finished before the wait began.
 Keep the worker tabs open. The agent map shows the resulting sessions.
 
-Use **Add Agent** to list models for each role. Choose **Parallel** to let the
-lead pick several agents at once. Set **Max workers** from 1 to 6 per role.
+Use **Add Agent** to list models for each role. Choose **Parallel** to have
+several agents work at once. Set **Max workers** from 1 to 6 per role.
 The team limit still applies across roles. For broad research, add agents from
 different vendors and ask for independent reports. The lead combines their findings.
 
@@ -114,10 +114,37 @@ routing, when enabled, tries the eligible Claude accounts before moving to the n
 provider. If every choice is blocked, the lead gets the reasons and no worker starts.
 Hover over the branch icon in the agent map to see the decision for an open worker.
 
-If a running worker hits a usage limit, `drakar_wait` reports `usageLimited` on
-turn end. The lead is asked to retry research or review once when alternatives
-are configured. Keep the limited tab open during the retry. Drakar does not
-replay implementation work or move a running conversation between providers.
+### Agents with tight limits
+
+The lead names a role, or how many reviewers it wants, and Drakar picks the agents by the
+usage each has left:
+
+- **Ready** agents work in the role's order, spread over different vendors.
+- **Sparing** agents have used at least 20% of a weekly or monthly limit and are on pace to run
+  out before it resets. They work only when no other choice is ready, or when the lead names one.
+- **Blocked** agents are out of usage or down to their reserve. They are never started.
+
+Set how much to keep for yourself on Codex, Antigravity and Grok Build under Settings › Teams ›
+Account Routing › **Other agents** (10% by default, as for each Claude account).
+
+### Workers that run out
+
+When a worker's turn ends on a usage limit while its lead is still at work, Drakar goes on with
+the task, in this order:
+
+1. The same Claude Code session continues on another account enabled for routing, when automatic
+   selection for MCP sessions is on.
+2. The role's next choice takes over in the same tab. A review starts again from the original
+   request, so that it stays independent, and never with an agent already on its panel. Other work
+   goes on from a handover of the conversation. An agent taking over edits also gets the list of
+   files they touched, and is told to read their diff first since one may be half written.
+3. With nobody left, the lead is told why, when the limit lifts and which files were edited.
+
+Each choice gets a task once. The worker keeps its place in the team, and the lead goes on waiting
+on the session it knows. The team inbox and the review panel say who took over. Drakar leaves a
+worker to the lead when you wrote to it, when a question is still open, or when its process does not
+stop. Turn this off per team with **Continue limited workers with another agent**. A lead that runs
+out itself still waits for you.
 
 ## Choosing a Claude account for delegated work
 

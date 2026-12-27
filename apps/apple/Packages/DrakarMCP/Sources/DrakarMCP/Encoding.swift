@@ -49,6 +49,9 @@ enum Encoding {
     if let line = row.lastLine { fields["lastLine"] = .string(line) }
     if let parent = row.parentID { fields["parentID"] = .string(parent) }
     if let role = row.role { fields["role"] = .string(role) }
+    if !row.replaces.isEmpty { fields["replaces"] = .array(row.replaces.map { .string($0) }) }
+    if !row.continued.isEmpty { fields["continued"] = .array(row.continued.map { .string($0) }) }
+    if let reason = row.notContinued { fields["notContinued"] = .string(reason) }
     return .object(fields)
   }
 

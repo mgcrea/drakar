@@ -38,6 +38,8 @@ extension TeamWorker {
     let requested: String
     var session: String?
     var model: String?
+    /// The choice that did the review, once `requested` met its limit and another took over.
+    var ranAs: String?
     var error: String?
     var reply: String?
     var finished: Date?
@@ -53,12 +55,19 @@ extension TeamWorker {
     }
   }
 
+  /// A choice Drakar left out of a panel it was asked to pick.
+  nonisolated struct Skipped: Codable, Equatable {
+    let choice: String
+    let why: String
+  }
+
   nonisolated struct Record: Codable, Identifiable {
     let id: UUID
     let prompt: String
     let started: Date
     var workers: [Worker]
     var consolidation: String?
+    var skipped: [Skipped]?
   }
 
   let directory: URL
@@ -79,10 +88,14 @@ extension TeamWorker {
     return URL.applicationSupportDirectory.appending(path: "io.mgcrea.Drakar/ReviewPanels/\(key)")
   }
 
-  init(lead: String, prompt: String, choices: [String], directory: URL? = nil) {
+  init(
+    lead: String, prompt: String, choices: [String], skipped: [Skipped] = [],
+    directory: URL? = nil
+  ) {
     self.directory = directory ?? Self.folder(lead)
     record = Record(
-      id: UUID(), prompt: prompt, started: .now, workers: choices.map { Worker(requested: $0) })
+      id: UUID(), prompt: prompt, started: .now, workers: choices.map { Worker(requested: $0) },
+      skipped: skipped.isEmpty ? nil : skipped)
   }
 
   /// The panel `stored` names, read back from its file; nil when that is gone.
@@ -100,13 +113,15 @@ extension TeamWorker {
     struct Report: Encodable {
       let panel: UUID
       let workers: [Worker]
+      let skipped: [Skipped]?
       let saveError: String?
     }
     let seats = workers.map {
       Worker(requested: $0.requested, session: $0.session, model: $0.model, error: $0.error)
     }
     return String(
-      decoding: try JSONEncoder().encode(Report(panel: id, workers: seats, saveError: saveError)),
+      decoding: try JSONEncoder().encode(
+        Report(panel: id, workers: seats, skipped: record.skipped, saveError: saveError)),
       as: UTF8.self)
   }
 
@@ -117,7 +132,8 @@ extension TeamWorker {
     workers[index].reply = session.transcript.closingText?.text
     workers[index].finished = .now
     workers[index].costUSD = session.status.costUSD
-    workers[index].error = workers[index].reply == nil ? "No completed reply" : nil
+    workers[index].error =
+      workers[index].reply == nil ? item.continuation.refusal ?? "No completed reply" : nil
     persist()
   }
 
@@ -135,6 +151,22 @@ extension TeamWorker {
     workers[index].model = item.session.runningModel ?? workers[index].model
     workers[index].finished = .now
     workers[index].error = closed ? left : ended
+    persist()
+  }
+
+  /// The agents of the other seats, bar those that never started.
+  func agents(besides index: Int) -> Set<AgentKind> {
+    Set(
+      workers.indices.filter { $0 != index }.map { workers[$0] }
+        .filter { $0.session != nil || $0.error == nil }
+        .compactMap { TeamWorker(reviewName: $0.ranAs ?? $0.requested)?.agent })
+  }
+
+  /// `choice` does the review of the seat at `index`, whose own met its limit.
+  func tookOver(_ index: Int, choice: String) {
+    workers[index].ranAs = choice
+    workers[index].model = nil
+    workers[index].error = nil
     persist()
   }
 

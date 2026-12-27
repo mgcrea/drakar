@@ -34,6 +34,6 @@ struct ReviewArchiveTests {
     #expect(team.review.strategy == .parallel)
     #expect(team.review.maxWorkers == 5)
     let restored = try JSONDecoder().decode(AgentTeam.self, from: JSONEncoder().encode(team))
-    #expect(restored.instructions(lead: UUID()).contains("Prefer a panel"))
+    #expect(restored.instructions(lead: UUID()).contains("Use drakar_review with the same lead ID"))
   }
 }

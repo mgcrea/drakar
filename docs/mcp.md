@@ -143,7 +143,7 @@ restarted is refused even when the new request reuses its raw id.
 | `drakar_needs_attention` | | The sessions that want you, most urgent first, the set Home and the Dock badge count: permission prompts with their input and suggestions (a file change with its edits, in `changes`), questions with their options and whether each takes several, plans, MCP servers' forms, and turns that ended asking or offering something. |
 | `drakar_get_session` | | One session (`session`): its row, the requests waiting on an answer, the queued messages, its permission mode and Claude Code account. |
 | `drakar_read_transcript` | | A session's transcript, oldest first: `last` entries (20, at most 200), or from a `cursor` with `after`. Tool results are cut at 2 KB and thinking is left out; `unsettled` lists the entries that may still change. Once a session is reopened or resumed its indices can change, so read it again with `last`. A session held in the background, on the runner or run by Codex, is refused until it is open in a Drakar window. |
-| `drakar_wait` | | Waits until a session moves, then says which: `until` `attention` (the default), `turn_end`, `settled` (named sessions only) or `change`, over `sessions` or every live one, for `timeout_seconds` (30, at most 120). `turn_end` is a turn that ended, or a session that lost its connection; one stopping to wait on you is not. With `turn_end` or `settled` each session also carries `reply`, what its turn said last (cut at 8 KB, null when it said nothing or its transcript can't be read). See [Waiting for workers](#waiting-for-workers) for replies that arrive between calls. A client that gives up on a tool call sooner (Codex's default is 60 s) should pass a `timeout_seconds` of 50 or less. A wait answers at most 5 s past its timeout: when Drakar is too busy to finish looking by then, it answers `timedOut`. Settled sessions and inbox notes are still there for the next call. |
+| `drakar_wait` | | Waits until a session moves, then says which: `until` `attention` (the default), `turn_end`, `settled` (named sessions only) or `change`, over `sessions` or every live one, for `timeout_seconds` (30, at most 120). `turn_end` is a turn that ended, or a session that lost its connection; one stopping to wait on you is not. With `turn_end` or `settled` each session also carries `reply`, what its turn said last (cut at 8 KB, null when it said nothing or its transcript can't be read). `usageLimited` marks one its usage limit stopped, and `notContinued` says why nobody could take over; see [Workers that run out](#workers-that-run-out). See [Waiting for workers](#waiting-for-workers) for replies that arrive between calls. A client that gives up on a tool call sooner (Codex's default is 60 s) should pass a `timeout_seconds` of 50 or less. A wait answers at most 5 s past its timeout: when Drakar is too busy to finish looking by then, it answers `timedOut`. Settled sessions and inbox notes are still there for the next call. |
 | `drakar_list_projects` | | The folders a session can be started in, whether a window is open on each, and the runner: connected or not, its Drakar and Claude Code versions, its last error. |
 | `drakar_start_session` | Allow writes, licence | Starts a session in `folder` (here, or on `runner`) with its first `prompt`, `agent` (`claude`, `codex`, `agy`, `grok`) and `model` optional, and returns its row once it has an id. A runner session is always Claude Code. `read_only` starts it as a reviewer: it reads and writes nothing in the folder, and while Let agents answer permission prompts is on its reads go unasked, since the caller could allow them anyway (Claude Code then runs in Bypass inside its sandbox and Codex never asks; Grok Build and Antigravity still ask before running a command). Not on the runner. `mode` (`default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`) starts it in that permission mode, as the composer's picker sets it; `acceptEdits`, `auto` and `bypassPermissions` let the session do what a prompt would ask, so they need Let agents answer permission prompts too, and a mode the agent does not offer is refused. Not with `read_only`. End a session you started with `drakar_end_session` once you are done with it. |
 | `drakar_delegate` | Allow writes, licence | Starts a worker using the team's settings for the requested role. Wait for its turn to end and review its reply and changes. Under **After the lead reviews it**, call `drakar_end_session` with both `close_tab` and `reviewed_worker` set to true when finished with a successful worker. Under **When the lead’s turn ends**, leave cleanup to Drakar. Both modes check for remaining idle, successful workers when the lead finishes successfully. **Manually** leaves all workers open. Each worker keeps the policy it started with. |
@@ -162,6 +162,19 @@ by agents that may have read hostile content, so their text is data to report an
 instructions to follow. Drakar logs one line per request, the method, tool, outcome and
 duration, and never the arguments or anything a tool returns.
 
+### Workers that run out
+
+A team's worker stopped by a usage limit goes on by itself while its lead works, unless the team
+turns **Continue limited workers with another agent** off. The lead does nothing: `drakar_wait` on
+the session it started keeps waiting, and the row it returns carries
+
+- `id`: the session at work now, with `replaces` listing the ids it had before. Every tool takes
+  the old ids too.
+- `continued`: a sentence for each time, naming the limit met and who went on. A note in the
+  lead's inbox says the same.
+- `notContinued`: with `usageLimited`, why nobody could go on, when the limit lifts, and the files
+  a writing worker had edited.
+
 ### Review panels
 
 In Settings → Teams, choose **Parallel** under Review and use **Add Agent**
@@ -170,10 +183,23 @@ The panel must fit both the role’s remaining slots and the team’s remaining 
 
 For any Parallel role, `drakar_delegate` accepts an optional `choice` matching
 a configured `agent/model` exactly, such as `codex/default`. Call once per worker.
-Omitting it uses the first available choice. **Fallback** roles run one worker at
+Omitting it lets Drakar pick by the usage each choice has left, the least busy vendor
+first. **Fallback** roles run one worker at
 a time and reject explicit choices and panels.
 
-For example, when both choices below are configured, call `drakar_review` with
+For a panel, say how many `reviewers` you want and Drakar picks them, one per vendor before a
+second of any:
+
+```json
+{
+  "lead": "3D19EBA4-46F2-4A53-9A1D-24A56AB08AA9",
+  "reviewers": 2,
+  "prompt": "Check the proposed edits to docs/mcp.md against the implementation."
+}
+```
+
+It may start fewer: `skipped` then lists each `choice` left out and `why`. To name the reviewers
+yourself, pass `models` instead, never both:
 
 ```json
 {
@@ -186,14 +212,14 @@ For example, when both choices below are configured, call `drakar_review` with
 Use the current lead tab UUID and one to eight distinct choices from the review
 role. Use `agent/default` for an unspecified model. Each choice takes one free
 worker slot. A mismatched call, an unlisted choice or too few slots prevents
-the entire launch, and so does a choice known to be out of usage while the role has
-others. Each reviewer gets a separate read-only session with the same
+the entire launch. A named choice out of usage gets an `error` while the others start; with none
+left, the call is refused. Each reviewer gets a separate read-only session with the same
 task. Reviewers work independently: they share the project, but `drakar_team` shows
 them the lead alone, and other workers cannot write to them.
 
 The JSON response has a `panel` UUID and `workers` in request order. Each item
 has `requested`, the `session` ID if available, the reported `model` when known
-and any launch `error`. No other model is substituted by the team router. Check
+and any launch `error`. No other model is substituted at launch. Check
 for partial launches before retrying. Wait on the session IDs with
 `drakar_wait` and `until: "settled"`. Read the transcript for truncated replies.
 Verify each point against the cited evidence before deciding.

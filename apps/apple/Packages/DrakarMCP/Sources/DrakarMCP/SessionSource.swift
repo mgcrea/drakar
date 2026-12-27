@@ -58,6 +58,13 @@ public struct SessionRow: Sendable, Equatable {
   /// What it does for `parentID`: `review`, a team role (`implement`, `explore`…), or nil
   /// for a plain read-only start.
   public var role: String?
+  /// The ids it had before, oldest first: a team's worker that a usage limit stopped and that
+  /// another agent took over. A wait on one of them waits on this session.
+  public var replaces: [String] = []
+  /// What stopped it and who went on, a sentence for each time.
+  public var continued: [String] = []
+  /// Why nobody could take over from a worker stopped by a usage limit.
+  public var notContinued: String?
 
   /// How much of the agent's last line a row carries.
   public static let lastLineLimit = 140
@@ -90,6 +97,11 @@ public struct SessionRow: Sendable, Equatable {
     self.lastLine = lastLine
     self.parentID = parentID
     self.role = role
+  }
+
+  /// Whether a caller naming one of `ids` means this session.
+  func isNamed(in ids: Set<String>) -> Bool {
+    ids.contains(id) || replaces.contains(where: ids.contains)
   }
 
   /// `text`'s first non-empty line, trimmed and cut at `lastLineLimit` characters with an
@@ -269,6 +281,14 @@ public enum DelegateRole: String, Sendable, CaseIterable {
   }
 }
 
+/// Who reviews, as `drakar_review` takes it.
+public enum ReviewerPick: Sendable, Equatable {
+  /// These choices of the team's review role (agent/model), in order.
+  case named([String])
+  /// This many, the source's to pick.
+  case count(Int)
+}
+
 /// A file to show in Drakar's editor, and what to select in it.
 public struct OpenFileRequest: Sendable, Equatable {
   public enum Selection: Sendable, Equatable {
@@ -391,13 +411,16 @@ public protocol SessionSource: Sendable {
   func delegate(lead: String, role: String, prompt: String, readsUnasked: Bool, choice: String?)
     async throws
     -> String
-  /// Starts one read-only reviewer for each of `models` (agent/model), all at once and each on
-  /// its own, for the tab `lead` (its UUID), and sends every one `prompt`. Returns JSON text
-  /// naming the panel's id and its workers, which the tool forwards as it is. `readsUnasked` is
-  /// `StartRequest.readsUnasked`. Refuses a tab it does not hold, a model its team's review
-  /// role does not have, and a panel past the team's caps.
-  func review(lead: String, prompt: String, models: [String], readsUnasked: Bool) async throws
-    -> String
+  /// Starts read-only `reviewers`, all at once and each on its own, for the tab `lead` (its
+  /// UUID), and sends every one `prompt`. Returns JSON text naming the panel's id and its
+  /// workers, which the tool forwards as it is. `readsUnasked` is `StartRequest.readsUnasked`.
+  /// One out of usage is left out, and said. Refuses a tab it does not hold, a model its team's
+  /// review role does not have, a panel past the team's caps, and one nobody can sit on.
+  func review(lead: String, prompt: String, reviewers: ReviewerPick, readsUnasked: Bool)
+    async throws -> String
+  /// The id the session once named `id` has now: a team's worker that a usage limit stopped
+  /// goes on as another agent's session, in the same tab. Nil when nothing took its place.
+  func successor(of id: String) async -> String?
   func send(to id: String, text: String) async throws -> SendOutcome
   /// Ends the running turn as Escape does: what was queued behind it runs next.
   func interrupt(_ id: String) async throws
@@ -446,11 +469,14 @@ extension SessionSource {
   public func writesAllowed() async -> Bool? { nil }
 
   /// No tab to review for: a source with none of its own.
-  public func review(lead: String, prompt: String, models: [String], readsUnasked: Bool)
+  public func review(lead: String, prompt: String, reviewers: ReviewerPick, readsUnasked: Bool)
     async throws -> String
   {
     throw SessionError("Drakar can't start reviews here.")
   }
+
+  /// No session changes agent: a source with no team of its own.
+  public func successor(of id: String) async -> String? { nil }
 
   /// No team to hand work to: a source with no tabs of its own.
   public func delegate(

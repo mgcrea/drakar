@@ -359,6 +359,8 @@ struct TeamInboxTests {
         == true)
     var team = AgentTeam()
     team.review = role
+    #expect(!team.instructions(lead: UUID()).contains("pass a different choice"))
+    team.continuesLimited = false
     #expect(team.instructions(lead: UUID()).contains("For review, pass a different choice."))
   }
 }

@@ -54,6 +54,36 @@ struct ClaudeRoutingSection: View {
         "MCP clients can see usage and request any account you enable here. Drakar skips accounts at their reserve. If none qualify, automatic starts stop."
       )
     }
+    Section {
+      ForEach([AgentKind.codex, .agy, .grok], id: \.self) { AgentReserveRow(agent: $0) }
+    } header: {
+      Text("Other agents")
+    } footer: {
+      Text(
+        "Teams start no worker on an agent down to its reserve. One on pace to run out before its week resets works only when no other choice can."
+      )
+    }
+  }
+}
+
+/// How much of an agent's usage its team workers leave to the person.
+private struct AgentReserveRow: View {
+  let agent: AgentKind
+  @AppStorage private var reserve: Int
+
+  init(agent: AgentKind) {
+    self.agent = agent
+    _reserve = AppStorage(
+      wrappedValue: WorkerCapacity.defaultReserve, WorkerCapacity.reserveKey(agent))
+  }
+
+  var body: some View {
+    Stepper(value: $reserve, in: 0...90, step: 5) {
+      LabeledContent("Keep in reserve on \(agent.name)", value: "\(reserve)%")
+    }
+    .accessibilityLabel("Keep in reserve on \(agent.name)")
+    .accessibilityValue("\(reserve)%")
+    .accessibilityIdentifier("settings.routing.reserve.agent.\(agent.rawValue)")
   }
 }
 

@@ -239,22 +239,77 @@ extension SessionMCPSource {
     async throws -> String
   {
     try await delegateRequest(
-      lead: lead, role: role, prompt: prompt, readsUnasked: readsUnasked, models: nil,
+      lead: lead, role: role, prompt: prompt, readsUnasked: readsUnasked, reviewers: nil,
       choice: choice)
   }
 
-  @MainActor func review(lead: String, prompt: String, models: [String], readsUnasked: Bool)
-    async throws -> String
-  {
-    guard (1...8).contains(models.count), Set(models).count == models.count else {
-      throw SessionError("Choose one to eight distinct reviewers.")
+  @MainActor func review(
+    lead: String, prompt: String, reviewers: ReviewerPick, readsUnasked: Bool
+  ) async throws -> String {
+    switch reviewers {
+    case .named(let models):
+      guard (1...8).contains(models.count), Set(models).count == models.count else {
+        throw SessionError("Choose one to eight distinct reviewers.")
+      }
+    case .count(let count):
+      guard (1...8).contains(count) else { throw SessionError("Choose one to eight reviewers.") }
     }
     return try await delegateRequest(
-      lead: lead, role: "review", prompt: prompt, readsUnasked: readsUnasked, models: models)
+      lead: lead, role: "review", prompt: prompt, readsUnasked: readsUnasked, reviewers: reviewers)
+  }
+
+  /// A panel's reviewers as `router` finds them: those to start, and those left out. Named ones
+  /// are all kept, a blocked one as the reason it does not start, so that the others go on.
+  @MainActor private func panel(
+    _ pick: ReviewerPick, of role: TeamWorker, router: WorkerRouter
+  ) throws -> (seats: [PanelSeat], skipped: [ReviewPanel.Skipped]) {
+    switch pick {
+    case .count(let count):
+      let (routes, skipped) = try router.panel(role, count: count)
+      return (
+        routes.map { PanelSeat(choice: $0.worker.reviewName, start: .success($0)) },
+        skipped.map { ReviewPanel.Skipped(choice: $0.choice, why: $0.why) }
+      )
+    case .named(let names):
+      let seats = try names.map { name in
+        let choice = try role.selection(name)
+        return switch router.judge(choice) {
+        case .ready(let route), .sparing(let route, _):
+          PanelSeat(choice: name, start: .success(route))
+        case .blocked(let why): PanelSeat(choice: name, start: .failure(SessionError(why)))
+        }
+      }
+      guard seats.contains(where: { $0.route != nil }) else {
+        throw SessionError(
+          "No reviewer was started. "
+            + seats.compactMap { seat in seat.refusal.map { "\(seat.choice): \($0)" } }
+            .joined(separator: " ")
+            + " Other choices: "
+            + ([role] + role.fallbacks).map(\.reviewName).filter { !names.contains($0) }
+            .joined(separator: ", ") + ".")
+      }
+      return (seats, [])
+    }
+  }
+
+  private struct PanelSeat {
+    let choice: String
+    let start: Result<WorkerRoute, SessionError>
+    var route: WorkerRoute? { try? start.get() }
+    var refusal: String? {
+      if case .failure(let error) = start { error.localizedDescription } else { nil }
+    }
+  }
+
+  /// The id of the session that took over from the team's worker `id` names.
+  @MainActor func successor(of id: String) async -> String? {
+    openSessions.projects.values.lazy.flatMap(\.sessions).first {
+      $0.continuation.replaced.contains(id) && $0.listedID != id
+    }?.listedID
   }
 
   @MainActor private func delegateRequest(
-    lead: String, role: String, prompt: String, readsUnasked: Bool, models: [String]?,
+    lead: String, role: String, prompt: String, readsUnasked: Bool, reviewers: ReviewerPick?,
     choice: String? = nil
   ) async throws -> String {
     guard allowsWork() else { throw SessionError(LockedComposerCard.refusal) }
@@ -263,7 +318,7 @@ extension SessionMCPSource {
     }
     let automatic = routesDelegates && defaults.bool(forKey: "drakar.routing.delegates")
     if automatic { await accountStore.start() }
-    var poll = CallerPoll(models == nil ? "delegate" : "review")
+    var poll = CallerPoll(reviewers == nil ? "delegate" : "review")
     repeat {
       try Task.checkCancellation()
       for project in openSessions.projects.values where project.runner == nil {
@@ -280,9 +335,16 @@ extension SessionMCPSource {
           let primary = team.worker(for: role)
         else { throw SessionError("This tab cannot delegate that role. Check its selected team.") }
         let calls =
-          models.map {
-            StartedSession.pendingReviews(
-              in: parent.session.transcript, lead: lead, prompt: prompt, models: $0)
+          reviewers.map { pick in
+            switch pick {
+            case .named(let models):
+              StartedSession.pendingReviews(
+                in: parent.session.transcript, lead: lead, prompt: prompt, models: models)
+            case .count(let count):
+              StartedSession.pendingReviews(
+                in: parent.session.transcript, lead: lead, prompt: prompt, models: [],
+                count: count)
+            }
           }
           ?? StartedSession.pendingDelegations(
             in: parent.session.transcript, lead: lead, role: role, prompt: prompt, choice: choice)
@@ -290,38 +352,40 @@ extension SessionMCPSource {
         let starters = parent.startingIDs
         let active = openSessions.projects.values.flatMap(\.sessions).filter {
           $0.startedBy.map { starters.contains($0.sessionID) } == true
-            && ($0.session.isAtWork || $0.session.phase == .starting)
+            && ($0.session.isAtWork || $0.session.phase == .starting || $0.isContinuing)
         }
-        guard active.count + (models?.count ?? 1) <= team.limit else {
-          throw SessionError(
-            "The team is at its limit. Wait for a worker to finish before delegating again.")
-        }
-        let running = active.filter { $0.workerRole == role }.count
-        guard running + (models?.count ?? 1) <= primary.concurrency else {
-          throw SessionError("This role allows up to \(primary.concurrency) active workers.")
-        }
-        let folder = parent.session.folder.path(percentEncoded: false)
-        if let models {
-          let routes = try models.map { name in
-            let selected = try primary.selection(name)
-            return try WorkerRoute.choose(
-              selected, folder: parent.session.folder, store: accountStore,
-              defaults: defaults, windows: openSessions, automatic: automatic,
-              alternatives: primary.alternatives(to: name))
+        let working = active.filter { $0.workerRole == role }
+        func checkRoom(for count: Int) throws {
+          guard active.count + count <= team.limit else {
+            throw SessionError(
+              "The team is at its limit. Wait for a worker to finish before delegating again.")
           }
+          guard working.count + count <= primary.concurrency else {
+            throw SessionError("This role allows up to \(primary.concurrency) active workers.")
+          }
+        }
+        // Before anything is judged: a full team is no news about usage.
+        try checkRoom(for: 1)
+        let folder = parent.session.folder.path(percentEncoded: false)
+        let router = WorkerRouter(
+          folder: parent.session.folder, store: accountStore, defaults: defaults,
+          windows: openSessions, automatic: automatic)
+        if let reviewers {
+          let (seats, skipped) = try panel(reviewers, of: primary, router: router)
+          try checkRoom(for: seats.count { $0.route != nil })
           guard parent.teamInbox.claim(calls) else {
             poll.report(.duplicate)
             throw SessionError("That review call has already been handled.")
           }
           poll.report(.claimed)
           return try await startPanel(
-            routes, prompt: prompt, readsUnasked: readsUnasked, caller: (project, index, parent),
-            leadID: id, cleanup: team.cleanup)
+            seats, skipped: skipped, prompt: prompt, readsUnasked: readsUnasked,
+            caller: (project, index, parent), leadID: id, cleanup: team.cleanup)
         }
-        let decision = try WorkerRoute.choose(
-          primary.selection(choice), folder: parent.session.folder,
-          store: accountStore, defaults: defaults, windows: openSessions, automatic: automatic,
-          alternatives: primary.alternatives(to: choice))
+        let decision = try router.route(
+          primary.selection(choice), alternatives: primary.alternatives(to: choice),
+          busy: primary.strategy == .parallel && choice == nil
+            ? Dictionary(working.map { ($0.session.agent, 1) }, uniquingKeysWith: +) : [:])
         let worker = decision.worker
         let model = worker.model.trimmingCharacters(in: .whitespacesAndNewlines)
         let readOnly = DelegateRole(rawValue: role)?.readOnly ?? true
@@ -369,19 +433,20 @@ extension SessionMCPSource {
 
   /// Send all prompts on the main actor before suspending for any CLI's session ID.
   @MainActor private func startPanel(
-    _ routes: [WorkerRoute], prompt: String, readsUnasked: Bool, caller: Caller, leadID: String,
-    cleanup: WorkerCleanup
+    _ seats: [PanelSeat], skipped: [ReviewPanel.Skipped], prompt: String, readsUnasked: Bool,
+    caller: Caller, leadID: String, cleanup: WorkerCleanup
   ) async throws -> String {
     let folder = caller.item.session.folder.path(percentEncoded: false)
     let route = try localRoute(folder)
     let panel = ReviewPanel(
-      lead: leadID, prompt: prompt, choices: routes.map { $0.worker.reviewName },
+      lead: leadID, prompt: prompt, choices: seats.map(\.choice), skipped: skipped,
       directory: reviewDirectory?(leadID))
     try panel.save()
     caller.item.pendingPanels.append(panel)
     var started: [(Int, ProjectSession)] = []
-    for (index, decision) in routes.enumerated() {
+    for (index, seat) in seats.enumerated() {
       do {
+        let decision = try seat.start.get()
         let worker = decision.worker
         guard let agent = Agent(rawValue: worker.agent.rawValue) else {
           throw SessionError("Unknown reviewer.")
@@ -457,6 +522,7 @@ extension SessionMCPSource {
     // The window's blank row, taken for it, led the default team: an agent's session leads none.
     item.teamID = nil
     item.routingNote = decision?.note
+    item.workerChoice = decision?.worker.reviewName
     item.workerRole = role
     item.workerCleanup = cleanup
     item.closeWithLeadID = cleanup == .manual ? nil : caller?.item.memberID
@@ -495,7 +561,7 @@ extension SessionMCPSource {
       let pending = openSessions.projects.values.flatMap(\.sessions).filter {
         $0 !== item && $0.startedBy.map { starters.contains($0.sessionID) } == true
           && $0.workerRole == role
-          && !ids.contains($0.sessionID ?? "")
+          && ids.isDisjoint(with: $0.allIDs)
       }
       let name =
         switch kind {
@@ -524,7 +590,7 @@ extension SessionMCPSource {
   /// take only a model of their list, so a name in one of its models (`astra`) is that model,
   /// and a name in none or in several is refused with the list. Claude Code also takes pinned
   /// ids its list leaves out, and a list not read yet checks nothing: those pass as given.
-  @MainActor private static func model(named name: String, for session: AgentSession) throws
+  @MainActor static func model(named name: String, for session: AgentSession) throws
     -> String
   {
     try model(named: name, of: session.agent, in: SessionPills.models(for: session, account: nil))
@@ -1100,7 +1166,10 @@ extension SessionMCPSource {
   /// The one session `id` names, live, else ended however long ago.
   /// A window's row is found without asking a host, which a window takes precedence over.
   @MainActor func find(_ id: String) async -> Found? {
-    if let window = windowEntries(summaries: summariesByID()).first(where: { $0.row.id == id }) {
+    let windows = windowEntries(summaries: summariesByID())
+    if let window = windows.first(where: { $0.row.id == id })
+      ?? windows.first(where: { $0.item.continuation.replaced.contains(id) })
+    {
       return .window(window.project, window.item, window.row)
     }
     if let found = await found(includeEnded: false, endedLimit: 0).first(where: {
@@ -1126,11 +1195,11 @@ extension SessionMCPSource {
     }
     var chosen: [String: ObjectIdentifier] = [:]
     for entry in entries.filter({ !$0.item.isWatching }) + entries.filter(\.item.isWatching) {
-      guard let id = entry.item.sessionID, chosen[id] == nil else { continue }
+      guard let id = entry.item.listedID, chosen[id] == nil else { continue }
       chosen[id] = ObjectIdentifier(entry.item)
     }
     return entries.compactMap { entry in
-      guard let id = entry.item.sessionID, chosen[id] == ObjectIdentifier(entry.item) else {
+      guard let id = entry.item.listedID, chosen[id] == ObjectIdentifier(entry.item) else {
         return nil
       }
       let row = windowRow(entry.item, in: entry.project, summary: summaries[id])

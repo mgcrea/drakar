@@ -142,7 +142,7 @@ struct ReviewPanelTests {
       lead: String? = nil, _ prompt: String, _ models: [String], readsUnasked: Bool = false
     ) async throws -> String {
       try await source.review(
-        lead: lead ?? token, prompt: prompt, models: models, readsUnasked: readsUnasked)
+        lead: lead ?? token, prompt: prompt, reviewers: .named(models), readsUnasked: readsUnasked)
     }
     func refused(
       lead: String? = nil, _ prompt: String, _ models: [String],
@@ -258,7 +258,8 @@ struct ReviewPanelTests {
     project.executableOverride = try workerFake()
     await #expect(throws: SessionError.self) {
       try await source.review(
-        lead: token, prompt: "Review again", models: ["claude/opus"], readsUnasked: false)
+        lead: token, prompt: "Review again", reviewers: .named(["claude/opus"]),
+        readsUnasked: false)
     }
     #expect(project.sessions.count == 1)
   }

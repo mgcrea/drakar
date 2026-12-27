@@ -147,6 +147,9 @@ extension Project {
       switch place {
       case .window(_, let tab):
         child.state = ChildSession.State(tab.session)
+        if tab.isContinuing, child.state == .ended || child.state == .idle {
+          child.state = .working
+        }
         child.hasTab = true
         if let title = tab.knownTitle { child.title = title }
         child.agent = tab.session.agent

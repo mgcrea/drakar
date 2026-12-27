@@ -184,7 +184,7 @@ enum SessionMoves {
 
 extension SessionMoves {
   /// The app's own answers to `run`'s questions.
-  private static func runInApp(_ candidates: [Candidate], to target: ClaudeAccount) async
+  static func runInApp(_ candidates: [Candidate], to target: ClaudeAccount) async
     -> [Report]
   {
     let monitor = SessionMonitor.shared

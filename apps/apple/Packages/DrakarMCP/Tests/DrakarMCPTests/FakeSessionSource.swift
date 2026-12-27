@@ -188,7 +188,7 @@ final class FakeSessionSource: SessionSource, TeamWaitSource, @unchecked Sendabl
   struct Reviewed: Equatable {
     var lead: String
     var prompt: String
-    var models: [String]
+    var reviewers: ReviewerPick
     var readsUnasked: Bool
   }
   /// The last review received.
@@ -267,14 +267,24 @@ final class FakeSessionSource: SessionSource, TeamWaitSource, @unchecked Sendabl
   }
   private var _reviewReport = #"{"panel":"panel-1","workers":[]}"#
 
-  func review(lead: String, prompt: String, models: [String], readsUnasked: Bool) async throws
-    -> String
+  func review(lead: String, prompt: String, reviewers: ReviewerPick, readsUnasked: Bool)
+    async throws -> String
   {
     try record("review \(prompt)") {
-      _reviewed = Reviewed(lead: lead, prompt: prompt, models: models, readsUnasked: readsUnasked)
+      _reviewed = Reviewed(
+        lead: lead, prompt: prompt, reviewers: reviewers, readsUnasked: readsUnasked)
       return _reviewReport
     }
   }
+
+  /// The session that took the place of each of these.
+  var successors: [String: String] {
+    get { lock.withLock { _successors } }
+    set { lock.withLock { _successors = newValue } }
+  }
+  private var _successors: [String: String] = [:]
+
+  func successor(of id: String) async -> String? { successors[id] }
 
   /// Allow writes as the source tells it; nil when it can't.
   var allowsWrites: Bool? {

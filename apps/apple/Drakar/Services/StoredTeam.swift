@@ -36,6 +36,11 @@ struct StoredTeamSeat: Codable, Equatable {
   /// Its role's footing: a read-only worker resumed after a relaunch could write otherwise.
   var readsOnly: Bool?
   var reviewerBypass: Bool?
+  /// `ProjectSession.workerChoice`, and what its `continuation` tells the lead.
+  var choice: String?
+  var replaced: [String]?
+  var continued: [String]?
+  var isPersons: Bool?
 
   var inbox: TeamInbox.Stored?
 }
@@ -84,6 +89,10 @@ extension ProjectSession {
       panel: panelSeat.map { StoredReviewPanel($0.0, index: $0.1) },
       readsOnly: workerRole != nil && session.readsOnly ? true : nil,
       reviewerBypass: workerRole != nil && session.reviewerBypass ? true : nil,
+      choice: workerChoice,
+      replaced: continuation.replaced.isEmpty ? nil : continuation.replaced,
+      continued: continuation.steps.isEmpty ? nil : continuation.steps,
+      isPersons: isPersons ? true : nil,
       inbox: teamInbox.stored)
   }
 
@@ -122,6 +131,9 @@ extension ProjectSession {
     panelSeat = row.panelSeat
     pendingPanels = row.pendingPanels
     routingNote = row.routingNote
+    workerChoice = row.workerChoice
+    continuation = row.continuation
+    isPersons = row.isPersons
     if row.workerRole != nil {
       if row.session.readsOnly { session.readsOnly = true }
       if row.session.reviewerBypass { session.reviewerBypass = true }
@@ -213,6 +225,10 @@ extension Project {
       && item.session.hostID == nil
     if seat.readsOnly == true { item.session.readsOnly = true }
     if seat.reviewerBypass == true { item.session.reviewerBypass = true }
+    item.workerChoice = seat.choice
+    item.continuation.replaced = seat.replaced ?? []
+    item.continuation.steps = seat.continued ?? []
+    item.isPersons = seat.isPersons == true
     item.restoreTeam(seat.selection, store: teamStore)
     if let panel = seat.panel, let index = panel.index, let restored = reviewPanel(panel),
       restored.workers.indices.contains(index)

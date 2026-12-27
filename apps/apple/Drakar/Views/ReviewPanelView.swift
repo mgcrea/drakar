@@ -55,6 +55,10 @@ struct ReviewPanelView: View {
     let findings = worker.findings
     return VStack(alignment: .leading, spacing: 5) {
       Text(verbatim: worker.requested).fontWeight(.semibold)
+      if let other = worker.ranAs {
+        Text("Usage limit reached. \(other) did this review.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
       if let model = worker.model {
         Text("Reported model: \(model)").font(.caption).foregroundStyle(.secondary)
       }

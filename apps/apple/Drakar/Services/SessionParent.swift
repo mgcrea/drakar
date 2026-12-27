@@ -126,10 +126,11 @@ extension Project {
   func foldParent(of item: ProjectSession) -> (tab: ProjectSession, role: String?)? {
     guard !item.isWatching else { return nil }
     if let origin = origin(of: item) { return (origin, "review") }
-    if let id = item.sessionID {
+    let ids = item.allIDs
+    if !ids.isEmpty {
       for parent in sessions where parent !== item {
         if let start = parent.session.status.startedSessions.first(where: {
-          $0.sessionID == id && ($0.readOnly || $0.role != nil)
+          ids.contains($0.sessionID) && ($0.readOnly || $0.role != nil)
         }) {
           return (parent, start.role)
         }
@@ -157,6 +158,7 @@ extension Project {
       }
     case .started:
       return sessions.first { $0.sessionID == child.id }
+        ?? sessions.first { $0.continuation.replaced.contains(child.id) }
     }
   }
 }
