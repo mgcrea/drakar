@@ -201,6 +201,43 @@ struct WorkerRouteTests {
     #expect(!prompt.contains("codex/default"))
   }
 
+  /// With automatic choice off, the folder's account keeps the reserve Settings shows for it.
+  @Test func theFoldersClaudeAccountKeepsItsReserve() throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let store = AccountStore()
+    let account = store.windowAccount(for: FileManager.default.temporaryDirectory)
+    // At the end of its week, so that its pace is no matter.
+    let reset = Int(now.timeIntervalSince1970) + 8_640
+    store.record(
+      try JSONValue.parse(
+        Data(
+          #"{"status":"allowed","rateLimitType":"seven_day","resetsAt":\#(reset),"unifiedWindows":{"seven_day":{"utilization":0.92,"resetsAt":\#(reset)}}}"#
+            .utf8)), for: account)
+    #expect(try router(store, defaults).route(role(.claude)).worker.agent == .claude)
+    defaults.set(true, forKey: "drakar.routing.enabled.\(account.key)")
+    #expect(throws: SessionError.self) { try router(store, defaults).route(role(.claude)) }
+    defaults.set(5, forKey: "drakar.routing.reserve.\(account.key)")
+    #expect(try router(store, defaults).route(role(.claude)).worker.agent == .claude)
+  }
+
+  @Test func aNumberOfReviewersNeedsAParallelRole() throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let router = router(AccountStore(), defaults)
+    let source = SessionMCPSource(
+      defaults: defaults, openSessions: OpenSessions(), monitor: SessionMonitor(),
+      accountStore: AccountStore(), teamStore: TeamStore(defaults: defaults))
+    var role = role(.codex, .grok)
+    #expect(try source.panel(.count(2), of: role, router: router).seats.count == 2)
+    role.strategy = .fallback
+    #expect(throws: SessionError.self) {
+      try source.panel(.count(2), of: role, router: router)
+    }
+  }
+
   @Test func workLeftToDrakarGoesToTheLeastBusyVendor() throws {
     let suite = ScratchDefaults.name()
     defer { ScratchDefaults.discard(suite) }

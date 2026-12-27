@@ -134,13 +134,17 @@ struct WorkerRouter {
       account = preferred
       let usage = store.usage(for: preferred)
       let own = usage?.modelLimit(for: choice.model)?.window
+      // Set, and shown, only for the accounts enabled for routing.
+      let reserve =
+        defaults.bool(forKey: "drakar.routing.enabled." + preferred.key)
+        ? defaults.object(forKey: "drakar.routing.reserve." + preferred.key) as? Int ?? 10 : 0
       if limitedAccounts.contains(preferred.key)
         || [usage?.fiveHour, usage?.sevenDay, own].compactMap({ $0 }).contains(where: {
-          ($0.isRejected || $0.percent >= 100)
+          ($0.isRejected || $0.percent >= 100 - reserve)
             && ($0.resetsAt.map { $0 > now } ?? (usage?.isStale(at: now) == false))
         })
       {
-        return .blocked("Claude Code has reached its limit.")
+        return .blocked("Claude Code has reached its limit or your reserve.")
       }
       route = self.route(choice, reason: "Folder account")
     }

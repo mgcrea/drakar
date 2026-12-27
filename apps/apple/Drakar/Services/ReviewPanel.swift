@@ -162,9 +162,14 @@ extension TeamWorker {
         .compactMap { TeamWorker(reviewName: $0.ranAs ?? $0.requested)?.agent })
   }
 
-  /// `choice` does the review of the seat at `index`, whose own met its limit.
-  func tookOver(_ index: Int, choice: String) {
-    workers[index].ranAs = choice
+  /// The seat at `index` is `choice`'s from now on: who was asked first, when it is the same.
+  func give(_ index: Int, to choice: TeamWorker?) {
+    let name = choice?.reviewName
+    workers[index].ranAs = name == workers[index].requested ? nil : name
+  }
+
+  /// Whoever the seat at `index` was given to starts its review.
+  func tookOver(_ index: Int) {
     workers[index].model = nil
     workers[index].error = nil
     persist()

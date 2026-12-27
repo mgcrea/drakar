@@ -2693,7 +2693,9 @@ final class Project {
   /// The one way a runner's session ends; every other stop lets it go (spec §4).
   func end(_ item: ProjectSession) {
     item.cancelHeldResume(restoring: true)
-    item.continuation.isRunning = false
+    item.continuation.phase = .none
+    // Its tasks' end is not its turn's: nothing is to follow.
+    item.turnEndAwaitsTasks = false
     item.session.stop(ending: true)
     fanOutFinished(item)
     reviewerStopped(item)
@@ -2701,7 +2703,8 @@ final class Project {
 
   /// Another process took `item` up: its process here stops.
   func gaveWay(_ item: ProjectSession) {
-    item.continuation.isRunning = false
+    item.continuation.phase = .none
+    item.turnEndAwaitsTasks = false
     item.session.stop()
     fanOutFinished(item)
     reviewerStopped(item)
@@ -3236,7 +3239,7 @@ final class Project {
         if item?.heldResume != nil { item?.cancelHeldResume() }
       }
       // A new task: whoever ran out for the last one may have usage again.
-      if item?.isContinuing == false { item?.continuation.startOver() }
+      if item?.continuation.phase != .working { item?.continuation.startOver() }
       Attention.shared.refresh()
     }
     session.onReplied = { [weak self, weak item] in

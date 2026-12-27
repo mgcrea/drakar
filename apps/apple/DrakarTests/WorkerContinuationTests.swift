@@ -59,7 +59,7 @@ struct WorkerContinuationTests {
     lines.map { "printf '%s\\n' '\($0)'" }.joined(separator: "\n")
   }
 
-  /// Opus is refused its first prompt, once it has edited a file, and answers its second.
+  /// Opus is refused its first prompt, once it has edited a file, and answers in a new process.
   private func worker() throws -> URL {
     try script(
       "claude",
@@ -73,9 +73,12 @@ struct WorkerContinuationTests {
       *)
       \(say([Self.initLine("s-opus")]))
       prompt
-      \(say(Self.edited + Self.refused))
-      prompt
+      if [ -f "$0.refused" ]; then
       \(say(Self.answered("s-opus")))
+      else
+      touch "$0.refused"
+      \(say(Self.edited + Self.refused))
+      fi
       ;;
       esac
       """)
@@ -105,7 +108,7 @@ struct WorkerContinuationTests {
   /// A lead mid-turn and its worker on `claude/opus`, not prompted yet.
   private func team(
     role: String = "review", others: [String] = ["sonnet"], continues: Bool = true,
-    automatic: Bool = false, store: AccountStore = AccountStore()
+    automatic: Bool = false, store: AccountStore = AccountStore(), account: ClaudeAccount? = nil
   ) async throws -> Team {
     _ = await AgentSession.environment.value
     let teams = TeamStore(defaults: defaults)
@@ -141,7 +144,8 @@ struct WorkerContinuationTests {
     try await eventually { lead.sessionID != nil }
 
     project.executableOverride = try self.worker()
-    let worker = project.newSession(agent: .claude, select: false, leadsDefaultTeam: false)
+    let worker = project.newSession(
+      agent: .claude, account: account, select: false, leadsDefaultTeam: false)
     worker.workerRole = role
     worker.workerChoice = "claude/opus"
     worker.teamLeadTab = lead.memberID
@@ -235,7 +239,7 @@ struct WorkerContinuationTests {
   @Test func aWorkerBetweenTwoAgentsReadsAsWorking() async throws {
     let team = try await team()
     defer { team.close() }
-    team.worker.continuation.isRunning = true
+    team.worker.continuation.phase = .switching
     team.worker.continuation.replaced = ["s-before"]
     let row = try #require(
       await team.source.sessions(includeEnded: false, endedLimit: 0).first { $0.id == "s-before" })
@@ -244,7 +248,11 @@ struct WorkerContinuationTests {
     #expect(await team.source.successor(of: "s-before") == nil)
   }
 
-  @Test func theSameSessionGoesOnOnAnotherAccount() async throws {
+  /// A worker on an account Opus has run out on, beside another with room. `isMovable`: its
+  /// conversation is on disk, which a move needs.
+  private func teamOnTwoAccounts(isMovable: Bool = true) async throws -> (
+    team: Team, other: ClaudeAccount
+  ) {
     let other = ClaudeAccount(
       directory: folder.appending(path: "other", directoryHint: .isDirectory), isDefault: false)
     let own = ClaudeAccount(
@@ -264,14 +272,20 @@ struct WorkerContinuationTests {
             #"{"status":"allowed","rateLimitType":"seven_day","resetsAt":\#(week),"unifiedWindows":{"five_hour":{"utilization":0.1,"resetsAt":\#(week)},"seven_day":{"utilization":0.1,"resetsAt":\#(week)}}}"#
               .utf8)), for: account)
     }
-    let team = try await team(automatic: true, store: store)
-    defer { team.close() }
+    let team = try await team(automatic: true, store: store, account: own)
+    guard isMovable else { return (team, other) }
     // Its conversation, in the account that ran out.
     let history = own.directory.appending(path: "projects/-tmp", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
     try Data(#"{"type":"user","message":{"role":"user","content":"one"}}"#.appending("\n").utf8)
       .write(to: history.appending(path: "s-opus.jsonl"))
     team.worker.session.accounts = { [own] }
+    return (team, other)
+  }
+
+  @Test func theSameSessionGoesOnOnAnotherAccount() async throws {
+    let (team, other) = try await teamOnTwoAccounts()
+    defer { team.close() }
     var moves: [ClaudeAccount] = []
     team.project.moveWorker = { _, account in
       moves.append(account)
@@ -323,6 +337,64 @@ struct WorkerContinuationTests {
     #expect(team.tab === team.worker)
     #expect(!team.worker.isContinuing)
     #expect((team.worker.continuation.refusal != nil) == (why == "person's"))
+  }
+
+  /// A move that fails, or can't be tried, is not tried again: the role's next choice goes on.
+  @Test(arguments: [true, false])
+  func anAccountMoveThatFailsGoesToTheNextChoice(_ isMovable: Bool) async throws {
+    let (team, _) = try await teamOnTwoAccounts(isMovable: isMovable)
+    defer { team.close() }
+    var moves = 0
+    team.project.moveWorker = { _, _ in
+      moves += 1
+      return nil
+    }
+    team.project.forAgent { team.worker.session.send("Review the diff") }
+    try await eventually { team.tab !== team.worker && team.tab?.session.status.turnEnd != nil }
+    #expect(moves == (isMovable ? 1 : 0))
+    #expect(team.tab?.sessionID == "s-sonnet")
+  }
+
+  /// Ended, or written to, before its process stopped: nothing takes over.
+  @Test(arguments: [true, false])
+  func aWorkerEndedMeanwhileStaysEnded(_ ends: Bool) async throws {
+    let team = try await team()
+    defer { team.close() }
+    let observed = team.worker.session.onTurnEnded
+    team.worker.session.onTurnEnded = {
+      observed?()
+      #expect(team.worker.isContinuing)
+      if ends { team.project.end(team.worker) } else { team.project.closeTab(team.worker) }
+    }
+    team.project.forAgent { team.worker.session.send("Review the diff") }
+    try await eventually { team.worker.session.status.usageLimit != nil }
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(!team.worker.isContinuing || !ends)
+    #expect(team.project.sessions.count == (ends ? 2 : 1))
+    #expect(!team.project.sessions.contains { $0.workerChoice == "claude/sonnet" })
+  }
+
+  @Test func aReplacementNeverStartsInAWiderMode() {
+    let session = AgentSession(folder: folder, agent: .claude)
+    session.setMode(.bypass)
+    #expect(Project.handedOverMode(from: session, to: .codex) == nil)
+    if ClaudeChoice.defaultMode != .plan {
+      session.setMode(.plan)
+      // Codex has no plan mode: it asks for everything instead.
+      #expect(Project.handedOverMode(from: session, to: .codex) == .ask)
+      #expect(Project.handedOverMode(from: session, to: .agy) == .plan)
+    }
+  }
+
+  @Test func aSeatGivenBackIsWhoeverHadIt() {
+    let panel = ReviewPanel(
+      lead: "s", prompt: "p", choices: ["claude/opus", "codex/default"], directory: folder)
+    panel.give(0, to: TeamWorker(agent: .agy))
+    // Taken as soon as it is promised.
+    #expect(panel.agents(besides: 1) == [.agy])
+    panel.give(0, to: TeamWorker(reviewName: "claude/opus"))
+    #expect(panel.workers[0].ranAs == nil)
+    #expect(panel.agents(besides: 1) == [.claude])
   }
 
   @Test func aPanelKeepsItsOtherAgents() {

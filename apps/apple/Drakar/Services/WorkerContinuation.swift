@@ -10,17 +10,24 @@ struct WorkerContinuation: Equatable {
   var replaced: [String] = []
   /// What stopped it and who went on, a sentence for each time, for its lead.
   var steps: [String] = []
-  /// Its task is between two processes, or in the hands of the one that took it over.
-  var isRunning = false
+  enum Phase { case none, switching, working }
+  /// `switching`: its task is between two processes, and a prompt from anyone else calls that
+  /// off. `working`: in the hands of the one that took it over.
+  var phase = Phase.none
+  var isRunning: Bool { phase != .none }
+  /// The limit already acted on (`usageLimitEntryID`): a transcript shows it until a reply,
+  /// so a turn that fails or is interrupted before one would seem to have met it again.
+  var handledLimit: String?
   /// Why nobody could go on with it.
   var refusal: String?
-  /// Each choice and each account is given a task once.
+  /// Each choice is given a task once, and each account the same conversation once: a choice
+  /// of another model may still run on an account whose limit is not its own.
   var triedChoices: Set<String> = []
   var triedAccounts: Set<String> = []
 
   /// Another task, or this one done: what it met says nothing of the next.
   mutating func startOver() {
-    isRunning = false
+    phase = .none
     refusal = nil
     triedChoices = []
     triedAccounts = []
@@ -47,11 +54,21 @@ struct MetLimit {
   init?(_ tab: ProjectSession, at date: Date? = nil) {
     let session = tab.session
     guard let note = session.status.usageLimit else { return nil }
+    // On another account since, with no reply yet: the limit is not that account's.
+    if tab.continuation.phase == .working, tab.hasHandledLimit { return nil }
     self.note = note
     self.date = date ?? tab.activityDate
     agent = session.agent
     model = session.runningModel ?? session.pickedModel
     account = session.effectiveAccount?.key
+  }
+}
+
+extension ProjectSession {
+  /// The limit its transcript shows was acted on already (`WorkerContinuation.handledLimit`).
+  fileprivate var hasHandledLimit: Bool {
+    continuation.handledLimit != nil
+      && continuation.handledLimit == session.status.usageLimitEntryID
   }
 }
 
@@ -77,15 +94,17 @@ extension Project {
       item.continuation.startOver()
       return false
     }
-    // Its process going, or its tab: it was left to its lead already.
-    guard item.continuation.refusal == nil else { return false }
-    item.continuation.isRunning = false
+    item.continuation.phase = .none
+    guard item.continuation.refusal == nil, !item.hasHandledLimit,
+      status.turnEnd != .interrupted
+    else { return false }
     // Tasks it left running end first: this is asked again then.
     guard status.backgroundWork.isEmpty, item.sessionID != nil,
       let role = item.workerRole, let lead = leadAtWork(of: item),
       let team = teamStore.teams.first(where: { $0.id == item.delegatedTeam }),
       team.continuesLimited, let choices = team.worker(for: role)
     else { return false }
+    item.continuation.handledLimit = status.usageLimitEntryID
     if let reason = keepsFromContinuing(item, lead: lead) {
       item.continuation.refusal = refusal([reason], limit: limit, item: item)
       return false
@@ -96,7 +115,11 @@ extension Project {
       return false
     case .success(let next):
       if let met = MetLimit(item, at: .now) { openSessions.note(met) }
-      item.continuation.isRunning = true
+      item.continuation.phase = .switching
+      // Said at once: another reviewer out of usage meanwhile must not take the same agent.
+      if !next.isSameSession, let (panel, index) = item.panelSeat {
+        panel.give(index, to: next.route.worker)
+      }
       Task {
         if next.isSameSession {
           await moveAccount(of: item, to: next.route, limit: limit)
@@ -111,7 +134,7 @@ extension Project {
   /// The process that took over, or was about to, is gone or never started.
   func continuationFailed(_ item: ProjectSession) {
     guard item.isContinuing else { return }
-    item.continuation.isRunning = false
+    item.continuation.phase = .none
     item.continuation.refusal =
       switch item.session.phase {
       case .failed(let reason): "\(item.session.agent.name) could not start: \(reason)"
@@ -197,7 +220,8 @@ extension Project {
       return nil
     }
 
-    if agent == .claude, let account = item.session.effectiveAccount,
+    if agent == .claude, SessionMoves.candidate(for: item) != nil,
+      let account = item.session.effectiveAccount,
       let choice = TeamWorker(reviewName: current)
     {
       item.continuation.triedAccounts.insert(account.key)
@@ -228,13 +252,17 @@ extension Project {
   /// Whether `item`'s task is still to go on, after a wait: not ended, closed, or left by its
   /// lead meanwhile.
   private func stillContinues(_ item: ProjectSession) -> Bool {
-    !isStopped && item.isContinuing && sessions.contains { $0 === item }
+    !isStopped && item.continuation.phase == .switching && sessions.contains { $0 === item }
   }
 
   /// Its turn's end is its task's after all, or the next choice's turn to try.
   private func resumeTurnEnd(of item: ProjectSession, because reason: String? = nil) {
+    if let (panel, index) = item.panelSeat {
+      panel.give(index, to: item.workerChoice.flatMap(TeamWorker.init(reviewName:)))
+    }
     guard stillContinues(item) else { return }
-    item.continuation.isRunning = false
+    item.continuation.phase = .none
+    item.continuation.handledLimit = nil
     if let reason, let limit = item.session.status.usageLimit {
       item.continuation.refusal = refusal([reason], limit: limit, item: item)
     }
@@ -244,11 +272,12 @@ extension Project {
   private func moveAccount(of item: ProjectSession, to route: WorkerRoute, limit: APIErrorNote)
     async
   {
-    guard let account = route.account, let candidate = SessionMoves.candidate(for: item) else {
-      return resumeTurnEnd(of: item)
-    }
+    guard let account = route.account else { return resumeTurnEnd(of: item) }
     item.continuation.triedAccounts.insert(account.key)
     let from = Self.name(of: item)
+    // Stopped here rather than by the move, whose failure would not say that it runs on.
+    guard await stop(item) else { return }
+    guard let candidate = SessionMoves.candidate(for: item) else { return resumeTurnEnd(of: item) }
     let outcome = await moveWorker(candidate, account)
     guard stillContinues(item) else { return }
     guard outcome == .moved, item.session.canSend, let lead = leadAtWork(of: item) else {
@@ -256,18 +285,41 @@ extension Project {
     }
     note(
       "\(from): \(limit.title). The same session goes on with \(route.name).", on: item, lead: lead)
+    item.continuation.phase = .working
     forAgent { item.session.send(WorkerContinuation.sameSessionPrompt) }
+  }
+
+  /// Ends the process of a worker about to go on elsewhere, unless its task stopped being
+  /// Drakar's to pass on before or meanwhile. False when it is not to go on: said already.
+  private func stop(_ item: ProjectSession) async -> Bool {
+    guard stillContinues(item), let lead = leadAtWork(of: item),
+      keepsFromContinuing(item, lead: lead) == nil
+    else {
+      resumeTurnEnd(of: item)
+      return false
+    }
+    let session = item.session
+    // Takes no prompt meanwhile.
+    session.isMoving = true
+    let hasStopped = await session.stopAndWait()
+    session.isMoving = false
+    guard hasStopped else {
+      resumeTurnEnd(of: item, because: "Its process did not stop.")
+      return false
+    }
+    guard stillContinues(item), leadAtWork(of: item) != nil else {
+      resumeTurnEnd(of: item)
+      return false
+    }
+    return true
   }
 
   private func handOver(_ item: ProjectSession, to route: WorkerRoute, limit: APIErrorNote) async {
     let session = item.session
     let choice = route.worker.reviewName
     item.continuation.triedChoices.insert(choice)
+    guard await stop(item) else { return }
     session.isMoving = true
-    if session.isProcessRunning, await !session.stopAndWait() {
-      session.isMoving = false
-      return resumeTurnEnd(of: item, because: "Its process did not stop.")
-    }
     await loadEarlier(item)
     guard stillContinues(item), let role = item.workerRole, let oldID = item.sessionID,
       let lead = leadAtWork(of: item),
@@ -291,7 +343,7 @@ extension Project {
     replacement.carryTeam(from: item)
     if session.readsOnly {
       next.startsReadOnly(readsUnasked: session.reviewerBypass)
-    } else if let mode = Self.compatibleMode(from: session, to: next.agent) {
+    } else if let mode = Self.handedOverMode(from: session, to: next.agent) {
       next.setMode(mode)
     }
     replacement.isStarred = item.isStarred
@@ -304,10 +356,12 @@ extension Project {
       ]
     replacement.workerChoice = choice
     replacement.continuation.replaced.append(oldID)
+    replacement.continuation.handledLimit = nil
+    replacement.continuation.phase = .working
     if let account = route.account { replacement.continuation.triedAccounts.insert(account.key) }
     // The seat is its replacement's: what this one's process says on its way out is no review.
     item.panelSeat = nil
-    if let (panel, index) = replacement.panelSeat { panel.tookOver(index, choice: choice) }
+    if let (panel, index) = replacement.panelSeat { panel.tookOver(index) }
     putInPlace(replacement, of: item, focusingComposer: !item.draft.isEmpty)
     note(
       "\(Self.name(of: item)): \(limit.title). \(route.name) "
@@ -318,6 +372,16 @@ extension Project {
             : "goes on from its conversation and its edits. Review the whole diff."),
       on: replacement, lead: lead)
     forAgent { next.send(opening.prompt, attachments: opening.attachments) }
+  }
+
+  /// The mode a writer's replacement starts in: its own agent's default, as when delegated to
+  /// directly, unless the person picked a stricter one for the first (its default is frozen in
+  /// its pick at the start). Never a wider one: nobody is there to agree to it.
+  static func handedOverMode(from session: AgentSession, to agent: AgentKind) -> PermissionMode? {
+    guard let pick = session.modePick, pick != AgentSession.defaultMode(of: session.agent),
+      [.plan, .ask, .acceptEdits].contains(pick)
+    else { return nil }
+    return compatibleMode(from: session, to: agent) ?? .ask
   }
 
   private static func name(of item: ProjectSession) -> String {
@@ -342,7 +406,9 @@ extension Project {
   private func opening(for item: ProjectSession, role: String, to agent: AgentKind) -> Opening? {
     let transcript = item.session.transcript
     let asked = transcript.entries.compactMap { entry -> String? in
-      guard entry.parentToolUseID == nil, case .prompt(let text) = entry.kind else { return nil }
+      guard entry.parentToolUseID == nil, case .prompt(let text) = entry.kind,
+        text != WorkerContinuation.sameSessionPrompt
+      else { return nil }
       return text
     }
     if role == DelegateRole.review.rawValue, asked.count == 1 {

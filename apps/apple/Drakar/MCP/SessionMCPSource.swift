@@ -260,11 +260,14 @@ extension SessionMCPSource {
 
   /// A panel's reviewers as `router` finds them: those to start, and those left out. Named ones
   /// are all kept, a blocked one as the reason it does not start, so that the others go on.
-  @MainActor private func panel(
+  @MainActor func panel(
     _ pick: ReviewerPick, of role: TeamWorker, router: WorkerRouter
   ) throws -> (seats: [PanelSeat], skipped: [ReviewPanel.Skipped]) {
     switch pick {
     case .count(let count):
+      guard role.strategy == .parallel else {
+        throw SessionError("A panel needs a Parallel review role. Use drakar_delegate instead.")
+      }
       let (routes, skipped) = try router.panel(role, count: count)
       return (
         routes.map { PanelSeat(choice: $0.worker.reviewName, start: .success($0)) },
@@ -292,7 +295,7 @@ extension SessionMCPSource {
     }
   }
 
-  private struct PanelSeat {
+  struct PanelSeat {
     let choice: String
     let start: Result<WorkerRoute, SessionError>
     var route: WorkerRoute? { try? start.get() }
@@ -469,8 +472,9 @@ extension SessionMCPSource {
       do {
         let id = try await sessionID(
           of: item, in: caller.project, startedIn: folder, deadline: deadline)
-        panel.workers[index].session = id
-        panel.workers[index].model = item.session.runningModel
+        // Another agent may have its seat by now, or even be done.
+        if panel.workers[index].session == nil { panel.workers[index].session = id }
+        if item.panelSeat != nil { panel.workers[index].model = item.session.runningModel }
       } catch {
         panel.workers[index].error = error.localizedDescription
       }

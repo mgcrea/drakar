@@ -1175,15 +1175,18 @@ final class AgentSession {
   var startingMode: PermissionMode? {
     // A reviewer's, whatever was picked or adopted: each agent's own read-only footing.
     if readsOnly { return agent == .grok || agent == .agy ? .plan : .ask }
-    let fallback: PermissionMode? =
-      switch agent {
-      case .claude: ClaudeChoice.defaultMode
-      case .codex: ClaudeChoice.codexDefaultMode
-      case .grok: ClaudeChoice.grokDefaultMode
-      case .agy: ClaudeChoice.agyDefaultMode
-      }
-    let mode = modePick ?? (isProcessRunning ? nil : fallback)
+    let mode = modePick ?? (isProcessRunning ? nil : Self.defaultMode(of: agent))
     return mode == .bypass && !ClaudeChoice.allowsBypass ? nil : mode
+  }
+
+  /// Settings' default mode for `agent`.
+  static func defaultMode(of agent: AgentKind) -> PermissionMode? {
+    switch agent {
+    case .claude: ClaudeChoice.defaultMode
+    case .codex: ClaudeChoice.codexDefaultMode
+    case .grok: ClaudeChoice.grokDefaultMode
+    case .agy: ClaudeChoice.agyDefaultMode
+    }
   }
 
   /// The model picked for the session: its own, else (before a start) Settings' default for

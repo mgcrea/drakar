@@ -138,6 +138,8 @@ the task, in this order:
    request, so that it stays independent, and never with an agent already on its panel. Other work
    goes on from a handover of the conversation. An agent taking over edits also gets the list of
    files they touched, and is told to read their diff first since one may be half written.
+   It starts in its own default permission mode, or a stricter one if you had picked one for the
+   first agent.
 3. With nobody left, the lead is told why, when the limit lifts and which files were edited.
 
 Each choice gets a task once. The worker keeps its place in the team, and the lead goes on waiting
