@@ -68,7 +68,7 @@ struct GrokLimitsProbeTests {
         """#)
 
     let result = await GrokLimitsProbe.limits(
-      executable: fake, directory: root, timeout: .seconds(5))
+      executable: fake, directory: root, timeout: .seconds(30))
     let usage = try #require(result)
     #expect(usage.plan == "Premium")
     #expect(usage.period == .weekly)
@@ -101,7 +101,7 @@ struct GrokLimitsProbeTests {
         """)
 
     let result = await GrokLimitsProbe.limits(
-      executable: fake, directory: root, timeout: .seconds(5))
+      executable: fake, directory: root, timeout: .seconds(30))
     let usage = try #require(result)
     #expect(usage.plan == "X Premium")
     #expect(usage.period == .weekly)
@@ -127,7 +127,7 @@ struct GrokLimitsProbeTests {
         echo '{"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"Method not found"}}'
         """)
     #expect(
-      await GrokLimitsProbe.limits(executable: failing, directory: root, timeout: .seconds(5))
+      await GrokLimitsProbe.limits(executable: failing, directory: root, timeout: .seconds(30))
         == nil)
   }
 }

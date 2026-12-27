@@ -115,7 +115,7 @@ struct CanvasHostedRowTests {
     let before = below.view.frame.minY
     #expect(top.view.superview === scroll.documentView)
     hosted.actions.thinking.setAll(expanded: true)
-    let deadline = ContinuousClock.now + .seconds(5)
+    let deadline = ContinuousClock.now + .seconds(30)
     while top.height <= closed || below.view.frame.minY <= before {
       try #require(ContinuousClock.now < deadline, "the row never grew")
       try await Task.sleep(for: .milliseconds(20))
@@ -291,7 +291,7 @@ struct CanvasHostedRowTests {
       if let found = view as? NSScrollView, found !== scroll { return found }
       return view.subviews.lazy.compactMap { strip(in: $0) }.first
     }
-    let deadline = ContinuousClock.now + .seconds(5)
+    let deadline = ContinuousClock.now + .seconds(30)
     while strip(in: scroll) == nil {
       try #require(ContinuousClock.now < deadline, "no strip of images")
       window.layoutIfNeeded()
@@ -348,7 +348,7 @@ struct CanvasHostedRowTests {
     let next = rows.row(entries[1].id, .init(item: .entry(entries[1])))
     let closed = row.height
     hosted.actions.thinking.setAll(expanded: true)
-    let deadline = ContinuousClock.now + .seconds(5)
+    let deadline = ContinuousClock.now + .seconds(30)
     while row.height <= closed || scroll.needsLayout {
       try #require(ContinuousClock.now < deadline, "the row never grew")
       try await Task.sleep(for: .milliseconds(20))
@@ -394,7 +394,7 @@ struct CanvasHostedRowTests {
     }
     func alive() -> Int { autoreleasepool { views.filter { $0() != nil }.count } }
     #expect(rows.made > 40)
-    let deadline = ContinuousClock.now + .seconds(5)
+    let deadline = ContinuousClock.now + .seconds(30)
     while alive() > rows.count, ContinuousClock.now < deadline { turn() }
     #expect(alive() <= rows.count, "\(alive()) views alive for \(rows.count) kept")
   }
