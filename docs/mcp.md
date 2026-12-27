@@ -69,6 +69,28 @@ client of that server. Re-enable it even if a check fails. Verify with Bastion's
 `bastion_describe_tool` for `drakar_delegate`. The open Drakar sessions survived the
 refresh and the existing lead could delegate again.
 
+### A slow or hung tool call
+
+Find out which hop held the call. Through Bastion there are three, and each leaves
+times you can read:
+
+- The client: in a Claude Code transcript (`~/.claude*/projects/<folder>/<session>.jsonl`),
+  the gap between a `tool_use` and its `tool_result`.
+- Bastion to Drakar: `log show --predicate 'process == "Bastion"'` has one CFNetwork
+  `summary for task` line per upstream request, with its `transaction_duration_ms`. Its
+  connection lines show the port, 8811 for the release. On 2026-12-18 they showed
+  Drakar holding a `drakar_wait` for 916 s, which put the delay inside Drakar.
+- Drakar: a `drakar_wait` that answers late logs its step and its slowest step, and a
+  team call logs its caller check. Both are under
+  `log show --predicate 'subsystem == "io.mgcrea.Drakar" AND category == "MCP"'`.
+
+What this was observed on (2026-12-18, Bastion's build of that day): Bastion's upstream
+requests use a 180 s request timeout (`timeouts(180.0, …)` in its CFNetwork log). No call
+can usefully run longer through Bastion, and that includes a longer `drakar_wait`. Claude
+Code gave up on silent calls after 315 s once and after 915 s twice. swift-mcp-kit's
+listener never cancels a handler: a client that gives up leaves the handler running, and
+its answer is dropped. That is why `drakar_wait` limits itself (`WaitDeadline.swift`).
+
 ## The three switches
 
 - **Run the MCP server** (`drakar.mcp.enabled`, off). Whether it listens at all. On by
