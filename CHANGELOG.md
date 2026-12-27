@@ -18,6 +18,7 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 
 ### Fixed
 
+- **Typing lags less while agents work.** With many projects open, Drakar redrew all of its windows each time it saved something or an agent's numbers moved, on the same thread that handles typing. It now redraws only what shows the change.
 - **Closing a lead closes its finished workers after a relaunch too.** Drakar had not read what they did yet, so their tabs stayed open. It now finds out first, and keeps any that failed, asked you something, or may have failed without a record of it.
 - **The cache timer no longer wraps in a narrow composer.** With many buttons showing, it was squeezed until its minutes stacked one character per line. The team, effort, permission mode and model labels now shrink to their icons in turn instead, and their tooltips say what is picked.
 
