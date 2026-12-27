@@ -85,8 +85,8 @@ struct SkillsWindow: View {
   @State private var deleting: DeleteRequest?
   /// Read only to notice a folder's pick, the Settings default or the shell's account
   /// changing, as the inspector's toggle does: the window's account may be another now.
-  @AppStorage(PreferenceKey.accountForFolder) private var picks = ""
-  @AppStorage(PreferenceKey.newSessionAccount) private var settingsAccount = ""
+  @Preference(PreferenceKey.accountForFolder) private var picks = ""
+  @Preference(PreferenceKey.newSessionAccount) private var settingsAccount = ""
 
   var body: some View {
     let openPaths = manager.openFolders().map(\.skillPath)

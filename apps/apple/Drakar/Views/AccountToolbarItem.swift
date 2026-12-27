@@ -44,10 +44,10 @@ struct AccountToolbarItem: View {
   var onPickAgent: ((AgentKind) -> Void)? = nil
   @State private var isShown = false
   /// Read only to redraw when a pick or a Settings default changes.
-  @AppStorage(PreferenceKey.accountForFolder) private var picks = ""
-  @AppStorage(PreferenceKey.newSessionAccount) private var settingsAccount = ""
-  @AppStorage(PreferenceKey.agentForFolder) private var agentPicks = ""
-  @AppStorage(PreferenceKey.defaultAgent) private var defaultAgentRaw = AgentKind.claude.rawValue
+  @Preference(PreferenceKey.accountForFolder) private var picks = ""
+  @Preference(PreferenceKey.newSessionAccount) private var settingsAccount = ""
+  @Preference(PreferenceKey.agentForFolder) private var agentPicks = ""
+  @Preference(PreferenceKey.defaultAgent) private var defaultAgentRaw = AgentKind.claude.rawValue
 
   private var store: AccountStore { .shared }
 
@@ -237,7 +237,7 @@ private struct AccountPicker: View {
   @State private var codexPath: String?
   @State private var grokPath: String?
   @State private var agyPath: String?
-  @AppStorage(PreferenceKey.accountPickEverywhere) private var everywhere = true
+  @Preference(PreferenceKey.accountPickEverywhere) private var everywhere = true
   @Environment(\.signInToClaude) private var signIn
 
   private var store: AccountStore { .shared }

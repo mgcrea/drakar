@@ -82,9 +82,9 @@ struct ComposerView: View {
   /// runner's session, prompts going to marked sessions).
   var shortcutAgents: ShortcutAgents? = nil
 
-  @AppStorage(PreferenceKey.composerShortcuts) private var shortcutsData = Data()
-  @AppStorage(PreferenceKey.favoriteComposerShortcut) private var toolbarPins = ""
-  @AppStorage(PreferenceKey.showsRemoteControl) private var showsRemoteControl = false
+  @Preference(PreferenceKey.composerShortcuts) private var shortcutsData = Data()
+  @Preference(PreferenceKey.favoriteComposerShortcut) private var toolbarPins = ""
+  @Preference(PreferenceKey.showsRemoteControl) private var showsRemoteControl = false
 
   @State private var leavesContextOut = false
   /// The menu's row under the keyboard.
@@ -232,6 +232,10 @@ struct ComposerView: View {
     .task(id: CompletionKey(draft: text, rows: completionMenu.map(\.id))) {
       if isFocused { prepareCompletions(text) }
     }
+    // The menu's list comes from a short probe, read once the first `/` is typed, anywhere a
+    // name can start: a Codex prompt naming a skill needs its path. Here rather than around
+    // the composer: what reads the draft there draws the whole pane again at each letter.
+    .onChange(of: SlashCommand.mayName(in: text)) { _, typed in if typed { loadCommands() } }
     .onChange(of: needsShortcutCommands, initial: true) { _, needsCommands in
       if needsCommands { loadCommands() }
     }

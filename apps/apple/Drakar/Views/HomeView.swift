@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// Home: the projects the person has opened, how busy each is, and folders with recent
 /// sessions to open. Searching also finds sessions, across every account and folder.
 struct HomeView: View {
-  private enum Sort: String {
+  private enum Sort: String, PreferenceStorable {
     case lastUsed
     case activeSessions
   }
@@ -23,7 +23,7 @@ struct HomeView: View {
   @State private var highlightedID: String?
   @State private var choosingFolder = false
   @State private var showsAllSuggestions = false
-  @AppStorage("home.projectSort") private var sort: Sort = .lastUsed
+  @Preference("home.projectSort") private var sort: Sort = .lastUsed
   @Environment(\.appearsActive) private var appearsActive
   /// The order rows were last sorted in: kept while the list is on screen, so a row never
   /// moves under the pointer when a session writes.
@@ -36,7 +36,7 @@ struct HomeView: View {
   /// The runner set up, if any, and what its host holds.
   @State private var runner = RunnerSectionModel()
   /// The runner Settings › Runner keeps, read here only to know when one is set up.
-  @AppStorage(RunnerSettings.key) private var runnerSettings: Data?
+  @Preference(RunnerSettings.key) private var runnerSettings: Data?
 
   private var monitor: SessionMonitor { .shared }
   private var list: ProjectList { .shared }
@@ -565,7 +565,7 @@ private struct ProjectRow: View {
         Text(sessionCount(stats.sessionCount))
           .foregroundStyle(.secondary)
         if let date = stats.lastActivity {
-          Text(date, format: .relative(presentation: .named))
+          AgeText(date: date)
             .foregroundStyle(.secondary)
             .frame(minWidth: 70, alignment: .trailing)
         }
@@ -620,7 +620,7 @@ private struct SuggestionRow: View {
       Spacer()
       Text(sessionCount(suggestion.sessionCount))
         .foregroundStyle(.secondary)
-      Text(suggestion.lastActivity, format: .relative(presentation: .named))
+      AgeText(date: suggestion.lastActivity)
         .foregroundStyle(.secondary)
         .frame(minWidth: 70, alignment: .trailing)
       Button("Open", action: open)
@@ -652,7 +652,7 @@ private struct PickerRow: View {
         } else {
           Label("Unknown folder", systemImage: "questionmark.folder")
         }
-        Text(summary.modified, format: .relative(presentation: .named))
+        AgeText(date: summary.modified)
         if isOpenHere {
           Label("Open in Drakar", systemImage: "macwindow")
             .foregroundStyle(.blue)

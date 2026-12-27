@@ -88,7 +88,7 @@ private struct EditorFindOverlay: View {
 private struct TabStrip: View {
   let workspace: Workspace
   let close: (WorkspaceTab) -> Void
-  @AppStorage(PreferenceKey.editorLeads) private var editorLeads = false
+  @Preference(PreferenceKey.editorLeads) private var editorLeads = false
 
   var body: some View {
     HStack(spacing: 0) {

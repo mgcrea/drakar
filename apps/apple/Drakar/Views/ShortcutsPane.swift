@@ -106,8 +106,14 @@ struct ComposerShortcut: Codable, Identifiable {
   }
 
   static func read(_ data: Data) -> [Self] {
-    (try? JSONDecoder().decode([Self].self, from: data)) ?? []
+    if let lastRead, lastRead.data == data { return lastRead.shortcuts }
+    let shortcuts = (try? JSONDecoder().decode([Self].self, from: data)) ?? []
+    lastRead = (data, shortcuts)
+    return shortcuts
   }
+
+  /// The composer asks several times at each letter typed.
+  private static var lastRead: (data: Data, shortcuts: [Self])?
 
   var title: String { label.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -203,8 +209,8 @@ enum ComposerToolbarPins {
 }
 
 struct ShortcutsPane: View {
-  @AppStorage(PreferenceKey.composerShortcuts) private var data = Data()
-  @AppStorage(PreferenceKey.favoriteComposerShortcut) private var toolbarPins = ""
+  @Preference(PreferenceKey.composerShortcuts) private var data = Data()
+  @Preference(PreferenceKey.favoriteComposerShortcut) private var toolbarPins = ""
   private let skills = SkillsManager.shared
 
   private var shortcuts: [ComposerShortcut] {

@@ -127,7 +127,7 @@ struct DictatingIndicator: View {
 struct VoiceMenuCommand: View {
   let project: Project?
   @FocusedValue(\.homeAttention) private var homeAttention
-  @AppStorage(PreferenceKey.voiceEnabled) private var isEnabled = false
+  @Preference(PreferenceKey.voiceEnabled) private var isEnabled = false
 
   var body: some View {
     let voice = VoiceCoordinator.shared

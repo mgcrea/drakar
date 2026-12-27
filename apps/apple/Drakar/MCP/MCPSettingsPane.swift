@@ -10,10 +10,10 @@ import SwiftUI
 /// at the call instead. Its sentences about loopback and about what each switch hands over
 /// are the only place somebody learns what turning it on means.
 struct MCPSettingsPane: View {
-  @AppStorage(MCPSettingsKey.enabled) private var isEnabled = false
-  @AppStorage(MCPSettingsKey.allowsWrites) private var allowsWrites = false
-  @AppStorage(MCPSettingsKey.allowsPermissions) private var allowsPermissions = false
-  @AppStorage(MCPSettingsKey.port) private var port = MCPServerController.defaultPort
+  @Preference(MCPSettingsKey.enabled) private var isEnabled = false
+  @Preference(MCPSettingsKey.allowsWrites) private var allowsWrites = false
+  @Preference(MCPSettingsKey.allowsPermissions) private var allowsPermissions = false
+  @Preference(MCPSettingsKey.port) private var port = MCPServerController.defaultPort
 
   @State private var portDraft: Int?
   @State private var snippet: ClientSnippet = .claudeCode

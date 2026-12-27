@@ -23,8 +23,7 @@ enum Theme {
 
   /// The colour stored, opaque; nil while nothing valid is.
   static var pickedAccent: SwatchColor? {
-    _ = AttentionDefaults.shared.revision
-    return ClaudeChoice.defaults.string(forKey: PreferenceKey.accentColor)
+    return (ClaudeChoice.defaults.observed(PreferenceKey.accentColor) as? String)
       .flatMap(SwatchColor.init(hex:))
       .map { $0.withAlpha(1) }
   }
@@ -67,15 +66,13 @@ extension Theme {
 
   /// On unless turned off.
   static var tintsComposerByAgent: Bool {
-    _ = AttentionDefaults.shared.revision
-    return ClaudeChoice.defaults.object(forKey: PreferenceKey.tintsComposerByAgent) as? Bool
+    return ClaudeChoice.defaults.observed(PreferenceKey.tintsComposerByAgent) as? Bool
       ?? true
   }
 
   /// The colour Settings picked for `agent`; nil for its default.
   static func pickedAgentColor(_ agent: AgentKind) -> SwatchColor? {
-    _ = AttentionDefaults.shared.revision
-    return ClaudeChoice.defaults.string(forKey: PreferenceKey.agentColor(agent))
+    return (ClaudeChoice.defaults.observed(PreferenceKey.agentColor(agent)) as? String)
       .flatMap(SwatchColor.init(hex:))
       .map { $0.withAlpha(1) }
   }
@@ -113,9 +110,9 @@ extension View {
 /// name, and a private type's name carries its address ("unknown context at $1006…"),
 /// which every build moves, so each update forgot the width.
 ///
-/// Every root carries it, scenes and AppKit-hosted views alike, so it is also where their
-/// `@AppStorage` is pointed at `SupportDefaults.store`: a driven copy's own suite, the person's
-/// preferences on every other launch.
+/// Every root carries it, scenes and AppKit-hosted views alike, so it is also where a kit's
+/// `@AppStorage` is pointed at `SupportDefaults.store`: a driven copy's own suite, the
+/// person's preferences on every other launch. Drakar's own views use `@Preference`.
 struct ThemedRoot: ViewModifier {
   func body(content: Content) -> some View {
     content.tint(Theme.tint).supportDefaults()

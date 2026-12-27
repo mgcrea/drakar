@@ -495,7 +495,7 @@ struct ContextUsageLabel: View {
   let gauge: ContextGauge
   /// Where the session compacts itself, as far as Drakar knows.
   var autoCompaction: AutoCompaction? = nil
-  @AppStorage(PreferenceKey.contextHighlight) private var highlightFrom =
+  @Preference(PreferenceKey.contextHighlight) private var highlightFrom =
     ContextGauge.defaultHighlight
 
   var body: some View {

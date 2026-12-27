@@ -12,13 +12,9 @@ import UserNotifications
 struct DrakarApp: App {
   @NSApplicationDelegateAdaptor private var delegate: AppDelegate
   // Settings › MCP Server, watched here so the server follows them with no window open.
-  // Every `@AppStorage` in this file names its store: neither the App nor a command menu's
-  // views get the environment `themed()` gives a scene's root.
-  @AppStorage(MCPSettingsKey.enabled, store: SupportDefaults.store) private var isEnabled = false
-  @AppStorage(MCPSettingsKey.allowsWrites, store: SupportDefaults.store) private var allowsWrites =
-    false
-  @AppStorage(MCPSettingsKey.port, store: SupportDefaults.store) private var port =
-    MCPServerController.defaultPort
+  @Preference(MCPSettingsKey.enabled) private var isEnabled = false
+  @Preference(MCPSettingsKey.allowsWrites) private var allowsWrites = false
+  @Preference(MCPSettingsKey.port) private var port = MCPServerController.defaultPort
 
   /// A driven copy (`docs/driving.md`) reopens none of the windows the person's saved: the
   /// two share the bundle id. Before AppKit restores anything; nothing on any other launch.
@@ -108,7 +104,7 @@ private struct NewWindowCommand: View {
   @FocusedValue(\.closeProject) private var closeProject
   @FocusedValue(\.project) private var project
   /// The runner Settings › Runner keeps, read here only so the menu follows it.
-  @AppStorage(RunnerSettings.key, store: SupportDefaults.store) private var runner: Data?
+  @Preference(RunnerSettings.key) private var runner: Data?
 
   var body: some View {
     // The menu is built at launch, before any window: the scene's action is handed over
@@ -223,7 +219,7 @@ private struct SidebarPaneCommand: View {
 /// View › Move Editor to the Left (⌥⌘E): the editor's side of the session, in every window,
 /// as Settings › Appearance › Files open sets it.
 private struct EditorSideCommand: View {
-  @AppStorage(PreferenceKey.editorLeads, store: SupportDefaults.store) private var editorLeads =
+  @Preference(PreferenceKey.editorLeads) private var editorLeads =
     false
 
   var body: some View {
@@ -260,7 +256,7 @@ private struct MarkdownSourceCommand: View {
 
 /// View › Show Timeline: the rail beside every transcript, as Settings › Appearance sets it.
 private struct TimelineCommand: View {
-  @AppStorage(PreferenceKey.showsTimeline, store: SupportDefaults.store) private var showsTimeline =
+  @Preference(PreferenceKey.showsTimeline) private var showsTimeline =
     true
 
   var body: some View {
@@ -299,7 +295,7 @@ private struct TerminalCommand: View {
 /// The Session menu: what acts on the focused project's sessions.
 private struct SessionCommands: View {
   @FocusedValue(\.project) private var project
-  @AppStorage(PreferenceKey.defaultAgent, store: SupportDefaults.store) private
+  @Preference(PreferenceKey.defaultAgent) private
     var defaultAgentRaw = AgentKind.claude.rawValue
   private var defaultAgent: AgentKind { AgentKind(rawValue: defaultAgentRaw) ?? .claude }
   private var otherAgent: AgentKind { defaultAgent.other }
@@ -761,6 +757,9 @@ private struct MentionCommands: View {
   private var title: String {
     guard let workspace else { return String(localized: "Mention in Terminal Session") }
     let connected = IDEBridge.shared.connectedPIDs
+    // Asked only when its answer can show: it follows every transcript under the folder, and
+    // a command redrawn rebuilds every window's toolbar.
+    guard connected.count == 1 else { return MentionTitle.make(connected: connected, session: nil) }
     let summary = SessionMonitor.shared.connectedSession(
       under: workspace.folder.path(percentEncoded: false))
     return MentionTitle.make(connected: connected, session: summary)

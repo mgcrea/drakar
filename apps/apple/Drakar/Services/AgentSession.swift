@@ -61,7 +61,7 @@ final class AgentSession {
   /// What the rest of the app reads about this session: its row, its window's counts, Home,
   /// attention, keep-awake. Assigned after every change but only observed to change when it
   /// does, so readers are not redrawn per token as readers of `transcript` are.
-  private(set) var status = Transcript.Status()
+  @ObservationIgnored let status = SessionStatus()
   /// The agent's guess at the next prompt, for the empty composer: the transcript's, kept
   /// apart as `status` is, so that the composer is not redrawn per token.
   private(set) var suggestedPrompt: String?
@@ -168,10 +168,10 @@ final class AgentSession {
   /// Takes the transcript's status, and assigns it only when it changed; true when it did.
   private func updateStatus() -> Bool {
     let status = transcript.status
-    guard status != self.status else { return false }
-    let tasksEnded = !self.status.backgroundWork.isEmpty && status.backgroundWork.isEmpty
-    let startedChanged = status.startedSessions != self.status.startedSessions
-    self.status = status
+    let before = self.status.unobserved
+    guard self.status.take(status) else { return false }
+    let tasksEnded = !before.backgroundWork.isEmpty && status.backgroundWork.isEmpty
+    let startedChanged = status.startedSessions != before.startedSessions
     if tasksEnded, !status.isRunning, !isReplaying { backgroundTasksEnded() }
     if startedChanged { onStartedSessionsChanged?() }
     return true

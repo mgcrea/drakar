@@ -6,10 +6,10 @@ import SwiftUI
 /// Apple's language and the push-to-talk key. A build that cannot use the microphone says why
 /// and keeps the switch off.
 struct VoiceSettingsPane: View {
-  @AppStorage(PreferenceKey.voiceEnabled) private var isEnabled = false
-  @AppStorage(PreferenceKey.voicePrefersApple) private var prefersApple = false
-  @AppStorage(PreferenceKey.voiceAppleLanguage) private var appleLanguage = ""
-  @AppStorage(PreferenceKey.voicePushToTalkKey) private var keyData = Data()
+  @Preference(PreferenceKey.voiceEnabled) private var isEnabled = false
+  @Preference(PreferenceKey.voicePrefersApple) private var prefersApple = false
+  @Preference(PreferenceKey.voiceAppleLanguage) private var appleLanguage = ""
+  @Preference(PreferenceKey.voicePushToTalkKey) private var keyData = Data()
   @State private var confirmsRemoval = false
   @State private var actionError: String?
 

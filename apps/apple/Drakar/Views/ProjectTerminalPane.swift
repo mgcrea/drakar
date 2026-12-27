@@ -1,6 +1,7 @@
 import AppKit
 import Carbon
 import Observation
+import SupportKit
 import SwiftTerm
 import SwiftUI
 
@@ -160,9 +161,25 @@ struct ProjectTerminalPane: View {
   let terminal: ProjectTerminal
   let folder: URL
   let hide: () -> Void
-  @AppStorage(PreferenceKey.terminalFontSize) private var fontSize = TerminalDefaults.fontSize
-  @AppStorage(PreferenceKey.terminalScrollback) private var scrollback = TerminalDefaults.scrollback
-  @AppStorage(PreferenceKey.terminalBell) private var bell = TerminalDefaults.bell
+  @Preference private var fontSize: Int
+  @Preference private var scrollback: Int
+  @Preference private var bell: String
+
+  /// `store` is a test's scratch suite.
+  init(
+    terminal: ProjectTerminal, folder: URL, store: UserDefaults = SupportDefaults.store,
+    hide: @escaping () -> Void
+  ) {
+    self.terminal = terminal
+    self.folder = folder
+    self.hide = hide
+    _fontSize = Preference(
+      wrappedValue: TerminalDefaults.fontSize, PreferenceKey.terminalFontSize, store: store)
+    _scrollback = Preference(
+      wrappedValue: TerminalDefaults.scrollback, PreferenceKey.terminalScrollback, store: store)
+    _bell = Preference(
+      wrappedValue: TerminalDefaults.bell, PreferenceKey.terminalBell, store: store)
+  }
 
   var body: some View {
     VStack(spacing: 0) {

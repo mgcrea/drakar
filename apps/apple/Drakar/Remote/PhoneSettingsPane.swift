@@ -8,10 +8,10 @@ import SwiftUI
 struct PhoneSettingsPane: View {
   @State private var relayDraft = ""
   @State private var confirmingForget = false
-  @AppStorage(NotifySettings.modeKey, store: SupportDefaults.store)
+  @Preference(NotifySettings.modeKey)
   private var notifyMode = NotifySettings.Mode.away
-  @AppStorage(NotifySettings.delayKey, store: SupportDefaults.store) private var notifyDelay = 2
-  @AppStorage(NotifySettings.offersKey, store: SupportDefaults.store) private var notifyOffers =
+  @Preference(NotifySettings.delayKey) private var notifyDelay = 2
+  @Preference(NotifySettings.offersKey) private var notifyOffers =
     false
   private var link: RemoteLink { .shared }
 

@@ -336,7 +336,7 @@ private struct WorktreeRow: View {
               .help("Locked")
           }
         }
-        Text(detail)
+        detail
           .font(.caption)
           .foregroundStyle(.secondary)
           .lineLimit(1)
@@ -377,7 +377,16 @@ private struct WorktreeRow: View {
     return worktree.worktree.isPrunable ? "questionmark.folder" : "folder"
   }
 
-  private var detail: String {
+  @ViewBuilder private var detail: some View {
+    let line = parts.joined(separator: " · ")
+    if let committed = worktree.committed {
+      AgeText(date: committed) { "\(line) · \($0)" }
+    } else {
+      Text(line)
+    }
+  }
+
+  private var parts: [String] {
     var parts: [String] = []
     if isRemoving {
       parts.append(String(localized: "Removing…"))
@@ -389,10 +398,7 @@ private struct WorktreeRow: View {
     if let changes = worktree.changes, changes > 0 {
       parts.append(String(localized: "\(changes) changed"))
     }
-    if let committed = worktree.committed {
-      parts.append(committed.formatted(.relative(presentation: .named)))
-    }
-    return parts.joined(separator: " · ")
+    return parts
   }
 }
 
@@ -410,7 +416,7 @@ private struct BranchRow: View {
           .lineLimit(1)
           .truncationMode(.middle)
         if let committed = branch.ref.committed {
-          Text(committed, format: .relative(presentation: .named))
+          AgeText(date: committed)
             .font(.caption)
             .foregroundStyle(.secondary)
             .lineLimit(1)

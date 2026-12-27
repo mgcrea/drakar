@@ -699,8 +699,8 @@ struct InspectorToggle: View {
   @Binding var isShown: Bool
   /// Read only to notice a pick or the Settings default changing; the shell's account is
   /// watched too, which is `~/.claude` until the login shell has been read at launch.
-  @AppStorage(PreferenceKey.accountForFolder) private var picks = ""
-  @AppStorage(PreferenceKey.newSessionAccount) private var settingsAccount = ""
+  @Preference(PreferenceKey.accountForFolder) private var picks = ""
+  @Preference(PreferenceKey.newSessionAccount) private var settingsAccount = ""
 
   var body: some View {
     let marks = project?.capabilityMarks ?? CapabilityMarks()

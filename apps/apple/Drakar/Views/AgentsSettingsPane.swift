@@ -6,18 +6,18 @@ import SwiftUI
 /// agent CLI: its executable, version and update, account, and the model, effort and
 /// permission mode new sessions start with.
 struct AgentsSettingsPane: View {
-  @AppStorage(PreferenceKey.defaultAgent) private var defaultAgent = AgentKind.claude.rawValue
-  @AppStorage(PreferenceKey.codexTitleModel) private var codexTitleModel = ""
-  @AppStorage(PreferenceKey.codexDefaultModel) private var codexDefaultModel = ""
-  @AppStorage(PreferenceKey.codexDefaultMode) private var codexDefaultMode = ""
-  @AppStorage(PreferenceKey.agyDefaultModel) private var agyDefaultModel = ""
-  @AppStorage(PreferenceKey.agyDefaultMode) private var agyDefaultMode = ""
-  @AppStorage(PreferenceKey.grokDefaultModel) private var grokDefaultModel = ""
-  @AppStorage(PreferenceKey.grokDefaultMode) private var grokDefaultMode = ""
-  @AppStorage(PreferenceKey.allowsBypass) private var allowsBypass = true
+  @Preference(PreferenceKey.defaultAgent) private var defaultAgent = AgentKind.claude.rawValue
+  @Preference(PreferenceKey.codexTitleModel) private var codexTitleModel = ""
+  @Preference(PreferenceKey.codexDefaultModel) private var codexDefaultModel = ""
+  @Preference(PreferenceKey.codexDefaultMode) private var codexDefaultMode = ""
+  @Preference(PreferenceKey.agyDefaultModel) private var agyDefaultModel = ""
+  @Preference(PreferenceKey.agyDefaultMode) private var agyDefaultMode = ""
+  @Preference(PreferenceKey.grokDefaultModel) private var grokDefaultModel = ""
+  @Preference(PreferenceKey.grokDefaultMode) private var grokDefaultMode = ""
+  @Preference(PreferenceKey.allowsBypass) private var allowsBypass = true
   /// The Review menu's tick and switch, on the same keys (`ReviewerChoice`).
-  @AppStorage(PreferenceKey.reviewerAgent) private var reviewer = ""
-  @AppStorage(PreferenceKey.reviewSendsBack) private var reviewSendsBack = true
+  @Preference(PreferenceKey.reviewerAgent) private var reviewer = ""
+  @Preference(PreferenceKey.reviewSendsBack) private var reviewSendsBack = true
 
   @State private var codexPath: String?
   @State private var agyPath: String?
@@ -151,14 +151,14 @@ struct AgentsSettingsPane: View {
 
 /// Which `claude` runs, under which account, and what new Claude Code sessions start with.
 private struct ClaudeSection: View {
-  @AppStorage(PreferenceKey.claudePath) private var claudePath = ""
-  @AppStorage(PreferenceKey.newSessionAccount) private var accountPath = ""
-  @AppStorage(PreferenceKey.allowsBypass) private var allowsBypass = true
-  @AppStorage(PreferenceKey.defaultModel) private var defaultModel = ""
-  @AppStorage(PreferenceKey.defaultMode) private var defaultMode = ""
-  @AppStorage(PreferenceKey.defaultEffort) private var defaultEffort = ""
-  @AppStorage(PreferenceKey.showsLegacyModels) private var showsLegacyModels = false
-  @AppStorage(PreferenceKey.claudeGeneratesTitles) private var generatesTitles = true
+  @Preference(PreferenceKey.claudePath) private var claudePath = ""
+  @Preference(PreferenceKey.newSessionAccount) private var accountPath = ""
+  @Preference(PreferenceKey.allowsBypass) private var allowsBypass = true
+  @Preference(PreferenceKey.defaultModel) private var defaultModel = ""
+  @Preference(PreferenceKey.defaultMode) private var defaultMode = ""
+  @Preference(PreferenceKey.defaultEffort) private var defaultEffort = ""
+  @Preference(PreferenceKey.showsLegacyModels) private var showsLegacyModels = false
+  @Preference(PreferenceKey.claudeGeneratesTitles) private var generatesTitles = true
   /// The login shell's `CLAUDE_CONFIG_DIR`, for the account whose models are listed.
   @State private var shellDirectory: String?
   @State private var installs: [Install] = []

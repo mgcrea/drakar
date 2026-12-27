@@ -8,9 +8,9 @@ enum TerminalDefaults {
 }
 
 struct TerminalSettingsPane: View {
-  @AppStorage(PreferenceKey.terminalFontSize) private var fontSize = TerminalDefaults.fontSize
-  @AppStorage(PreferenceKey.terminalScrollback) private var scrollback = TerminalDefaults.scrollback
-  @AppStorage(PreferenceKey.terminalBell) private var bell = TerminalDefaults.bell
+  @Preference(PreferenceKey.terminalFontSize) private var fontSize = TerminalDefaults.fontSize
+  @Preference(PreferenceKey.terminalScrollback) private var scrollback = TerminalDefaults.scrollback
+  @Preference(PreferenceKey.terminalBell) private var bell = TerminalDefaults.bell
 
   var body: some View {
     Form {

@@ -65,9 +65,9 @@ struct TranscriptView: View {
   @State private var onScreenIDs: Set<String> = []
   @State private var firstOnScreen: String?
   /// The bar stays up even while the prompt is in view, instead of only once it scrolled away.
-  @AppStorage(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
-  @AppStorage(PreferenceKey.showsTimeline) private var showsTimeline = true
-  @AppStorage(PreferenceKey.showsMessageTimes) private var showsTimes = true
+  @Preference(PreferenceKey.pinsLastPrompt) private var pinsLastPrompt = false
+  @Preference(PreferenceKey.showsTimeline) private var showsTimeline = true
+  @Preference(PreferenceKey.showsMessageTimes) private var showsTimes = true
   /// `revision` when following stopped, so the follow button can tell output that arrived
   /// since from a transcript that is merely scrolled up.
   @State private var revisionWhenLeft: Int?

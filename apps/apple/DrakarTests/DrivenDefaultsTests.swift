@@ -55,20 +55,8 @@ struct DrivenDefaultsTests {
     #expect(found.isEmpty, "Use SupportDefaults.store:\n\(found.joined(separator: "\n"))")
   }
 
-  /// The App and a command menu's views get no scene's environment, so `themed()`'s store
-  /// does not reach them: theirs is named.
-  @Test("every @AppStorage on the App and its commands names its store")
-  func appAndCommandsNameTheirStore() throws {
-    let app = try #require(try Self.sources().first { $0.path == "DrakarApp.swift" })
-    let unnamed = app.lines.enumerated()
-      .filter { Self.code($0.element).contains("@AppStorage(") }
-      .filter { !Self.code($0.element).contains("store: SupportDefaults.store") }
-      .map { "DrakarApp.swift:\($0.offset + 1)" }
-    #expect(unnamed.isEmpty, "\(unnamed)")
-  }
-
   /// A view hosted from AppKit starts an environment of its own: its root is `themed()`,
-  /// which points `@AppStorage` at the store, or names it.
+  /// which points SwiftUI's own `@AppStorage` at the store, or names it.
   @Test("every AppKit-hosted root takes the store")
   func hostedRootsTakeTheStore() throws {
     var found: [String] = []
