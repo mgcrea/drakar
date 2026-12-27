@@ -387,6 +387,10 @@ regenerated with the group (docs/icloud-sync.md). The profile expires (`scripts/
 nothing until it does): when `make sign` refuses on it, or on a renewed Developer ID
 certificate it does not list, regenerate "Drakar Developer ID" in the developer portal and
 commit it over the old one (docs/icloud-sync.md).
+That is portal work: the App Store Connect MCP can turn App Groups on for the App ID
+(`enable_capability`, App ID resource `QAPY3YZ23U`), but has no tool to assign a group to it or
+to create or download a profile (checked 2026-12-19, when that App ID had only In-App Purchase
+and iCloud on). A Mac profile lists a `group.` id only once the group is assigned.
 
 Install it on this Mac with `make install-release` only once you have quit Drakar yourself: the
 target refuses while Drakar runs, because quitting it ends live sessions mid-turn.
