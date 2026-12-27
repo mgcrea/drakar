@@ -35,7 +35,9 @@ socket. Forget All also gives the Mac a new identity.
 
 Each connection opens two HPKE contexts (Curve25519, SHA-256, ChaChaPoly, authenticated mode),
 one per direction, their `info` naming the Mac, the phone and the direction. A frame that does
-not open closes the channel. Because a context starts from whatever key its first frame
+not open ends the channel, and each side then starts it again: the Mac with a fresh hello at
+most once a second per phone (`RemoteLink.restartPeer`), the phone with a new socket. Only a
+phone of another major version is dropped, after a goodbye. Because a context starts from whatever key its first frame
 brings, each side's hello carries a challenge the other must echo:
 
     Mac → phone   hello(challenge: m)
@@ -44,6 +46,14 @@ brings, each side's hello carries a challenge the other must echo:
 
 The phone says nothing before the Mac's hello. A recorded connection replayed into a new one
 carries an old echo and is refused.
+
+Nothing else tells a phone that a hello was lost: the relay goes on answering its pings, and
+it says nothing to a phone that connects while the Mac is online (see below). So the phone
+gives the channel 35 s to open after it connects and 15 s after the relay's `online`, then
+reconnects with its backoff. Both sides also give their pings a deadline, since a socket that
+died with a network change may report no error for minutes: the phone 10 s every 25 s, the Mac
+15 s every 30 s, 5 s on a wake or a path change, and 30 s for the first ping that proves a
+new socket.
 
 ## The relay
 
@@ -58,7 +68,16 @@ A frame is a version byte, a kind (`data`, `notify`, `control`), a 16-byte peer,
 body; 1 MiB at most. The relay reads the header and `control` bodies only. It routes `data`,
 answers `offline` when the addressee is not connected, and queues nothing. It tells the Mac
 `claimed` and `online` when a phone pairs or connects, each phone `online` when the Mac
-connects and `offline` when it goes. Eight phones per Mac, 50 frames a second sustained.
+connects and `offline` when it goes. A phone that connects hears `offline` if the Mac is away
+and nothing if it is there: the Mac's hello is its next word. Eight phones per Mac, 50 frames
+a second sustained.
+
+A new socket replaces the one its side had. The replaced socket stays in the Durable Object's
+`getWebSockets()` in the CLOSING state until its peer answers the close, which a peer that
+changed network never does, and a `send` to it throws. The relay therefore picks and counts
+only sockets whose `readyState` is open (`openSockets`, `newestSocket`), and a send to another
+peer's socket never throws into the caller. `test/relay.test.ts` models the half-closed
+socket in workerd.
 A `notify` from the Mac (`{"collapse", "sealed"}`, the alert sealed for one phone) goes to APNs
 under the placeholder "Drakar / A session needs you.", and the Mac hears
 `push(peer, status)`: `sent`, `noToken`, `limited` (2,000 a day per Mac), `refused`, or
@@ -106,6 +125,21 @@ notifications.
 `follow` (a page of the last 60 items, then `items` events as the transcript moves, each
 under 512 KB), `earlier`, `unfollow`, `unpair`. The Mac also sends `sessionsChanged`,
 `attentionChanged` and `licence` when they move. Anything else is answered `refused`.
+
+What a follow sends:
+
+- The Mac follows the session's `transcript`, never `displayedTranscript`: that copy is for
+  drawing and stays as it was while the session's pane is out of sight, which is when a phone
+  reads it. A test hides a pane with `session.setComposerOnScreen(false)`.
+- `items` events upsert only items from the oldest one the phone holds (`Peer.oldestHeld`:
+  the first item of the page, moved up by each `earlier` page, never a queued prompt). The
+  phone adds an item it does not know at the bottom, so a change above its page would land
+  there. It gets that item, as it is then, with the earlier page.
+- An `items` event with nothing upserted or removed tells a turn's start or end: the phone's
+  "Working…" and Stop follow `isRunning` alone.
+- The phone follows again after each reconnect, asking for as many items as it held (up to
+  500, the Mac's cap) and replacing its list. Keeping the earlier items instead would leave
+  them stale, since the Mac sends changes from the new page's first item only.
 
 Wire minor 1 adds the writes, each answered `ok`, `sent(queued:)`, `started(sessionID:)` or
 `refused` in the Mac's own sentence (`SessionError.message`, without MCP's `hint`, which names
@@ -160,11 +194,19 @@ build without review. The build number is the repository's commit count, passed 
 time as the Mac app's is, so the pbxproj keeps 1 and a second upload needs a new commit. The
 iPhone app's `MARKETING_VERSION` (1.0) is its own, apart from the Mac's.
 
+Archive from a clean worktree of `main` (`git worktree add --detach .claude/worktrees/testflight
+main`), not from the main checkout: whatever is uncommitted there is compiled into the build,
+and the number would still name the commit.
+
 ## Trying it
 
 - The phone without a Mac: launch with `-DemoMode`, or Try Without a Mac on the pairing screen.
   The sample Mac answers every write, so each card and the composer can be tried (App Review
   uses it).
+  Every sample session carries a pending ask, so what differs without one cannot be seen there
+  (the transcript keeping its end when the keyboard comes up under an idle session). Settings ›
+  Appearance is kept in the app's defaults across launches: once set, `xcrun simctl ui <device>
+  appearance dark` no longer changes what the app draws.
 - `make -C apps/apple build-mobile` builds the phone app for the Simulator; a device build signs
   automatically with the team's account.
 - The phone against a real Mac: a Drakar built from this tree (not the one in use, whose
