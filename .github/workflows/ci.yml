@@ -260,8 +260,14 @@ jobs:
       # DIVERGES from armada, whose step is `make build`: Drakar's Debug `build`
       # takes no XCARGS, so signing could not be switched off through it. The
       # Release build does take them, and is the configuration that ships.
+      #
+      # On a release tag, Apple silicon only: release-app builds both architectures
+      # from the same commit before it publishes anything, so building Intel here too
+      # only delays it, by about half of a twenty-minute step. Every other push builds both.
       - name: Build 🏗️
-        run: make -C apps/apple build-release XCARGS="CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO"
+        env:
+          ARCH_ARGS: ${{ startsWith(github.ref, 'refs/tags/app-v') && 'ARCHS=arm64' || '' }}
+        run: make -C apps/apple build-release XCARGS="CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO $ARCH_ARGS"
       - name: Build Drakar for iPhone 📱
         run: make -C apps/apple build-mobile
 
