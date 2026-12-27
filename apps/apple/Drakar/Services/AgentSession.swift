@@ -799,7 +799,12 @@ final class AgentSession {
   func setRemoteControl(_ on: Bool, name: String? = nil) {
     guard offersRemoteControl else { return }
     if on {
-      guard remoteControl == .off, remoteControlRefusal == nil else { return }
+      guard remoteControl == .off else { return }
+      // Only the typed command gets here: the button is disabled, its tooltip saying why.
+      if let remoteControlRefusal {
+        transcript.addNotice(remoteControlRefusal)
+        return
+      }
       remoteControl = .connecting
       remoteControlName = name
       if process == nil || phase == .starting {

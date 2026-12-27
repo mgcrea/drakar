@@ -12,6 +12,10 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 
 ## [Unreleased]
 
+### Changed
+
+- **The composer's Remote Control button is hidden by default.** Turn it back on in Settings › Appearance. Typing `/remote-control` works either way, and the button shows while a session is connected, for its link and Turn Off. When Remote Control can't be turned on, typing the command now says why.
+
 ### Fixed
 
 - **Closing a lead closes its finished workers after a relaunch too.** Drakar had not read what they did yet, so their tabs stayed open. It now finds out first, and keeps any that failed, asked you something, or may have failed without a record of it.

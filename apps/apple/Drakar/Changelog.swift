@@ -586,17 +586,28 @@ nonisolated enum Changelog {
     date: "",
     sections: [
       Section(
-        name: "Fixed",
+        name: "Changed",
         lead: [],
         entries: [
           Entry(
             ordinal: 0,
+            headline: "The composer's Remote Control button is hidden by default.",
+            body: [
+              "Turn it back on in Settings › Appearance. Typing `/remote-control` works either way, and the button shows while a session is connected, for its link and Turn Off. When Remote Control can't be turned on, typing the command now says why.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 1,
             headline: "Closing a lead closes its finished workers after a relaunch too.",
             body: [
               "Drakar had not read what they did yet, so their tabs stayed open. It now finds out first, and keeps any that failed, asked you something, or may have failed without a record of it.",
             ]),
           Entry(
-            ordinal: 1,
+            ordinal: 2,
             headline: "The cache timer no longer wraps in a narrow composer.",
             body: [
               "With many buttons showing, it was squeezed until its minutes stacked one character per line. The team, effort, permission mode and model labels now shrink to their icons in turn instead, and their tooltips say what is picked.",

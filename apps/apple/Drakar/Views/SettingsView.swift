@@ -151,6 +151,8 @@ enum PreferenceKey {
   /// The context share, in percent, from which the gauges turn amber; unset for
   /// `ContextGauge.defaultHighlight`.
   static let contextHighlight = "drakar.contextHighlight"
+  /// Whether the composer has a Remote Control button while it is off; off unless turned on.
+  static let showsRemoteControl = "drakar.showsRemoteControl"
   /// The find box's Match Case, Whole Word and Regular Expression, in the editor and the
   /// transcript alike.
   static let findMatchCase = "drakar.find.matchCase"
@@ -632,6 +634,7 @@ struct AppearancePane: View {
   @AppStorage(PreferenceKey.showsMessageTimes) private var showsTimes = true
   @AppStorage(PreferenceKey.contextHighlight) private var contextHighlight =
     ContextGauge.defaultHighlight
+  @AppStorage(PreferenceKey.showsRemoteControl) private var showsRemoteControl = false
 
   var body: some View {
     Form {
@@ -721,6 +724,14 @@ struct AppearancePane: View {
       } footer: {
         Text(
           "The context ring in the composer, the gauge in the sidebar and the inspector's bar turn amber from this share of the context window, and red from 90 %."
+        )
+      }
+      Section {
+        Toggle("Show Remote Control in the composer", isOn: $showsRemoteControl)
+          .accessibilityIdentifier("settings.showsRemoteControl")
+      } footer: {
+        Text(
+          "A button that continues a Claude Code session from claude.ai or the Claude app. When off, typing /remote-control still does, and the button shows while a session is connected."
         )
       }
     }

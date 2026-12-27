@@ -71,7 +71,9 @@ struct ComposerToolbarTests {
           commands: { [] }, loadCommands: {}, showDetails: {})),
       review: ReviewControl(sessionAgent: .claude, refusal: { _, _ in nil }, start: { _, _ in }),
       fork: ForkControl(refusal: nil, fork: {}),
-      remoteControl: RemoteControlControl(state: .off, refusal: nil, set: { _ in }))
+      // On, so that its button shows whatever the setting.
+      remoteControl: RemoteControlControl(
+        state: .on(RemoteControlLink(sessionURL: folder)), refusal: nil, set: { _ in }))
   }
 
   /// The timer was the one thing in the row that could give way, and wrapped to a letter a

@@ -274,7 +274,7 @@ enum SyncedPreferences {
     PreferenceKey.accentColor, PreferenceKey.tintsComposerByAgent,
     PreferenceKey.editorLeads, PreferenceKey.pinsLastPrompt, PreferenceKey.showsTimeline,
     PreferenceKey.showsMessageTimes,
-    PreferenceKey.contextHighlight,
+    PreferenceKey.contextHighlight, PreferenceKey.showsRemoteControl,
     PreferenceKey.recognisesAsks, PreferenceKey.notifiesTurnEnds,
     PreferenceKey.compactsIdle, PreferenceKey.compactionFirst,
     PreferenceKey.editorScope,

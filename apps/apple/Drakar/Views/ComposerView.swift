@@ -84,6 +84,7 @@ struct ComposerView: View {
 
   @AppStorage(PreferenceKey.composerShortcuts) private var shortcutsData = Data()
   @AppStorage(PreferenceKey.favoriteComposerShortcut) private var toolbarPins = ""
+  @AppStorage(PreferenceKey.showsRemoteControl) private var showsRemoteControl = false
 
   @State private var leavesContextOut = false
   /// The menu's row under the keyboard.
@@ -492,7 +493,9 @@ struct ComposerView: View {
       }
       if let review { ReviewButton(control: review) }
       if let fork { ForkButton(control: fork) }
-      if let remoteControl { RemoteControlButton(control: remoteControl) }
+      if let remoteControl, remoteControl.isShown(whileOff: showsRemoteControl) {
+        RemoteControlButton(control: remoteControl)
+      }
       shortcutControls
       Spacer(minLength: 8)
       DictatingIndicator(session: voiceSessionID)
