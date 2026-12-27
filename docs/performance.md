@@ -3,7 +3,7 @@
 The person wants the fastest UI possible, and the main thread is where Drakar loses it:
 every window, every session's stream and every file watcher end up there. This is how to
 measure it, the rules that keep a streamed token from redrawing the app, and what was tried.
-Measured on this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
+Unless dated separately, measurements are from this Mac (Xcode 27.2, Swift 6.4.2) in November 2026.
 
 ## Transcript canvas
 
@@ -534,9 +534,8 @@ trackpads, other windows and 120 Hz before considering default adoption.
 
 ### Wheel presentation and display synchronization
 
-From `apps/apple`, use `python3 scripts/bench-remote.py --wheel-layer` while holding
-Eva’s shared `/tmp/renderkit-eva.lock` directory (acquire with atomic `mkdir` and
-release with `rmdir` on Eva). Replay locally with
+[Reserve Eva](#measuring), then run `python3 scripts/bench-remote.py --wheel-layer`
+from `apps/apple`. Replay locally with
 `python3 scripts/bench-remote.py --schedule-report <saved-report>`.
 
 On 2026-12-21, Eva (M2, 60 Hz) ran four balanced passes per mode with accelerated
@@ -603,6 +602,11 @@ controls drawable availability and does not measure actual queue occupancy.
 
 ### Document-space Metal overscan
 
+Overscan runs only in the benchmark. The Metal viewport picker still uses
+a fixed overlay. Compare CPU within each balanced run. The two comparisons
+below share a symmetric control, but its median CPU varied between runs.
+Multiplying their percentage gains would overstate the precision of the result.
+
 Run `--wheel-overscan` with the same Eva lock as the layer probe. Both arms
 disable accelerated startup. The experimental arm attaches the atlas to the
 document, with 64 extra points above and below. While the clip fits, scrolling
@@ -646,7 +650,7 @@ Median summed GPU command time per sweep increased from 7.45 to 33.81 ms.
 Median process CPU went from 628.7 to 574.9 ms, with substantial run
 variation. Median tileRows CPU was 76.3 of 556.8 main-thread ms for
 directional and 66.6 of 507.6 ms for edge. Retain directional full draws
-as the experimental baseline. Profile costs outside tileRows next.
+as the experimental baseline.
 
 ### Directional scroll CPU
 
@@ -663,11 +667,12 @@ four-second sweep was 512.6 ms normally and 513.1 ms with visibility skipped.
 Both presented 96/96 redraws with zero long ticks. Normal medians in ms
 were 198.0 inside steps, 314.6 outside, 187.4 in wheel dispatch, 68.7 in
 tiling, 5.3 in visibility work and 13.4 in atlas layer updates. Retain the
-visibility pipeline. Sample main-thread stacks between callbacks before
-assigning the remainder to any framework.
+visibility pipeline.
 
 Run `--wheel-trace` alone on a reserved Eva to attach Time Profiler to one
-directional sweep. Replay with `python3 scripts/profile.py --wheel-trace <file.trace>`.
+directional sweep. From `apps/apple`, replay the saved Instruments archive
+with `python3 scripts/profile.py --wheel-trace <file.trace>`. The text
+report alone lacks the stacks. Reserve `--schedule-report` for balanced runs.
 Each WheelGap begins after synthetic input and ends on the next display callback.
 The analyzer requires 240 complete intervals. Whole samples can straddle
 boundaries. Exclusive groups use the first recognized frame walking from
