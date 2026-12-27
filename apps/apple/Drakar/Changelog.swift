@@ -595,6 +595,12 @@ nonisolated enum Changelog {
             body: [
               "Drakar had not read what they did yet, so their tabs stayed open. It now finds out first, and keeps any that failed, asked you something, or may have failed without a record of it.",
             ]),
+          Entry(
+            ordinal: 1,
+            headline: "The cache timer no longer wraps in a narrow composer.",
+            body: [
+              "With many buttons showing, it was squeezed until its minutes stacked one character per line. The team, effort, permission mode and model labels now shrink to their icons in turn instead, and their tooltips say what is picked.",
+            ]),
         ]),
     ])
 

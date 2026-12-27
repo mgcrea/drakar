@@ -15,6 +15,7 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 ### Fixed
 
 - **Closing a lead closes its finished workers after a relaunch too.** Drakar had not read what they did yet, so their tabs stayed open. It now finds out first, and keeps any that failed, asked you something, or may have failed without a record of it.
+- **The cache timer no longer wraps in a narrow composer.** With many buttons showing, it was squeezed until its minutes stacked one character per line. The team, effort, permission mode and model labels now shrink to their icons in turn instead, and their tooltips say what is picked.
 
 ## [1.29.1] - 2026-12-27
 
