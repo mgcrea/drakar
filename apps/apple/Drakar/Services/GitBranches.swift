@@ -4,8 +4,8 @@ import Foundation
 /// The work going on in a repository, for the sidebar's Branches pane: every worktree (the
 /// main checkout first) with what it has that the base branch doesn't, and the local
 /// branches with commits of their own that no worktree has checked out.
-struct GitBranches {
-  struct Worktree: Identifiable {
+struct GitBranches: Equatable {
+  struct Worktree: Identifiable, Equatable {
     let worktree: GitWorktree
     let isMain: Bool
     /// Files changed in it, when read: not for a folder that is gone, nor while the pane is
@@ -22,13 +22,14 @@ struct GitBranches {
     var name: String { (worktree.path as NSString).lastPathComponent }
   }
 
-  struct Branch: Identifiable {
+  struct Branch: Identifiable, Equatable {
     let ref: GitBranchRef
     let vsBase: Divergence?
     var id: String { ref.name }
   }
 
-  enum Result {
+  /// Equatable, so that a poll which read the same tells no view.
+  enum Result: Equatable {
     case repository(GitBranches)
     case noRepository
     case unavailable

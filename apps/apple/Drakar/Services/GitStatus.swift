@@ -1,8 +1,8 @@
 import DrakarKit
 import Foundation
 
-struct GitStatus {
-  struct Change: Identifiable {
+struct GitStatus: Equatable {
+  struct Change: Identifiable, Equatable {
     let path: String
     let originalPath: String?
     let code: String
@@ -108,7 +108,8 @@ struct GitStatus {
     }
   }
 
-  enum Result {
+  /// Equatable, so that a poll which read the same tells no view.
+  enum Result: Equatable {
     case repository(GitStatus)
     case noRepository
     case unavailable

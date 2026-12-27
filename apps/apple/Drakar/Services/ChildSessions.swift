@@ -129,14 +129,16 @@ extension Project {
   /// `held`: what the toolbar's fleet last read, the sessions a host keeps with no window.
   func children(
     of item: ProjectSession, in open: OpenSessions = .shared,
-    held: [Fleet.Entry] = Fleet.shared.entries,
-    live: [LiveSession] = SessionMonitor.shared.liveSessions
+    held: [Fleet.Entry]? = nil, live: [LiveSession]? = nil
   ) -> [ChildSession] {
     let startedSessions = item.session.status.startedSessions
+    // Read only for a session that started some: whoever asks follows them from then on.
+    let held = startedSessions.isEmpty ? [] : held ?? Fleet.shared.entries
+    let live = startedSessions.isEmpty ? [] : live ?? SessionMonitor.shared.liveSessions
     // Looked up once for all: a lead's children times every window's tabs was the pill's
     // whole cost on each redraw.
     let rows = startedSessions.isEmpty ? [:] : open.ownRows()
-    let liveIDs = startedSessions.isEmpty ? [] : Set(live.map(\.sessionID))
+    let liveIDs = Set(live.map(\.sessionID))
     let started = startedSessions.map { started in
       let place = Self.place(of: started.sessionID, in: open, held: held, rows: rows)
       var child = ChildSession(

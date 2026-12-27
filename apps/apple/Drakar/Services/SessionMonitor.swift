@@ -35,9 +35,9 @@ final class SessionMonitor {
   @ObservationIgnored private var keptAll: [SessionSummary]?
   @ObservationIgnored private var keptByID: [String: SessionSummary]?
   private(set) var isLoaded = false
-  private var providerSessions: [SessionSummary] = [] {
-    didSet { refreshFolders() }
-  }
+  /// The other agents' sessions by `SessionSummary.id`. Changed through `setProviders(_:)`,
+  /// which tells the folders' lists what changed.
+  @ObservationIgnored private var providerSessions: [String: SessionSummary] = [:]
   @ObservationIgnored private var providerScan: Task<Void, Never>?
   private(set) var archived: Set<String> = []
   @ObservationIgnored private var archiveDefaults: UserDefaults?
@@ -139,10 +139,9 @@ final class SessionMonitor {
           .appending(path: ".gemini/antigravity-cli")
         let summaries = await Task.detached {
           ProviderSessionIndex.list(codex: codex, grok: grok, antigravity: antigravity)
-            .sorted { $0.id < $1.id }
         }.value
         guard !Task.isCancelled else { return }
-        if self?.providerSessions != summaries { self?.providerSessions = summaries }
+        self?.setProviders(summaries)
         try? await Task.sleep(for: .seconds(15))
       }
     }
@@ -194,12 +193,41 @@ final class SessionMonitor {
     summary.cwd.map { entry.owners.owner(of: checkout(of: $0)) != nil } ?? false
   }
 
-  private func providers(of entry: FolderSummaries) -> [SessionSummary] {
-    providerSessions.filter { belongs($0, to: entry) }
+  private func providers(of entry: FolderSummaries) -> [String: SessionSummary] {
+    providerSessions.filter { belongs($0.value, to: entry) }
   }
 
-  /// Every folder's list built again: the checkouts or the other agents' sessions changed.
-  private func refreshFolders(publishing: Bool = false) {
+  /// Takes a scan of the other agents' sessions. Only those that changed are looked at, each
+  /// against the folders followed: filtering every transcript on the Mac for every folder
+  /// again, at each scan that differed by one line, held the main thread 200 to 230 ms.
+  func setProviders(_ sessions: [SessionSummary]) {
+    let scanned = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+    var changes: [(key: String, summary: SessionSummary?)] = []
+    for (id, summary) in scanned where providerSessions[id] != summary {
+      changes.append((id, summary))
+    }
+    for id in providerSessions.keys where scanned[id] == nil { changes.append((id, nil)) }
+    guard !changes.isEmpty else { return }
+    providerSessions = scanned
+    for entry in underFolder.values {
+      entry.setProviders(under(entry, of: changes, listed: entry.providers))
+    }
+  }
+
+  /// Those of `changes` that are `entry`'s: under its folder now, or `listed` there until now.
+  private func under(
+    _ entry: FolderSummaries, of changes: [(key: String, summary: SessionSummary?)],
+    listed: [String: SessionSummary]
+  ) -> [(key: String, summary: SessionSummary?)] {
+    changes.compactMap { key, summary in
+      let isUnder = summary.map { belongs($0, to: entry) } ?? false
+      guard isUnder || listed[key] != nil else { return nil }
+      return (key, isUnder ? summary : nil)
+    }
+  }
+
+  /// Every folder's list built again: the checkouts changed.
+  private func refreshFolders(publishing: Bool) {
     for entry in underFolder.values {
       entry.refresh(
         files: byFile.filter { belongs($0.value, to: entry) }, providers: providers(of: entry),
@@ -226,12 +254,7 @@ final class SessionMonitor {
       if entry.summary != summary { entry.summary = summary }
     }
     for entry in underFolder.values {
-      let updates = changed.compactMap { key, summary -> (key: String, summary: SessionSummary?)? in
-        let isUnder = summary.map { belongs($0, to: entry) } ?? false
-        guard isUnder || entry.files[key] != nil else { return nil }
-        return (key, isUnder ? summary : nil)
-      }
-      entry.set(updates)
+      entry.set(under(entry, of: changed, listed: entry.files))
     }
   }
 
@@ -604,7 +627,8 @@ private final class FolderSummaries {
   @ObservationIgnored let owners: ProjectPath.Owners
   /// The transcripts under the folder, by `byFile`'s key.
   @ObservationIgnored private(set) var files: [String: SessionSummary] = [:]
-  @ObservationIgnored private var providers: [SessionSummary] = []
+  /// The other agents' sessions under the folder, by `SessionSummary.id`.
+  @ObservationIgnored private(set) var providers: [String: SessionSummary] = [:]
   /// Observed too: a list published again the same (the checkouts changed) is not a change
   /// of `summaries`, which tells no one, but grouping it may give another answer.
   private(set) var generation = 0
@@ -615,7 +639,9 @@ private final class FolderSummaries {
   }
 
   /// `publishing` publishes the list even when it is the same.
-  func refresh(files: [String: SessionSummary], providers: [SessionSummary], publishing: Bool) {
+  func refresh(
+    files: [String: SessionSummary], providers: [String: SessionSummary], publishing: Bool
+  ) {
     guard publishing || files != self.files || providers != self.providers else { return }
     self.files = files
     self.providers = providers
@@ -628,8 +654,14 @@ private final class FolderSummaries {
     publish()
   }
 
+  func setProviders(_ updates: [(key: String, summary: SessionSummary?)]) {
+    guard !updates.isEmpty else { return }
+    for (key, summary) in updates { providers[key] = summary }
+    publish()
+  }
+
   private func publish() {
     generation += 1
-    summaries = Array(files.values) + providers
+    summaries = Array(files.values) + providers.values
   }
 }

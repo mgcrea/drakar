@@ -43,9 +43,13 @@ extension EnvironmentValues {
   @Entry var askedElicitation: AskedElicitation?
 }
 
-struct WorkerContext {
+struct WorkerContext: Equatable {
   let project: Project
   let parent: ProjectSession
+
+  /// By identity: made again at each pass of the pane, it must not read as a change to every
+  /// row of the transcript.
+  static func == (a: Self, b: Self) -> Bool { a.project === b.project && a.parent === b.parent }
 }
 
 extension EnvironmentValues {
