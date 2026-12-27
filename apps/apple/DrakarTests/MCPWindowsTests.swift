@@ -244,14 +244,19 @@ struct MCPWindowsTests {
       open.unregister(window: firstID)
       open.unregister(window: secondID)
     }
-    // As SwiftUI opens one: key, main and in front at once, its project registered later.
-    func opener(_ window: StandInWindow, _ project: Project, _ id: UUID, after delay: Duration)
-      -> (WindowRoute) -> Void
-    {
+    // As SwiftUI opens one: key, main and in front at once, its project registered later, here
+    // once `isDue`: the first's after the second window opened, the second's after the first's.
+    var hasOpenedSecond = false
+    func opener(
+      _ window: StandInWindow, _ project: Project, _ id: UUID,
+      when isDue: @escaping @MainActor () -> Bool
+    ) -> (WindowRoute) -> Void {
       { _ in
         window.makeKeyAndOrderFront(nil)
+        if window === secondWindow { hasOpenedSecond = true }
         Task<Void, Never> { @MainActor in
-          try? await Task.sleep(for: delay)
+          while !isDue(), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
+          try? await Task.sleep(for: .milliseconds(100))
           open.register(project, window: id)
           project.workspace.window = window
         }
@@ -262,14 +267,17 @@ struct MCPWindowsTests {
     let firstResult = Task<Result<Project, SessionError>, Never> {
       await MCPWindows.project(
         for: .project(first.folder), in: open,
-        opening: opener(firstWindow, first, firstID, after: .milliseconds(200)), front: front)
+        opening: opener(firstWindow, first, firstID, when: { hasOpenedSecond }), front: front)
     }
-    try await Task.sleep(for: .milliseconds(50))
-    #expect(app.key === firstWindow)
+    for _ in 0..<500 where app.key !== firstWindow {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    try #require(app.key === firstWindow)
     let secondResult = Task<Result<Project, SessionError>, Never> {
       await MCPWindows.project(
         for: .project(second.folder), in: open,
-        opening: opener(secondWindow, second, secondID, after: .milliseconds(400)), front: front)
+        opening: opener(secondWindow, second, secondID, when: { first.workspace.window != nil }),
+        front: front)
     }
     let results = (await firstResult.value, await secondResult.value)
 
