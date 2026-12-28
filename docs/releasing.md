@@ -333,6 +333,13 @@ one twice and never ran, holding back the release it was meant to clear.
 checks by spelling, so a rename fails it with nothing wrong in the app. Moving the settings from
 `@AppStorage` to `@Preference` failed the App job before it built anything (2026-12-28).
 
+**The App job can't move to Linux to escape the queue.** Of a 30-minute run (2026-12-27), the
+Release build is 22 minutes and needs Xcode; `make test` is 4. Tried on 2026-12-28 with the
+`swift:6.3-noble` image: AgentKit builds but for one `CFBoolean` test, while DrakarRemote and
+DrakarKit don't. Linux Foundation has no `String(localized:)` (161 uses) and no Markdown
+`AttributedString`, and CryptoKit, CoreGraphics and Security are missing. The build stopped at
+the first of these in DrakarKit, so there may be more.
+
 ### 4. Commit, tag, push: the tag first
 
 ```bash
