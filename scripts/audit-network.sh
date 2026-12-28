@@ -161,14 +161,14 @@ made_in=$(where 'LoopbackListener(\.init)?\(')
   && pass "one MCP listener, made only in MCPServerController" \
   || fail "expected one LoopbackListener( in MCPServerController.swift, found $n in: $(echo $made_in)"
 
-# Off until you turn it on: every @AppStorage of the switch defaults to false, no line
-# names the key beside `true`, no file holding one of those @AppStorage assigns
+# Off until you turn it on: every @Preference (or @AppStorage) of the switch defaults to
+# false, no line names the key beside `true`, no file holding one of those assigns
 # `isEnabled = true` (the switch's own Toggle is how you turn it on), and the key is spelled
 # once, so no other read of it can bring its own default.
-stores=$(count '@AppStorage\(MCPSettingsKey\.enabled\)')
-off=$(count '@AppStorage\(MCPSettingsKey\.enabled\) private var [a-zA-Z]* = false')
+stores=$(count '@(Preference|AppStorage)\(MCPSettingsKey\.enabled\)')
+off=$(count '@(Preference|AppStorage)\(MCPSettingsKey\.enabled\) private var [a-zA-Z]* = false')
 on=$(count 'MCPSettingsKey\.enabled.*true|true.*MCPSettingsKey\.enabled')
-switch_files=$(where '@AppStorage\(MCPSettingsKey\.enabled\)')
+switch_files=$(where '@(Preference|AppStorage)\(MCPSettingsKey\.enabled\)')
 if [ -n "$switch_files" ]; then
   on=$((on + $(grep -hE '(^|[^A-Za-z0-9_])isEnabled[[:space:]]*=[[:space:]]*true([^A-Za-z0-9_]|$)' \
     $switch_files | grep -vE '^[[:space:]]*//' | wc -l | tr -d ' ')))
@@ -176,7 +176,7 @@ fi
 keys=$(count '"drakar\.mcp\.enabled"')
 [ "$stores" -gt 0 ] && [ "$stores" -eq "$off" ] && [ "$on" -eq 0 ] && [ "$keys" -eq 1 ] \
   && pass "MCP server off by default ($stores switch(es), all false)" \
-  || fail "MCP switch: $off of $stores @AppStorage default to false, $on line(s) set it true, key spelled $keys time(s)"
+  || fail "MCP switch: $off of $stores @Preference default to false, $on line(s) set it true, key spelled $keys time(s)"
 
 # The token is the kit's Keychain store, made only by the controller.
 made_in=$(where 'KeychainTokenStore(\.init)?\(service:')
