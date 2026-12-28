@@ -635,7 +635,8 @@ import os
   ) async throws -> ResponseResult {
     switch body {
     case .send(let id, let text):
-      return .sent(queued: try await source.send(to: id, text: text) == .queued)
+      let outcome = try await source.send(to: id, text: text, asksFirst: !answersPermissions)
+      return .sent(queued: outcome == .queued)
     case .stop(let id):
       try await source.stop(id)
     case .sendNow(let id):
@@ -699,7 +700,7 @@ import os
       let id = try await source.start(
         StartRequest(
           folder: start.folder, runner: start.runner, prompt: start.prompt, agent: agent,
-          mode: mode))
+          mode: mode, asksFirst: !answersPermissions))
       return .started(sessionID: id)
     default:
       return .refused(RemoteLink.updateMac)

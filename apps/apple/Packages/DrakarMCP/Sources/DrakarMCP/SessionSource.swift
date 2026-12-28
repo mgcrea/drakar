@@ -245,6 +245,10 @@ public struct StartRequest: Sendable, Equatable {
   /// gave; nil to follow the configured routing policy. Only with `agent` `.claude` and no
   /// `runner`.
   public var account: String?
+  /// It must not act unasked: a start that would otherwise take a mode which decides for the
+  /// person (Settings' default, or the agent's own when Drakar has none) starts in Ask. For a
+  /// phone that may send work but not answer permission prompts.
+  public var asksFirst: Bool
 
   /// `account`'s value that leaves the pick to Drakar.
   public static let automaticAccount = "auto"
@@ -252,7 +256,7 @@ public struct StartRequest: Sendable, Equatable {
   public init(
     folder: String, runner: String? = nil, prompt: String, agent: Agent? = nil,
     model: String? = nil, readOnly: Bool = false, readsUnasked: Bool = false,
-    mode: PermissionMode? = nil, account: String? = nil
+    mode: PermissionMode? = nil, account: String? = nil, asksFirst: Bool = false
   ) {
     self.folder = folder
     self.runner = runner
@@ -263,6 +267,7 @@ public struct StartRequest: Sendable, Equatable {
     self.readsUnasked = readsUnasked
     self.mode = mode
     self.account = account
+    self.asksFirst = asksFirst
   }
 }
 
@@ -421,7 +426,9 @@ public protocol SessionSource: Sendable {
   /// The id the session once named `id` has now: a team's worker that a usage limit stopped
   /// goes on as another agent's session, in the same tab. Nil when nothing took its place.
   func successor(of id: String) async -> String?
-  func send(to id: String, text: String) async throws -> SendOutcome
+  /// `asksFirst`: a session this launches again in no mode of its own starts in one that asks,
+  /// as `StartRequest.asksFirst` has it.
+  func send(to id: String, text: String, asksFirst: Bool) async throws -> SendOutcome
   /// Ends the running turn as Escape does: what was queued behind it runs next.
   func interrupt(_ id: String) async throws
   /// Ends the running turn as the Stop button does, and drops what was queued behind it.
@@ -514,5 +521,11 @@ extension SessionSource {
       throw SessionError.noLongerWaiting(requestID)
     }
     return (pending, request)
+  }
+}
+
+extension SessionSource {
+  public func send(to id: String, text: String) async throws -> SendOutcome {
+    try await send(to: id, text: text, asksFirst: false)
   }
 }

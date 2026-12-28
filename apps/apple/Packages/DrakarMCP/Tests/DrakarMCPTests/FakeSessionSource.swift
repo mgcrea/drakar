@@ -295,7 +295,7 @@ final class FakeSessionSource: SessionSource, TeamWaitSource, @unchecked Sendabl
 
   func writesAllowed() async -> Bool? { allowsWrites }
 
-  func send(to id: String, text: String) async throws -> SendOutcome {
+  func send(to id: String, text: String, asksFirst: Bool) async throws -> SendOutcome {
     try record("send \(id) \(text)") { _sendOutcome }
   }
 

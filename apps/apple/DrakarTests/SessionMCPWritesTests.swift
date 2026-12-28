@@ -20,9 +20,9 @@ struct SessionMCPWritesTests {
     AttentionChoice.defaults = UserDefaults(suiteName: ScratchDefaults.name())!
   }
 
-  private static func initLine(_ id: String) -> String {
+  private static func initLine(_ id: String, mode: String? = "default") -> String {
     #"{"type":"system","subtype":"init","cwd":"/tmp","session_id":""#
-      + id + #"","model":"m","permissionMode":"default"}"#
+      + id + #"","model":"m""# + (mode.map { #","permissionMode":"\#($0)""# } ?? "") + "}"
   }
 
   private static let done = [
@@ -55,11 +55,11 @@ struct SessionMCPWritesTests {
   /// A window's session, prompted, once its stand-in has said `lines` after its init and
   /// `until` holds.
   private func session(
-    _ id: String, _ lines: [String], in project: Project,
+    _ id: String, _ lines: [String], in project: Project, mode: String? = "default",
     until: (AgentSession) -> Bool = { _ in true }
   ) async throws -> (ProjectSession, stdin: URL) {
     let item = project.newSession(agent: .claude)
-    let fake = try fake([Self.initLine(id)] + lines)
+    let fake = try fake([Self.initLine(id, mode: mode)] + lines)
     item.session.executableOverride = fake
     item.session.send("Build it")
     for _ in 0..<100 where item.sessionID == nil || !until(item.session) {
@@ -887,6 +887,38 @@ struct SessionMCPWritesTests {
     #expect(((try? String(contentsOf: stdin, encoding: .utf8)) ?? "").contains("And the docs"))
   }
 
+  /// A message that launches a session again, in no mode of its own, asks when its sender may
+  /// not allow; the mode the session was given is kept, as a running one's is.
+  @Test(
+    arguments: [
+      (nil, true, .ask), (nil, false, nil), (.acceptEdits, true, .acceptEdits),
+    ] as [(PermissionMode?, Bool, PermissionMode?)])
+  func sendRelaunchesAskingFirst(
+    own: PermissionMode?, asksFirst: Bool, expected: PermissionMode?
+  ) async throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      let (project, open, window) = try window()
+      defer {
+        project.stopAll()
+        open.unregister(window: window)
+      }
+      let (item, _) = try await session("s-over", Self.done, in: project, mode: nil) {
+        $0.transcript.turnEnd != nil
+      }
+      item.session.stop()
+      for _ in 0..<50 where item.session.isProcessRunning {
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      #expect(item.session.modePick == nil)
+      if let own { item.session.setMode(own) }
+
+      _ = try await source(open).send(to: "s-over", text: "Again", asksFirst: asksFirst)
+      #expect(item.session.modePick == expected)
+    }
+  }
+
   /// A runner's row kept from before its connection dropped is refused with the runner's
   /// reason; no take-back is tried.
   @Test func sendToAnUnreachableRunnerRowRefused() async throws {
@@ -1376,6 +1408,40 @@ struct SessionMCPWritesTests {
     let arguments = try String(
       contentsOf: fake.appendingPathExtension("args"), encoding: .utf8)
     #expect(arguments.contains("--permission-mode plan"))
+  }
+
+  /// A start that must not act unasked goes in Ask when Settings' default, or none at all
+  /// (Claude Code's own settings then decide), would let it; a default that asks is kept.
+  @Test(arguments: [
+    ("acceptEdits", true, "default"), ("bypassPermissions", true, "default"),
+    ("", true, "default"), ("plan", true, "plan"), ("acceptEdits", false, "acceptEdits"),
+  ])
+  func startAskingFirst(stored: String, asksFirst: Bool, expected: String) async throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      ClaudeChoice.defaults.set(stored, forKey: PreferenceKey.defaultMode)
+      let (project, open, window) = try window()
+      defer {
+        project.stopAll()
+        open.unregister(window: window)
+      }
+      let fake = try folder().appending(path: "claude")
+      let script =
+        "#!/bin/sh\necho \"$@\" > \"$0.args\"\necho '\(Self.initLine("s-ask"))'\ncat > /dev/null\n"
+      try Data(script.utf8).write(to: fake)
+      try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+      project.executableOverride = fake
+
+      _ = try await source(open).start(
+        StartRequest(
+          folder: project.folder.path(percentEncoded: false), prompt: "Go", agent: .claude,
+          asksFirst: asksFirst))
+
+      let arguments = try String(
+        contentsOf: fake.appendingPathExtension("args"), encoding: .utf8)
+      #expect(arguments.contains("--permission-mode \(expected)"))
+    }
   }
 
   /// A mode the agent does not offer here is refused, and the row made for it goes.

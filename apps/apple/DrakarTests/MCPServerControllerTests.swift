@@ -82,7 +82,7 @@ private nonisolated struct NoSessions: SessionSource {
   func workRefusal() async -> String? { nil }
   func permissionsAllowed() async -> Bool { false }
   func start(_ request: StartRequest) async throws -> String { "" }
-  func send(to id: String, text: String) async throws -> SendOutcome { .sent }
+  func send(to id: String, text: String, asksFirst: Bool) async throws -> SendOutcome { .sent }
   func interrupt(_ id: String) async throws {}
   func stop(_ id: String) async throws {}
   func changes() -> AsyncStream<SourceChange> { AsyncStream { _ in } }

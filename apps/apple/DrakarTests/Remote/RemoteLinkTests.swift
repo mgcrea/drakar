@@ -308,7 +308,23 @@ struct RemoteLinkTests {
     #expect(
       try await ask(.start(WireStart(folder: "/w", mode: .plan, prompt: "Go")), from: phone, id: 33)
         == .started(sessionID: "s-new"))
-    #expect(source.started.map(\.mode) == [.plan])
+    // Settings' default could be Accept Edits: a phone that may not allow starts in Ask then.
+    #expect(
+      try await ask(.start(WireStart(folder: "/w", prompt: "Go")), from: phone, id: 34)
+        == .started(sessionID: "s-new"))
+    #expect(
+      try await ask(.send(sessionID: "s-1", text: "Hi"), from: phone, id: 36)
+        == .sent(queued: false))
+    link.set(phone.id, answersPermissions: true)
+    #expect(
+      try await ask(.send(sessionID: "s-1", text: "Hi"), from: phone, id: 37)
+        == .sent(queued: false))
+    #expect(source.sentAskingFirst == [true, false])
+    #expect(
+      try await ask(.start(WireStart(folder: "/w", prompt: "Go")), from: phone, id: 35)
+        == .started(sessionID: "s-new"))
+    #expect(source.started.map(\.mode) == [.plan, nil, nil])
+    #expect(source.started.map(\.asksFirst) == [true, true, false])
   }
 
   /// A prompt or a start from the phone is remembered with where the session's activity
@@ -748,6 +764,7 @@ final class StubSource: SessionSource, @unchecked Sendable {
   private(set) var decisions: [PermissionDecision] = []
   private(set) var formAnswers: [ElicitationAnswer] = []
   private(set) var started: [StartRequest] = []
+  private(set) var sentAskingFirst: [Bool] = []
 
   private func record(_ call: String) throws {
     if let refusal { throw refusal }
@@ -782,8 +799,9 @@ final class StubSource: SessionSource, @unchecked Sendable {
     started.append(request)
     return "s-new"
   }
-  func send(to id: String, text: String) async throws -> SendOutcome {
+  func send(to id: String, text: String, asksFirst: Bool) async throws -> SendOutcome {
     try record("send \(id) \(text)")
+    sentAskingFirst.append(asksFirst)
     return sendOutcome
   }
   func interrupt(_ id: String) async throws { try record("interrupt \(id)") }

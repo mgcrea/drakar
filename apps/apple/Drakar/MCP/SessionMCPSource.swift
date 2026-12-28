@@ -119,8 +119,8 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
     try await startOnMain(request)
   }
 
-  func send(to id: String, text: String) async throws -> SendOutcome {
-    try await sendOnMain(to: id, text: text)
+  func send(to id: String, text: String, asksFirst: Bool) async throws -> SendOutcome {
+    try await sendOnMain(to: id, text: text, asksFirst: asksFirst)
   }
 
   func interrupt(_ id: String) async throws {
@@ -557,6 +557,7 @@ extension SessionMCPSource {
     }
     // As the composer's mode picker sets it before a first prompt: kept for the start.
     if let mode = request.mode { item.session.setMode(mode) }
+    if request.asksFirst { Self.askFirst(item.session) }
     if let parent = caller?.item, let role, let kind = DelegateRole(rawValue: role) {
       // Count completed calls and workers still waiting for their launch result once each.
       let recorded = parent.session.status.startedSessions.filter { $0.role == role }
@@ -796,7 +797,9 @@ extension SessionMCPSource {
   /// Sent as the composer sends: now when the session can take a prompt, queued behind a
   /// running turn. A session in the background is taken back into its window first, and an
   /// ended one resumed there.
-  @MainActor private func sendOnMain(to id: String, text: String) async throws -> SendOutcome {
+  @MainActor private func sendOnMain(
+    to id: String, text: String, asksFirst: Bool
+  ) async throws -> SendOutcome {
     let (project, item) = try await target(of: id, resumingEnded: true)
     let session = item.session
     // As showing its tab reads it, before the composer could send.
@@ -812,6 +815,8 @@ extension SessionMCPSource {
     } else {
       throw SessionError(sendRefusal(item, in: project))
     }
+    // A mode the session was given is kept, as a running one's is: only a default is refused.
+    if asksFirst, !session.isProcessRunning, session.modePick == nil { Self.askFirst(session) }
     let callers = openSessions.projects.values.flatMap(\.sessions).filter {
       !$0.isWatching && StartedSession.isSending(in: $0.session.transcript, to: id, text: text)
     }
@@ -821,6 +826,13 @@ extension SessionMCPSource {
       provider: sender?.session.agent.shortName)
     Self.send(text, to: item, in: project, origin: origin)
     return outcome
+  }
+
+  /// Has `session`'s next launch ask, unless the mode it would take asks already. Read as the
+  /// launch reads it: the session's own, else Settings' default for the agent. No default
+  /// leaves the agent's own settings to decide, which may be Accept Edits too.
+  @MainActor private static func askFirst(_ session: AgentSession) {
+    if session.startingMode?.decidesForThePerson != false { session.setMode(.ask) }
   }
 
   /// As the composer sends: a watched row becomes one of the window's own first. Not async,
