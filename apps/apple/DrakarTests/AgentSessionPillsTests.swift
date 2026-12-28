@@ -93,12 +93,26 @@ struct AgentSessionPillsTests {
       let session = AgentSession(folder: folder)
       session.executableOverride = script
       session.setModel("default")
-      session.setMode(.ask)
       await session.spawn()
       defer { session.stop() }
       let args = try await read(script.appendingPathExtension("args")) { !$0.isEmpty }
       #expect(!args.contains("--model"))
       #expect(!args.contains("--permission-mode"))
+    }
+  }
+
+  /// Said outright: a `defaultMode` in Claude Code's own settings applies to a start that
+  /// names no mode.
+  @Test func askPickedIsPassed() async throws {
+    try await scoped {
+      let script = try standIn("claude", #"printf '%s\n' "$*" >> "$0.args"; cat > /dev/null"#)
+      let session = AgentSession(folder: folder)
+      session.executableOverride = script
+      session.setMode(.ask)
+      await session.spawn()
+      defer { session.stop() }
+      let args = try await read(script.appendingPathExtension("args")) { !$0.isEmpty }
+      #expect(args.contains("--permission-mode default"))
     }
   }
 

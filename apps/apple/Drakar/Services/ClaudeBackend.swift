@@ -42,7 +42,8 @@ final class ClaudeBackend: AgentBackend {
         .rawValue
       command.settings = ClaudeCommand.reviewerSettings(
         folder: start.folder.path(percentEncoded: false))
-    } else if let mode = start.mode, mode != .ask {
+    } else if let mode = start.mode {
+      // Ask too, when it was picked: a `defaultMode` of Accept Edits would apply otherwise.
       command.permissionMode = mode.rawValue
     }
     command.effort = start.effort
