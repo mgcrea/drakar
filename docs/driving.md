@@ -122,7 +122,9 @@ all reopened.
   with `defaults` after launch was not picked up, so add one in the copy's Settings:
   `press_menu ["Drakar", "Settings…"]`, `select` the Teams row (an `AXRow` with no name, the
   second under Sessions), press `settings.teams.add`. With `settings.team.default` on, a new
-  session leads it. Turn it off again before checking that a team is carried over.
+  session leads it. Turn it off again before checking that a team is carried over. A role's agents
+  are `settings.team.<role>.agent<N>.agent` and `.model`, N from 0, and with two or more agents
+  `.up`, `.down` and `.remove`.
 - **HTML preview** (2026-12-13): an `.html` file opened from the Files pane (`files.header`,
   then `file.<name>`) shows its page. Unlike the transcript, WebKit lists the page's
   elements by accessibility: its texts are `AXStaticText` values (have a test page write

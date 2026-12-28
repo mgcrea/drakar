@@ -92,12 +92,12 @@ files when working in parallel. The lead can collect replies with `drakar_wait`
 using `until: "settled"`, including workers that finished before the wait began.
 Keep the worker tabs open. The agent map shows the resulting sessions.
 
-Use **Add Agent** to list models for each role. Choose **Parallel** to have
-several agents work at once. Set **Max workers** from 1 to 6 per role.
-The team limit still applies across roles. For broad research, add agents from
+Use **Add Agent** to list models for each role, and the arrows to order them: the
+first is preferred. Set **Run workers** to **In parallel** to have several work at once,
+**At most** 1 to 6 per role. The team limit still applies across roles. For broad research, add agents from
 different vendors and ask for independent reports. The lead combines their findings.
 
-For [review panels](docs/mcp.md#review-panels), choose **Parallel** under Review. With `drakar_review` the lead can target one
+For [review panels](docs/mcp.md#review-panels), set Review to **In parallel**. With `drakar_review` the lead can target one
 configured choice or ask several reviewers to check the same work in parallel.
 Open the team inbox to compare findings, read the original replies and see how
 the lead weighed them. Completed reviews stay there after reviewer tabs close.
@@ -107,8 +107,8 @@ and share findings. The lead can also broadcast a change. Open the inbox beside
 the team picker to see recent exchanges, jump to a member’s tab, answer a blocker
 or send a note. Notes wake agents waiting on their inbox and never start a turn. See [team messages](docs/mcp.md#team-messages).
 
-Choose **Fallback** to run one worker at a time for a role. The arrows
-set their order. Drakar checks usage before launching the worker and skips choices
+Choose **One at a time** to run a single worker for a role, on the first agent of the
+list with enough usage left. Drakar checks usage before launching the worker and skips choices
 that report a full or rejected window. Unknown usage stays eligible. Claude account
 routing, when enabled, tries the eligible Claude accounts before moving to the next
 provider. If every choice is blocked, the lead gets the reasons and no worker starts.

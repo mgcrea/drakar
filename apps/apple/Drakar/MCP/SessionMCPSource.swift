@@ -276,7 +276,9 @@ extension SessionMCPSource {
     switch pick {
     case .count(let count):
       guard role.strategy == .parallel else {
-        throw SessionError("A panel needs a Parallel review role. Use drakar_delegate instead.")
+        throw SessionError(
+          "A panel needs the Review role set to run workers in parallel. Use drakar_delegate instead."
+        )
       }
       let (routes, skipped) = try router.panel(role, count: count)
       return (

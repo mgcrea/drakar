@@ -177,15 +177,15 @@ the session it started keeps waiting, and the row it returns carries
 
 ### Review panels
 
-In Settings → Teams, choose **Parallel** under Review and use **Add Agent**
+In Settings → Teams, set Review's **Run workers** to **In parallel** and use **Add Agent**
 to list the reviewers. The lead can request one or several with `drakar_review`.
 The panel must fit both the role’s remaining slots and the team’s remaining slots.
 
-For any Parallel role, `drakar_delegate` accepts an optional `choice` matching
+For any role that runs in parallel, `drakar_delegate` accepts an optional `choice` matching
 a configured `agent/model` exactly, such as `codex/default`. Call once per worker.
 Omitting it lets Drakar pick by the usage each choice has left, the least busy vendor
-first. **Fallback** roles run one worker at
-a time and reject explicit choices and panels.
+first. **One at a time** roles run a single
+worker and reject explicit choices and panels.
 
 For a panel, say how many `reviewers` you want and Drakar picks them, one per vendor before a
 second of any:

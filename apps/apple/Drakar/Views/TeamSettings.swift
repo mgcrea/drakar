@@ -167,31 +167,41 @@ private struct TeamEditor: View {
         }
         .accessibilityIdentifier("settings.team.default")
       }
-      Section {
-        WorkerRow(
-          title: "Code Research", access: "Reads only", role: "research", worker: $team.research)
-        WorkerRow(
-          title: "Fact Research", access: "Reads only", role: "fact_research",
-          worker: $team.factResearch)
-        WorkerRow(
-          title: "Implementation", access: "Edits files", role: "implementation",
-          worker: $team.implementation)
-        WorkerRow(title: "Testing", access: "Edits files", role: "testing", worker: $team.testing)
-        WorkerRow(title: "Review", access: "Reads only", role: "review", worker: $team.review)
-      } header: {
-        Text("Workers")
-      } footer: {
-        Text(
-          """
-          Off keeps the role’s settings but skips it. Auto lets the lead decide. Always tells the lead to delegate whenever the role applies.
-          Choose this team from Solo in the composer. The lead needs access to Drakar’s MCP server with Allow writes turned on.
-          Fallback tries agents in order and runs one at a time. Parallel lets the lead choose multiple agents within the role and team limits.
-          """
-        )
+      RoleSection(
+        title: "Code Research", summary: "Explores the project and traces its code. Reads only.",
+        role: "research", worker: $team.research
+      ) {
+        VStack(alignment: .leading, spacing: 4) {
+          Text("Roles")
+          Text(
+            "The session you pick this team in is the lead, and hands work to these roles. Auto lets it decide when. Always has it delegate whenever the role applies."
+          )
+          .font(.callout)
+          .fontWeight(.regular)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+        }
       }
+      RoleSection(
+        title: "Fact Research", summary: "Checks facts on the web and X. Reads only.",
+        role: "fact_research", worker: $team.factResearch)
+      RoleSection(
+        title: "Implementation", summary: "Makes the changes. Edits files.",
+        role: "implementation", worker: $team.implementation)
+      RoleSection(
+        title: "Testing", summary: "Reproduces issues, writes and runs tests. Edits files.",
+        role: "testing", worker: $team.testing)
+      RoleSection(
+        title: "Review", summary: "Looks for bugs and regressions in the changes. Reads only.",
+        role: "review", worker: $team.review)
       Section {
         Stepper(value: $team.limit, in: 1...6) {
-          LabeledContent("Workers at once", value: "\(team.limit)")
+          LabeledContent {
+            Text("\(team.limit)")
+          } label: {
+            Text("Workers at once")
+            Text("For the whole team, all roles together.")
+          }
         }
         .accessibilityIdentifier("settings.team.limit")
         Toggle(isOn: $team.proactive) {
@@ -204,7 +214,7 @@ private struct TeamEditor: View {
         Toggle(isOn: $team.continuesLimited) {
           Text("Continue limited workers with another agent")
           Text(
-            "A worker stopped by a usage limit goes on with another of your Claude accounts, or with its role’s next choice, half-finished edits included."
+            "A worker stopped by a usage limit goes on with another of your Claude accounts, or with its role’s next agent, half-finished edits included."
           )
         }
         .accessibilityIdentifier("settings.team.continuesLimited")
@@ -217,6 +227,12 @@ private struct TeamEditor: View {
           Text(cleanupDetail)
         }
         .accessibilityIdentifier("settings.team.cleanup")
+      } header: {
+        Text("Teamwork")
+      } footer: {
+        Text(
+          "Choose this team from Solo in the composer. The lead needs access to Drakar’s MCP server with Allow writes turned on."
+        )
       }
     }
     .formStyle(.grouped)
@@ -236,7 +252,7 @@ private struct TeamEditor: View {
   private func loadModels() {
     let catalog = ModelCatalog.shared
     catalog.load(
-      folder: FileManager.default.homeDirectoryForCurrentUser, account: WorkerRow.claudeAccount)
+      folder: FileManager.default.homeDirectoryForCurrentUser, account: ClaudeChoice.teamAccount)
     catalog.loadCodex()
     catalog.loadAgy()
     catalog.loadGrok()
@@ -280,135 +296,143 @@ private struct TeamNameSection: View {
   }
 }
 
-/// A role, what it may do to the files, the agent and model that fill it, and the alternates
-/// tried in order when that agent has no capacity left.
-private struct WorkerRow: View {
+extension ClaudeChoice {
+  /// The account new Claude Code sessions take, whose models the roles list.
+  fileprivate static var teamAccount: ClaudeAccount {
+    newSessionAccount ?? AccountStore.shared.shellAccount
+  }
+}
+
+/// A role: when the lead uses it, the agents that fill it in the order they are tried, and
+/// whether they work one at a time or side by side.
+private struct RoleSection<Header: View>: View {
   let title: LocalizedStringKey
-  let access: LocalizedStringKey
-  /// For the pickers' identifiers.
+  let summary: LocalizedStringKey
+  /// For the controls' identifiers.
   let role: String
   @Binding var worker: TeamWorker
+  @ViewBuilder var header: Header
 
-  /// The account new Claude Code sessions take, whose models are listed.
-  static var claudeAccount: ClaudeAccount {
-    ClaudeChoice.newSessionAccount ?? AccountStore.shared.shellAccount
-  }
+  private var choices: [TeamWorker] { worker.choices }
 
-  /// Picking another primary agent drops its model but keeps the alternates.
-  private var primary: Binding<TeamWorker> {
-    Binding {
-      worker
-    } set: { picked in
-      var next = picked
-      next.strategy = worker.strategy
-      next.maxWorkers = worker.maxWorkers
-      next.mode = worker.mode
-      next.fallbacks = worker.fallbacks
-      worker = next
-    }
-  }
-
-  /// A binding that reads nothing once the alternate is gone, so a row removed mid-update
+  /// A binding that reads the first agent once its own is gone, so a row removed mid-update
   /// does not index past the end.
-  private func fallback(at index: Int) -> Binding<TeamWorker> {
+  private func choice(at index: Int) -> Binding<TeamWorker> {
     Binding {
-      worker.fallbacks.indices.contains(index)
-        ? worker.fallbacks[index] : TeamWorker(agent: worker.agent)
+      choices.indices.contains(index) ? choices[index] : choices[0]
     } set: { value in
-      guard worker.fallbacks.indices.contains(index) else { return }
-      worker.fallbacks[index] = value
+      guard choices.indices.contains(index) else { return }
+      worker.choices[index] = value
     }
   }
 
-  /// The first agent not already in the chain, so a new alternate is a real alternative.
+  /// The first agent not already listed, so a new one is a real alternative.
   private var nextAgent: AgentKind {
-    let used = Set([worker.agent] + worker.fallbacks.map(\.agent))
+    let used = Set(choices.map(\.agent))
     return AgentKind.allCases.first { !used.contains($0) } ?? worker.agent
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack {
-        Text(title)
-        Text(access).font(.caption).foregroundStyle(.secondary)
-        Spacer()
-        Picker(title, selection: $worker.mode) {
-          Text(RoleMode.disabled.label).tag(RoleMode.disabled)
-          Text(RoleMode.optional.label).tag(RoleMode.optional)
-          Text(RoleMode.preferred.label).tag(RoleMode.preferred)
-        }
-        .labelsHidden()
-        .fixedSize()
-        .accessibilityIdentifier("settings.team.\(role).mode")
+    Section {
+      Picker(selection: $worker.mode) {
+        Text(RoleMode.disabled.label).tag(RoleMode.disabled)
+        Text(RoleMode.optional.label).tag(RoleMode.optional)
+        Text(RoleMode.preferred.label).tag(RoleMode.preferred)
+      } label: {
+        Text(title).fontWeight(.semibold)
+        Text(summary)
       }
+      .accessibilityIdentifier("settings.team.\(role).mode")
       if worker.mode != .disabled {
-        // A grouped form stretches a labelled control to a row of its own, some 430 points that
-        // `fixedSize` then holds: two of them pushed the whole form past the window's edges.
-        HStack {
-          Picker("Strategy", selection: $worker.strategy) {
-            Text("Fallback").tag(WorkerStrategy.fallback)
-            Text("Parallel").tag(WorkerStrategy.parallel)
-          }
-          .pickerStyle(.segmented)
-          .labelsHidden()
-          .fixedSize()
-          .accessibilityIdentifier("settings.team.\(role).strategy")
-          Spacer()
-          if worker.strategy == .parallel {
-            Text("Max workers: \(worker.maxWorkers)").accessibilityHidden(true)
-            Stepper("Max workers: \(worker.maxWorkers)", value: $worker.maxWorkers, in: 1...6)
-              .labelsHidden()
-              .fixedSize()
-              .accessibilityIdentifier("settings.team.\(role).maxWorkers")
-          }
-        }
-        WorkerPickers(worker: primary, identifier: "settings.team.\(role)")
-        ForEach(Array(worker.fallbacks.indices), id: \.self) { index in
-          HStack(spacing: 6) {
-            Text(worker.strategy == .parallel ? "or" : "then")
-              .font(.caption)
-              .foregroundStyle(.secondary)
-              .frame(width: 30, alignment: .trailing)
-            WorkerPickers(
-              worker: fallback(at: index), identifier: "settings.team.\(role).fallback\(index)")
-            fallbackControls(index)
-          }
-        }
-        Button("Add Agent", systemImage: "plus") {
-          worker.fallbacks.append(TeamWorker(agent: nextAgent))
-        }
-        .buttonStyle(.borderless)
-        .font(.caption)
-        .help("Add an agent and model for this role")
-        .accessibilityIdentifier("settings.team.\(role).fallback.add")
+        agents
+        strategy
       }
+    } header: {
+      header
+    }
+  }
+
+  private var agents: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      ForEach(Array(choices.indices), id: \.self) { index in
+        HStack(spacing: 6) {
+          WorkerPickers(
+            worker: choice(at: index), identifier: "settings.team.\(role).agent\(index)")
+          if choices.count > 1 { controls(index) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Agent \(index + 1) of \(choices.count)")
+      }
+      Button("Add Agent", systemImage: "plus") {
+        worker.choices.append(TeamWorker(agent: nextAgent))
+      }
+      .buttonStyle(.borderless)
+      .font(.caption)
+      .help("Add an agent and model for this role")
+      .accessibilityIdentifier("settings.team.\(role).agent.add")
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel(Text(title))
   }
 
-  private func fallbackControls(_ index: Int) -> some View {
+  private func controls(_ index: Int) -> some View {
     HStack(spacing: 4) {
       Button("Move Up", systemImage: "chevron.up") {
-        worker.fallbacks.swapAt(index, index - 1)
+        worker.swapChoices(index, index - 1)
       }
       .disabled(index == 0)
       .help("Try earlier")
-      .accessibilityIdentifier("settings.team.\(role).fallback\(index).up")
+      .accessibilityIdentifier("settings.team.\(role).agent\(index).up")
       Button("Move Down", systemImage: "chevron.down") {
-        worker.fallbacks.swapAt(index, index + 1)
+        worker.swapChoices(index, index + 1)
       }
-      .disabled(index == worker.fallbacks.count - 1)
+      .disabled(index == choices.count - 1)
       .help("Try later")
-      .accessibilityIdentifier("settings.team.\(role).fallback\(index).down")
+      .accessibilityIdentifier("settings.team.\(role).agent\(index).down")
       Button("Remove Agent", systemImage: "minus.circle") {
-        worker.fallbacks.remove(at: index)
+        worker.removeChoice(at: index)
       }
       .help("Remove Agent")
-      .accessibilityIdentifier("settings.team.\(role).fallback\(index).remove")
+      .accessibilityIdentifier("settings.team.\(role).agent\(index).remove")
     }
     .buttonStyle(.borderless)
     .labelStyle(.iconOnly)
+  }
+
+  @ViewBuilder private var strategy: some View {
+    Picker(selection: $worker.strategy) {
+      Text("One at a time").tag(WorkerStrategy.fallback)
+      Text("In parallel").tag(WorkerStrategy.parallel)
+    } label: {
+      Text("Run workers")
+      Text(strategyDetail)
+    }
+    .accessibilityIdentifier("settings.team.\(role).strategy")
+    if worker.strategy == .parallel {
+      Stepper(value: $worker.maxWorkers, in: 1...6) {
+        LabeledContent("At most", value: "\(worker.maxWorkers)")
+      }
+      .accessibilityIdentifier("settings.team.\(role).maxWorkers")
+    }
+  }
+
+  private var strategyDetail: LocalizedStringKey {
+    switch (worker.strategy, choices.count > 1) {
+    case (.fallback, false): "The lead starts another once the last is done."
+    case (.fallback, true): "Drakar takes the first agent above with enough usage left."
+    case (.parallel, false): "The lead can start several to split the work."
+    case (.parallel, true):
+      "Drakar shares the work between the agents above with enough usage left, the first ones preferred."
+    }
+  }
+}
+
+extension RoleSection where Header == EmptyView {
+  init(
+    title: LocalizedStringKey, summary: LocalizedStringKey, role: String,
+    worker: Binding<TeamWorker>
+  ) {
+    self.init(title: title, summary: summary, role: role, worker: worker) { EmptyView() }
   }
 }
 
@@ -431,7 +455,7 @@ private struct WorkerPickers: View {
   private var models: [ModelOption]? {
     switch worker.agent {
     case .claude:
-      ModelCatalog.shared.models(for: WorkerRow.claudeAccount).map { models in
+      ModelCatalog.shared.models(for: ClaudeChoice.teamAccount).map { models in
         // "Default (recommended)" is the first choice already.
         ClaudeChoice.offered(models, keeping: worker.model).filter { $0.value != "default" }
       }
@@ -448,13 +472,13 @@ private struct WorkerPickers: View {
           Text(agent.name).tag(agent)
         }
       }
-      .frame(width: 130)
+      .frame(width: 130, alignment: .leading)
       .accessibilityIdentifier("\(identifier).agent")
       AgentModelPicker(
         title: "Model", defaultLabel: "Default model", selection: $worker.model,
         models: models, identifier: "\(identifier).model"
       )
-      .frame(maxWidth: .infinity)
+      .frame(maxWidth: .infinity, alignment: .leading)
     }.labelsHidden()
   }
 }

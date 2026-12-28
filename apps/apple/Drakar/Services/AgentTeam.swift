@@ -52,6 +52,32 @@ struct TeamWorker: Codable, Equatable {
 
   var fallbacks: [TeamWorker] = []
 
+  /// The role's agents in the order Drakar tries them, the first included: what Settings lists.
+  /// Setting it keeps the role's own settings, wherever its first agent goes. An empty list is
+  /// refused, a role having at least one agent.
+  var choices: [TeamWorker] {
+    get { ([self] + fallbacks).map { TeamWorker(agent: $0.agent, model: $0.model) } }
+    set {
+      guard let first = newValue.first else { return }
+      agent = first.agent
+      model = first.model
+      fallbacks = newValue.dropFirst().map { TeamWorker(agent: $0.agent, model: $0.model) }
+    }
+  }
+
+  /// Swaps two agents of the list. Nothing when either is gone: a second press can land before
+  /// the form has caught up with the first.
+  mutating func swapChoices(_ index: Int, _ other: Int) {
+    guard choices.indices.contains(index), choices.indices.contains(other) else { return }
+    choices.swapAt(index, other)
+  }
+
+  /// Takes an agent off the list, the last one left excepted.
+  mutating func removeChoice(at index: Int) {
+    guard choices.count > 1, choices.indices.contains(index) else { return }
+    choices.remove(at: index)
+  }
+
   init(
     agent: AgentKind, model: String = "", fallbacks: [TeamWorker] = [], mode: RoleMode = .optional
   ) {

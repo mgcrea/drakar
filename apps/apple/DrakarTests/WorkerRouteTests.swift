@@ -24,6 +24,33 @@ struct WorkerRouteTests {
         "Parallel, max 4, choices: claude/default, codex/default, grok/default"))
   }
 
+  /// Settings orders and removes the first agent like any other; the role keeps its settings.
+  @Test func theFirstAgentMovesAndGoesLikeTheOthers() {
+    var role = TeamWorker(agent: .claude, model: "opus", mode: .preferred)
+    role.strategy = .parallel
+    role.maxWorkers = 5
+    role.fallbacks = [TeamWorker(agent: .codex, model: "astra"), TeamWorker(agent: .agy)]
+    #expect(role.choices.map(\.reviewName) == ["claude/opus", "codex/astra", "agy/default"])
+
+    role.swapChoices(0, 1)
+    #expect(role.agent == .codex && role.model == "astra")
+    #expect(role.choices.map(\.reviewName) == ["codex/astra", "claude/opus", "agy/default"])
+
+    role.removeChoice(at: 0)
+    #expect(role.choices.map(\.reviewName) == ["claude/opus", "agy/default"])
+    #expect(role.mode == .preferred && role.strategy == .parallel && role.maxWorkers == 5)
+    #expect(role.fallbacks == [TeamWorker(agent: .agy)])
+
+    // Presses that land after the list has shrunk, and an empty list, change nothing.
+    role.swapChoices(1, 2)
+    role.removeChoice(at: 2)
+    role.choices = []
+    #expect(role.choices.map(\.reviewName) == ["claude/opus", "agy/default"])
+    role.removeChoice(at: 1)
+    role.removeChoice(at: 0)
+    #expect(role.choices.map(\.reviewName) == ["claude/opus"])
+  }
+
   @Test func roleModesAndPermissions() throws {
     var team = try JSONDecoder().decode(AgentTeam.self, from: Data("{}".utf8))
     #expect(team.research.mode == .optional)
