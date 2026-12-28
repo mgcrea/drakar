@@ -214,7 +214,7 @@ public struct Transcript: Sendable, Equatable {
     var messageID: String?
     var parts: [String] = []
     scan: for entry in entries.reversed()
-    where entry.parentToolUseID == nil && entry.id != Self.coldCacheNoteID {
+    where entry.parentToolUseID == nil && !Self.isClientNote(entry.id) {
       switch entry.kind {
       case .thinking: continue
       case .text(let text):
@@ -241,6 +241,9 @@ public struct Transcript: Sendable, Equatable {
   public private(set) var closingTextsBeforeTurn: [ClosingText] = []
   /// Whether the person wrote after `closingTextsBeforeTurn`: they may have answered it.
   public private(set) var repliedBeforeTurn = false
+  /// What the person was asked before turns the client opened on its own (an idle
+  /// compaction), newest first, until a prompt that is not the client's: they still may answer.
+  public private(set) var closingTextsBeforeClientTurns: [ClosingText] = []
 
   /// A block's entry is keyed `<message id>#<block index>`.
   static func messageID(ofEntry id: String) -> String {
@@ -321,15 +324,23 @@ public struct Transcript: Sendable, Equatable {
 
   /// `running: false` for a prompt replayed from history, whose turn ended long ago.
   /// `context` labels what the editor attached (`EditorSelection.label`, several
-  /// separated by commas). `time` is when a running one was sent.
+  /// separated by commas). `time` is when a running one was sent. `byClient` for one the
+  /// client sent on its own, which answers nothing the person was asked.
   public mutating func addPrompt(
     _ text: String, context: String? = nil, attachments: [AttachmentPreview] = [],
-    uuid: String? = nil, running: Bool = true, at time: Date = .now
+    uuid: String? = nil, running: Bool = true, at time: Date = .now, byClient: Bool = false
   ) {
     revision += 1
     // Read before the prompt lands, which would end the scan for it.
     keepClosingTextsBeforeTurn()
-    repliedBeforeTurn = true
+    if byClient {
+      closingTextsBeforeClientTurns = Array(
+        (closingTextsBeforeTurn + closingTextsBeforeClientTurns)
+          .prefix(Self.maxEarlierClosingTexts + 1))
+    } else {
+      closingTextsBeforeClientTurns = []
+      repliedBeforeTurn = true
+    }
     if running { requestAt = time }
     if let index = unansweredQuestionIndex, case .tool(var call) = entries[index].kind,
       let answers = UserQuestion.earlierAnswers(
@@ -404,6 +415,19 @@ public struct Transcript: Sendable, Equatable {
   /// The id of `noteColdCache`'s note, which speaks of the next message: a history shown as
   /// ended leaves it out.
   public static let coldCacheNoteID = "notice#prompt-cache"
+
+  /// A note of the client's about the session rather than in the conversation: the turn
+  /// before it still ends on what it ended on.
+  public mutating func addClientNote(_ text: String) {
+    revision += 1
+    noticeCount += 1
+    upsert(Entry(id: "\(Self.clientNotePrefix)\(noticeCount)", kind: .notice(text)))
+  }
+
+  private static let clientNotePrefix = "notice#client-"
+  private static func isClientNote(_ id: String) -> Bool {
+    id == coldCacheNoteID || id.hasPrefix(clientNotePrefix)
+  }
 
   /// A prompt sent while a turn runs: shown apart until the CLI picks it up.
   public mutating func queue(_ prompt: QueuedPrompt) {

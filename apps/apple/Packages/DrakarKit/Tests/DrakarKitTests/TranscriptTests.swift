@@ -216,6 +216,32 @@ struct TranscriptTests {
     #expect(transcript.status.repliedBeforeTurn)
   }
 
+  /// An idle compaction, or the note that there was none, answers nothing the person was asked.
+  @Test func whatTheClientDoesOnItsOwnLeavesTheAskStanding() {
+    func turn(_ id: String, _ text: String, in transcript: inout Transcript) {
+      transcript.apply(.turnStarted)
+      transcript.apply(.itemStarted(.init(id: "\(id)#0", parent: nil, kind: .text(text))))
+      transcript.apply(.turnEnded(.init(outcome: .completed)))
+    }
+    var transcript = Transcript()
+    transcript.addPrompt("Build it")
+    turn("m1", "Shall I push?", in: &transcript)
+    transcript.addClientNote("Not compacted: small")
+    #expect(transcript.status.closingText?.messageID == "m1")
+
+    transcript.addPrompt("/distill", byClient: true)
+    #expect(!transcript.status.repliedBeforeTurn)
+    #expect(transcript.status.closingTextsBeforeTurn.map(\.messageID) == ["m1"])
+    turn("m2", "Noted.", in: &transcript)
+    transcript.addPrompt("/compact", byClient: true)
+    transcript.apply(.turnEnded(.init(outcome: .completed)))
+    #expect(
+      transcript.status.closingTextsBeforeClientTurns.map(\.messageID) == ["m2", "m1"])
+    transcript.addPrompt("Yes")
+    #expect(transcript.status.closingTextsBeforeClientTurns.isEmpty)
+    #expect(transcript.status.repliedBeforeTurn)
+  }
+
   @Test func theCapturedTurnEndsOnItsText() throws {
     let closing = try #require(try transcript(.turnWithTool).closingText)
     #expect(closing.text == "Amiral.")

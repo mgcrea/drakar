@@ -31,6 +31,8 @@ extension Transcript {
     public var closingTextsBeforeTurn: [ClosingText] = []
     /// Whether the person wrote after `closingTextsBeforeTurn`.
     public var repliedBeforeTurn = false
+    /// What the person was asked before turns the client opened on its own, newest first.
+    public var closingTextsBeforeClientTurns: [ClosingText] = []
     public var pauses = 0
     /// The newest main-thread request's tokens and model, for the context gauge.
     public var contextUsage: TokenUsage?
@@ -131,6 +133,7 @@ extension Transcript {
     status.pendingPeerMessages = pendingPeerMessages
     status.alwaysDeliver = alwaysDeliver
     status.closingText = closingText
+    status.closingTextsBeforeClientTurns = closingTextsBeforeClientTurns
     if turnEnd == .completed, !isRunning, !isWaitingOnPerson {
       status.earlierClosingTexts = earlierClosingTexts.reversed()
     }

@@ -1612,7 +1612,8 @@ final class AgentSession {
     let command = AgentCommand.prompt(
       text: wireText, context: context, uuid: uuid, attachments: attachments, reminder: reminder)
     let answersTurn = !transcript.entries.isEmpty
-    transcript.addPrompt(text, context: label, attachments: previews, uuid: uuid)
+    transcript.addPrompt(
+      text, context: label, attachments: previews, uuid: uuid, byClient: !byPerson)
     turnOpened(by: uuid)
     rewinds.turnStarted()
     onPromptSent?(byPerson)
@@ -1754,7 +1755,7 @@ final class AgentSession {
     case nil: break
     case .small?:
       // Said, so a session that stays as it is does not look like one the timer missed.
-      transcript.addNotice(IdleCompaction.smallNote(tokens: tokens, floor: floor))
+      transcript.addClientNote(IdleCompaction.smallNote(tokens: tokens, floor: floor))
       return
     case .autoCompactOff?, .early?, .lapsed?: return
     }
