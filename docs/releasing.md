@@ -293,7 +293,7 @@ v=X.Y.Z
 grep -c "MARKETING_VERSION = $v;" apps/apple/Drakar.xcodeproj/project.pbxproj   # 4
 grep -m 1 '^## \[' CHANGELOG.md                                                  # ## [X.Y.Z] - YYYY-MM-DD
 grep -q "\`app-v$v\` being the newest" CHANGELOG.md && echo intro-ok
-make changelog-check && make -C apps/apple format-swift-check && make test
+make changelog-check && make -C apps/apple format-swift-check && make audit && make test
 pnpm version:check && pnpm -C apps/api typecheck
 node scripts/changelog-notes.mjs "$v" CHANGELOG.md >/dev/null && echo appcast-notes-ok
 node scripts/changelog-notes.mjs --markdown "$v" CHANGELOG.md                     # the release body
@@ -329,6 +329,10 @@ artifact pass, so a red App job means a commit on top and the tag moved. Don't s
 branch run on it first. macOS runners are scarce, and on 2026-12-15 a scratch App job waited for
 one twice and never ran, holding back the release it was meant to clear.
 
+`make audit` belongs in the rehearsal of any push to `main`, not only a release: it finds what it
+checks by spelling, so a rename fails it with nothing wrong in the app. Moving the settings from
+`@AppStorage` to `@Preference` failed the App job before it built anything (2026-12-28).
+
 ### 4. Commit, tag, push: the tag first
 
 ```bash
@@ -356,6 +360,8 @@ run is for the commit you tagged.
 
 | Failed step                | What it means                                                                                         |
 | -------------------------- | ----------------------------------------------------------------------------------------------------- |
+| A job cancelled, no steps  | no macOS runner came free in 15 minutes: `gh run rerun <id> --failed`, and leave the tag alone        |
+| Audit the network claim    | a real change to what Drakar opens, or a rename `scripts/audit-network.sh` must follow                |
 | Revocations drift          | `make revocations` was not re-run since a refund, or the token is missing (fatal on a tag)            |
 | Resolve version from tag   | a version copy disagrees, or the section is still `- Unreleased`; fix, commit, delete and re-push the tag |
 | Import signing certificate | a `DEVELOPER_ID_*` or `KEYCHAIN_PASSWORD` secret is missing or wrong                                  |

@@ -96,7 +96,7 @@ v=X.Y.Z
 grep -c "MARKETING_VERSION = $v;" apps/apple/Drakar.xcodeproj/project.pbxproj   # 4
 grep -m 1 '^## \[' CHANGELOG.md                                                  # dated, not Unreleased
 grep -q "\`app-v$v\` being the newest" CHANGELOG.md && echo intro-ok
-make changelog-check && make -C apps/apple format-swift-check && make test
+make changelog-check && make -C apps/apple format-swift-check && make audit && make test
 pnpm version:check && pnpm -C apps/api typecheck
 node scripts/changelog-notes.mjs "$v" CHANGELOG.md >/dev/null && echo notes-ok
 ```
@@ -163,6 +163,8 @@ gh api repos/mgcrea/drakar/actions/jobs/<job-id>/logs
 
 | Failed step                | What it means                                                                                              |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| A job cancelled, no steps  | no macOS runner came free in 15 minutes: `gh run rerun <id> --failed`, and leave the tag alone             |
+| Audit the network claim    | a real change to what Drakar opens, or a rename `scripts/audit-network.sh` must follow                     |
 | Revocations drift          | `make revocations` not re-run since a refund, or no token (fatal on a tag)                                 |
 | Website › Version          | `pnpm version:sync` not run: `apps/website/src/config.ts` disagrees with the pbxproj                       |
 | App › Build                | CI's older Swift refused or crashed on code this Mac builds; see step 3                                    |
