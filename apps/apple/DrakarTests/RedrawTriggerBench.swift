@@ -118,6 +118,108 @@ struct RedrawTriggerBench {
         + "letter typed \(text(letter))")
   }
 
+  /// The windows as tabs of one group, as the app's are, and a line written by an agent in
+  /// each one's folder: with the hidden ones kept in their windows, then out (`HiddenTabRest`).
+  @Test func hiddenTabs() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(
+      path: "drakar-redraw-bench-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let account = ClaudeAccount(
+      directory: root.appending(path: "claude-config", directoryHint: .isDirectory),
+      isDefault: false)
+    let monitor = SessionMonitor(accounts: [account])
+    let delay = HiddenTabRest.delay
+    defer { HiddenTabRest.delay = delay }
+    HiddenTabRest.delay = .seconds(600)
+
+    let stage = Stage()
+    defer { stage.close() }
+    for index in 0..<Self.windows {
+      let folder = root.appending(path: "project-\(index)", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      let project = Project(folder: folder)
+      project.monitor = monitor
+      project.showsEnded = true
+      let id = UUID()
+      OpenSessions.shared.register(project, window: id)
+      stage.registered.append(id)
+      for _ in 0..<3 { project.newSession(agent: .claude) }
+      let window = HostedWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
+        styleMask: [.titled, .resizable])
+      window.contentView = NSHostingView(
+        rootView: HStack(spacing: 0) {
+          ProjectSidebar(project: project).frame(width: 280)
+          VStack(spacing: 0) {
+            SessionTabStrip(project: project)
+            SelectedSessionPane(project: project)
+          }
+        }
+        .themed())
+      if let first = stage.windows.first {
+        first.addTabbedWindow(window, ordered: .above)
+      }
+      stage.windows.append(window)
+      stage.projects.append(project)
+    }
+    let group = try #require(stage.windows[0].tabGroup)
+    group.selectedWindow = stage.windows[0]
+    var written = 0
+    func write() {
+      written += 1
+      monitor.setProviders(
+        stage.projects.enumerated().flatMap { index, project in
+          (0..<40).map { number in
+            var summary = SessionSummary(
+              sessionID: "p\(index)-\(number)", account: account,
+              file: root.appending(path: "p\(index)-\(number).jsonl"),
+              modified: Date(timeIntervalSinceReferenceDate: Double(number)),
+              size: number == 0 ? written : 1)
+            summary.cwd = project.folder.path(percentEncoded: false)
+            return summary
+          }
+        })
+    }
+    write()
+    for _ in 0..<160 {
+      try await Task.sleep(for: .milliseconds(50))
+      stage.layout()
+    }
+    let kept = try await cost(stage, write)
+
+    // Looked at again, now that a hidden tab rests at once.
+    HiddenTabRest.delay = .milliseconds(10)
+    group.selectedWindow = stage.windows[1]
+    for window in stage.windows { group.selectedWindow = window }
+    let clock = ContinuousClock()
+    group.selectedWindow = stage.windows[0]
+    for _ in 0..<40 {
+      try await Task.sleep(for: .milliseconds(50))
+      stage.layout()
+    }
+    // Keys in the sidebar, which AppKit gives them to here, keep it in its window
+    // (`RestingView`). While one types they are in the composer.
+    let listed = try await cost(stage, write)
+    for window in stage.windows.dropFirst() { window.makeFirstResponder(nil) }
+    for _ in 0..<40 {
+      try await Task.sleep(for: .milliseconds(50))
+      stage.layout()
+    }
+    let resting = try await cost(stage, write)
+    let quiet = try await cost(stage) {}
+    let shown = clock.measure {
+      group.selectedWindow = stage.windows[1]
+      stage.windows[1].contentView?.layoutSubtreeIfNeeded()
+    }
+
+    func text(_ ms: Double) -> String { String(format: "%.1f ms", ms) }
+    print(
+      "BENCH hidden tabs: \(Self.windows) tabs, a line written in each project: main thread "
+        + "\(text(kept)) with hidden tabs updating, \(text(resting)) with them resting, "
+        + "\(text(listed)) with the keys left in their sidebars, "
+        + "nothing \(text(quiet)); a resting tab shown in \(text(Bench.ms(shown)))")
+  }
+
   /// Main thread CPU milliseconds for each `trigger`, its updates and layout included.
   private func cost(_ stage: Stage, _ trigger: () throws -> Void) async throws -> Double {
     let start = Bench.mainThreadCPU()
