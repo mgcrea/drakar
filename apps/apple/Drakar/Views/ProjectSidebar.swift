@@ -4,7 +4,8 @@ import SupportKitSettings
 import SwiftUI
 
 /// The project's sessions over Branches, Changes, History and Files, with split sizes and
-/// collapse state per window.
+/// collapse state per window. Out of the window while it is a hidden tab (`RestingPane`), so
+/// what must go on there, and what the menus read, is out here.
 struct ProjectSidebar: View {
   let project: Project
   @SceneStorage("drakar.sessionsFraction") private var fraction = 0.38
@@ -17,14 +18,44 @@ struct ProjectSidebar: View {
   @SceneStorage("drakar.historyFraction") private var historyFraction = 0.5
   @SceneStorage("drakar.historyCollapsed") private var historyCollapsed = true
   @SceneStorage("drakar.filesCollapsed") private var filesCollapsed = true
+  @Preference(PreferenceKey.autoArchiveDays) private var autoArchiveDays = 0
+  private var monitor: SessionMonitor { project.monitor }
 
   private var lowerCollapsed: Bool {
     branchesCollapsed && changesCollapsed && historyCollapsed && filesCollapsed
   }
 
   var body: some View {
-    panes
+    lists
       .focusedSceneValue(\.sessionsCollapsed, $sessionsCollapsed)
+      .task(id: monitor.isLoaded ? autoArchiveDays : 0) {
+        guard monitor.isLoaded, project.runner == nil, autoArchiveDays > 0 else { return }
+        while !Task.isCancelled {
+          project.autoArchiveEnded(afterDays: autoArchiveDays)
+          do {
+            try await Task.sleep(for: .seconds(300))
+          } catch { return }
+        }
+      }
+      // This Mac's transcripts under the path are none of a runner's folder's.
+      .task {
+        if project.runner == nil {
+          await monitor.include(folder: project.folder.path(percentEncoded: false))
+        }
+      }
+  }
+
+  @ViewBuilder private var lists: some View {
+    let pane = RestingPane { panes }.ignoresSafeArea()
+    if project.runner != nil {
+      pane
+    } else {
+      pane
+        .focusedSceneValue(\.branchesCollapsed, $branchesCollapsed)
+        .focusedSceneValue(\.changesCollapsed, $changesCollapsed)
+        .focusedSceneValue(\.historyCollapsed, $historyCollapsed)
+        .focusedSceneValue(\.filesCollapsed, $filesCollapsed)
+    }
   }
 
   @ViewBuilder private var panes: some View {
@@ -54,10 +85,6 @@ struct ProjectSidebar: View {
           }
         }
       }
-      .focusedSceneValue(\.branchesCollapsed, $branchesCollapsed)
-      .focusedSceneValue(\.changesCollapsed, $changesCollapsed)
-      .focusedSceneValue(\.historyCollapsed, $historyCollapsed)
-      .focusedSceneValue(\.filesCollapsed, $filesCollapsed)
     }
   }
 
@@ -110,7 +137,6 @@ struct ProjectSidebar: View {
 struct SessionListView: View {
   let project: Project
   @Binding var isCollapsed: Bool
-  @Preference(PreferenceKey.autoArchiveDays) private var autoArchiveDays = 0
   /// Read only to redraw the account badges when a pick or the Settings default changes.
   @Preference(PreferenceKey.accountForFolder) private var picks = ""
   @Preference(PreferenceKey.newSessionAccount) private var settingsAccount = ""
@@ -150,21 +176,6 @@ struct SessionListView: View {
     }
     // Folded, the list can't take back the keys it had at the last quit: the composer does.
     .onAppear { if isCollapsed { _ = project.claimsRestoredSidebarFocus(shown: false) } }
-    .task(id: monitor.isLoaded ? autoArchiveDays : 0) {
-      guard monitor.isLoaded, project.runner == nil, autoArchiveDays > 0 else { return }
-      while !Task.isCancelled {
-        project.autoArchiveEnded(afterDays: autoArchiveDays)
-        do {
-          try await Task.sleep(for: .seconds(300))
-        } catch { return }
-      }
-    }
-    // This Mac's transcripts under the path are none of a runner's folder's.
-    .task {
-      if project.runner == nil {
-        await monitor.include(folder: project.folder.path(percentEncoded: false))
-      }
-    }
   }
 
   private func header(waiting: Int) -> some View {

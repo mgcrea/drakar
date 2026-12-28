@@ -23,7 +23,8 @@ struct InspectorView: View {
   @State private var keepsRequestedTab = false
 
   var body: some View {
-    Group {
+    // Out of the window while it is a hidden tab; the toolbar below stays with the window.
+    RestingPane {
       switch tab {
       case .session: SessionInspector(project: project)
       case .skills, .connectors:
@@ -39,6 +40,8 @@ struct InspectorView: View {
         }
       }
     }
+    // Under the toolbar, as the sidebar's is: short of it, its first heading was drawn faded.
+    .ignoresSafeArea()
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .toolbar {
       // Declared inside the inspector, so it lands over the inspector's column.
