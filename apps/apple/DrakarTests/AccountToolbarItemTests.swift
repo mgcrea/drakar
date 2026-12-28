@@ -108,4 +108,18 @@ struct AccountToolbarItemTests {
       #expect(view.frame.width >= view.fittingSize.width)
     }
   }
+
+  /// The clock redraws the item, so a redraw must not move it: one that did kept a closed
+  /// tab's window laying out until AppKit ended the app (1.30.0). That loop needs a window that
+  /// was on screen, which a test's never is.
+  @Test func aRedrawDoesNotMoveTheClock() {
+    let minute = Date(timeIntervalSinceReferenceDate: 60 * 1000)
+    func date(drawnAt seconds: TimeInterval) -> Date? {
+      AccountToolbarItem.clock.entries(from: minute + seconds, mode: .normal).first { _ in true }
+    }
+    #expect(date(drawnAt: 5) == minute)
+    #expect(date(drawnAt: 5.02) == minute)
+    #expect(date(drawnAt: 59) == minute)
+    #expect(date(drawnAt: 61) == minute + 60)
+  }
 }

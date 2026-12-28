@@ -46,6 +46,10 @@ struct AccountToolbarItem: View {
   /// The meters' clock, for the tooltip, which is outside their `TimelineView`: its ages and
   /// limits would otherwise be those of the last redraw.
   @State private var now = Date.now
+  /// The minute it is, the same however often the item is redrawn. `now` is set from it and
+  /// redraws the item: counted from `.now` instead, each redraw moved the clock, which asked for
+  /// another. A closed tab's window never stopped laying out, and AppKit ended the app (1.30.0).
+  static let clock = EveryMinuteTimelineSchedule.everyMinute
   /// Read only to redraw when a pick or a Settings default changes.
   @Preference(PreferenceKey.accountForFolder) private var picks = ""
   @Preference(PreferenceKey.newSessionAccount) private var settingsAccount = ""
@@ -64,7 +68,7 @@ struct AccountToolbarItem: View {
       store.probeGrokIfNeeded()
       isShown.toggle()
     } label: {
-      TimelineView(.periodic(from: .now, by: 60)) { context in
+      TimelineView(Self.clock) { context in
         Group {
           switch activeAgent {
           case .claude:
