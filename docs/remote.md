@@ -174,12 +174,33 @@ the window's Deny says. Grok's folder trust and an MCP server's link are the Mac
 phase-1 list reading as both on): **Send work** (start, send, stop, send now, end) and **Answer
 permission prompts** (permissions and plans, and a start in Accept Edits, Auto or Bypass). With it
 off, a start that names no mode and whose default would act unasked starts in Ask
-(`StartRequest.asksFirst`), passed outright so that Claude Code's own `defaultMode` does not apply;
+(`PromptAuthor.person(asksFirst:)`), passed outright so that Claude Code's own `defaultMode` does not apply;
 so does a message that launches again a session with no mode of its own. A session the person put
 in Accept Edits stays in it, running or ended.
 Questions and forms are never switched off; a reply to an ask is a message, so it is work. `RemoteLink` checks them before
 `SessionSource`, then the window's own call refuses what it refuses (licence, read-only,
 elsewhere). MCP's switches play no part.
+
+**Teams** (wire minor 2). The row of a session that can lead a team carries a mark
+(`WireSession.team`: the team's name, nil for Solo, its open workers, the questions waiting, a
+revision). The whole of it (`team`: members, waiting notes, the 30 latest others) is asked for when
+its sheet opens, and again each time the mark moves; how each member is doing is read from the
+phone's own session list. The revision is a hash with no order, only compared. Teams are set up on
+the Mac alone. The phone picks one (`teams`, `setTeam`, `WireStart.teamID`) and writes in its notes
+(`postNote`, `answerNote`, `dismissNote`), all four under Send work.
+
+- A worker starts in the mode Settings give its agent, which may act unasked. When its lead's
+  prompt came from a phone with Answer permission prompts off, what the lead starts asks before it
+  edits (`ProjectSession.startsAskFirst`, inherited, and kept over a relaunch), until the person's
+  next prompt that doesn't queue behind that one. Limiting which teams such a phone may pick
+  would not do: it can write to a lead whose team was picked, or edited, on the Mac.
+- An ask in the Inbox or a notification may be a teammate's: it then carries `noteID`, and its
+  answer is `answerNote`. A plain message would go to the lead, whose teammate would wait on. A
+  phone from before minor 2 does send that message.
+- What the phone sends or starts is the person's own prompt (`PromptAuthor.person`), unlike an
+  agent's over MCP: it carries the team's instructions as the composer's does, names no other
+  session as its origin, and makes a worker written to the person's, no longer closed with its
+  lead. The Mac's window stays on the tab it shows (`Project.fromPhone`).
 
 **Reconnecting**: the phone tries again by itself, with a backoff of up to a minute, and at once
 when it comes to the front, when the network changes (`NWPathMonitor`), on Retry and on a pull to
@@ -189,7 +210,10 @@ network it started on is gone.
 **Drafts** are the model's, one per session, in memory: leaving a session keeps what was being
 written. A draft goes once the Mac answered `sent`, less what was typed meanwhile. The field stays
 enabled whatever the connection does; only Send waits. Stop and Send Now go under a key of their
-own, so a message on its way never holds them back.
+own, so a message on its way never holds them back. Answers in the Inbox and notes to a team
+are kept the same way (`AppModel.replies`), each under what it answers: an ask in text by its words,
+so that a reply left unsent does not show under the next one. A note keeps its recipient with it
+(`noteTargets`).
 
 **App Lock** (the phone's Settings, off by default): Face ID or the passcode at launch and after
 5 minutes away; a cover hides the app while it is not in front, so the switcher's snapshot shows
@@ -236,7 +260,7 @@ and the number would still name the commit.
   appearance dark` no longer changes what the app draws.
 - `-DemoMode -DemoStress` (Debug) makes the sample write without end in "Write the migration
   guide", over a long transcript, and gives the permission card a command too long to show
-  folded. Try the scrolling with it: the suite below checks the rule (`Viewport.readsEnd`), not
+  folded, and puts a teammate's question in the Inbox. Try the scrolling with it: the suite below checks the rule (`Viewport.readsEnd`), not
   what SwiftUI reports to it.
 - `make -C apps/apple test-mobile` runs the phone's own suite on a Simulator
   (`MOBILE_DESTINATION`), with a stand-in for the Mac: following, drafts, retry, pairing, and the views' rules. It is in
