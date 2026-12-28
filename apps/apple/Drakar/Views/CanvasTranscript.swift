@@ -296,15 +296,16 @@ struct CanvasTranscript: NSViewRepresentable {
       point(at: event.locationInWindow)
     }
 
-    /// The pointer over drawn text, as a text view shows it. Cards set their own.
-    private var pointed = false
+    /// The pointer over drawn text, as a text view shows it. Cards set their own. One for every
+    /// canvas, as the pointer is: one taken away under it leaves the next to give the arrow back.
+    private static var pointed = false
     private func point(at location: NSPoint) {
       let hit = hit(at: location)
       if let cursor = textCursor(at: location, hit: hit) {
         cursor.set()
-        pointed = true
-      } else if pointed {
-        pointed = false
+        Self.pointed = true
+      } else if Self.pointed {
+        Self.pointed = false
         // A text view or a link in a card has set its own by now or will on this event.
         if !(hit is NSTextView) { NSCursor.arrow.set() }
       }
@@ -330,16 +331,22 @@ struct CanvasTranscript: NSViewRepresentable {
     }
 
     @objc(mouseExited:) func mouseExited(with event: NSEvent) {
+      pointerLeft()
+    }
+
+    private func pointerLeft() {
+      // Only the canvas the pointer was over gives the arrow back, not one behind it.
+      if tracking, Self.pointed {
+        NSCursor.arrow.set()
+        Self.pointed = false
+      }
       tracking = false
       hideCopy()
-      if pointed { NSCursor.arrow.set() }
-      pointed = false
     }
 
     @objc func lostKey(_ note: Notification) {
       guard let window = scroll?.window, note.object as? NSWindow === window else { return }
-      tracking = false
-      hideCopy()
+      pointerLeft()
     }
 
     private func hideCopy() {
