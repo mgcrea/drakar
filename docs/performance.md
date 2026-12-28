@@ -1318,8 +1318,8 @@ Bastion’s `bench-log.sh eva` acquires the lock itself.
   sample, drawing inside the process (CoreText, CGContext, backing stores) was 1–2% of the
   main thread and glass 0.4%. Whether a 6K display at 95 Hz costs more is still unmeasured.
 - **`make -C apps/apple bench-redraws`** runs `DrakarTests/RedrawTriggerBench`: what one
-  defaults write, one agent's token count and one letter typed cost the main thread with eight
-  project windows open, off screen. Run it after touching a preference, `SessionStatus` or
+  defaults write no view shows, one agent's token count and one letter added to the draft cost
+  the main thread with eight project windows open, off screen. Run it after touching a preference, `SessionStatus` or
   anything every window reads.
 - **`make -C apps/apple bench-window`** runs `DrakarTests/ProjectWindowBench`: 1, 4 and 8
   project windows as tabs of one group, small (1100×700) and large (2600×1500), each with its
@@ -1590,12 +1590,14 @@ each change (doing nothing reads 2 to 5 ms). Two runs before, seven after:
 
 | | before | after |
 | --- | --- | --- |
-| a defaults write | 54.5–55.9 ms | 2.1–4.2 ms |
+| a defaults write no view shows | 54.5–55.9 ms | 2.1–4.2 ms |
 | another agent's token count | 25.9–26.9 ms | 2.8–4.3 ms |
-| a letter typed | 17.5–22.8 ms | 9.9–20.8 ms |
+| a letter added to the draft | 17.5–22.8 ms | 9.9–20.8 ms |
 
-The first two now cost what doing nothing does. The letter's ranges overlap, so no gain is
-shown for the letter itself: what typing gains is not waiting behind the other two.
+The first two now cost what doing nothing does. A write some view shows still costs that
+view's redraw, not measured here. The letter goes straight into the draft, with no key event,
+and its ranges overlap, so no gain is shown for the letter itself: what typing should gain is
+not waiting behind the other two.
 
 `RedrawTriggerBench.hiddenTabs`, 2026-12-28, the same way: eight project tabs, an agent writing
 a line in each one's folder, 55.7 and 52.1 ms of main thread a time with the hidden tabs

@@ -9,7 +9,7 @@ import Testing
 @testable import Drakar
 
 /// What one small change costs the main thread across eight project windows: a write to the
-/// defaults, one agent's token count, a letter typed. Each redrew every window whole, which is
+/// defaults that no view shows, one agent's token count, a letter added to the draft. Each redrew every window whole, which is
 /// what made typing lag while agents worked (`docs/performance.md`). Off screen, so it says
 /// nothing of drawing, and run only by `make bench-redraws`.
 @MainActor
@@ -96,7 +96,8 @@ struct RedrawTriggerBench {
       stage.layout()
     }
 
-    // The notification alone: what a write posts, without writing to the person's defaults.
+    // The notification alone: what a write posts, without writing to the person's defaults. No
+    // value changes, so this is a write no view shows; `PreferenceTests` makes real ones.
     let defaults = try await cost(stage) {
       NotificationCenter.default.post(
         name: UserDefaults.didChangeNotification, object: SupportDefaults.store)
@@ -114,8 +115,8 @@ struct RedrawTriggerBench {
     func text(_ ms: Double) -> String { String(format: "%.1f ms", ms) }
     print(
       "BENCH redraws: \(Self.windows) windows; main thread for each: nothing \(text(quiet)); "
-        + "defaults write \(text(defaults)); another agent's token count \(text(tokens)); "
-        + "letter typed \(text(letter))")
+        + "defaults write no view shows \(text(defaults)); another agent's token count \(text(tokens)); "
+        + "letter added to the draft \(text(letter))")
   }
 
   /// The windows as tabs of one group, as the app's are, and a line written by an agent in
