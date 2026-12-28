@@ -28,7 +28,7 @@
  *
  * DIVERGES from armada, whose PNGs are LFS objects. Drakar keeps the site's
  * images as plain files (no LFS in this repo, and CI checks out without it), as
- * bastion and cupertino keep their cards; a card is about 25 KB.
+ * bastion and cupertino keep their cards; a card is about 160 KB.
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -86,9 +86,10 @@ for (const release of releases) {
     png,
     // Density 200 then back down, as the site card is: crisp edges at 1200×630,
     // the size Layout.astro's og:image:width and height promise.
+    // True colour: a 256-colour palette left a dark blotch in the background's glow.
     await sharp(Buffer.from(svg), { density: 200 })
       .resize(RELEASE_CARD.WIDTH, RELEASE_CARD.HEIGHT)
-      .png({ palette: true })
+      .png({ compressionLevel: 9 })
       .toBuffer(),
   );
   console.log(`  changelog/${release.version}.png`);
