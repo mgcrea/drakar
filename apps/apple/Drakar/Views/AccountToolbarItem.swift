@@ -43,6 +43,9 @@ struct AccountToolbarItem: View {
   /// Called after picking an agent, so a fresh unstarted tab in this window can switch in place.
   var onPickAgent: ((AgentKind) -> Void)? = nil
   @State private var isShown = false
+  /// The meters' clock, for the tooltip, which is outside their `TimelineView`: its ages and
+  /// limits would otherwise be those of the last redraw.
+  @State private var now = Date.now
   /// Read only to redraw when a pick or a Settings default changes.
   @Preference(PreferenceKey.accountForFolder) private var picks = ""
   @Preference(PreferenceKey.newSessionAccount) private var settingsAccount = ""
@@ -92,6 +95,7 @@ struct AccountToolbarItem: View {
           }
         }
         .fixedSize()
+        .onChange(of: context.date) { now = $1 }
       }
       .fixedSize()
     }
@@ -107,7 +111,6 @@ struct AccountToolbarItem: View {
   }
 
   private func help(for agent: AgentKind, account: ClaudeAccount) -> String {
-    let now = Date.now
     switch agent {
     case .claude:
       let profile = store.profile(for: account)
@@ -199,19 +202,18 @@ struct RunnerToolbarItem: View {
         UsageMeters(usage: session?.usage, now: context.date, compact: true)
       }
       .fixedSize()
+      .help(help(at: context.date))
     }
     .fixedSize()
-    .help(help)
     .accessibilityElement(children: .combine)
     .accessibilityIdentifier("window.runner")
   }
 
-  private var help: String {
+  private func help(at now: Date) -> String {
     var parts = [String(localized: "Sessions here run on \(name), under the account of its shell")]
     if let account = session?.account {
       parts.append(account.directory.path(percentEncoded: false))
     }
-    let now = Date.now
     if let usage = session?.usage {
       for (label, window) in [("5h", usage.fiveHour), ("7d", usage.sevenDay)] {
         guard let window = window?.current(at: now) else { continue }

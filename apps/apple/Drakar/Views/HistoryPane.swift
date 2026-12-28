@@ -280,7 +280,7 @@ private struct HistoryRow: View {
           .help("Not pushed")
           .accessibilityLabel("Not pushed")
       }
-      Text(Self.age(of: commit.date))
+      TimelineView(.everyMinute) { _ in Text(Self.age(of: commit.date)) }
         .font(.caption.monospacedDigit())
         .foregroundStyle(.secondary)
         .fixedSize()
