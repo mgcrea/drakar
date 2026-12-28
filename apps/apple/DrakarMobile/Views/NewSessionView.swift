@@ -16,6 +16,10 @@ struct NewSessionView: View {
   /// Nil: what Drakar's Settings pick, and the project's own mode, as the Mac's New Session.
   @State private var agent: WireAgent?
   @State private var mode: WireStart.Mode?
+  @State private var teams: [WireTeamChoice] = []
+  /// Nil for Solo. The Mac's own pick for a new session until the person makes one.
+  @State private var team: String?
+  @State private var hasTeams = false
   @State private var cancelled = false
   @State private var prompt = ""
 
@@ -70,6 +74,21 @@ struct NewSessionView: View {
               Text("In this mode the session does without asking what it would otherwise ask you.")
             }
           }
+          // A runner's sessions lead none.
+          if !teams.isEmpty, chosen?.runner == nil {
+            Section {
+              Picker("Team", selection: $team) {
+                Text("Solo").tag(String?.none)
+                ForEach(teams) { team in Text(team.name).tag(String?.some(team.id)) }
+              }
+            } footer: {
+              if let picked = teams.first(where: { $0.id == team }) {
+                Text(
+                  "It leads the team and can hand work to its workers: \(picked.roles.map { WireTeamChoice.Role.title($0.name) }.formatted(.list(type: .and)))."
+                )
+              }
+            }
+          }
           Section("Prompt") {
             TextField("What should it do?", text: $prompt, axis: .vertical)
               .lineLimit(3...10)
@@ -100,7 +119,16 @@ struct NewSessionView: View {
       }
       .task {
         model.clearRefusal(Self.key)
+        async let teams = model.teamChoices()
         await load()
+        if let teams = await teams {
+          self.teams = teams.teams
+          // Back from picking a project, this runs again: the person's pick stands.
+          if !hasTeams || !teams.teams.contains(where: { $0.id == team }) {
+            team = hasTeams ? nil : teams.defaultID
+          }
+          hasTeams = true
+        }
       }
     }
   }
@@ -131,7 +159,8 @@ struct NewSessionView: View {
     guard let project = chosen else { return }
     let request = WireStart(
       folder: project.folder, runner: project.runner,
-      agent: project.runner == nil ? agent : nil, mode: mode, prompt: prompt)
+      agent: project.runner == nil ? agent : nil, mode: mode, prompt: prompt,
+      teamID: project.runner == nil ? team : nil)
     Task {
       if case .started(let id)? = await model.perform(.start(request), key: Self.key) {
         lastFolder = self.id(project)

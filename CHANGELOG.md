@@ -16,6 +16,7 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 
 - **Workers that run out of usage carry on.** When a team's worker hits its usage limit, Drakar moves it to another of your Claude accounts, or hands its task to the role's next agent in the same tab. Half-finished edits go along, with a warning to check them first. The lead keeps waiting on the same worker and is told who took over. Turn it off per team with "Continue limited workers with another agent" in Settings › Teams.
 - **A reserve for Codex, Antigravity and Grok Build.** Teams start no worker on an agent down to its last 10%, as with your Claude accounts. Change the share for each under Settings › Teams › Account Routing.
+- **Teams on your iPhone, with Drakar for iPhone's next update.** See the team a session leads, who is on it and what they wrote. Answer a teammate's question, leave a note, switch teams, or start a session with one. When a phone that may not answer permission prompts starts the work, the lead's workers ask before they edit.
 
 ### Changed
 
@@ -31,6 +32,7 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 - **The cache timer no longer wraps in a narrow composer.** With many buttons showing, it was squeezed until its minutes stacked one character per line. The team, effort, permission mode and model labels now shrink to their icons in turn instead, and their tooltips say what is picked.
 - **A phone that may not answer permission prompts can't start a session that skips them.** Such a session started in your default mode, even Accept Edits. It now starts in Ask before edits, and so does an ended one with no mode of its own that a message from that phone resumes.
 - **Ask before edits is what you get when you pick it.** A session set to Ask before its first prompt still followed the `defaultMode` in Claude Code's own settings, if there was one.
+- **A message from your iPhone counts as yours.** Sent to a session that leads a team, it left out the team's instructions, so the session worked alone. A reply to a teammate's question also went to the lead instead of the teammate; answering it needs the iPhone app's next update.
 - **A permission prompt on your iPhone names what it would act on.** For some tools it showed another argument, such as a new file's text instead of its path. A notification that can't show all of a command no longer offers Allow.
 - **Drakar for iPhone, with its own next update**, shows a command to approve whole, and says so when one is too long to send. It keeps what you were writing when you leave a session, and stays where you read while the agent writes, with a button back to the end. A session open in both tabs no longer stops moving, pairing gives up after 30 seconds and can be cancelled, and Retry or a pull to refresh reconnects at once.
 

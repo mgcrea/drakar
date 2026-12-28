@@ -22,6 +22,7 @@ struct SessionView: View {
   @State private var readsEnd = true
   /// What moves the transcript: a hand, an animation, or at rest, layout alone.
   @State private var phase = ScrollPhase.idle
+  @State private var showsTeam = false
 
   private var session: WireSession? { model.sessions.first { $0.id == sessionID } }
   private var transcript: AppModel.Transcript? { model.transcripts[sessionID] }
@@ -133,7 +134,18 @@ struct SessionView: View {
     .navigationTitle(session?.shownTitle ?? "")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      if let session { SessionMenu(session: session) }
+      if let session {
+        if let team = session.team {
+          Button("Team", systemImage: team.isSolo ? "person" : "person.3") { showsTeam = true }
+            .badge(team.waiting)
+            .tint(team.waiting > 0 ? .orange : nil)
+            .accessibilityValue(team.name ?? String(localized: "Solo"))
+        }
+        SessionMenu(session: session)
+      }
+    }
+    .sheet(isPresented: $showsTeam) {
+      TeamView(sessionID: sessionID) { model.show($0) }
     }
     .onAppear { model.follow(sessionID, for: viewer) }
     .onDisappear { model.unfollow(sessionID, for: viewer) }
@@ -200,8 +212,9 @@ private struct PendingCard: View {
       if let text = item.headline {
         Text(text).font(.footnote)
       }
-      // A reply to an ask is the composer's work here.
-      if item.pending != nil || item.session.place == .background {
+      // A reply to an ask is the composer's work here, but it would go to the lead: a
+      // teammate's question is answered on its own.
+      if item.pending != nil || item.noteID != nil || item.session.place == .background {
         AnswerControls(item: item)
       }
     }

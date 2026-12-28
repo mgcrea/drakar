@@ -17,10 +17,11 @@ struct AnswerControls: View {
       if model.inFlight.contains(key) {
         ProgressView().frame(maxWidth: .infinity, alignment: .leading)
       }
-      if let refusal = model.refusals[key] {
-        Text(refusal).font(.footnote).foregroundStyle(.red)
-      }
+      // An answer to a teammate shows its own.
+      if item.noteID == nil { RefusalText(key: key) }
     }
+    // A List tints a label's icon with the accent, the prominent button's own colour.
+    .labelStyle(.titleAndIcon)
     .disabled(model.inFlight.contains(key))
   }
 
@@ -41,8 +42,11 @@ struct AnswerControls: View {
       case .unknown:
         Text("Answer this one on your Mac.").font(.footnote).foregroundStyle(.secondary)
       }
+    } else if let noteID = item.noteID {
+      NoteAnswer(sessionID: sessionID, noteID: noteID)
     } else if item.kind == .askedInText || item.kind == .offeredInText {
-      ReplyField(sessionID: sessionID, key: key)
+      // A reply is work for the session, refused as the composer's is.
+      ReplyField(key: key, refusal: model.workRefusal) { .send(sessionID: sessionID, text: $0) }
     } else if model.writeRefusal == nil {
       Text("Update Drakar on your Mac to answer from here.")
         .font(.footnote).foregroundStyle(.secondary)
@@ -504,31 +508,34 @@ struct FieldControl: View {
 
 /// A reply to a session that asked or offered something in its text: its next message.
 struct ReplyField: View {
-  let sessionID: String
   let key: String
+  var prompt = String(localized: "Reply")
+  /// Why nothing can be sent now; nil when it can.
+  let refusal: String?
+  /// Off for a reason the caller shows.
+  var isOff = false
+  let request: (String) -> RequestBody
   @Environment(AppModel.self) private var model
-  @State private var text = ""
+
+  private var text: Binding<String> {
+    Binding(get: { model.replies[key] ?? "" }, set: { model.replies[key] = $0 })
+  }
 
   var body: some View {
     HStack(alignment: .bottom) {
-      TextField("Reply", text: $text, axis: .vertical)
+      TextField(prompt, text: text, axis: .vertical)
         .textFieldStyle(.inset)
         .lineLimit(1...5)
       Button("Send", systemImage: "arrow.up.circle.fill") {
-        let sent = text
-        Task {
-          if await model.perform(.send(sessionID: sessionID, text: sent), key: key) != nil {
-            text = ""
-          }
-        }
+        Task { await model.sendReply(key, as: request) }
       }
       .labelStyle(.iconOnly)
       .font(.title2)
       // In a List row, only the button sends, not a tap beside the field.
       .buttonStyle(.borderless)
-      // A reply is work for the session, refused as the composer's is.
       .disabled(
-        model.workRefusal != nil || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        refusal != nil || isOff || model.inFlight.contains(key)
+          || text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
   }
 }

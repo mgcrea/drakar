@@ -71,7 +71,8 @@ struct AttentionRow: View {
     case .question: String(localized: "Question")
     case .plan: String(localized: "Plan to approve")
     case .elicitation: String(localized: "Form")
-    case .askedInText: String(localized: "Asks")
+    case .askedInText:
+      item.noteID == nil ? String(localized: "Asks") : String(localized: "Teammate asks")
     case .offeredInText: String(localized: "Offers")
     case .unknown: String(localized: "Wants you")
     }

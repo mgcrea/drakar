@@ -148,6 +148,88 @@ import Testing
     #expect(model.drafts["s"] == "Then test it")
   }
 
+  // MARK: - Teams
+
+  /// The row's mark says that the team moved, and what is shown is replaced by the answer.
+  @Test func aTeamIsShownAsTheMacLastSaidIt() async throws {
+    let mac = StandInMac()
+    let model = try await model(on: mac)
+    mac.answer = { if case .team = $0 { .refused("This session leads no team.") } else { .ok } }
+    await model.loadTeam("s")
+    #expect(model.teams["s"] == nil)
+    #expect(model.refusals[AppModel.teamLoadKey("s")] == "This session leads no team.")
+
+    mac.answer = { if case .team = $0 { .team(WireTeam(teamID: "docs")) } else { .ok } }
+    await model.loadTeam("s")
+    #expect(model.teams["s"]?.teamID == "docs")
+    #expect(model.refusals[AppModel.teamLoadKey("s")] == nil)
+
+    // Its window closed and opened again: what the Mac refused meanwhile goes too.
+    mac.answer = { _ in .refused("Gone.") }
+    await model.loadTeam("s")
+    #expect(model.refusals[AppModel.teamLoadKey("s")] == "Gone.")
+    mac.answer = { if case .team = $0 { .team(WireTeam(teamID: "docs")) } else { .ok } }
+    await model.loadTeam("s")
+    #expect(model.refusals[AppModel.teamLoadKey("s")] == nil)
+  }
+
+  @Test func aTeamTheMacRefusesIsPutBack() async throws {
+    let mac = StandInMac()
+    let model = try await model(on: mac)
+    mac.answer = {
+      switch $0 {
+      case .team: .team(WireTeam(teamID: "docs"))
+      case .setTeam: .refused("That team isn't there any more.")
+      default: .ok
+      }
+    }
+    await model.loadTeam("s")
+    await model.setTeam("build", of: "s")
+    #expect(model.teams["s"]?.teamID == "docs")
+    #expect(model.refusals[AppModel.teamKey("s")] == "That team isn't there any more.")
+
+    mac.answer = { _ in .ok }
+    await model.setTeam(nil, of: "s")
+    #expect(model.teams["s"] != nil)
+    #expect(model.teams["s"]?.teamID == nil)
+    #expect(mac.asked.last == .setTeam(sessionID: "s", teamID: nil))
+  }
+
+  @Test func anAnswerToATeammateStaysUntilTheMacHasIt() async throws {
+    let mac = StandInMac()
+    let model = try await model(on: mac)
+    let key = AppModel.noteKey("s", note: "n")
+    let answer = { RequestBody.answerNote(sessionID: "s", noteID: "n", text: $0) }
+    model.replies[key] = "The new one"
+
+    mac.answer = { _ in .refused("That question no longer waits for an answer.") }
+    await model.sendReply(key, as: answer)
+    #expect(model.replies[key] == "The new one")
+    #expect(model.refusals[key] == "That question no longer waits for an answer.")
+
+    mac.answer = { if case .answerNote = $0 { nil } else { .ok } }
+    let sending = Task { await model.sendReply(key, as: answer) }
+    try await settles { mac.waiting.count == 1 }
+    model.replies[key] = "The new one\nNot the old"
+    mac.settle(.success(.ok))
+    await sending.value
+    #expect(model.replies[key] == "Not the old")
+    #expect(mac.asked.last == .answerNote(sessionID: "s", noteID: "n", text: "The new one"))
+  }
+
+  /// What is written to one ask is not the next one's, a teammate's or the session's own.
+  @Test func eachAskHasItsOwnKey() {
+    let session = WireSession(id: "s", agent: .claude, folder: "/w", state: .idle, place: .window)
+    func item(_ note: String?, _ text: String = "Go on?") -> WireAttention {
+      WireAttention(
+        session: session, kind: .askedInText, text: text, noteID: note, answerable: true)
+    }
+    #expect(AppModel.key(of: item("a")) != AppModel.key(of: item("b")))
+    #expect(AppModel.key(of: item("a")) == AppModel.noteKey("s", note: "a"))
+    #expect(AppModel.key(of: item(nil)) == AppModel.key(of: item(nil)))
+    #expect(AppModel.key(of: item(nil)) != AppModel.key(of: item(nil, "Delete it?")))
+  }
+
   // MARK: - Retry
 
   @Test func retryWakesAConnectionThatWaits() async throws {

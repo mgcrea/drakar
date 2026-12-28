@@ -160,6 +160,7 @@ struct SessionRowView: View {
           Text("· \(session.heldBy ?? String(localized: "elsewhere"))")
         }
         if let runner = session.runner { Text("· on \(runner)") }
+        if let team = session.team { TeamMarkView(mark: team) }
         Spacer()
         if let cost = session.costUSD {
           Text(cost, format: .currency(code: "USD")).monospacedDigit()

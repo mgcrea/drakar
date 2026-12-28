@@ -601,25 +601,31 @@ nonisolated enum Changelog {
             body: [
               "Teams start no worker on an agent down to its last 10%, as with your Claude accounts. Change the share for each under Settings › Teams › Account Routing.",
             ]),
+          Entry(
+            ordinal: 2,
+            headline: "Teams on your iPhone, with Drakar for iPhone's next update.",
+            body: [
+              "See the team a session leads, who is on it and what they wrote. Answer a teammate's question, leave a note, switch teams, or start a session with one. When a phone that may not answer permission prompts starts the work, the lead's workers ask before they edit.",
+            ]),
         ]),
       Section(
         name: "Changed",
         lead: [],
         entries: [
           Entry(
-            ordinal: 2,
+            ordinal: 3,
             headline: "Teams choose agents by the usage they have left.",
             body: [
               "The lead used to spread work evenly over every vendor, so one with a tight limit ran out first. Now it asks for a role, or a number of reviewers, and Drakar picks. An agent on pace to run out before its week resets works only when no other can.",
             ]),
           Entry(
-            ordinal: 3,
+            ordinal: 4,
             headline: "One reviewer without usage no longer stops a review.",
             body: [
               "The others start, and the lead is told who was left out and why.",
             ]),
           Entry(
-            ordinal: 4,
+            ordinal: 5,
             headline: "The composer's Remote Control button is hidden by default.",
             body: [
               "Turn it back on in Settings › Appearance. Typing `/remote-control` works either way, and the button shows while a session is connected, for its link and Turn Off. When Remote Control can't be turned on, typing the command now says why.",
@@ -630,49 +636,55 @@ nonisolated enum Changelog {
         lead: [],
         entries: [
           Entry(
-            ordinal: 5,
+            ordinal: 6,
             headline: "Typing lags less while agents work.",
             body: [
               "With many projects open, Drakar redrew all of its windows each time it saved something or an agent's numbers moved, on the same thread that handles typing. It now redraws only what shows the change.",
             ]),
           Entry(
-            ordinal: 6,
+            ordinal: 7,
             headline: "Project tabs you are not looking at no longer slow the one you are.",
             body: [
               "Each hidden tab kept updating its sidebar and inspector as if they were on screen. They now pause two seconds after you leave a tab, and are up to date again when you come back.",
             ]),
           Entry(
-            ordinal: 7,
+            ordinal: 8,
             headline: "Closing a lead closes its finished workers after a relaunch too.",
             body: [
               "Drakar had not read what they did yet, so their tabs stayed open. It now finds out first, and keeps any that failed, asked you something, or may have failed without a record of it.",
             ]),
           Entry(
-            ordinal: 8,
+            ordinal: 9,
             headline: "The cache timer no longer wraps in a narrow composer.",
             body: [
               "With many buttons showing, it was squeezed until its minutes stacked one character per line. The team, effort, permission mode and model labels now shrink to their icons in turn instead, and their tooltips say what is picked.",
             ]),
           Entry(
-            ordinal: 9,
+            ordinal: 10,
             headline: "A phone that may not answer permission prompts can't start a session that skips them.",
             body: [
               "Such a session started in your default mode, even Accept Edits. It now starts in Ask before edits, and so does an ended one with no mode of its own that a message from that phone resumes.",
             ]),
           Entry(
-            ordinal: 10,
+            ordinal: 11,
             headline: "Ask before edits is what you get when you pick it.",
             body: [
               "A session set to Ask before its first prompt still followed the `defaultMode` in Claude Code's own settings, if there was one.",
             ]),
           Entry(
-            ordinal: 11,
+            ordinal: 12,
+            headline: "A message from your iPhone counts as yours.",
+            body: [
+              "Sent to a session that leads a team, it left out the team's instructions, so the session worked alone. A reply to a teammate's question also went to the lead instead of the teammate; answering it needs the iPhone app's next update.",
+            ]),
+          Entry(
+            ordinal: 13,
             headline: "A permission prompt on your iPhone names what it would act on.",
             body: [
               "For some tools it showed another argument, such as a new file's text instead of its path. A notification that can't show all of a command no longer offers Allow.",
             ]),
           Entry(
-            ordinal: 12,
+            ordinal: 14,
             headline: "Drakar for iPhone, with its own next update",
             body: [
               ", shows a command to approve whole, and says so when one is too long to send. It keeps what you were writing when you leave a session, and stays where you read while the agent writes, with a button back to the end. A session open in both tabs no longer stops moving, pairing gives up after 30 seconds and can be cancelled, and Retry or a pull to refresh reconnects at once.",

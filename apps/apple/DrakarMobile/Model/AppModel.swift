@@ -40,6 +40,14 @@ import UIKit
   /// The message being written to each session, here so that leaving its screen keeps it. In
   /// memory only, and gone with the pairing.
   var drafts: [String: String] = [:]
+  /// The same for the answers and notes being written, by what they are sent under.
+  var replies: [String: String] = [:]
+  /// Who the note being written to a team goes to, by its lead's session; none for everyone.
+  /// Kept with its text: written for one, it must not come back addressed to all.
+  var noteTargets: [String: String] = [:]
+
+  /// The teams shown, by the session that leads each.
+  private(set) var teams: [String: WireTeam] = [:]
 
   /// Where the app shows: its tab, and each navigation stack's sessions.
   enum Tab: Hashable { case inbox, sessions, settings }
@@ -204,6 +212,9 @@ import UIKit
     viewers = [:]
     loads = [:]
     drafts = [:]
+    replies = [:]
+    noteTargets = [:]
+    teams = [:]
     licenceRefusal = nil
     updated = nil
     inFlight = []
@@ -322,6 +333,15 @@ import UIKit
       inboxPath = [sessionID]
     } else {
       routed = (sessionID, updated == nil ? nil : .now + .seconds(10))
+    }
+  }
+
+  /// Shows `sessionID` over what its tab shows, from a session already open there.
+  func show(_ sessionID: String) {
+    switch tab {
+    case .inbox: inboxPath.append(sessionID)
+    case .sessions: sessionsPath.append(sessionID)
+    case .settings: break
     }
   }
 
@@ -469,9 +489,71 @@ import UIKit
     guard let sent = drafts[sessionID] else { return }
     let result = await perform(
       .send(sessionID: sessionID, text: sent), key: Self.composerKey(sessionID))
-    guard case .sent? = result, let draft = drafts[sessionID], draft.hasPrefix(sent) else { return }
+    guard case .sent? = result else { return }
+    drafts[sessionID] = Self.rest(of: drafts[sessionID], after: sent)
+  }
+
+  /// Sends the answer or note written under `key`, and clears it once the Mac has it, less
+  /// what was typed meanwhile.
+  func sendReply(_ key: String, as body: (String) -> RequestBody) async {
+    guard let sent = replies[key], await perform(body(sent), key: key) != nil else { return }
+    replies[key] = Self.rest(of: replies[key], after: sent)
+  }
+
+  /// What was written on after `sent` went.
+  private static func rest(of draft: String?, after sent: String) -> String? {
+    guard let draft, draft.hasPrefix(sent) else { return draft }
     let rest = draft.dropFirst(sent.count).drop(while: \.isWhitespace)
-    drafts[sessionID] = rest.isEmpty ? nil : String(rest)
+    return rest.isEmpty ? nil : String(rest)
+  }
+
+  // MARK: - Teams
+
+  static func teamKey(_ sessionID: String) -> String { "\(sessionID)/team" }
+  /// Apart from the pick's, so that neither one's refusal outlives it under the other.
+  static func teamLoadKey(_ sessionID: String) -> String { "\(sessionID)/team/load" }
+  static func noteKey(_ sessionID: String, note: String? = nil) -> String {
+    "\(sessionID)/note/\(note ?? "new")"
+  }
+
+  /// Asks for the team `sessionID` leads. The last of two asked wins: the caller cancels the
+  /// one before.
+  func loadTeam(_ sessionID: String) async {
+    guard let connection else { return }
+    let key = Self.teamLoadKey(sessionID)
+    do {
+      let result = try await connection.request(.team(sessionID: sessionID))
+      guard isCurrent(connection), !Task.isCancelled else { return }
+      switch result {
+      case .team(let team):
+        refusals[key] = nil
+        teams[sessionID] = team
+      case .refused(let sentence): refusals[key] = sentence
+      default: break
+      }
+    } catch {
+      guard isCurrent(connection), !Task.isCancelled, teams[sessionID] == nil else { return }
+      refusals[key] = error.localizedDescription
+    }
+  }
+
+  /// The teams a session can lead from here, and the one the Mac gives a new session; nil when
+  /// it did not say.
+  func teamChoices() async -> (teams: [WireTeamChoice], defaultID: String?)? {
+    guard let connection,
+      case .teams(let teams, let defaultID)? = try? await connection.request(.teams),
+      isCurrent(connection)
+    else { return nil }
+    return (teams, defaultID)
+  }
+
+  /// Has `sessionID` lead `team`, nil for Solo, from its next message on.
+  func setTeam(_ team: String?, of sessionID: String) async {
+    let before = teams[sessionID]?.teamID
+    teams[sessionID]?.teamID = team
+    let result = await perform(
+      .setTeam(sessionID: sessionID, teamID: team), key: Self.teamKey(sessionID))
+    if result == nil, teams[sessionID]?.teamID == team { teams[sessionID]?.teamID = before }
   }
 
   func clearRefusal(_ key: String) { refusals[key] = nil }
@@ -515,8 +597,11 @@ import UIKit
     return (projects, runner)
   }
 
-  /// An Inbox item's key: its request, or its session's ask.
+  /// An Inbox item's key: its request, or what its session asks. By its text, so that a reply
+  /// left unsent to one ask does not answer the next.
   static func key(of item: WireAttention) -> String {
-    "\(item.session.id)/\(item.requestID ?? item.kind.rawValue)"
+    if let noteID = item.noteID { return noteKey(item.session.id, note: noteID) }
+    let ask = item.requestID ?? "\(item.kind.rawValue)/\(item.text ?? "")"
+    return "\(item.session.id)/\(ask)"
   }
 }
