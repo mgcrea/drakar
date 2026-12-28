@@ -7,7 +7,8 @@ public enum WireVersion {
   public static let major = 1
   /// 1: pending requests in the Inbox, and the writes (phase 2).
   /// 2: teams: the one a session leads, its notes, and the pick of one.
-  public static let minor = 2
+  /// 3: an id on each write that must happen once, and on each ask in text.
+  public static let minor = 3
 }
 
 /// The first message each way once the channel opens.
@@ -53,12 +54,18 @@ public enum Message: Sendable, Equatable {
 }
 
 public struct Request: Codable, Sendable, Equatable {
+  /// This connection's number for it, which its response carries.
   public var id: UInt32
   public var body: RequestBody
+  /// Names a write that must happen once (`RequestBody.happensOnce`), the same when the phone
+  /// asks again for one it never heard back about: the Mac then answers what it answered, and
+  /// does nothing twice (minor 3).
+  public var writeID: String?
 
-  public init(id: UInt32, body: RequestBody) {
+  public init(id: UInt32, body: RequestBody, writeID: String? = nil) {
     self.id = id
     self.body = body
+    self.writeID = writeID
   }
 }
 
@@ -76,8 +83,10 @@ public enum RequestBody: Sendable, Equatable {
   case unfollow(sessionID: String)
   /// The phone forgets this Mac: the Mac forgets the phone.
   case unpair
-  /// Sent now, or queued behind the running turn: answered `sent(queued:)`.
-  case send(sessionID: String, text: String)
+  /// Sent now, or queued behind the running turn: answered `sent(queued:)`. `askID`
+  /// (`WireAttention.askID`): a reply to that ask, refused once the session has moved on from
+  /// it (minor 3); nil for a message of its own.
+  case send(sessionID: String, text: String, askID: String? = nil)
   /// Ends the running turn and drops what was queued, as the Stop button does.
   case stop(sessionID: String)
   /// Ends the running turn so the first queued prompt runs now.
@@ -114,6 +123,18 @@ public enum RequestBody: Sendable, Equatable {
   public var sendsWork: Bool {
     switch self {
     case .send, .stop, .sendNow, .end, .start, .setTeam, .postNote, .answerNote, .dismissNote: true
+    default: false
+    }
+  }
+
+  /// Done twice, it would do more than the person asked, or be refused though it was done.
+  /// Not what steers a session (stop, send now, end): asked again, it must act again, on the
+  /// turn that runs then.
+  public var happensOnce: Bool {
+    switch self {
+    case .send, .start, .answerPermission, .answerQuestion, .answerForm, .postNote, .answerNote,
+      .dismissNote:
+      true
     default: false
     }
   }
@@ -164,7 +185,7 @@ private enum TaggedKeys: String, CodingKey {
   case sessions, attention, projects, runner, page, message
   case upserted, removed, isRunning, refusal, echo
   case text, requestID, verdict, always, interrupt, answers, action, values, start, queued
-  case team, teams, teamID, defaultID, member, noteID
+  case team, teams, teamID, defaultID, member, noteID, askID
 }
 
 extension Message: Codable {
@@ -233,7 +254,8 @@ extension RequestBody: Codable {
     case "send":
       self = .send(
         sessionID: try c.decode(String.self, forKey: .sessionID),
-        text: try c.decode(String.self, forKey: .text))
+        text: try c.decode(String.self, forKey: .text),
+        askID: try c.decodeIfPresent(String.self, forKey: .askID))
     case "stop": self = .stop(sessionID: try c.decode(String.self, forKey: .sessionID))
     case "sendNow": self = .sendNow(sessionID: try c.decode(String.self, forKey: .sessionID))
     case "takeIntoWindow":
@@ -304,10 +326,11 @@ extension RequestBody: Codable {
       try c.encode("unfollow", forKey: .type)
       try c.encode(sessionID, forKey: .sessionID)
     case .unpair: try c.encode("unpair", forKey: .type)
-    case .send(let sessionID, let text):
+    case .send(let sessionID, let text, let askID):
       try c.encode("send", forKey: .type)
       try c.encode(sessionID, forKey: .sessionID)
       try c.encode(text, forKey: .text)
+      try c.encodeIfPresent(askID, forKey: .askID)
     case .stop(let sessionID):
       try c.encode("stop", forKey: .type)
       try c.encode(sessionID, forKey: .sessionID)

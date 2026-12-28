@@ -148,6 +148,162 @@ import Testing
     #expect(model.drafts["s"] == "Then test it")
   }
 
+  // MARK: - A write the Mac never answered
+
+  private let silence = ConnectionError("The Mac didn't answer in time.")
+
+  /// Sends the draft and has the Mac say nothing.
+  private func sendUnanswered(_ model: AppModel, on mac: StandInMac) async throws {
+    mac.answer = { if case .send = $0 { nil } else { .ok } }
+    let sending = Task { await model.sendDraft(to: "s") }
+    try await settles { mac.waiting.count == 1 }
+    mac.settle(.failure(silence))
+    await sending.value
+    mac.answer = { _ in .sent(queued: false) }
+  }
+
+  @Test func theSameDraftSentAgainIsTheSameWrite() async throws {
+    let mac = StandInMac()
+    let model = try await model(on: mac)
+    model.drafts["s"] = "Push it"
+    try await sendUnanswered(model, on: mac)
+    let first = try #require(mac.writeIDs.last ?? nil)
+    #expect(model.drafts["s"] == "Push it")
+
+    await model.sendDraft(to: "s")
+    #expect(mac.writeIDs.last == first)
+    #expect(model.drafts["s"] == nil)
+
+    // Answered: the same words are another message now.
+    model.drafts["s"] = "Push it"
+    await model.sendDraft(to: "s")
+    #expect(mac.writeIDs.last != first)
+  }
+
+  /// Cleared and written again, or written on, it answers something else.
+  @Test func aRewrittenDraftIsAnotherWrite() async throws {
+    let mac = StandInMac()
+    let model = try await model(on: mac)
+    model.drafts["s"] = "Yes"
+    try await sendUnanswered(model, on: mac)
+    let first = mac.writeIDs.last
+    model.drafts["s"] = ""
+    model.drafts["s"] = "Yes"
+    await model.sendDraft(to: "s")
+    #expect(mac.writeIDs.last != first)
+  }
+
+  /// Written again before the phone knew there was no answer: another message too.
+  @Test func aDraftRewrittenOnItsWayIsAnotherWrite() async throws {
+    let mac = StandInMac()
+    let model = try await model(on: mac)
+    mac.answer = { if case .send = $0 { nil } else { .ok } }
+    model.drafts["s"] = "Yes"
+    let sending = Task { await model.sendDraft(to: "s") }
+    try await settles { mac.waiting.count == 1 }
+    let first = mac.writeIDs.last
+    model.drafts["s"] = ""
+    model.drafts["s"] = "Yes"
+    mac.settle(.failure(silence))
+    await sending.value
+    mac.answer = { _ in .sent(queued: false) }
+    await model.sendDraft(to: "s")
+    #expect(mac.writeIDs.last != first)
+  }
+
+  /// Never answered, but there in the session since: it went, and its draft with it.
+  @Test func aMessageItsSessionShowsIsSettled() async throws {
+    let mac = StandInMac()
+    let model = try await model(on: mac)
+    let key = AppModel.composerKey("s")
+    let earlier = Item(id: "prompt#1", kind: .prompt, text: "Continue")
+    mac.answer = {
+      if case .follow = $0 {
+        .page(Page(items: [earlier], hasEarlier: false, isRunning: false))
+      } else {
+        .ok
+      }
+    }
+    await model.follow("s", for: UUID())?.value
+    #expect(model.transcripts["s"]?.items == [earlier])
+    model.drafts["s"] = "Continue "
+    try await sendUnanswered(model, on: mac)
+    // The one before in the same words is not it.
+    #expect(model.drafts["s"] == "Continue ")
+    #expect(model.refusals[key] != nil)
+
+    mac.onEvent?(
+      .items(
+        sessionID: "s", upserted: [Item(id: "prompt#2", kind: .prompt, text: "Continue")],
+        removed: [], isRunning: true))
+    #expect(model.drafts["s"] == nil)
+    #expect(model.refusals[key] == nil)
+  }
+
+  @Test func aStartAskedForAgainIsTheSameAndStopNamesNone() async throws {
+    let mac = StandInMac()
+    let model = try await model(on: mac)
+    let start = RequestBody.start(WireStart(folder: "/w", prompt: "Go"))
+    mac.answer = { if case .start = $0 { nil } else { .ok } }
+    let starting = Task { await model.perform(start, key: "new") }
+    try await settles { mac.waiting.count == 1 }
+    mac.settle(.failure(silence))
+    _ = await starting.value
+    let first = try #require(mac.writeIDs.last ?? nil)
+    mac.answer = { _ in .started(sessionID: "s-new") }
+    #expect(await model.perform(start, key: "new") == .started(sessionID: "s-new"))
+    #expect(mac.writeIDs.last == first)
+
+    await model.perform(.stop(sessionID: "s"), key: AppModel.turnKey("s"))
+    #expect(mac.writeIDs.last == .some(nil))
+  }
+
+  /// From a notification, the connection lost under the answer is tried again, once more under
+  /// the same id, unless the Mac would do it twice.
+  @Test func aNotificationsAnswerIsTriedAgainUnderItsID() async throws {
+    let body = RequestBody.send(sessionID: "s", text: "Yes", askID: "m")
+    for minor in [3, 2] {
+      let mac = StandInMac()
+      mac.macMinor = minor
+      let model = try await model(on: mac)
+      mac.answer = { _ in nil }
+      let asked = mac.asked.count
+      let answering = Task { await model.answer(body, by: .now + .seconds(10)) }
+      try await settles { mac.waiting.count == 1 }
+      mac.settle(.failure(ConnectionError("Reconnecting.")))
+      if minor == 3 {
+        try await settles { mac.waiting.count == 1 }
+        mac.settle(.success(.sent(queued: false)))
+        #expect(await answering.value == nil)
+        #expect(mac.asked.count == asked + 2)
+        #expect(mac.writeIDs.last == mac.writeIDs[asked])
+      } else {
+        // It may have gone: "not sent" would have the person send it twice.
+        #expect(await answering.value?.contains("didn't confirm") == true)
+        #expect(mac.asked.count == asked + 1)
+      }
+    }
+  }
+
+  /// The Mac that comes back is an older one, which would do it twice.
+  @Test func aNotificationsAnswerIsNotTriedAgainWithAnOlderMac() async throws {
+    let mac = StandInMac()
+    let model = try await model(on: mac)
+    mac.answer = { _ in nil }
+    let asked = mac.asked.count
+    let answering = Task {
+      await model.answer(.send(sessionID: "s", text: "Yes"), by: .now + .seconds(10))
+    }
+    try await settles { mac.waiting.count == 1 }
+    mac.become(.connecting)
+    mac.settle(.failure(ConnectionError("Reconnecting.")))
+    try await Task.sleep(for: .milliseconds(150))
+    mac.macMinor = 2
+    mac.become(.open)
+    #expect(await answering.value?.contains("didn't confirm") == true)
+    #expect(mac.asked[asked...].filter { if case .send = $0 { true } else { false } }.count == 1)
+  }
+
   // MARK: - Teams
 
   /// The row's mark says that the team moved, and what is shown is replaced by the answer.
@@ -228,6 +384,12 @@ import Testing
     #expect(AppModel.key(of: item("a")) == AppModel.noteKey("s", note: "a"))
     #expect(AppModel.key(of: item(nil)) == AppModel.key(of: item(nil)))
     #expect(AppModel.key(of: item(nil)) != AppModel.key(of: item(nil, "Delete it?")))
+    // The same words in a later message are another ask.
+    func ask(_ id: String) -> WireAttention {
+      WireAttention(
+        session: session, kind: .askedInText, text: "Go on?", askID: id, answerable: true)
+    }
+    #expect(AppModel.key(of: ask("m1")) != AppModel.key(of: ask("m2")))
   }
 
   // MARK: - Retry

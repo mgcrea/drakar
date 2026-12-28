@@ -79,15 +79,18 @@ public enum Control: Equatable, Sendable {
   /// From the relay: `peer`'s socket opened. The Mac starts a fresh channel with that phone,
   /// a phone expects the Mac's fresh hello.
   case online(peer: RemoteID)
-  /// From the relay to the Mac: how the notification it sent `peer` went.
-  case push(peer: RemoteID, status: PushStatus)
+  /// From the relay to the Mac: how the notification it sent `peer` as `id` went, and
+  /// whether to send it again: APNs was busy or out of reach. A relay from before this names
+  /// none and never asks for it.
+  case push(peer: RemoteID, status: PushStatus, id: String? = nil, retry: Bool = false)
   /// A word this side does not know: ignored.
   case unknown(String)
 }
 
 extension Control: Codable {
   private enum CodingKeys: String, CodingKey {
-    case type, claimHash, expires, device, apnsToken, environment, peer, since, reason, status
+    case type, claimHash, expires, device, apnsToken, environment, peer, since, reason, status,
+      id, retry
   }
 
   public init(from decoder: Decoder) throws {
@@ -117,7 +120,9 @@ extension Control: Codable {
     case "push":
       self = .push(
         peer: try c.decode(RemoteID.self, forKey: .peer),
-        status: PushStatus(rawValue: try c.decode(String.self, forKey: .status)))
+        status: PushStatus(rawValue: try c.decode(String.self, forKey: .status)),
+        id: try c.decodeIfPresent(String.self, forKey: .id),
+        retry: try c.decodeIfPresent(Bool.self, forKey: .retry) ?? false)
     default: self = .unknown(type)
     }
   }
@@ -156,10 +161,12 @@ extension Control: Codable {
     case .online(let peer):
       try c.encode("online", forKey: .type)
       try c.encode(peer, forKey: .peer)
-    case .push(let peer, let status):
+    case .push(let peer, let status, let id, let retry):
       try c.encode("push", forKey: .type)
       try c.encode(peer, forKey: .peer)
       try c.encode(status.rawValue, forKey: .status)
+      try c.encodeIfPresent(id, forKey: .id)
+      if retry { try c.encode(true, forKey: .retry) }
     case .unknown(let type):
       try c.encode(type, forKey: .type)
     }

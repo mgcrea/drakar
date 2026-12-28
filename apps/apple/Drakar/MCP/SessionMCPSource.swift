@@ -119,8 +119,10 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
     try await startOnMain(request)
   }
 
-  func send(to id: String, text: String, from author: PromptAuthor) async throws -> SendOutcome {
-    try await sendOnMain(to: id, text: text, from: author)
+  func send(to id: String, text: String, from author: PromptAuthor, answering askID: String?)
+    async throws -> SendOutcome
+  {
+    try await sendOnMain(to: id, text: text, from: author, answering: askID)
   }
 
   func interrupt(_ id: String) async throws {
@@ -816,7 +818,7 @@ extension SessionMCPSource {
   /// running turn. A session in the background is taken back into its window first, and an
   /// ended one resumed there.
   @MainActor private func sendOnMain(
-    to id: String, text: String, from author: PromptAuthor
+    to id: String, text: String, from author: PromptAuthor, answering askID: String?
   ) async throws -> SendOutcome {
     let (project, item) = try await target(of: id, resumingEnded: true)
     let session = item.session
@@ -824,6 +826,14 @@ extension SessionMCPSource {
     if !session.hasLoadedHistory {
       await session.loadHistory()
       try ensureOpen(project, holding: item, title: Self.shownTitle(of: item))
+    }
+    // Nothing waits between this and the send: what it asks now is what the reply reaches.
+    if let askID, !item.stillAsks(askID) {
+      throw SessionError(
+        String(
+          localized:
+            "Not sent: the session has moved on since it asked that. Open it to see where it stands."
+        ))
     }
     let outcome: SendOutcome
     if session.canSend {

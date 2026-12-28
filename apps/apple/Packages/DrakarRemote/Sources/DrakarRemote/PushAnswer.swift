@@ -31,7 +31,8 @@ public enum PushAnswer {
       if let noteID = userInfo[PushContent.Key.note] as? String {
         return .answerNote(sessionID: sessionID, noteID: noteID, text: text)
       }
-      return .send(sessionID: sessionID, text: text)
+      return .send(
+        sessionID: sessionID, text: text, askID: userInfo[PushContent.Key.ask] as? String)
     }
   }
 
@@ -53,8 +54,12 @@ public enum PushAnswer {
       } else if let noteID = info[PushContent.Key.note] as? String {
         waits = items.contains { $0.noteID == noteID }
       } else if let listed = kind.attentionKind {
-        // A background session's request carries no id: matched by its kind.
-        waits = items.contains { $0.kind == listed }
+        // A background session's request carries no id: matched by its kind. So is an ask
+        // that names none, from an older Mac.
+        let askID = info[PushContent.Key.ask] as? String
+        waits = items.contains {
+          $0.kind == listed && (askID == nil || $0.askID == nil || $0.askID == askID)
+        }
       } else {
         waits = true
       }

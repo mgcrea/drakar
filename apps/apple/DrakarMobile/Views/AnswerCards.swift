@@ -46,7 +46,9 @@ struct AnswerControls: View {
       NoteAnswer(sessionID: sessionID, noteID: noteID)
     } else if item.kind == .askedInText || item.kind == .offeredInText {
       // A reply is work for the session, refused as the composer's is.
-      ReplyField(key: key, refusal: model.workRefusal) { .send(sessionID: sessionID, text: $0) }
+      ReplyField(key: key, refusal: model.workRefusal) {
+        .send(sessionID: sessionID, text: $0, askID: item.askID)
+      }
     } else if model.writeRefusal == nil {
       Text("Update Drakar on your Mac to answer from here.")
         .font(.footnote).foregroundStyle(.secondary)

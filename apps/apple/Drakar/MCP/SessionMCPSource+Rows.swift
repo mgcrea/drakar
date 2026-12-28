@@ -146,7 +146,8 @@ extension SessionMCPSource {
     }
     guard waiting.isEmpty, let ask = item.closingAsk else { return waiting + held }
     let kind: AttentionKind = ask.kind == .question ? .askedInText : .offeredInText
-    return [AttentionItem(session: row, kind: kind, text: ask.text)] + held
+    return [AttentionItem(session: row, kind: kind, text: ask.text, askID: item.closingAskID)]
+      + held
   }
 
   /// An `AskUserQuestion` is a question, `ExitPlanMode` a plan, any other tool a permission.

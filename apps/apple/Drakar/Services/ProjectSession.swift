@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import DrakarKit
 import Foundation
 import Observation
@@ -377,6 +378,37 @@ final class ProjectSession: Identifiable {
   /// The question or offer the newest turn ended on, while it waits: nil once a prompt
   /// went, after Dismiss, once the process ended, and for a row held read-only.
   var closingAsk: ClosingAsk? { asked?.ask }
+
+  /// What a reply names `closingAsk` by, wherever it was read from.
+  var closingAskID: String? { asked.map { askID($0.messageID, $0.ask) } }
+
+  /// Whether the ask `id` names is still the newest, with nothing written since: a reply to it
+  /// can go. Dismissed here, it still is: Dismiss only quiets it. It is too while a background
+  /// task's report runs a turn, and after a compaction Drakar started.
+  func stillAsks(_ id: String) -> Bool {
+    let status = session.status
+    let standing: (messageID: String, ask: ClosingAsk, text: String?)?
+    if status.isRunning {
+      let wrote =
+        status.repliedBeforeTurn
+        || session.transcript.queuedPrompts.contains { $0.fromAgent != true }
+      standing =
+        wrote
+        ? nil
+        : newestAsk(in: status.closingTextsBeforeTurn + status.closingTextsBeforeClientTurns)
+    } else {
+      standing = newestAsk ?? newestAsk(in: status.closingTextsBeforeClientTurns)
+    }
+    return standing.map { askID($0.messageID, $0.ask) } == id
+  }
+
+  /// The message an ask ends, by its id where that lasts: Claude's is the API's. The others
+  /// number theirs again when the history is loaded, so theirs goes by its words.
+  private func askID(_ messageID: String, _ ask: ClosingAsk) -> String {
+    guard session.agent != .claude else { return messageID }
+    let digest = SHA256.hash(data: Data(ask.text.utf8))
+    return "text-" + digest.prefix(12).map { String(format: "%02x", $0) }.joined()
+  }
 
   /// Quiets `closingAsk` until a newer one.
   func dismissAsk() {

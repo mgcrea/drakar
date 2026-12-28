@@ -91,7 +91,9 @@ import Foundation
 
   func wake() async {}
 
-  func request(_ body: RequestBody, timeout: Duration?) async throws -> ResponseResult {
+  func request(_ body: RequestBody, writeID: String?, timeout: Duration?) async throws
+    -> ResponseResult
+  {
     switch body {
     case .sessions: return .sessions(sessions)
     case .attention: return .attention(attention)
@@ -137,7 +139,7 @@ import Foundation
     case .answerForm(let id, let requestID, let action, _):
       answered(requestID, in: id, saying: action == .accept ? "Form sent." : "Form declined.")
       return .ok
-    case .send(let id, let text):
+    case .send(let id, let text, _):
       append(
         [
           Item(id: next(), kind: .prompt, text: text),

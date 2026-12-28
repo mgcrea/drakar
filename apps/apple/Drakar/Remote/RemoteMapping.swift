@@ -39,6 +39,7 @@ nonisolated enum RemoteMapping {
       requestID: item.pending.map { RequestID($0).description }
         ?? item.holdID.map { "held:\($0)" },
       noteID: item.noteID?.uuidString,
+      askID: item.askID,
       answerable: item.answerable,
       pending: item.pending.map(pending))
   }
@@ -257,8 +258,9 @@ nonisolated enum RemoteMapping {
     switch notice {
     case .turnEnd(_, let offer):
       return PushAlert(
-        kind: .turnEnd, sessionID: row.id, project: project, title: row.title ?? "",
-        body: offer ?? row.lastLine ?? String(localized: "Finished its turn."),
+        kind: .turnEnd, sessionID: row.id, askID: offer?.askID, project: project,
+        title: row.title ?? "",
+        body: offer?.text ?? row.lastLine ?? String(localized: "Finished its turn."),
         actions: reachable && device.sendsWork ? [.reply] : [], inboxCount: inboxCount,
         sent: sent)
     case .item(let item):
@@ -282,7 +284,7 @@ nonisolated enum RemoteMapping {
       return PushAlert(
         kind: kind(item.kind), sessionID: row.id,
         requestID: item.pending.map { RequestID($0).description }, question: question,
-        noteID: item.noteID?.uuidString,
+        noteID: item.noteID?.uuidString, askID: item.askID,
         project: project, title: row.title ?? "", body: body(of: item), actions: actions,
         inboxCount: inboxCount, sent: sent)
     }

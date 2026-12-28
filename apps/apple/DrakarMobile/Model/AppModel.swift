@@ -37,11 +37,33 @@ import UIKit
   /// The Mac's last refusal for each of them, kept until the next try.
   private(set) var refusals: [String: String] = [:]
 
+  /// A write the Mac never answered, which it may have done: asked for again as it was, it goes
+  /// under the same id, and is done once.
+  private struct Unheard {
+    var id: String
+    var body: RequestBody
+    /// Its session's last entry when it went: a prompt after it that says the same is this one.
+    var after: String?
+    var until: ContinuousClock.Instant
+  }
+  /// By the key each was sent under.
+  @ObservationIgnored private var unheard: [String: Unheard] = [:]
+  /// The keys written under since each last sent: what is there now is something else, even in
+  /// the same words.
+  @ObservationIgnored private var rewritten: Set<String> = []
+  /// How long the same words count as the same write: well inside what the Mac remembers
+  /// (`WriteLedger.lifetime`), and short enough that a later "yes" is a new one.
+  private static let unheardLifetime = Duration.seconds(10 * 60)
+
   /// The message being written to each session, here so that leaving its screen keeps it. In
   /// memory only, and gone with the pairing.
-  var drafts: [String: String] = [:]
+  var drafts: [String: String] = [:] {
+    didSet { noteWriting(from: oldValue, to: drafts, key: Self.composerKey) }
+  }
   /// The same for the answers and notes being written, by what they are sent under.
-  var replies: [String: String] = [:]
+  var replies: [String: String] = [:] {
+    didSet { noteWriting(from: oldValue, to: replies) { $0 } }
+  }
   /// Who the note being written to a team goes to, by its lead's session; none for everyone.
   /// Kept with its text: written for one, it must not come back addressed to all.
   var noteTargets: [String: String] = [:]
@@ -218,6 +240,7 @@ import UIKit
     licenceRefusal = nil
     updated = nil
     inFlight = []
+    unheard = [:]
     refusals = [:]
     routed = nil
     status = .connecting
@@ -300,6 +323,7 @@ import UIKit
       attentionChanged(items)
     case .items(let id, let upserted, let removed, let running):
       transcripts[id]?.list.apply(upserted: upserted, removed: removed, isRunning: running)
+      settleSeen(in: id)
     case .licence(let refusal):
       licenceRefusal = refusal
     case .unknown:
@@ -396,6 +420,7 @@ import UIKit
       switch result {
       case .page(let page):
         transcripts[id] = Transcript(list: ItemList(page: page), loaded: true)
+        settleSeen(in: id)
       case .refused(let sentence):
         transcripts[id] = Transcript(error: sentence, loaded: true)
       default:
@@ -461,19 +486,77 @@ import UIKit
     guard let connection else { return nil }
     inFlight.insert(key)
     refusals[key] = nil
+    let writeID = writeID(for: body, key: key)
+    let after = lastEntry(before: body)
+    rewritten.remove(key)
     // Left behind with its Mac: the next one's state is not this write's to touch.
     defer { if isCurrent(connection) { inFlight.remove(key) } }
     do {
-      let result = try await connection.request(body)
+      let result = try await connection.request(body, writeID: writeID)
       guard isCurrent(connection) else { return nil }
+      unheard[key] = nil
       if case .refused(let sentence) = result {
         refusals[key] = sentence
         return nil
       }
       return result
     } catch {
-      if isCurrent(connection) { refusals[key] = error.localizedDescription }
+      guard isCurrent(connection) else { return nil }
+      refusals[key] = error.localizedDescription
+      if let writeID, !rewritten.contains(key) {
+        unheard[key] = Unheard(
+          id: writeID, body: body, after: after, until: .now + Self.unheardLifetime)
+        if case .send(let id, _, _) = body { settleSeen(in: id) }
+      }
       return nil
+    }
+  }
+
+  /// The id `body` goes under: that of the same write under `key` never answered, or a new one.
+  private func writeID(for body: RequestBody, key: String) -> String? {
+    guard body.happensOnce else { return nil }
+    if let last = unheard[key], last.body == body, .now < last.until { return last.id }
+    return UUID().uuidString
+  }
+
+  /// What the person writes under a key that a write went under, unanswered or on its way, is
+  /// another message.
+  private func noteWriting(
+    from old: [String: String], to new: [String: String], key: (String) -> String
+  ) {
+    for id in Set(old.keys).union(new.keys) where old[id] ?? "" != new[id] ?? "" {
+      rewritten.insert(key(id))
+      unheard[key(id)] = nil
+    }
+  }
+
+  /// The last entry of the session a message goes to; nil when it is not shown, or a message in
+  /// the same words already waits there: it could not be told from this one.
+  private func lastEntry(before body: RequestBody) -> String? {
+    guard case .send(let id, let text, _) = body, let items = transcripts[id]?.items,
+      !items.contains(where: { $0.kind == .queued && Self.says(text, $0) })
+    else { return nil }
+    return items.last { $0.kind != .queued }?.id
+  }
+
+  private static func says(_ text: String, _ item: Item) -> Bool {
+    item.text == text.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  /// A message never answered that its session shows since: it went, so its draft goes too,
+  /// rather than stay to be sent twice, or to keep its id for the next in the same words.
+  private func settleSeen(in id: String) {
+    guard !unheard.isEmpty, let items = transcripts[id]?.items else { return }
+    for (key, write) in unheard {
+      guard case .send(id, let text, _) = write.body,
+        let last = items.firstIndex(where: { $0.id == write.after }),
+        items[(last + 1)...].contains(where: {
+          ($0.kind == .prompt || $0.kind == .queued) && !$0.isSubagent && Self.says(text, $0)
+        })
+      else { continue }
+      unheard[key] = nil
+      refusals[key] = nil
+      if key == Self.composerKey(id) { drafts[id] = nil } else { replies[key] = nil }
     }
   }
 
@@ -560,31 +643,45 @@ import UIKit
 
   /// An answer from a notification's button, by `deadline`: nil once the Mac took it, else
   /// the sentence to tell the person. Wakes the connection and waits for it, but gives up at
-  /// once on a Mac offline or a phone unpaired: neither comes back in seconds.
+  /// once on a Mac offline or a phone unpaired: neither comes back in seconds. A connection
+  /// lost under it is tried again, when the Mac tells a write asked for twice.
   func answer(_ body: RequestBody, by deadline: ContinuousClock.Instant) async -> String? {
     let notSent = String(localized: "Not sent: open Drakar to answer.")
     guard !isDemo, let connection else { return notSent }
     await connection.wake()
-    while status != .open {
-      guard isCurrent(connection) else { return notSent }
-      switch status {
-      case .macOffline, .unpaired: return notSent
-      default: break
+    let writeID = body.happensOnce ? UUID().uuidString : nil
+    // What to say when it ends without an answer: once sent, the Mac may well have it.
+    var failure = notSent
+    var sent = false
+    while true {
+      while status != .open {
+        guard isCurrent(connection) else { return failure }
+        switch status {
+        case .macOffline, .unpaired: return failure
+        default: break
+        }
+        guard ContinuousClock.now < deadline else { return failure }
+        try? await Task.sleep(for: .milliseconds(100))
       }
-      guard ContinuousClock.now < deadline else { return notSent }
-      try? await Task.sleep(for: .milliseconds(100))
-    }
-    guard isCurrent(connection) else { return notSent }
-    if let refusal = writeRefusal { return refusal }
-    let left = deadline - ContinuousClock.now
-    guard left > .seconds(1) else { return notSent }
-    do {
-      if case .refused(let sentence) = try await connection.request(body, timeout: left) {
-        return sentence
+      guard isCurrent(connection) else { return failure }
+      if let refusal = writeRefusal { return refusal }
+      let left = deadline - ContinuousClock.now
+      guard left > .seconds(1) else { return failure }
+      // The Mac that comes back can be an older one, which would do it twice.
+      guard !sent || (writeID != nil && connection.macMinor >= 3) else { return failure }
+      sent = true
+      do {
+        if case .refused(let sentence) = try await connection.request(
+          body, writeID: writeID, timeout: left)
+        {
+          return sentence
+        }
+        return nil
+      } catch {
+        failure = String(localized: "Your Mac didn't confirm this. Open Drakar to check.")
+        guard writeID != nil, connection.macMinor >= 3 else { return failure }
+        try? await Task.sleep(for: .milliseconds(100))
       }
-      return nil
-    } catch {
-      return notSent
     }
   }
 
@@ -597,11 +694,11 @@ import UIKit
     return (projects, runner)
   }
 
-  /// An Inbox item's key: its request, or what its session asks. By its text, so that a reply
-  /// left unsent to one ask does not answer the next.
+  /// An Inbox item's key: its request, or what its session asks: its message, or its text from
+  /// an older Mac, so that a reply left unsent to one ask does not answer the next.
   static func key(of item: WireAttention) -> String {
     if let noteID = item.noteID { return noteKey(item.session.id, note: noteID) }
-    let ask = item.requestID ?? "\(item.kind.rawValue)/\(item.text ?? "")"
+    let ask = item.requestID ?? item.askID ?? "\(item.kind.rawValue)/\(item.text ?? "")"
     return "\(item.session.id)/\(ask)"
   }
 }

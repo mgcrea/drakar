@@ -1,4 +1,5 @@
 import DrakarMCP
+import DrakarRemote
 import Foundation
 
 /// What the phones are told about (spec §5.4).
@@ -7,7 +8,7 @@ nonisolated enum Notice: Equatable, Sendable {
   case item(AttentionItem)
   /// A turn the phone sent ended. `offer` is what it offered, when it ended on an offer while
   /// offers do not notify on their own.
-  case turnEnd(SessionRow, offer: String?)
+  case turnEnd(SessionRow, offer: AttentionItem?)
 
   var session: SessionRow {
     switch self {
@@ -60,7 +61,8 @@ nonisolated struct NotifyCore: Sendable {
   /// How long a session's burst of items settles before one alert, its newest, goes.
   static let debounce: TimeInterval = 5
 
-  /// One waiting item: its session, its kind, and its request, its note or its text.
+  /// One waiting item: its session, its kind, and its request, its note, its message or its
+  /// text.
   struct Key: Hashable, Sendable {
     var session: String
     var kind: AttentionKind
@@ -70,7 +72,8 @@ nonisolated struct NotifyCore: Sendable {
       session = item.session.id
       kind = item.kind
       detail =
-        item.pending?.requestID ?? item.holdID ?? item.noteID?.uuidString ?? item.text ?? ""
+        item.pending?.requestID ?? item.holdID ?? item.noteID?.uuidString ?? item.askID
+        ?? item.text ?? ""
     }
   }
 
@@ -91,6 +94,32 @@ nonisolated struct NotifyCore: Sendable {
   /// How long a phone-sent turn waits for its session to be listed before it is dropped.
   static let listingGrace: TimeInterval = 60
 
+  /// The last alert of each session, for as long as what it says holds, and the phones it did
+  /// not reach.
+  private struct Told: Sendable {
+    /// Which news it is: the same when another item it stood for takes its place, so that word
+    /// of the first still counts.
+    var batch: Int
+    var notice: Notice
+    var missed: [RemoteID: Miss] = [:]
+  }
+  /// One phone an alert did not reach: when to try again, and how often it was.
+  private struct Miss: Sendable {
+    enum Next: Sendable {
+      case at(Date)
+      /// Once the relay is back: nothing goes meanwhile, and no try is counted.
+      case withRelay
+      /// On its way again.
+      case sent
+    }
+    var next = Next.withRelay
+    var tries = 0
+  }
+  private var told: [String: Told] = [:]
+  private var batches = 0
+  /// How long after each failure APNs is asked again; then the Inbox alone has the item.
+  static let retryDelays: [TimeInterval] = [15, 60, 300]
+
   /// The phone sent `sessionID` a prompt, or started it, when its activity was at
   /// `lastActivity`.
   mutating func phoneTurn(_ sessionID: String, lastActivity: Date?) {
@@ -100,13 +129,22 @@ nonisolated struct NotifyCore: Sendable {
   /// Whether an item waits that no alert told yet.
   var hasUnnotified: Bool {
     !endedTurns.isEmpty || firstSeen.keys.contains { !notified.contains($0) }
+      || !retryDates.isEmpty
   }
 
-  /// When the next debounce ends after `now`: the next moment a look may post with nothing
-  /// else having moved. One already over waits on the person leaving, which the idle poll
-  /// watches.
+  /// When each alert that did not reach a phone is due again.
+  private var retryDates: [Date] {
+    told.values.flatMap(\.missed.values).compactMap {
+      if case .at(let date) = $0.next { date } else { nil }
+    }
+  }
+
+  /// When the next debounce ends after `now`, or an alert is due again: the next moment a look
+  /// may post with nothing else having moved. One already over waits on the person leaving,
+  /// which the idle poll watches.
   func nextDeadline(after now: Date) -> Date? {
-    armed.values.map { $0.addingTimeInterval(Self.debounce) }.filter { $0 > now }.min()
+    (armed.values.map { $0.addingTimeInterval(Self.debounce) } + retryDates)
+      .filter { $0 > now }.min()
   }
 
   /// Looks at `attention` (every item, background ones too, most urgent first) and
@@ -169,7 +207,7 @@ nonisolated struct NotifyCore: Sendable {
       guard let last = row.lastActivity, sent.map({ last > $0 }) ?? true else { continue }
       phoneTurns[id] = nil
       if let offer = items.first {
-        if !settings.offers { endedTurns[id] = .turnEnd(row, offer: offer.text) }
+        if !settings.offers { endedTurns[id] = .turnEnd(row, offer: offer) }
       } else {
         endedTurns[id] = .turnEnd(row, offer: nil)
       }
@@ -179,16 +217,110 @@ nonisolated struct NotifyCore: Sendable {
     // A turn's end waits for the person to leave, as an item does; it goes once the session
     // works again, asks something, or is gone.
     for (id, notice) in endedTurns {
-      let row = sessions.first { $0.id == id }
       let asks = attention.contains { $0.session.id == id && $0.kind != .offeredInText }
-      if settings.mode == .never || row == nil || row?.state == .working || asks {
+      guard settings.mode != .never, !asks, let row = sessions.first(where: { $0.id == id }),
+        row.state != .working
+      else {
         endedTurns[id] = nil
-      } else if allowed {
-        notices.append(notice)
-        endedTurns[id] = nil
+        continue
       }
+      guard allowed else { continue }
+      // As the session is now: a title or a cost written since moves its activity on.
+      if case .turnEnd(_, let offer) = notice { notices.append(.turnEnd(row, offer: offer)) }
+      endedTurns[id] = nil
+    }
+    // Newer news: it goes to every phone, and what the one before missed goes with it.
+    for notice in notices {
+      batches += 1
+      told[notice.session.id] = Told(batch: batches, notice: notice)
     }
     return notices
+  }
+
+  /// The news `sessionID` last had to tell, which `missed` names; nil once it holds no more.
+  func batch(of sessionID: String) -> Int? { told[sessionID]?.batch }
+
+  /// `batch`, of session `id`, did not reach `phone`: the relay was out of reach, or APNs could
+  /// not take it. Forgotten when the session has newer news, or after the last of `retryDelays`.
+  mutating func missed(
+    _ batch: Int, of id: String, by phone: RemoteID, relayWasUp: Bool, now: Date
+  ) {
+    guard told[id]?.batch == batch else { return }
+    var miss = told[id]?.missed[phone] ?? Miss()
+    if !relayWasUp {
+      miss.next = .withRelay
+    } else if miss.tries < Self.retryDelays.count {
+      miss.next = .at(now.addingTimeInterval(Self.retryDelays[miss.tries]))
+      miss.tries += 1
+    } else {
+      told[id]?.missed[phone] = nil
+      return
+    }
+    told[id]?.missed[phone] = miss
+  }
+
+  /// `phone` is no longer paired: nothing is owed to it.
+  mutating func forget(_ phone: RemoteID) {
+    for id in told.keys { told[id]?.missed[phone] = nil }
+  }
+
+  /// The relay is back: what it could not take is due.
+  mutating func relayIsBack(at now: Date) {
+    for (id, one) in told {
+      for (phone, miss) in one.missed {
+        if case .withRelay = miss.next { told[id]?.missed[phone]?.next = .at(now) }
+      }
+    }
+  }
+
+  /// The alerts to send again now, and to which phones, as `step` was given it all: those
+  /// that still hold, as they are now (a session gone to the background takes no reply). A
+  /// prompt answered since is not told late; another of its session's that it stood for, and
+  /// that still waits, is told instead. A turn's end is news only while the person stays away:
+  /// back at the Mac, they have it there.
+  mutating func retries(
+    attention: [AttentionItem], sessions: [SessionRow], settings: NotifySettings, away: Bool,
+    now: Date
+  ) -> [(notice: Notice, phones: Set<RemoteID>)] {
+    guard settings.mode != .never else {
+      told = [:]
+      return []
+    }
+    let allowed = settings.mode == .always || away
+    var due: [(notice: Notice, phones: Set<RemoteID>)] = []
+    for (id, one) in told where !one.missed.isEmpty {
+      let items = attention.filter {
+        $0.session.id == id && ($0.kind != .offeredInText || settings.offers)
+      }
+      let current: Notice?
+      switch one.notice {
+      case .item(let item):
+        current =
+          (items.first { Key($0) == Key(item) } ?? items.first { notified.contains(Key($0)) })
+          .map(Notice.item)
+      case .turnEnd(let row, let offer):
+        if allowed, items.isEmpty, let listed = sessions.first(where: { $0.id == id }),
+          listed.state != .working, listed.lastActivity == row.lastActivity
+        {
+          current = .turnEnd(listed, offer: offer)
+        } else {
+          current = nil
+        }
+      }
+      guard let current else {
+        told[id] = nil
+        continue
+      }
+      told[id]?.notice = current
+      guard allowed else { continue }
+      let phones = one.missed.filter {
+        if case .at(let date) = $0.value.next { date <= now } else { false }
+      }
+      guard !phones.isEmpty else { continue }
+      for phone in phones.keys { told[id]?.missed[phone]?.next = .sent }
+      due.append((current, Set(phones.keys)))
+    }
+    return due
   }
 }
 
@@ -206,7 +338,15 @@ extension Array where Element: Hashable {
   let source: any SessionSource
   let presence: any Presence
   let defaults: UserDefaults
-  let post: (Notice, _ inboxCount: Int) -> Void
+  /// One alert to send: `phones` are those to tell, every one when nil. What does not reach
+  /// one comes back in `missed`, by its session and `batch`.
+  struct Alert {
+    var notice: Notice
+    var batch: Int
+    var inboxCount: Int
+    var phones: Set<RemoteID>?
+  }
+  let post: (Alert) -> Void
   let now: () -> Date
   private(set) var core = NotifyCore()
 
@@ -220,7 +360,7 @@ extension Array where Element: Hashable {
   init(
     source: any SessionSource, presence: any Presence, defaults: UserDefaults,
     now: @escaping () -> Date = Date.init,
-    post: @escaping (Notice, _ inboxCount: Int) -> Void
+    post: @escaping (Alert) -> Void
   ) {
     self.source = source
     self.presence = presence
@@ -280,7 +420,32 @@ extension Array where Element: Hashable {
     let away = settings.mode == .away && presence.isAway(after: settings.delay)
     let notices = core.step(
       attention: attention, sessions: sessions, settings: settings, away: away, now: now())
-    for notice in notices { post(notice, attention.count) }
+    let again = core.retries(
+      attention: attention, sessions: sessions, settings: settings, away: away, now: now())
+    func send(_ notice: Notice, to phones: Set<RemoteID>?) {
+      guard let batch = core.batch(of: notice.session.id) else { return }
+      post(Alert(notice: notice, batch: batch, inboxCount: attention.count, phones: phones))
+    }
+    for notice in notices { send(notice, to: nil) }
+    for (notice, phones) in again { send(notice, to: phones) }
+  }
+
+  /// `batch`, of `sessionID`, did not reach `phone`: sent again while it holds
+  /// (`NotifyCore.missed`).
+  func missed(_ batch: Int, of sessionID: String, by phone: RemoteID, relayWasUp: Bool) {
+    core.missed(batch, of: sessionID, by: phone, relayWasUp: relayWasUp, now: now())
+    schedule()
+  }
+
+  func forget(_ phone: RemoteID) {
+    core.forget(phone)
+    schedule()
+  }
+
+  /// The relay took nothing while it was out of reach: looks now at what it missed.
+  func relayIsBack() {
+    core.relayIsBack(at: now())
+    wake?.yield()
   }
 
   /// The next look nothing else would cause: a debounce's end, or the next idle poll.

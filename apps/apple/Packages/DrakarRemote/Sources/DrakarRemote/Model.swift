@@ -106,6 +106,9 @@ public struct WireAttention: Codable, Sendable, Equatable {
   /// The teammate's question it is, which the lead's own reply would not answer (minor 2):
   /// answered with `answerNote`.
   public var noteID: String?
+  /// The ask or offer in text it is, one message's (minor 3): a reply names it, so that one
+  /// written late does not reach a session that moved on.
+  public var askID: String?
   /// It can be answered where it is listed: a window's session.
   public var answerable: Bool
   /// The request whole, to answer it (minor 1); nil from an older Mac, and for an ask in text.
@@ -113,13 +116,14 @@ public struct WireAttention: Codable, Sendable, Equatable {
 
   public init(
     session: WireSession, kind: WireAttentionKind, text: String? = nil, requestID: String? = nil,
-    noteID: String? = nil, answerable: Bool, pending: WirePending? = nil
+    noteID: String? = nil, askID: String? = nil, answerable: Bool, pending: WirePending? = nil
   ) {
     self.session = session
     self.kind = kind
     self.text = text
     self.requestID = requestID
     self.noteID = noteID
+    self.askID = askID
     self.answerable = answerable
     self.pending = pending
   }

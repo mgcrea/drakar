@@ -7,11 +7,13 @@ import Foundation
 @MainActor final class StandInMac: MacConnection {
   private(set) var status: ConnectionStatus
   let macName = "Stand-in"
-  let macMinor = WireVersion.minor
+  var macMinor = WireVersion.minor
   var onStatus: ((ConnectionStatus) -> Void)?
   var onEvent: ((Event) -> Void)?
 
   private(set) var asked: [RequestBody] = []
+  /// The id each of `asked` went under.
+  private(set) var writeIDs: [String?] = []
   private(set) var wakes = 0
   /// Answers a request at once; nil leaves it waiting in `waiting`.
   var answer: (RequestBody) -> ResponseResult? = { _ in .ok }
@@ -35,8 +37,11 @@ import Foundation
     onStatus?(status)
   }
 
-  func request(_ body: RequestBody, timeout: Duration?) async throws -> ResponseResult {
+  func request(_ body: RequestBody, writeID: String?, timeout: Duration?) async throws
+    -> ResponseResult
+  {
     asked.append(body)
+    writeIDs.append(writeID)
     if let answer = answer(body) { return answer }
     return try await withCheckedThrowingContinuation { waiting.append($0) }
   }

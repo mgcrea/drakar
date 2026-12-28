@@ -52,6 +52,11 @@ import os
   @ObservationIgnored private var identity: RemoteIdentity?
   @ObservationIgnored private var peers: [RemoteID: Peer] = [:]
   @ObservationIgnored private var pairingExpiry: Task<Void, Never>?
+  /// What the phones' writes came to, over their reconnections.
+  @ObservationIgnored fileprivate let writes = WriteLedger()
+  /// The alerts whose fate the relay has not said, by phone and the id each went under: one
+  /// per sending, as a session's next can leave before word of the last.
+  @ObservationIgnored private var alerts: [RemoteID: [String: (session: String, batch: Int)]] = [:]
   /// What tells the phones that a session wants the person; running while one is paired.
   @ObservationIgnored private(set) var notifier: AwayNotifier?
   /// Whether the person is at this Mac; tests give a stand-in.
@@ -103,7 +108,9 @@ import os
     } else if notifier == nil {
       let notifier = AwayNotifier(
         source: source, presence: makePresence(), defaults: defaults
-      ) { [weak self] notice, count in self?.notify(notice, inboxCount: count) }
+      ) { [weak self] in
+        self?.notify($0)
+      }
       self.notifier = notifier
       notifier.start()
     }
@@ -142,8 +149,10 @@ import os
       problem = nil
       flushRevokes()
       if let pairing { expect(pairing) }
+      notifier?.relayIsBack()
     case .waiting(let reason, _):
       status = .waiting(reason)
+      loseAlerts()
       for id in Array(peers.keys) { dropPeer(id) }
     }
   }
@@ -217,6 +226,9 @@ import os
     dropPeer(device)
     devices.removeAll { $0.id == device }
     pushes[device] = nil
+    alerts[device] = nil
+    writes.forget(device)
+    notifier?.forget(device)
     save()
     updateNotifier()
     if status == .connected { flushRevokes() } else { connect() }
@@ -243,6 +255,8 @@ import os
     for id in Array(peers.keys) { dropPeer(id) }
     devices = []
     pushes = [:]
+    alerts = [:]
+    writes.forgetAll()
     save()
     updateNotifier()
     pairing = nil
@@ -286,12 +300,23 @@ import os
         startPeer(peer)
       case .offline(let peer, _):
         dropPeer(peer)
-      case .push(let peer, let status) where devices.contains(where: { $0.id == peer }):
+      case .push(let peer, let status, let id, let retry)
+      where devices.contains(where: { $0.id == peer }):
         pushes[peer] = LastPush(status: status, date: Date())
+        guard let id else {
+          // A relay from before it named the alert: none is sent again.
+          alerts[peer] = nil
+          break
+        }
+        let alert = alerts[peer]?.removeValue(forKey: id)
+        if retry, let alert {
+          notifier?.missed(alert.batch, of: alert.session, by: peer, relayWasUp: true)
+        }
       case .limited(let reason) where reason == Self.relayWithoutNotifications:
         // A relay from before notifications dropped a `notify`, which is no channel frame:
         // nothing to restart. Each phone's row says this relay sends none.
         for device in devices { pushes[device.id] = LastPush(status: .unavailable, date: Date()) }
+        alerts = [:]
       case .limited(let reason):
         // A frame of ours was dropped, sealed already: each channel may be a frame short, and
         // would fail at the next. Each starts again with a fresh hello.
@@ -318,22 +343,47 @@ import os
 
   // MARK: - Notifications
 
-  /// One alert per paired phone, each sealed for that phone alone, with the actions this Mac
-  /// would take from it. Dropped while the relay is out of reach: a notification late is
-  /// worse than none, and the Inbox has it.
-  func notify(_ notice: Notice, inboxCount: Int) {
-    guard let identity, let transport, status == .connected else { return }
-    let collapse = CollapseID.make(sessionID: notice.session.id, macKey: identity.privateKey)
-    for device in devices {
+  /// `news` to each paired phone, or each it names, sealed for that phone alone, with the
+  /// actions this Mac would take from it. One the relay can't take now goes once it is back,
+  /// if what it says still holds.
+  func notify(_ news: AwayNotifier.Alert) {
+    let told = devices.filter { news.phones?.contains($0.id) ?? true }
+    let session = news.notice.session.id
+    guard let identity, let transport, status == .connected else {
+      for device in told {
+        notifier?.missed(news.batch, of: session, by: device.id, relayWasUp: false)
+      }
+      return
+    }
+    let collapse = CollapseID.make(sessionID: session, macKey: identity.privateKey)
+    for device in told {
       guard let key = device.key else { continue }
-      let alert = RemoteMapping.alert(for: notice, device: device, inboxCount: inboxCount)
+      let alert = RemoteMapping.alert(
+        for: news.notice, device: device, inboxCount: news.inboxCount)
+      let id = UUID().uuidString
       do {
         let sealed = try PushSeal.seal(
           alert, from: identity.privateKey, to: key, macID: identity.macID, deviceID: device.id)
-        let body = try JSONEncoder().encode(PushRequest(collapse: collapse, sealed: sealed))
-        transport.send(Frame(kind: .notify, peer: device.id, body: body))
+        let body = try JSONEncoder().encode(PushRequest(collapse: collapse, id: id, sealed: sealed))
+        if transport.send(Frame(kind: .notify, peer: device.id, body: body)) {
+          alerts[device.id, default: [:]][id] = (session, news.batch)
+        } else {
+          notifier?.missed(news.batch, of: session, by: device.id, relayWasUp: false)
+        }
       } catch {
         Self.log.notice("a notification could not be sealed")
+      }
+    }
+  }
+
+  /// The socket went before the relay said how these did: they may not have left. One that did
+  /// is replaced on the phone by its double, which shares its collapse id.
+  private func loseAlerts() {
+    let lost = alerts
+    alerts = [:]
+    for (phone, sent) in lost {
+      for alert in sent.values {
+        notifier?.missed(alert.batch, of: alert.session, by: phone, relayWasUp: false)
       }
     }
   }
@@ -604,7 +654,7 @@ import os
       link.unpaired(device)
     case .send, .stop, .sendNow, .takeIntoWindow, .end, .answerPermission, .answerQuestion,
       .answerForm, .start, .setTeam, .postNote, .answerNote, .dismissNote:
-      write(request.body, respond: respond)
+      write(request.body, id: request.writeID, respond: respond)
     case .unknown:
       respond(.refused(RemoteLink.updateMac))
     }
@@ -613,22 +663,32 @@ import os
   // MARK: - Writes
 
   /// A write, behind this device's switches, made through `SessionSource` as the window's own
-  /// control makes it. A refusal answers in the Mac's sentence, without MCP's hints.
-  private func write(_ body: RequestBody, respond: @escaping (ResponseResult) -> Void) {
+  /// control makes it. A refusal answers in the Mac's sentence, without MCP's hints. One
+  /// made already under `id` is answered as it was, once it is done.
+  private func write(
+    _ body: RequestBody, id: String?, respond: @escaping (ResponseResult) -> Void
+  ) {
     guard let link, let paired = link.device(device) else {
       return respond(.refused(RemoteLink.notPaired))
     }
-    if body.sendsWork, !paired.sendsWork { return respond(.refused(RemoteLink.workOff)) }
+    let id = body.happensOnce ? id : nil
+    if let id, let made = link.writes.write(id, by: device) {
+      Task<Void, Never> { respond(await made.value) }
+      return
+    }
+    let isOff = body.sendsWork && !paired.sendsWork
     let source = link.source
     let answersPermissions = paired.answersPermissions
-    Task<Void, Never> { [weak link] in
+    let made = Task<ResponseResult, Never> { [weak link] in
+      // Kept as any other: its answer lost, the write must not run once the switch is on.
+      if isOff { return .refused(RemoteLink.workOff) }
       do {
         // Where the session's activity stood before the phone's prompt: its turn has ended
         // once the activity moves past it.
         // A start's, before it is made: it returns only once the session has an id, by which
         // point a short turn may have ended.
         var turn: (id: String, lastActivity: Date?)?
-        if case .send(let id, _) = body {
+        if case .send(let id, _, _) = body {
           turn = (id, await source.detail(of: id)?.row.lastActivity)
         }
         let startedAt = Date()
@@ -636,22 +696,24 @@ import os
           body, on: source, answersPermissions: answersPermissions)
         if case .started(let id) = result { turn = (id, startedAt) }
         if let turn { link?.phoneTurn(turn.id, lastActivity: turn.lastActivity) }
-        respond(result)
+        return result
       } catch let error as SessionError {
-        respond(.refused(error.message))
+        return .refused(error.message)
       } catch {
-        respond(.refused(error.localizedDescription))
+        return .refused(error.localizedDescription)
       }
     }
+    if let id { link.writes.keep(made, as: id, by: device) }
+    Task<Void, Never> { respond(await made.value) }
   }
 
   nonisolated static func perform(
     _ body: RequestBody, on source: any SessionSource, answersPermissions: Bool
   ) async throws -> ResponseResult {
     switch body {
-    case .send(let id, let text):
+    case .send(let id, let text, let askID):
       let outcome = try await source.send(
-        to: id, text: text, from: .person(asksFirst: !answersPermissions))
+        to: id, text: text, from: .person(asksFirst: !answersPermissions), answering: askID)
       return .sent(queued: outcome == .queued)
     case .stop(let id):
       try await source.stop(id)

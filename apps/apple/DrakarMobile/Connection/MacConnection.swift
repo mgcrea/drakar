@@ -17,14 +17,17 @@ enum ConnectionStatus: Equatable {
 @MainActor protocol MacConnection: AnyObject {
   var status: ConnectionStatus { get }
   var macName: String { get }
-  /// The wire minor the Mac's hello gave: 1 and up answers the writes.
+  /// The wire minor the Mac's hello gave: 1 and up answers the writes, 3 and up does one
+  /// asked for twice under its id once.
   var macMinor: Int { get }
   var onStatus: ((ConnectionStatus) -> Void)? { get set }
   var onEvent: ((Event) -> Void)? { get set }
   func start()
   func stop()
   /// Answered within `timeout`, or the connection's own wait for this kind of request.
-  func request(_ body: RequestBody, timeout: Duration?) async throws -> ResponseResult
+  /// `writeID` names a write to do once (`Request.writeID`).
+  func request(_ body: RequestBody, writeID: String?, timeout: Duration?) async throws
+    -> ResponseResult
   /// Connects at once unless on its way, the backoff forgotten; a connection that says open
   /// is pinged first, and replaced if it does not answer (iOS may have suspended the app
   /// under it). For coming back to the front, and for an answer from a notification, which
@@ -36,8 +39,8 @@ enum ConnectionStatus: Equatable {
 }
 
 extension MacConnection {
-  func request(_ body: RequestBody) async throws -> ResponseResult {
-    try await request(body, timeout: nil)
+  func request(_ body: RequestBody, writeID: String? = nil) async throws -> ResponseResult {
+    try await request(body, writeID: writeID, timeout: nil)
   }
 }
 

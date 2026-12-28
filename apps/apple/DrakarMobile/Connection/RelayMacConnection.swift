@@ -129,13 +129,15 @@ import os
     path.cancel()
   }
 
-  func request(_ body: RequestBody, timeout: Duration?) async throws -> ResponseResult {
+  func request(_ body: RequestBody, writeID: String?, timeout: Duration?) async throws
+    -> ResponseResult
+  {
     guard status == .open else { throw ConnectionError(Self.sentence(for: status)) }
     let id = nextID
     nextID &+= 1
     return try await withCheckedThrowingContinuation { continuation in
       pending[id] = continuation
-      send(.request(Request(id: id, body: body)))
+      send(.request(Request(id: id, body: body, writeID: writeID)))
       // A start opens a window and waits for the agent's id, up to 30 s on the Mac, longer
       // on the runner: given time, so a second tap does not start it twice.
       let wait: Duration =

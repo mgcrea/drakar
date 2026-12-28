@@ -96,11 +96,14 @@ public enum CollapseID {
 /// and the sealed alert it passes to APNs untouched.
 public struct PushRequest: Codable, Equatable, Sendable {
   public var collapse: String
+  /// This one alone, for the relay to name when it says how it went.
+  public var id: String?
   /// base64url of `PushSeal.seal`'s output.
   public var sealed: String
 
-  public init(collapse: String, sealed: Data) {
+  public init(collapse: String, id: String? = nil, sealed: Data) {
     self.collapse = collapse
+    self.id = id
     self.sealed = sealed.base64URL
   }
 }

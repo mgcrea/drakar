@@ -180,12 +180,13 @@ struct RemoteLinkTests {
   // MARK: - Writes
 
   /// Sends `body` from `phone` and waits for the Mac's answer.
-  private func ask(_ body: RequestBody, from phone: PhoneStandIn, id: UInt32) async throws
-    -> ResponseResult
-  {
+  private func ask(
+    _ body: RequestBody, from phone: PhoneStandIn, id: UInt32, writeID: String? = nil
+  ) async throws -> ResponseResult {
     relay.deliver(
       Frame(
-        kind: .data, peer: phone.id, body: try phone.send(.request(Request(id: id, body: body)))))
+        kind: .data, peer: phone.id,
+        body: try phone.send(.request(Request(id: id, body: body, writeID: writeID)))))
     return try await phone.response(id, in: relay)
   }
 
@@ -345,6 +346,230 @@ struct RemoteLinkTests {
       try await ask(.start(WireStart(folder: "/w", mode: .plan, prompt: "Go")), from: phone, id: 51)
         == .started(sessionID: "s-new"))
     #expect(link.notifier?.core.phoneTurns["s-new"] != nil)
+  }
+
+  // MARK: - Writes asked for twice, and replies
+
+  /// `phone` back on a new socket: a fresh channel, what was on its way lost.
+  private func reconnected(_ phone: PhoneStandIn) throws -> PhoneStandIn {
+    let again = PhoneStandIn(code: phone.code, id: phone.id, key: phone.key)
+    relay.clear()
+    relay.deliver(
+      Frame(
+        kind: .control, peer: phone.id,
+        body: try JSONEncoder().encode(Control.online(peer: phone.id))))
+    let hello = try #require(relay.data(to: phone.id).first)
+    relay.clear()
+    for reply in try again.receive(hello) {
+      relay.deliver(Frame(kind: .data, peer: phone.id, body: reply))
+    }
+    let ready = try #require(relay.data(to: phone.id).first)
+    _ = try again.receive(ready)
+    relay.clear()
+    return again
+  }
+
+  @Test func aWriteAskedForTwiceIsDoneOnce() async throws {
+    let phone = try await pairedPhone()
+    let send = RequestBody.send(sessionID: "s-1", text: "Push it")
+    #expect(try await ask(send, from: phone, id: 60, writeID: "w-1") == .sent(queued: false))
+    #expect(try await ask(send, from: phone, id: 61, writeID: "w-1") == .sent(queued: false))
+    #expect(source.calls == ["send s-1 Push it"])
+    // The same words as another message, and from a phone that names none.
+    _ = try await ask(send, from: phone, id: 62, writeID: "w-2")
+    _ = try await ask(send, from: phone, id: 63)
+    #expect(source.calls.count == 3)
+  }
+
+  /// The connection went while the Mac was at it: asked again on the next one, the phone waits
+  /// for the write under way.
+  @Test func aWriteStillRunningIsNotStartedAgainAfterAReconnection() async throws {
+    let phone = try await pairedPhone()
+    source.sendDelay = .milliseconds(300)
+    let send = RequestBody.send(sessionID: "s-1", text: "Push it")
+    relay.deliver(
+      Frame(
+        kind: .data, peer: phone.id,
+        body: try phone.send(.request(Request(id: 1, body: send, writeID: "w-1")))))
+    let again = try reconnected(phone)
+    #expect(try await ask(send, from: again, id: 1, writeID: "w-1") == .sent(queued: false))
+    #expect(source.calls == ["send s-1 Push it"])
+  }
+
+  @Test func whatWasRefusedIsAnsweredTheSameAndASteerActsAgain() async throws {
+    let phone = try await pairedPhone()
+    source.refusal = SessionError("No licence.")
+    let send = RequestBody.send(sessionID: "s-1", text: "Go")
+    #expect(try await ask(send, from: phone, id: 70, writeID: "w-1") == .refused("No licence."))
+    source.refusal = nil
+    #expect(try await ask(send, from: phone, id: 71, writeID: "w-1") == .refused("No licence."))
+    #expect(source.calls.isEmpty)
+
+    for id: UInt32 in [72, 73] {
+      #expect(
+        try await ask(.stop(sessionID: "s-1"), from: phone, id: id, writeID: "w-9") == .ok)
+    }
+    #expect(source.calls == ["stop s-1", "stop s-1"])
+  }
+
+  /// A switch turned off since: that one refuses, and is not remembered as the write's answer.
+  /// Its answer lost, a write refused must not run by itself once the switch is on; the
+  /// person's next try has an id of its own.
+  @Test func aSwitchedOffWriteStaysRefused() async throws {
+    let phone = try await pairedPhone()
+    link.set(phone.id, sendsWork: false)
+    let send = RequestBody.send(sessionID: "s-1", text: "Go")
+    #expect(
+      try await ask(send, from: phone, id: 74, writeID: "w-1") == .refused(RemoteLink.workOff))
+    link.set(phone.id, sendsWork: true)
+    #expect(
+      try await ask(send, from: phone, id: 75, writeID: "w-1") == .refused(RemoteLink.workOff))
+    #expect(source.calls.isEmpty)
+    #expect(try await ask(send, from: phone, id: 76, writeID: "w-2") == .sent(queued: false))
+  }
+
+  @Test func theLedgerForgetsTheOldestAndTheLate() {
+    let ledger = WriteLedger()
+    let phone = RemoteID.random()
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    let done = Task<ResponseResult, Never> { .ok }
+    for index in 0...WriteLedger.capacity {
+      ledger.keep(done, as: "w-\(index)", by: phone, now: start)
+    }
+    #expect(ledger.write("w-0", by: phone, now: start) == nil)
+    #expect(ledger.write("w-1", by: phone, now: start) != nil)
+    #expect(ledger.write("w-1", by: .random(), now: start) == nil)
+    #expect(
+      ledger.write("w-1", by: phone, now: start.addingTimeInterval(WriteLedger.lifetime)) == nil)
+    ledger.forget(phone)
+    #expect(ledger.write("w-1", by: phone, now: start) == nil)
+  }
+
+  @Test func aReplyNamesTheAskItAnswers() async throws {
+    let phone = try await pairedPhone()
+    _ = try await ask(
+      .send(sessionID: "s-1", text: "Yes", askID: "m-1"), from: phone, id: 80)
+    _ = try await ask(.send(sessionID: "s-1", text: "And the docs"), from: phone, id: 81)
+    #expect(source.sentAnswering == ["m-1", nil])
+
+    let item = AttentionItem(
+      session: AwayNotifierTests.row(), kind: .askedInText, text: "Shall I push?", askID: "m-1")
+    #expect(RemoteMapping.attention(item).askID == "m-1")
+    let device = AwayNotifierTests.device()
+    #expect(RemoteMapping.alert(for: .item(item), device: device, inboxCount: 1).askID == "m-1")
+    #expect(
+      RemoteMapping.alert(
+        for: .turnEnd(AwayNotifierTests.row(), offer: item), device: device, inboxCount: 1
+      ).askID == "m-1")
+  }
+
+  // MARK: - Alerts that did not get through
+
+  private func alerts() -> [Frame] { relay.sent.filter { $0.kind == .notify } }
+
+  private func say(_ control: Control) throws {
+    relay.deliver(Frame(kind: .control, peer: .mac, body: try JSONEncoder().encode(control)))
+  }
+
+  /// Waits for the notifier, which looks on its own.
+  private func alerted(_ count: Int) async throws {
+    for _ in 0..<150 where alerts().count < count { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(alerts().count == count)
+  }
+
+  private func request(_ index: Int) throws -> PushRequest {
+    let sent = alerts()
+    try #require(sent.count > index)
+    return try JSONDecoder().decode(PushRequest.self, from: sent[index].body)
+  }
+
+  /// Two of one session's on their way at once share a collapse id: word of the first says
+  /// nothing of the second.
+  @Test func wordOfAnOlderAlertIsNotTheNewers() async throws {
+    defaults.set(NotifySettings.Mode.always.rawValue, forKey: NotifySettings.modeKey)
+    let phone = try await pairedPhone()
+    let notifier = try #require(link.notifier)
+    for (index, id) in ["r1", "r2"].enumerated() {
+      source.items = [AwayNotifierTests.permission(id)]
+      await notifier.look()
+      try await Task.sleep(for: .seconds(NotifyCore.debounce + 0.1))
+      await notifier.look()
+      #expect(alerts().count == index + 1)
+    }
+    try say(.push(peer: phone.id, status: .refused, id: try request(0).id, retry: true))
+    #expect(!notifier.core.hasUnnotified)
+    try say(.push(peer: phone.id, status: .refused, id: try request(1).id, retry: true))
+    #expect(notifier.core.hasUnnotified)
+  }
+
+  @Test func anAlertTheRelayNeverGotGoesOnceItIsBack() async throws {
+    defaults.set(NotifySettings.Mode.always.rawValue, forKey: NotifySettings.modeKey)
+    let phone = try await pairedPhone()
+    let notifier = try #require(link.notifier)
+    let item = AwayNotifierTests.permission()
+    source.items = [item]
+    relay.onStatus?(.waiting(reason: "offline", retryIn: .seconds(1)))
+    await notifier.look()
+    try await Task.sleep(for: .seconds(NotifyCore.debounce + 0.1))
+    await notifier.look()
+    #expect(alerts().isEmpty)
+
+    relay.onStatus?(.connected)
+    try await alerted(1)
+    let first = try request(0)
+
+    // The socket goes before the relay said how it went: it may not have left.
+    relay.onStatus?(.waiting(reason: "offline", retryIn: .seconds(1)))
+    relay.onStatus?(.connected)
+    try await alerted(2)
+
+    let second = try request(1)
+    #expect(second.collapse == first.collapse)
+    #expect(second.id != first.id)
+
+    // Said to have gone, it is not sent again.
+    try say(.push(peer: phone.id, status: .sent, id: second.id))
+    relay.onStatus?(.waiting(reason: "offline", retryIn: .seconds(1)))
+    relay.onStatus?(.connected)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(alerts().count == 2)
+    #expect(!notifier.core.hasUnnotified)
+  }
+
+  /// Only what the relay says is worth sending again is, and a relay that names no alert asks
+  /// for none.
+  @Test func anAlertAppleCouldNotTakeIsDueAgain() async throws {
+    defaults.set(NotifySettings.Mode.always.rawValue, forKey: NotifySettings.modeKey)
+    let phone = try await pairedPhone()
+    let notifier = try #require(link.notifier)
+    source.items = [AwayNotifierTests.permission()]
+    await notifier.look()
+    try await Task.sleep(for: .seconds(NotifyCore.debounce + 0.1))
+    await notifier.look()
+    try say(.push(peer: phone.id, status: .refused, id: "another", retry: true))
+    #expect(!notifier.core.hasUnnotified)
+    try say(.push(peer: phone.id, status: .refused, id: try request(0).id, retry: true))
+    #expect(notifier.core.hasUnnotified)
+    #expect(link.pushes[phone.id]?.status == .refused)
+  }
+
+  /// Refused for good, or by a relay from before it named alerts: not sent again, even once a
+  /// lost connection comes back.
+  @Test(arguments: [true, false])
+  func anAlertRefusedForGoodIsNotSentAgain(named: Bool) async throws {
+    defaults.set(NotifySettings.Mode.always.rawValue, forKey: NotifySettings.modeKey)
+    let phone = try await pairedPhone()
+    let notifier = try #require(link.notifier)
+    source.items = [AwayNotifierTests.permission()]
+    await notifier.look()
+    try await Task.sleep(for: .seconds(NotifyCore.debounce + 0.1))
+    await notifier.look()
+    try say(.push(peer: phone.id, status: .refused, id: named ? try request(0).id : nil))
+    #expect(!notifier.core.hasUnnotified)
+    relay.onStatus?(.waiting(reason: "offline", retryIn: .seconds(1)))
+    relay.onStatus?(.connected)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(alerts().count == 1)
   }
 
   @Test func refusesInTheMacsSentenceWithoutMCPsHint() async throws {
@@ -924,6 +1149,9 @@ final class StubSource: SessionSource, RemoteTeamSource, @unchecked Sendable {
   private(set) var formAnswers: [ElicitationAnswer] = []
   private(set) var started: [StartRequest] = []
   private(set) var sentAskingFirst: [Bool] = []
+  private(set) var sentAnswering: [String?] = []
+  /// How long a send takes: a session being resumed, or a slow Mac.
+  var sendDelay: Duration?
 
   private func record(_ call: String) throws {
     if let refusal { throw refusal }
@@ -958,8 +1186,12 @@ final class StubSource: SessionSource, RemoteTeamSource, @unchecked Sendable {
     started.append(request)
     return "s-new"
   }
-  func send(to id: String, text: String, from author: PromptAuthor) async throws -> SendOutcome {
+  func send(to id: String, text: String, from author: PromptAuthor, answering askID: String?)
+    async throws -> SendOutcome
+  {
+    if let sendDelay { try await Task.sleep(for: sendDelay) }
     try record("send \(id) \(text)")
+    sentAnswering.append(askID)
     sentAskingFirst.append(author.asksFirst)
     return sendOutcome
   }

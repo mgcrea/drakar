@@ -23,7 +23,10 @@ struct NewSessionView: View {
   @State private var cancelled = false
   @State private var prompt = ""
 
-  private static let key = "new-session"
+  /// This prompt's own: what another sheet starts, or this one once its prompt was written
+  /// again, is another session even in the same words.
+  @State private var key = Self.newKey()
+  private static func newKey() -> String { "new-session/\(UUID().uuidString)" }
 
   private var chosen: WireProject? { projects.first { id($0) == folder } }
 
@@ -92,15 +95,16 @@ struct NewSessionView: View {
           Section("Prompt") {
             TextField("What should it do?", text: $prompt, axis: .vertical)
               .lineLimit(3...10)
+              .onChange(of: prompt) { key = Self.newKey() }
           }
-          if let refusal = model.refusals[Self.key] {
+          if let refusal = model.refusals[key] {
             Text(refusal).foregroundStyle(.red)
           }
         }
         .listRowBackground(Color.row)
       }
       .grounded()
-      .disabled(model.inFlight.contains(Self.key))
+      .disabled(model.inFlight.contains(key))
       .navigationTitle("New Session")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -118,7 +122,7 @@ struct NewSessionView: View {
         }
       }
       .task {
-        model.clearRefusal(Self.key)
+        model.clearRefusal(key)
         async let teams = model.teamChoices()
         await load()
         if let teams = await teams {
@@ -162,7 +166,7 @@ struct NewSessionView: View {
       agent: project.runner == nil ? agent : nil, mode: mode, prompt: prompt,
       teamID: project.runner == nil ? team : nil)
     Task {
-      if case .started(let id)? = await model.perform(.start(request), key: Self.key) {
+      if case .started(let id)? = await model.perform(.start(request), key: key) {
         lastFolder = self.id(project)
         // Cancelled while it started: it runs on the Mac, and the phone stays where it is.
         guard !cancelled else { return }

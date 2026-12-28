@@ -693,8 +693,10 @@ private struct UncheckedSource: SessionSource {
   func workRefusal() async -> String? { await base.workRefusal() }
   func permissionsAllowed() async -> Bool { await base.permissionsAllowed() }
   func start(_ request: StartRequest) async throws -> String { try await base.start(request) }
-  func send(to id: String, text: String, from author: PromptAuthor) async throws -> SendOutcome {
-    try await base.send(to: id, text: text, from: author)
+  func send(to id: String, text: String, from author: PromptAuthor, answering askID: String?)
+    async throws -> SendOutcome
+  {
+    try await base.send(to: id, text: text, from: author, answering: askID)
   }
   func interrupt(_ id: String) async throws { try await base.interrupt(id) }
   func stop(_ id: String) async throws { try await base.stop(id) }

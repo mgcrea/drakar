@@ -249,7 +249,7 @@ struct AwayNotifierTests {
     offered.phoneTurn("s-1", lastActivity: t0)
     #expect(
       offered.step(attention: [offer], sessions: [ended], settings: on, away: false, now: after(1))
-        == [.turnEnd(ended, offer: "Want me to open a PR?")])
+        == [.turnEnd(ended, offer: offer)])
   }
 
   @Test("A prompt in the middle of a phone-sent turn notifies, and the turn's end still does")
@@ -299,6 +299,200 @@ struct AwayNotifierTests {
     #expect(
       moved.step(attention: [], sessions: [ended], settings: away, away: true, now: after(120))
         .isEmpty)
+  }
+
+  // MARK: - What did not reach a phone
+
+  /// What `core` sends again at `now`, for a person away.
+  private func again(
+    _ core: inout NotifyCore, _ items: [AttentionItem], _ rows: [SessionRow] = [], at now: Date,
+    settings: NotifySettings? = nil, away isAway: Bool = true
+  ) -> [Notice] {
+    let settings = settings ?? away
+    #expect(
+      core.step(attention: items, sessions: rows, settings: settings, away: isAway, now: now)
+        .isEmpty)
+    return core.retries(
+      attention: items, sessions: rows, settings: settings, away: isAway, now: now
+    ).map(\.notice)
+  }
+
+  /// A core that told `items` at `t0` + 5.
+  private func told(_ items: [AttentionItem]) -> (core: NotifyCore, notice: Notice?) {
+    var core = NotifyCore()
+    _ = core.step(attention: items, sessions: [], settings: away, away: true, now: t0)
+    let notices = core.step(
+      attention: items, sessions: [], settings: away, away: true, now: after(5))
+    return (core, notices.first)
+  }
+
+  /// The alert `core` last told of `s-1` did not reach `phone`.
+  private func miss(
+    _ core: inout NotifyCore, by phone: RemoteID, relayWasUp: Bool, now: Date
+  ) throws {
+    let batch = try #require(core.batch(of: "s-1"))
+    core.missed(batch, of: "s-1", by: phone, relayWasUp: relayWasUp, now: now)
+  }
+
+  @Test("One the relay could not take goes once it is back, and only while it waits")
+  func retriedWithTheRelay() throws {
+    let item = Self.permission()
+    let phone = RemoteID.random()
+    var (core, notice) = told([item])
+    #expect(notice == .item(item))
+    try miss(&core, by: phone, relayWasUp: false, now: after(5))
+    // Nothing to poll for until then.
+    #expect(!core.hasUnnotified)
+    #expect(again(&core, [item], at: after(3_600)).isEmpty)
+    var answered = core
+
+    core.relayIsBack(at: after(4_000))
+    #expect(core.hasUnnotified)
+    // The person is back at the Mac: it waits for them to leave.
+    #expect(again(&core, [item], at: after(4_000), away: false).isEmpty)
+    let due = core.retries(
+      attention: [item], sessions: [], settings: away, away: true, now: after(4_001))
+    #expect(due.map(\.notice) == [.item(item)])
+    #expect(due.first?.phones == [phone])
+    // On its way: once.
+    #expect(again(&core, [item], at: after(4_002)).isEmpty)
+    #expect(!core.hasUnnotified)
+
+    #expect(again(&answered, [], at: after(3_900)).isEmpty)
+    answered.relayIsBack(at: after(4_000))
+    #expect(again(&answered, [], at: after(4_000)).isEmpty)
+    #expect(!answered.hasUnnotified)
+  }
+
+  @Test("One Apple could not take is sent three times more, further apart, then left")
+  func retriedWithApple() throws {
+    let item = Self.permission()
+    let phone = RemoteID.random()
+    var (core, notice) = told([item])
+    let sent = try #require(notice)
+    var now = after(5)
+    for delay in NotifyCore.retryDelays {
+      try miss(&core, by: phone, relayWasUp: true, now: now)
+      #expect(core.nextDeadline(after: now) == now.addingTimeInterval(delay))
+      #expect(again(&core, [item], at: now.addingTimeInterval(delay - 1)).isEmpty)
+      now = now.addingTimeInterval(delay)
+      #expect(again(&core, [item], at: now) == [sent])
+    }
+    try miss(&core, by: phone, relayWasUp: true, now: now)
+    #expect(!core.hasUnnotified)
+    #expect(again(&core, [item], at: now.addingTimeInterval(3_600)).isEmpty)
+  }
+
+  @Test("The newest of a burst answered before its alert went leaves another to tell")
+  func retriesWhatStillWaits() throws {
+    let (one, two) = (Self.permission("r1"), Self.permission("r2"))
+    let phone = RemoteID.random()
+    var core = NotifyCore()
+    _ = core.step(attention: [one], sessions: [], settings: away, away: true, now: t0)
+    _ = core.step(attention: [one, two], sessions: [], settings: away, away: true, now: after(1))
+    let notices = core.step(
+      attention: [one, two], sessions: [], settings: away, away: true, now: after(6))
+    #expect(notices == [.item(two)])
+    var late = core
+    try miss(&core, by: phone, relayWasUp: false, now: after(6))
+    core.relayIsBack(at: after(60))
+    #expect(again(&core, [one], at: after(60)) == [.item(one)])
+
+    // Answered before word came that its alert was lost: the other is still owed.
+    let batch = try #require(late.batch(of: "s-1"))
+    #expect(again(&late, [one], at: after(10)).isEmpty)
+    late.missed(batch, of: "s-1", by: phone, relayWasUp: true, now: after(11))
+    #expect(again(&late, [one], at: after(26)) == [.item(one)])
+
+    // Word of older news is none of the newer's.
+    let three = Self.permission("r3")
+    _ = late.step(attention: [three], sessions: [], settings: away, away: true, now: after(30))
+    #expect(
+      late.step(attention: [three], sessions: [], settings: away, away: true, now: after(35))
+        == [.item(three)])
+    late.missed(batch, of: "s-1", by: phone, relayWasUp: true, now: after(36))
+    #expect(!late.hasUnnotified)
+  }
+
+  @Test("What is sent again is the item as it is now: a session gone to the background")
+  func retriesTheItemAsItIs() throws {
+    func ask(_ place: SessionPlace) -> AttentionItem {
+      AttentionItem(
+        session: Self.row(place: place), kind: .askedInText, text: "Go on?", askID: "m1")
+    }
+    var (core, _) = told([ask(.window)])
+    try miss(&core, by: .random(), relayWasUp: true, now: after(5))
+    #expect(again(&core, [ask(.background)], at: after(20)) == [.item(ask(.background))])
+  }
+
+  @Test("A turn's end is sent again only while its session rests where it ended")
+  func retriesATurnsEnd() throws {
+    let ended = Self.row(state: .idle, lastActivity: after(1))
+    let phone = RemoteID.random()
+    var core = NotifyCore()
+    core.phoneTurn("s-1", lastActivity: t0)
+    let notice = Notice.turnEnd(ended, offer: nil)
+    #expect(
+      core.step(attention: [], sessions: [ended], settings: away, away: true, now: after(1))
+        == [notice])
+    try miss(&core, by: phone, relayWasUp: true, now: after(1))
+    var moved = core
+    var back = core
+    #expect(again(&core, [], [ended], at: after(16)) == [notice])
+    let later = Self.row(state: .idle, lastActivity: after(10))
+    #expect(again(&moved, [], [later], at: after(16)).isEmpty)
+    #expect(!moved.hasUnnotified)
+    // Of a phone unpaired since, nothing.
+    var unpaired = core
+    unpaired.forget(phone)
+    #expect(!unpaired.hasUnnotified)
+    // Back at the Mac meanwhile, the person has it there: nothing is owed when they leave.
+    #expect(again(&back, [], [ended], at: after(16), away: false).isEmpty)
+    #expect(!back.hasUnnotified)
+    #expect(again(&back, [], [ended], at: after(600)).isEmpty)
+  }
+
+  /// A look posts, then looks for what to send again: the turn just told must still be known
+  /// when word of it comes, even where a title written since moved the session's activity.
+  @Test("A turn's end told late, its session's file touched since, can still be sent again")
+  func retriesATurnsEndToldLate() throws {
+    let phone = RemoteID.random()
+    var core = NotifyCore()
+    core.phoneTurn("s-1", lastActivity: t0)
+    let ended = Self.row(state: .idle, lastActivity: after(1))
+    #expect(
+      core.step(attention: [], sessions: [ended], settings: away, away: false, now: after(1))
+        .isEmpty)
+    let titled = Self.row(state: .idle, lastActivity: after(5))
+    #expect(
+      core.step(attention: [], sessions: [titled], settings: away, away: true, now: after(130))
+        == [.turnEnd(titled, offer: nil)])
+    #expect(
+      core.retries(attention: [], sessions: [titled], settings: away, away: true, now: after(130))
+        .isEmpty)
+    try miss(&core, by: phone, relayWasUp: true, now: after(131))
+    #expect(again(&core, [], [titled], at: after(146)) == [.turnEnd(titled, offer: nil)])
+  }
+
+  @Test("Asked the same again in a later message, it notifies again; Never drops what was owed")
+  func askIdentity() throws {
+    func ask(_ id: String) -> AttentionItem {
+      AttentionItem(session: Self.row(), kind: .askedInText, text: "Go on?", askID: id)
+    }
+    var (core, notice) = told([ask("m1")])
+    #expect(notice == .item(ask("m1")))
+    try miss(&core, by: .random(), relayWasUp: true, now: after(5))
+    var never = core
+    #expect(
+      again(&never, [ask("m1")], at: after(30), settings: NotifySettings(mode: .never)).isEmpty)
+    #expect(again(&never, [ask("m1")], at: after(60)).isEmpty)
+
+    _ = core.step(attention: [ask("m2")], sessions: [], settings: away, away: true, now: after(6))
+    #expect(
+      core.step(attention: [ask("m2")], sessions: [], settings: away, away: true, now: after(11))
+        == [.item(ask("m2"))])
+    // Told the newer one: the older one's miss went with it.
+    #expect(again(&core, [ask("m2")], at: after(60)).isEmpty)
   }
 
   // MARK: - What it says and offers
@@ -393,7 +587,7 @@ struct AwayNotifierTests {
     var posted: [(Notice, Int)] = []
     let notifier = AwayNotifier(
       source: source, presence: PresenceStandIn(), defaults: defaults, now: { now },
-      post: { posted.append(($0, $1)) })
+      post: { posted.append(($0.notice, $0.inboxCount)) })
     let waiting = Self.permission()
     source.items = [waiting]
     await notifier.look()
@@ -441,7 +635,7 @@ struct AwayNotifierTests {
     let notifier = AwayNotifier(
       source: source, presence: PresenceStandIn(), defaults: defaults,
       now: { [later = after(2)] in later },
-      post: { notice, _ in posted.append(notice) })
+      post: { posted.append($0.notice) })
     notifier.start()
     defer { notifier.stop() }
     // The first look, of what waits at start, finds nothing to post.
@@ -464,7 +658,7 @@ struct AwayNotifierTests {
     var posted: [Notice] = []
     let notifier = AwayNotifier(
       source: source, presence: presence, defaults: defaults, now: { now },
-      post: { notice, _ in posted.append(notice) })
+      post: { posted.append($0.notice) })
     source.items = [Self.permission()]
     await notifier.look()
     now = after(10)
@@ -499,7 +693,7 @@ struct AwayNotifierTests {
     relay.clear()
 
     let item = Self.permission()
-    link.notify(.item(item), inboxCount: 2)
+    link.notify(.init(notice: .item(item), batch: 1, inboxCount: 2))
     let frame = try #require(relay.sent.first { $0.kind == .notify })
     #expect(frame.peer == phone.id)
     let request = try JSONDecoder().decode(PushRequest.self, from: frame.body)

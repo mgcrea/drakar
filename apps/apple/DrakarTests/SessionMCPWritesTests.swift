@@ -1513,6 +1513,78 @@ struct SessionMCPWritesTests {
     #expect(other.closeWithLeadID == nil)
   }
 
+  /// A reply written on the phone reaches the ask it was written to, or nothing.
+  @Test func aReplyToAnAskTheSessionMovedOnFromIsRefused() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let (item, stdin) = try await session(
+      "s-asks",
+      [
+        #"{"type":"assistant","message":{"id":"m-ask","content":[{"type":"text","text":"Built. Want me to commit it?"}]}}"#,
+        #"{"type":"result","subtype":"success","is_error":false,"result":"Built."}"#,
+      ], in: project
+    ) { $0.transcript.turnEnd == .completed }
+    let source = source(open)
+    let ask = try #require(await source.attention().first { $0.session.id == "s-asks" })
+    let askID = try #require(ask.askID)
+    let phone = PromptAuthor.person(asksFirst: false)
+
+    await #expect(throws: SessionError.self) {
+      try await source.send(to: "s-asks", text: "To another", from: phone, answering: "m-old")
+    }
+    // Dismissed at the Mac, it can still be answered.
+    item.dismissAsk()
+    #expect(item.closingAskID == nil)
+    #expect(
+      try await source.send(to: "s-asks", text: "Yes", from: phone, answering: askID) == .sent)
+    // Answered: the session is at something else.
+    await #expect(throws: SessionError.self) {
+      try await source.send(to: "s-asks", text: "Yes again", from: phone, answering: askID)
+    }
+    // A message of its own goes whatever the session is at.
+    #expect(
+      try await source.send(to: "s-asks", text: "And the docs", from: phone, answering: nil)
+        == .queued)
+    for _ in 0..<50 {
+      if ((try? String(contentsOf: stdin, encoding: .utf8)) ?? "").contains("Yes") { break }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    let sent = try String(contentsOf: stdin, encoding: .utf8)
+    #expect(!sent.contains("To another"))
+    #expect(!sent.contains("Yes again"))
+  }
+
+  /// A background task's report runs a turn the person did not start: what the one before
+  /// asked still waits for them, and their reply is queued behind it, once.
+  @Test func aReplyToAnAskGoesDuringABackgroundTasksTurn() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let (item, _) = try await session(
+      "s-report",
+      [
+        #"{"type":"assistant","message":{"id":"m-ask","content":[{"type":"text","text":"Built. Want me to commit it?"}]}}"#,
+        #"{"type":"result","subtype":"success","is_error":false,"result":"Built."}"#,
+        #"{"type":"user","message":{"role":"user","content":"<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>CI passed</summary>\n</task-notification>"}}"#,
+        Self.initLine("s-report"),
+      ], in: project
+    ) { $0.status.isRunning && !$0.status.closingTextsBeforeTurn.isEmpty }
+    #expect(item.closingAskID == nil)
+    let source = source(open)
+    let phone = PromptAuthor.person(asksFirst: false)
+    #expect(
+      try await source.send(to: "s-report", text: "Yes", from: phone, answering: "m-ask")
+        == .queued)
+    await #expect(throws: SessionError.self) {
+      try await source.send(to: "s-report", text: "Yes again", from: phone, answering: "m-ask")
+    }
+  }
+
   @Test func aStartFromThePhoneLeadsItsTeam() async throws {
     let (project, open, window) = try window()
     defer {

@@ -177,13 +177,15 @@ struct PushTests {
     #expect(
       try JSONDecoder().decode(Control.self, from: fromRelay)
         == .push(peer: deviceID, status: .sent))
+    let again = Control.push(peer: deviceID, status: .refused, id: "a-1", retry: true)
+    #expect(try JSONDecoder().decode(Control.self, from: JSONEncoder().encode(again)) == again)
     let odd = Data(#"{"type":"push","peer":"\#(deviceID)","status":"queued"}"#.utf8)
     #expect(
       try JSONDecoder().decode(Control.self, from: odd)
         == .push(peer: deviceID, status: .unknown("queued")))
 
     let sealed = try seal(alert())
-    let request = PushRequest(collapse: "c", sealed: sealed)
+    let request = PushRequest(collapse: "c", id: "a-1", sealed: sealed)
     let decoded = try JSONDecoder().decode(
       PushRequest.self, from: JSONEncoder().encode(request))
     #expect(decoded == request)
@@ -285,6 +287,10 @@ struct PushTests {
     #expect(
       PushAnswer.request(action: "reply", userInfo: ask, text: "Go on")
         == .send(sessionID: "s1", text: "Go on"))
+    #expect(
+      PushAnswer.request(
+        action: "reply", userInfo: ["session": "s1", "kind": "ask", "ask": "m1"], text: "Yes")
+        == .send(sessionID: "s1", text: "Yes", askID: "m1"))
     #expect(PushAnswer.request(action: "reply", userInfo: ask, text: "  ") == nil)
     #expect(PushAnswer.request(action: "allow", userInfo: ask) == nil)
     #expect(PushAnswer.request(action: "allow", userInfo: [:]) == nil)
@@ -312,6 +318,18 @@ struct PushTests {
     #expect(
       PushAnswer.gone(delivered: delivered, attention: attention)
         == ["answered", "offered", "other session"])
+
+    // The session asks something else now: the alert of what it asked before goes.
+    let asking = [
+      WireAttention(session: session, kind: .askedInText, askID: "m2", answerable: true)
+    ]
+    let asks: [(id: String, userInfo: [AnyHashable: Any])] = [
+      ("before", ["session": "s1", "kind": "ask", "ask": "m1"]),
+      ("now", ["session": "s1", "kind": "ask", "ask": "m2"]),
+      ("unnamed", ["session": "s1", "kind": "ask"]),
+      ("turn", ["session": "s1", "kind": "turnEnd", "ask": "m1"]),
+    ]
+    #expect(PushAnswer.gone(delivered: asks, attention: asking) == ["before"])
 
     // A background session's alerts carry no request: each matches its own kind, so an ask
     // left on the session does not keep an answered prompt's alert.

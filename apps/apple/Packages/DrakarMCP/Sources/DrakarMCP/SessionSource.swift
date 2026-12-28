@@ -153,6 +153,9 @@ public struct AttentionItem: Sendable, Equatable {
   /// The teammate's question an `askedInText` of a lead stands for: answered in the team's
   /// notes, not by a message to the lead.
   public var noteID: UUID?
+  /// The message a window's in-text ask or offer ends: what tells it from a later one, and
+  /// what `send(answering:)` takes.
+  public var askID: String?
 
   /// Whether it can be answered where it is listed: a window's session, which Drakar drives.
   /// A session elsewhere is only followed; a background one has no window to answer in until
@@ -164,7 +167,7 @@ public struct AttentionItem: Sendable, Equatable {
 
   public init(
     session: SessionRow, kind: AttentionKind, pending: PendingItem? = nil, text: String? = nil,
-    holdID: String? = nil, noteID: UUID? = nil
+    holdID: String? = nil, noteID: UUID? = nil, askID: String? = nil
   ) {
     self.session = session
     self.kind = kind
@@ -172,6 +175,7 @@ public struct AttentionItem: Sendable, Equatable {
     self.text = text
     self.holdID = holdID
     self.noteID = noteID
+    self.askID = askID
   }
 }
 
@@ -468,7 +472,10 @@ public protocol SessionSource: Sendable {
   /// The id the session once named `id` has now: a team's worker that a usage limit stopped
   /// goes on as another agent's session, in the same tab. Nil when nothing took its place.
   func successor(of id: String) async -> String?
-  func send(to id: String, text: String, from author: PromptAuthor) async throws -> SendOutcome
+  /// `askID` (`AttentionItem.askID`): `text` replies to that ask, and is refused, nothing
+  /// sent, once the session has moved on from it.
+  func send(to id: String, text: String, from author: PromptAuthor, answering askID: String?)
+    async throws -> SendOutcome
   /// Ends the running turn as Escape does: what was queued behind it runs next.
   func interrupt(_ id: String) async throws
   /// Ends the running turn as the Stop button does, and drops what was queued behind it.
@@ -567,5 +574,11 @@ extension SessionSource {
 extension SessionSource {
   public func send(to id: String, text: String) async throws -> SendOutcome {
     try await send(to: id, text: text, from: .agent)
+  }
+
+  public func send(to id: String, text: String, from author: PromptAuthor) async throws
+    -> SendOutcome
+  {
+    try await send(to: id, text: text, from: author, answering: nil)
   }
 }

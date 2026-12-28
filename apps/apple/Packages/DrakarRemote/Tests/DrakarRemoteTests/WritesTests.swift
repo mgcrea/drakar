@@ -51,6 +51,7 @@ struct WritesTests {
   @Test func everyWriteSurvivesEncoding() throws {
     let bodies: [RequestBody] = [
       .send(sessionID: "s-1", text: "Go on"),
+      .send(sessionID: "s-1", text: "Yes", askID: "m-1"),
       .stop(sessionID: "s-1"),
       .sendNow(sessionID: "s-1"),
       .takeIntoWindow(sessionID: "s-1"),
@@ -68,8 +69,10 @@ struct WritesTests {
       .start(WireStart(folder: "/w/app", agent: .codex, mode: .plan, prompt: "Hi")),
     ]
     for (index, body) in bodies.enumerated() {
-      let message = Message.request(Request(id: UInt32(index), body: body))
-      #expect(try roundTrip(message) == message)
+      for writeID in [nil, "w-1"] {
+        let message = Message.request(Request(id: UInt32(index), body: body, writeID: writeID))
+        #expect(try roundTrip(message) == message)
+      }
     }
     for result: ResponseResult in [.sent(queued: true), .started(sessionID: "s-2")] {
       let message = Message.response(Response(id: 1, result: result))
@@ -85,6 +88,24 @@ struct WritesTests {
     #expect(try JSONDecoder.wire.decode(WireAttention.self, from: old).pending == nil)
     let newer = Data(#"{"type":"hologram","hologram":{}}"#.utf8)
     #expect(try JSONDecoder.wire.decode(WirePending.self, from: newer) == .unknown("hologram"))
+  }
+
+  /// A phone from before minor 3 names neither its writes nor the ask it replies to.
+  @Test func anOlderPhonesWriteStillDecodes() throws {
+    let old = Data(#"{"id":4,"body":{"type":"send","sessionID":"s","text":"Go on"}}"#.utf8)
+    #expect(
+      try JSONDecoder.wire.decode(Request.self, from: old)
+        == Request(id: 4, body: .send(sessionID: "s", text: "Go on")))
+  }
+
+  /// Asked again, Stop must act again: on the turn that runs by then.
+  @Test func whatSteersIsNotDoneOnce() {
+    #expect(RequestBody.send(sessionID: "s", text: "x").happensOnce)
+    #expect(RequestBody.start(WireStart(folder: "/w", prompt: "x")).happensOnce)
+    #expect(RequestBody.postNote(sessionID: "s", member: nil, text: "x").happensOnce)
+    for body in [RequestBody.stop(sessionID: "s"), .sendNow(sessionID: "s"), .end(sessionID: "s")] {
+      #expect(!body.happensOnce)
+    }
   }
 
   @Test func onlyWorkIsSwitchedAsWork() {
