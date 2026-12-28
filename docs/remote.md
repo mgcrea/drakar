@@ -28,6 +28,10 @@ public key and name sealed with a second key derived from the secret, which the 
 derive. The Mac opens it, keeps the phone, answers `PairAccepted` the same way, and the
 phone keeps the pairing in the Keychain group `75QE9PRT3V.io.mgcrea.Drakar.mobile.shared`.
 
+The phone waits 30 s for that answer, and Cancel ends the wait. Either closes the socket, which
+is what frees it: a WebSocket's `receive` pays no attention to its task being cancelled. The
+relay saying the Mac is away ends it at once.
+
 Revoke (Settings › iPhone) or Unpair (the phone) forgets the phone at the relay and closes its
 socket. Forget All also gives the Mac a new identity.
 
@@ -104,7 +108,9 @@ tests step through.
 `drakar-notify/1`, so it never opens as channel traffic), with its kind, the session, the text,
 the Inbox count as the badge, its date, and the actions the Mac would take from that phone:
 Allow and Deny for an answerable permission on a phone with Answer permission prompts on (never
-folder trust or a plan); Reply for a question asking exactly one free-text, non-secret question;
+folder trust or a plan, nor a request whose command, path or arguments the alert had to cut:
+nobody allows the end of a command they have not seen. An edit's alert names its files, not its
+diff); Reply for a question asking exactly one free-text, non-secret question;
 Reply for an ask or a turn's end on a phone with Send work on. One collapse id per session, so a
 newer alert replaces the older one.
 
@@ -137,6 +143,9 @@ What a follow sends:
   there. It gets that item, as it is then, with the earlier page.
 - An `items` event with nothing upserted or removed tells a turn's start or end: the phone's
   "Working…" and Stop follow `isRunning` alone.
+- A session can be open in the phone's two tabs. `AppModel` counts its viewers, by screen: the
+  first one follows, the last one to leave unfollows. The tab that comes to the front appears
+  before the other disappears, so one flag would end the follow under it.
 - The phone follows again after each reconnect, asking for as many items as it held (up to
   500, the Mac's cap) and replacing its list. Keeping the earlier items instead would leave
   them stale, since the Mac sends changes from the new page's first item only.
@@ -149,8 +158,12 @@ answer), `answerForm` (action and typed values), `start`. Each attention item ca
 request whole (`WirePending`: tool, target, diff, the session-long suggestions with the Mac's
 labels, the questions, the plan, the form's fields), so the Inbox and the session screen draw
 from one list, cut to fit one event (512 KB): past it, the diffs go first, then the plans'
-text; a plan is cut at 16 KB in any case. A phone talking to a minor-0 Mac hides what it can't
-send.
+text, then what a permission would act on, to 500 characters; a plan is cut at 16 KB in any
+case, and so is that target. The target is what the call acts on by its kind
+(`RemoteMapping.target`: the command, the files, the URL), and all the arguments of an MCP tool
+or one Drakar does not know. A target cut either way says so (`targetCut`), and the phone shows
+it. It folds one over 8 lines or 320 characters, and enables Allow once it was unfolded. A phone
+talking to a minor-0 Mac hides what it can't send.
 
 **The phone sends intent, never a decision.** The Mac builds the reply from the request it
 holds, with the code MCP's tools use (`PermissionAnswer`, `QuestionAnswers`, `FormAnswer` in
@@ -159,10 +172,24 @@ the window's Deny says. Grok's folder trust and an MCP server's link are the Mac
 
 **Each phone's switches** (Settings › iPhone, both on by default, kept in `devices.json`, a
 phase-1 list reading as both on): **Send work** (start, send, stop, send now, end) and **Answer
-permission prompts** (permissions and plans, and a start in Accept Edits, Auto or Bypass).
+permission prompts** (permissions and plans, and a start in Accept Edits, Auto or Bypass). With it
+off, a start that names no mode and whose default would act unasked starts in Ask
+(`StartRequest.asksFirst`), passed outright so that Claude Code's own `defaultMode` does not apply;
+so does a message that launches again a session with no mode of its own. A session the person put
+in Accept Edits stays in it, running or ended.
 Questions and forms are never switched off; a reply to an ask is a message, so it is work. `RemoteLink` checks them before
 `SessionSource`, then the window's own call refuses what it refuses (licence, read-only,
 elsewhere). MCP's switches play no part.
+
+**Reconnecting**: the phone tries again by itself, with a backoff of up to a minute, and at once
+when it comes to the front, when the network changes (`NWPathMonitor`), on Retry and on a pull to
+refresh. A connection that says open is pinged first; one on its way is left alone, unless the
+network it started on is gone.
+
+**Drafts** are the model's, one per session, in memory: leaving a session keeps what was being
+written. A draft goes once the Mac answered `sent`, less what was typed meanwhile. The field stays
+enabled whatever the connection does; only Send waits. Stop and Send Now go under a key of their
+own, so a message on its way never holds them back.
 
 **App Lock** (the phone's Settings, off by default): Face ID or the passcode at launch and after
 5 minutes away; a cover hides the app while it is not in front, so the switcher's snapshot shows
@@ -207,6 +234,13 @@ and the number would still name the commit.
   (the transcript keeping its end when the keyboard comes up under an idle session). Settings ›
   Appearance is kept in the app's defaults across launches: once set, `xcrun simctl ui <device>
   appearance dark` no longer changes what the app draws.
+- `-DemoMode -DemoStress` (Debug) makes the sample write without end in "Write the migration
+  guide", over a long transcript, and gives the permission card a command too long to show
+  folded. Try the scrolling with it: the suite below checks the rule (`Viewport.readsEnd`), not
+  what SwiftUI reports to it.
+- `make -C apps/apple test-mobile` runs the phone's own suite on a Simulator
+  (`MOBILE_DESTINATION`), with a stand-in for the Mac: following, drafts, retry, pairing, and the views' rules. It is in
+  `test-all` and not in CI.
 - `make -C apps/apple build-mobile` builds the phone app for the Simulator; a device build signs
   automatically with the team's account.
 - The phone against a real Mac: a Drakar built from this tree (not the one in use, whose

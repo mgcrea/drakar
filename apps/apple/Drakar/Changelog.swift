@@ -647,6 +647,30 @@ nonisolated enum Changelog {
             body: [
               "With many buttons showing, it was squeezed until its minutes stacked one character per line. The team, effort, permission mode and model labels now shrink to their icons in turn instead, and their tooltips say what is picked.",
             ]),
+          Entry(
+            ordinal: 8,
+            headline: "A phone that may not answer permission prompts can't start a session that skips them.",
+            body: [
+              "Such a session started in your default mode, even Accept Edits. It now starts in Ask before edits, and so does an ended one with no mode of its own that a message from that phone resumes.",
+            ]),
+          Entry(
+            ordinal: 9,
+            headline: "Ask before edits is what you get when you pick it.",
+            body: [
+              "A session set to Ask before its first prompt still followed the `defaultMode` in Claude Code's own settings, if there was one.",
+            ]),
+          Entry(
+            ordinal: 10,
+            headline: "A permission prompt on your iPhone names what it would act on.",
+            body: [
+              "For some tools it showed another argument, such as a new file's text instead of its path. A notification that can't show all of a command no longer offers Allow.",
+            ]),
+          Entry(
+            ordinal: 11,
+            headline: "Drakar for iPhone, with its own next update",
+            body: [
+              ", shows a command to approve whole, and says so when one is too long to send. It keeps what you were writing when you leave a session, and stays where you read while the agent writes, with a button back to the end. A session open in both tabs no longer stops moving, pairing gives up after 30 seconds and can be cancelled, and Retry or a pull to refresh reconnects at once.",
+            ]),
         ]),
     ])
 
