@@ -16,8 +16,13 @@ struct ConnectionBanner: View {
       Label(offline(since ?? model.updated), systemImage: "moon.zzz")
         .banner(.orange)
     case .relayUnreachable:
-      Label("Can't reach the relay", systemImage: "wifi.exclamationmark")
-        .banner(.orange)
+      HStack {
+        Label("Can't reach the relay", systemImage: "wifi.exclamationmark")
+        Spacer()
+        // In a List row, the button alone takes the tap.
+        Button("Retry") { Task { await model.retry() } }.buttonStyle(.borderless)
+      }
+      .banner(.orange)
     case .unpaired(let reason):
       Label(reason, systemImage: "xmark.octagon")
         .banner(.red)

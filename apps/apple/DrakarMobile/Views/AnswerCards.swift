@@ -63,6 +63,7 @@ struct PermissionControls: View {
   @State private var denying = false
   @State private var reason = ""
   @State private var showsPlan = false
+  @State private var showsWhole = false
 
   private var key: String { AppModel.key(of: item) }
 
@@ -77,6 +78,11 @@ struct PermissionControls: View {
         }
     } else {
       VStack(alignment: .leading, spacing: 8) {
+        if let target = permission.target { TargetView(target: target, showsWhole: $showsWhole) }
+        if permission.isTargetCut {
+          Label("Cut short: the rest is on your Mac.", systemImage: "scissors")
+            .font(.footnote).foregroundStyle(.orange)
+        }
         if let diff = permission.diff, !diff.isEmpty {
           DisclosureGroup("The change") {
             DiffView(lines: diff, more: permission.diffLinesLeft ?? 0)
@@ -86,6 +92,7 @@ struct PermissionControls: View {
         HStack {
           Button("Allow") { answer(.allow) }
             .buttonStyle(.borderedProminent)
+            .disabled(hidesTarget)
           Button("Deny", role: .destructive) { denying = true }
             .buttonStyle(.bordered)
         }
@@ -94,7 +101,7 @@ struct PermissionControls: View {
           Button(suggestion.label) { answer(.allow, always: [suggestion.id]) }
             .buttonStyle(.bordered)
             .font(.footnote)
-            .disabled(model.writeRefusal != nil)
+            .disabled(model.writeRefusal != nil || hidesTarget)
         }
       }
       .alert("Deny \(permission.tool)?", isPresented: $denying) {
@@ -112,6 +119,11 @@ struct PermissionControls: View {
     }
   }
 
+  /// Part of what would be allowed is folded: it is read before it is allowed.
+  private var hidesTarget: Bool {
+    !showsWhole && permission.target.map(TargetView.isLong) == true
+  }
+
   private func answer(
     _ verdict: Verdict, always: [Int] = [], message: String = "", interrupt: Bool = false
   ) {
@@ -121,6 +133,47 @@ struct PermissionControls: View {
       message: message.isEmpty ? nil : message, interrupt: interrupt)
     Task { await model.perform(body, key: key) }
   }
+}
+
+/// What a permission prompt would act on, a command or a path, as it is: a long one folded
+/// behind a button, since its end is where a surprise would be.
+struct TargetView: View {
+  let target: String
+  @Binding var showsWhole: Bool
+
+  static let foldedLines = 8
+  private static let foldedLength = 320
+
+  /// More than the fold surely shows, whatever the width and the text size.
+  static func isLong(_ target: String) -> Bool {
+    target.count > foldedLength
+      || target.split(separator: "\n", omittingEmptySubsequences: false).count > foldedLines
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(target)
+        .font(.caption.monospaced())
+        .textSelection(.enabled)
+        .lineLimit(folds ? Self.foldedLines : nil)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      if folds {
+        Button("Show All to Allow", systemImage: "chevron.down") { showsWhole = true }
+          .font(.footnote)
+          .buttonStyle(.borderless)
+      }
+    }
+    .padding(8)
+    .background(Color.inset, in: .rect(cornerRadius: 6))
+  }
+
+  private var folds: Bool { !showsWhole && Self.isLong(target) }
+}
+
+extension WirePermission {
+  /// Whether its controls show what it would act on: not a plan, read in its own sheet, nor
+  /// a folder to trust, answered on the Mac.
+  var showsTarget: Bool { target != nil && !isPlan && !isFolderTrust }
 }
 
 /// A plan to approve, read in full (spec §6.1): Approve runs it with every edit still asking,

@@ -1,6 +1,7 @@
 import CryptoKit
 import DrakarRemote
 import Foundation
+import Network
 import UIKit
 import os
 
@@ -28,6 +29,10 @@ import os
   private var nextID: UInt32 = 1
   private var running = false
   private var foreground: NSObjectProtocol?
+  private let path = NWPathMonitor()
+  /// The network it last named, nil when there was none; unknown until its first word, which
+  /// only says where things stand.
+  private var network: String??
   /// The APNs token and environment the relay is told on each connection.
   private var registration: (token: String, environment: String)?
   /// Whether this connection's socket has heard from the relay: it is up.
@@ -48,6 +53,17 @@ import os
     ) { [weak self] _ in
       MainActor.assumeIsolated { _ = Task { await self?.wake() } }
     }
+    // Back from Airplane Mode or a tunnel, or from Wi-Fi to cellular: the backoff may have a
+    // minute to go, and a socket on the old network says nothing.
+    path.pathUpdateHandler = { [weak self] path in
+      // The gateway too: two Wi-Fi networks have the same interface.
+      let network =
+        path.status == .satisfied
+        ? (path.availableInterfaces.map(\.name) + path.gateways.map(\.debugDescription))
+          .joined(separator: " ") : nil
+      Task { @MainActor in await self?.pathMoved(to: network) }
+    }
+    path.start(queue: .main)
     connect()
   }
 
@@ -66,6 +82,20 @@ import os
     }
     backoff = .seconds(1)
     connect()
+  }
+
+  /// The path is told again for details too: only another network, or one again, counts. A
+  /// connection on its way over the network before is replaced, which `wake` leaves alone.
+  private func pathMoved(to network: String?) async {
+    let before = self.network
+    self.network = .some(network)
+    guard running, let before, before != network, network != nil else { return }
+    if task != nil, status == .connecting {
+      backoff = .seconds(1)
+      connect()
+    } else {
+      await wake()
+    }
   }
 
   /// Whether `task` answers a ping within `limit`.
@@ -96,6 +126,7 @@ import os
     running = false
     disconnect(failing: ConnectionError(String(localized: "Disconnected.")))
     if let foreground { NotificationCenter.default.removeObserver(foreground) }
+    path.cancel()
   }
 
   func request(_ body: RequestBody, timeout: Duration?) async throws -> ResponseResult {
@@ -392,7 +423,17 @@ import os
     let task = session.webSocketTask(with: request)
     task.resume()
     defer { task.cancel(with: .normalClosure, reason: nil) }
+    return try await withTaskCancellationHandler {
+      try await claim(on: task, code: code, name: name, deviceID: deviceID, key: key, token: token)
+    } onCancel: {
+      task.cancel(with: .goingAway, reason: nil)
+    }
+  }
 
+  private static func claim(
+    on task: URLSessionWebSocketTask, code: PairingCode, name: String, deviceID: RemoteID,
+    key: StaticPrivateKey, token: String
+  ) async throws -> PhonePairing {
     let sealed = try PairingSeal.seal(
       PairRequest(deviceID: deviceID, devicePublicKey: key.publicKey, name: name),
       with: code.pairKey, mac: code.macID, device: deviceID)
@@ -414,29 +455,62 @@ import os
       throw ConnectionError(
         String(localized: "Can't reach the relay: \(error.localizedDescription)"))
     }
-    let accepted = try await withThrowingTaskGroup(of: PairAccepted.self) { group in
-      group.addTask {
-        while true {
-          guard case .data(let data) = try await task.receive(),
-            let frame = try? Frame(decoding: data), frame.kind == .data,
-            let accepted = try? PairingSeal.open(
-              PairAccepted.self, from: frame.body, with: code.pairKey, mac: code.macID,
-              device: deviceID)
-          else { continue }
-          return accepted
-        }
-      }
-      group.addTask {
-        try await Task.sleep(for: .seconds(30))
-        throw ConnectionError(String(localized: "Your Mac didn't answer. Is Drakar open on it?"))
-      }
-      let first = try await group.next()!
-      group.cancelAll()
-      return first
-    }
+    let accepted = try await acceptance(on: task, code: code, deviceID: deviceID)
     return PhonePairing(
       relayHost: code.relayHost, macID: code.macID,
       macPublicKey: code.macPublicKey.rawRepresentation, macName: accepted.macName,
       deviceID: deviceID, deviceToken: token, deviceKey: key.rawRepresentation)
   }
+
+  /// The Mac's acceptance of this phone's request, awaited for `limit`. A relay that says the
+  /// Mac is away ends it at once: a Mac that comes back forgets the claim.
+  static func acceptance(
+    on socket: some PairingSocket, code: PairingCode, deviceID: RemoteID,
+    within limit: Duration = .seconds(30)
+  ) async throws -> PairAccepted {
+    let silent = ConnectionError(String(localized: "Your Mac didn't answer. Is Drakar open on it?"))
+    return try await withThrowingTaskGroup(of: PairAccepted.self) { group in
+      group.addTask {
+        // `receive` does not end with its task: only the socket's end frees it, and the group
+        // waits for every child, the timeout's error in hand.
+        try await withTaskCancellationHandler {
+          while true {
+            guard case .data(let data) = try await socket.receive(),
+              let frame = try? Frame(decoding: data)
+            else { continue }
+            if frame.kind == .control,
+              case .offline? = try? JSONDecoder().decode(Control.self, from: frame.body)
+            {
+              throw silent
+            }
+            guard frame.kind == .data,
+              let accepted = try? PairingSeal.open(
+                PairAccepted.self, from: frame.body, with: code.pairKey, mac: code.macID,
+                device: deviceID)
+            else { continue }
+            return accepted
+          }
+        } onCancel: {
+          socket.end()
+        }
+      }
+      group.addTask {
+        try await Task.sleep(for: limit)
+        throw silent
+      }
+      let first = try await group.next()!
+      group.cancelAll()
+      return first
+    }
+  }
+}
+
+/// What a pairing listens on: the relay's socket, or a test's.
+nonisolated protocol PairingSocket: Sendable {
+  func receive() async throws -> URLSessionWebSocketTask.Message
+  func end()
+}
+
+extension URLSessionWebSocketTask: PairingSocket {
+  nonisolated func end() { cancel(with: .goingAway, reason: nil) }
 }

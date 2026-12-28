@@ -15,6 +15,13 @@ struct SessionView: View {
   let sessionID: String
   @Environment(AppModel.self) private var model
   @FocusState private var focus: SessionFocus?
+  /// This screen, among those that may show the session.
+  @State private var viewer = UUID()
+  /// The person reads the end, which then stays in sight as it grows; scrolled up, what
+  /// streams in moves nothing.
+  @State private var readsEnd = true
+  /// What moves the transcript: a hand, an animation, or at rest, layout alone.
+  @State private var phase = ScrollPhase.idle
 
   private var session: WireSession? { model.sessions.first { $0.id == sessionID } }
   private var transcript: AppModel.Transcript? { model.transcripts[sessionID] }
@@ -58,41 +65,69 @@ struct SessionView: View {
       .defaultScrollAnchor(.bottom)
       .defaultScrollAnchor(.top, for: .alignment)
       .onChange(of: transcript?.items.last) { _, _ in
+        guard readsEnd else { return }
         withAnimation { followTail(proxy) }
       }
       .task(id: transcript?.loaded) {
         guard transcript?.loaded == true else { return }
         await Task.yield()
-        guard !Task.isCancelled else { return }
+        // Run again as its tab comes back: the place someone read at is kept.
+        guard !Task.isCancelled, readsEnd else { return }
         followTail(proxy)
       }
       .onChange(of: asks.map(\.key)) { old, new in
         // Something new to answer; one answered or dropped moves nothing.
-        guard !Set(new).isSubset(of: old) else { return }
+        guard readsEnd, !Set(new).isSubset(of: old) else { return }
         withAnimation { followTail(proxy) }
       }
       .onChange(of: focus) { _, _ in withAnimation { revealFocus(proxy) } }
       // The keyboard comes up after the focus moves, and the composer grows as it is typed in.
       // Both only move the scroll view's inset, the composer being drawn over it: read at the
       // end, the transcript stays at its end.
+      .onScrollPhaseChange { _, new in phase = new }
       .onScrollGeometryChange(for: Viewport.self) { geometry in
+        // Not `containerSize`, which leaves the insets out already.
         Viewport(
-          height: geometry.containerSize.height - geometry.contentInsets.top
+          height: geometry.visibleRect.height - geometry.contentInsets.top
             - geometry.contentInsets.bottom,
+          content: geometry.contentSize.height,
+          offset: geometry.contentOffset.y,
           toEnd: geometry.contentSize.height + geometry.contentInsets.bottom
-            - geometry.contentOffset.y - geometry.containerSize.height)
+            - geometry.visibleRect.maxY)
       } action: { old, new in
+        if let reads = new.readsEnd(after: old, in: phase), reads != readsEnd {
+          withAnimation(.snappy) { readsEnd = reads }
+        }
         guard new.height < old.height else { return }
         withAnimation {
-          if old.toEnd < 40 { followTail(proxy) }
+          if old.isAtEnd { followTail(proxy) }
           revealFocus(proxy)
+        }
+      }
+      .overlay(alignment: .bottom) {
+        if !readsEnd {
+          Button("Jump to Latest", systemImage: "arrow.down") {
+            readsEnd = true
+            withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+          }
+          .labelStyle(.iconOnly)
+          .font(.body.weight(.semibold))
+          // Something waits for an answer down there.
+          .foregroundStyle(asks.isEmpty ? AnyShapeStyle(.primary) : AnyShapeStyle(.orange))
+          .frame(width: 44, height: 44)
+          .contentShape(.circle)
+          .glassEffect(.regular.interactive(), in: .circle)
+          .buttonStyle(.plain)
+          .padding(.bottom, 8)
+          .transition(.scale(scale: 0.8).combined(with: .opacity))
         }
       }
       // Over the transcript's end, as the Mac's composer: what scrolls under the card stays
       // in sight through its glass.
       .safeAreaInset(edge: .bottom, spacing: 0) {
         SessionFooter(
-          sessionID: sessionID, session: session, transcript: transcript, focus: $focus)
+          sessionID: sessionID, session: session, transcript: transcript, focus: $focus,
+          sending: { readsEnd = true })
       }
     }
     .navigationTitle(session?.shownTitle ?? "")
@@ -100,14 +135,8 @@ struct SessionView: View {
     .toolbar {
       if let session { SessionMenu(session: session) }
     }
-    .task { await model.follow(sessionID) }
-    .onDisappear { model.unfollow(sessionID) }
-  }
-
-  /// What the transcript has to show itself in, and how far its end is below that.
-  private struct Viewport: Equatable {
-    var height: CGFloat
-    var toEnd: CGFloat
+    .onAppear { model.follow(sessionID, for: viewer) }
+    .onDisappear { model.unfollow(sessionID, for: viewer) }
   }
 
   /// To the end, unless an answer is being typed in a card: what streams in meanwhile must not
@@ -129,6 +158,35 @@ struct SessionView: View {
   }
 }
 
+/// What a transcript has to show itself in, how much there is of it, where it is scrolled to
+/// and how far its end is below what shows.
+struct Viewport: Equatable {
+  var height: CGFloat
+  var content: CGFloat
+  var offset: CGFloat
+  var toEnd: CGFloat
+
+  var isAtEnd: Bool { toEnd < 40 }
+
+  /// Whether the person reads the end now; nil when this move does not say. Away from the end
+  /// by scrolling up by hand, however slowly and whatever streams in meanwhile; or by a long
+  /// animated way up through the same content (VoiceOver, a tap on the status bar). Text that
+  /// grows, a page put above, the keyboard, a first layout and the animation that follows the
+  /// end all leave it as it was.
+  func readsEnd(after old: Viewport, in phase: ScrollPhase) -> Bool? {
+    if isAtEnd { return true }
+    guard offset < old.offset else { return nil }
+    switch phase {
+    case .tracking, .interacting, .decelerating:
+      return false
+    case .animating:
+      return content == old.content && height == old.height && toEnd > height / 2 ? false : nil
+    default:
+      return nil
+    }
+  }
+}
+
 extension EnvironmentValues {
   @Entry var sessionFocus: FocusState<SessionFocus?>.Binding? = nil
 }
@@ -139,7 +197,7 @@ private struct PendingCard: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
-      if let text = item.text {
+      if let text = item.headline {
         Text(text).font(.footnote)
       }
       // A reply to an ask is the composer's work here.
@@ -475,6 +533,7 @@ struct SessionFooter: View {
   let session: WireSession?
   let transcript: AppModel.Transcript?
   let focus: FocusState<SessionFocus?>.Binding
+  let sending: () -> Void
   @Environment(AppModel.self) private var model
 
   private var asks: [WireAttention] { model.attention(for: sessionID) }
@@ -505,7 +564,7 @@ struct SessionFooter: View {
             .disabled(model.writeRefusal != nil)
           }
         } else {
-          Composer(session: session, transcript: transcript, focus: focus)
+          Composer(session: session, transcript: transcript, focus: focus, sending: sending)
         }
       }
     }
@@ -559,7 +618,7 @@ struct SessionMenu: View {
       "End \(session.shownTitle)?", isPresented: $ending, titleVisibility: .visible
     ) {
       Button("End Session", role: .destructive) {
-        Task { await model.perform(.end(sessionID: session.id), key: "\(session.id)/composer") }
+        Task { await model.perform(.end(sessionID: session.id), key: AppModel.endKey(session.id)) }
       }
       .disabled(model.writeRefusal != nil)
     } message: {

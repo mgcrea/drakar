@@ -37,6 +37,10 @@ import UIKit
   /// The Mac's last refusal for each of them, kept until the next try.
   private(set) var refusals: [String: String] = [:]
 
+  /// The message being written to each session, here so that leaving its screen keeps it. In
+  /// memory only, and gone with the pairing.
+  var drafts: [String: String] = [:]
+
   /// Where the app shows: its tab, and each navigation stack's sessions.
   enum Tab: Hashable { case inbox, sessions, settings }
   var tab = Tab.inbox
@@ -47,7 +51,17 @@ import UIKit
   @ObservationIgnored private var routed: (id: String, until: ContinuousClock.Instant?)?
 
   @ObservationIgnored private var connection: MacConnection?
-  @ObservationIgnored private var followed: Set<String> = []
+  /// The screens showing each session followed. Both tabs can show the same one, and a tab
+  /// that comes to the front follows before the one it replaces lets go.
+  @ObservationIgnored private var viewers: [String: Set<UUID>] = [:]
+  /// Each session's latest follow request: one made after it answers for it.
+  @ObservationIgnored private var loads: [String: Int] = [:]
+  /// The pairing on its way, for Cancel.
+  @ObservationIgnored private var pairingAttempt: Task<PhonePairing, Error>?
+  /// How a code is claimed; tests give a stand-in.
+  @ObservationIgnored var claim: @MainActor (PairingCode, String) async throws -> PhonePairing = {
+    try await RelayMacConnection.pair(with: $0, name: $1)
+  }
 
   var macName: String { connection?.macName ?? pairing?.macName ?? "" }
   var hasMac: Bool { pairing != nil || isDemo }
@@ -60,6 +74,9 @@ import UIKit
       use(RelayMacConnection(pairing: pairing))
     }
   }
+
+  /// On a connection of the caller's, paired with nothing: for tests.
+  init(connection: MacConnection) { use(connection) }
 
   /// Back in the front: notifications may have been turned on in iOS Settings meanwhile.
   func becameActive() { enableNotifications() }
@@ -111,9 +128,17 @@ import UIKit
     guard !isPairing else { return }
     isPairing = true
     pairingError = nil
-    defer { isPairing = false }
+    let claim = claim
+    let attempt = Task { try await claim(code, UIDevice.current.name) }
+    pairingAttempt = attempt
+    defer {
+      isPairing = false
+      pairingAttempt = nil
+    }
     do {
-      let pairing = try await RelayMacConnection.pair(with: code, name: UIDevice.current.name)
+      let pairing = try await attempt.value
+      // Cancelled as the Mac accepted: the one before stays, whatever the Mac now lists.
+      guard !attempt.isCancelled else { return }
       try PairingStore.save(pairing)
       // Saved: the Mac before (or the sample) goes, with everything it showed, before the new
       // one's first list. Until here a failure leaves the old pairing as it was.
@@ -126,9 +151,13 @@ import UIKit
       use(RelayMacConnection(pairing: pairing))
       enableNotifications()
     } catch {
-      pairingError = error.localizedDescription
+      // Cancelled by the person: nothing to tell them.
+      if !attempt.isCancelled { pairingError = error.localizedDescription }
     }
   }
+
+  /// Gives up on the pairing on its way: the Mac's code is used up, a new one pairs.
+  func cancelPairing() { pairingAttempt?.cancel() }
 
   func dismissPairingError() { pairingError = nil }
 
@@ -172,7 +201,9 @@ import UIKit
     sessions = []
     attention = []
     transcripts = [:]
-    followed = []
+    viewers = [:]
+    loads = [:]
+    drafts = [:]
     licenceRefusal = nil
     updated = nil
     inFlight = []
@@ -212,11 +243,27 @@ import UIKit
     Task<Void, Never> {
       guard isCurrent(connection) else { return }
       await refresh()
-      for id in followed {
+      for id in viewers.keys {
         guard isCurrent(connection) else { return }
-        await follow(id)
+        // Left while the ones before it were answered.
+        guard viewers[id] != nil else { continue }
+        await load(id)
       }
     }
+  }
+
+  /// The person pulled down, or tapped Retry: a connection that waits to try again tries now,
+  /// and one that says open is pinged first.
+  func retry() async {
+    guard let connection else { return }
+    await connection.wake()
+    // The spinner stays until it is settled, for a while: `statusChanged` asks for the lists.
+    let deadline = ContinuousClock.now + .seconds(10)
+    while isCurrent(connection), status == .connecting, ContinuousClock.now < deadline {
+      try? await Task.sleep(for: .milliseconds(100))
+      if Task.isCancelled { return }
+    }
+    if isCurrent(connection), status == .open { await refresh() }
   }
 
   func refresh() async {
@@ -292,16 +339,40 @@ import UIKit
 
   // MARK: - Transcripts
 
-  func follow(_ id: String) async {
-    followed.insert(id)
+  /// `viewer`, a screen, shows the session: followed from its first viewer to its last, and
+  /// asked for again by one that finds it refused. Counted at once, so that a screen gone as
+  /// soon as it came is not counted after it left; the page comes with the task returned.
+  @discardableResult
+  func follow(_ id: String, for viewer: UUID) -> Task<Void, Never>? {
+    let isFirst = viewers[id] == nil
+    viewers[id, default: []].insert(viewer)
+    guard isFirst || transcripts[id]?.error != nil else { return nil }
+    return Task { if viewers[id] != nil { await load(id) } }
+  }
+
+  func unfollow(_ id: String, for viewer: UUID) {
+    guard viewers[id]?.remove(viewer) != nil, viewers[id]?.isEmpty == true else { return }
+    viewers[id] = nil
+    // The Mac drops a page still on its way: its silence is no failure to show.
+    loads[id, default: 0] += 1
     guard let connection else { return }
+    Task<Void, Never> { _ = try? await connection.request(.unfollow(sessionID: id)) }
+  }
+
+  private func load(_ id: String) async {
+    guard let connection else { return }
+    let load = (loads[id] ?? 0) + 1
+    loads[id] = load
+    if transcripts[id]?.error != nil, transcripts[id]?.items.isEmpty == true {
+      transcripts[id] = nil
+    }
     do {
       // As far back as Load Earlier went: the Mac sends changes from the page's first item
       // on, so what was held above a shorter page would stay as it was.
       let held = transcripts[id]?.items.count { $0.kind != .queued } ?? 0
       let result = try await connection.request(
         .follow(sessionID: id, last: min(max(held, 60), 500)))
-      guard isCurrent(connection) else { return }
+      guard isCurrent(connection), loads[id] == load else { return }
       switch result {
       case .page(let page):
         transcripts[id] = Transcript(list: ItemList(page: page), loaded: true)
@@ -311,17 +382,13 @@ import UIKit
         break
       }
     } catch {
-      guard isCurrent(connection) else { return }
+      // The Mac answers only the last of two: the one before timing out is no failure.
+      guard isCurrent(connection), loads[id] == load else { return }
       var transcript = transcripts[id] ?? Transcript()
       transcript.error = error.localizedDescription
       transcript.loaded = true
       transcripts[id] = transcript
     }
-  }
-
-  func unfollow(_ id: String) {
-    guard followed.remove(id) != nil, let connection else { return }
-    Task<Void, Never> { _ = try? await connection.request(.unfollow(sessionID: id)) }
   }
 
   func loadEarlier(_ id: String) async {
@@ -388,6 +455,23 @@ import UIKit
       if isCurrent(connection) { refusals[key] = error.localizedDescription }
       return nil
     }
+  }
+
+  /// What the composer sends under, and what steers the session: apart, so a message still on
+  /// its way never holds back Stop.
+  static func composerKey(_ sessionID: String) -> String { "\(sessionID)/composer" }
+  static func turnKey(_ sessionID: String) -> String { "\(sessionID)/turn" }
+  static func endKey(_ sessionID: String) -> String { "\(sessionID)/end" }
+
+  /// Sends the session's draft, and clears it once the Mac has it: whole, or what of it was
+  /// sent when the person wrote on meanwhile.
+  func sendDraft(to sessionID: String) async {
+    guard let sent = drafts[sessionID] else { return }
+    let result = await perform(
+      .send(sessionID: sessionID, text: sent), key: Self.composerKey(sessionID))
+    guard case .sent? = result, let draft = drafts[sessionID], draft.hasPrefix(sent) else { return }
+    let rest = draft.dropFirst(sent.count).drop(while: \.isWhitespace)
+    drafts[sessionID] = rest.isEmpty ? nil : String(rest)
   }
 
   func clearRefusal(_ key: String) { refusals[key] = nil }

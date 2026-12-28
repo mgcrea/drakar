@@ -32,7 +32,7 @@ struct InboxView: View {
       .grounded()
       .navigationTitle("Inbox")
       .navigationDestination(for: String.self) { id in SessionView(sessionID: id) }
-      .refreshable { await model.refresh() }
+      .refreshable { await model.retry() }
     }
   }
 }
@@ -49,7 +49,7 @@ struct AttentionRow: View {
         Text(item.session.project).font(.caption).foregroundStyle(.secondary)
       }
       Text(item.session.shownTitle).font(.headline).lineLimit(1)
-      if let text = item.text {
+      if let text = item.headline {
         Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
       }
       if !item.answerable {
@@ -92,4 +92,13 @@ struct AttentionRow: View {
 extension WireAttention {
   /// One item's identity in a list: its session and its request, or its kind for an ask.
   var key: String { AppModel.key(of: self) }
+
+  /// What it says above its controls: its text, or the tool alone where `PermissionControls`
+  /// shows what it would act on, whole.
+  var headline: String? {
+    guard answerable, case .permission(let permission)? = pending, permission.showsTarget else {
+      return text
+    }
+    return permission.tool
+  }
 }

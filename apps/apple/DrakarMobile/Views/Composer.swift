@@ -4,23 +4,28 @@ import SwiftUI
 /// The composer (spec §6.1), a card as the Mac's: the text over a toolbar naming the agent and
 /// its model, how full its context is, and Send in the agent's colour. Send queues behind a
 /// running turn; Stop, in red, while it runs; Send Now when a prompt is queued. The text clears only
-/// once the Mac has it.
+/// once the Mac has it, and can be written on at any time: only sending waits for the Mac.
 struct Composer: View {
   let session: WireSession
   let transcript: AppModel.Transcript?
   let focus: FocusState<SessionFocus?>.Binding
+  /// Called as the person sends.
+  let sending: () -> Void
   @Environment(AppModel.self) private var model
-  @State private var text = ""
 
   private static let radius: CGFloat = 18
 
   private var sessionID: String { session.id }
-  private var key: String { "\(sessionID)/composer" }
+  private var key: String { AppModel.composerKey(sessionID) }
+  private var turnKey: String { AppModel.turnKey(sessionID) }
+  private var text: Binding<String> {
+    Binding(get: { model.drafts[sessionID] ?? "" }, set: { model.drafts[sessionID] = $0 })
+  }
   private var running: Bool { transcript?.isRunning == true }
   private var queued: [Item] { transcript?.list.queued ?? [] }
   private var isFocused: Bool { focus.wrappedValue == .composer }
   private var hasContent: Bool {
-    !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    !text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 
   var body: some View {
@@ -30,27 +35,26 @@ struct Composer: View {
         if let refusal = model.workRefusal {
           Text(refusal).foregroundStyle(.secondary)
         }
-        if let refusal = model.refusals[key] {
-          Text(refusal).foregroundStyle(.red)
+        ForEach([key, turnKey, AppModel.endKey(sessionID)], id: \.self) { key in
+          if let refusal = model.refusals[key] {
+            Text(refusal).foregroundStyle(.red)
+          }
         }
       }
       .font(.footnote)
       .padding(.horizontal, 14)
       .padding(.top, 10)
-      Group {
-        TextField(running ? "Queue a message" : "Message", text: $text, axis: .vertical)
-          .lineLimit(1...6)
-          .focused(focus, equals: SessionFocus.composer)
-          .padding(.horizontal, 14)
-          .padding(.top, 12)
-          .padding(.bottom, 10)
-          // A tap anywhere above the toolbar types, as on the Mac.
-          .contentShape(.rect)
-          .onTapGesture { focus.wrappedValue = .composer }
-        Divider().padding(.horizontal, 1)
-        toolbar
-      }
-      .disabled(model.workRefusal != nil || model.inFlight.contains(key))
+      TextField(running ? "Queue a message" : "Message", text: text, axis: .vertical)
+        .lineLimit(1...6)
+        .focused(focus, equals: SessionFocus.composer)
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        // A tap anywhere above the toolbar types, as on the Mac.
+        .contentShape(.rect)
+        .onTapGesture { focus.wrappedValue = .composer }
+      Divider().padding(.horizontal, 1)
+      toolbar
     }
     .glassEffect(.regular, in: .rect(cornerRadius: Self.radius))
     .overlay {
@@ -71,7 +75,7 @@ struct Composer: View {
       Spacer(minLength: 0)
       if running, !queued.isEmpty {
         Button {
-          Task { await model.perform(.sendNow(sessionID: sessionID), key: key) }
+          Task { await model.perform(.sendNow(sessionID: sessionID), key: turnKey) }
         } label: {
           Label("Send Now", systemImage: "forward.end.fill")
             .font(.caption)
@@ -85,6 +89,7 @@ struct Composer: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .disabled(steeringWaits)
       }
       // Side by side, each with its own touch area: none reaches over the other's.
       // Send keeps its place while a turn runs, so Stop never appears under a finger that
@@ -92,14 +97,18 @@ struct Composer: View {
       HStack(spacing: 0) {
         if running {
           Button("Stop", systemImage: "stop.fill") {
-            Task { await model.perform(.stop(sessionID: sessionID), key: key) }
+            Task { await model.perform(.stop(sessionID: sessionID), key: turnKey) }
           }
           .buttonStyle(SendButtonStyle(glyph: .white))
           .tint(.red)
+          .disabled(steeringWaits)
         }
-        Button("Send", systemImage: "arrow.up") { send() }
-          .buttonStyle(SendButtonStyle(glyph: session.agent.glyph))
-          .disabled(!hasContent)
+        Button("Send", systemImage: "arrow.up") {
+          sending()
+          Task { await model.sendDraft(to: sessionID) }
+        }
+        .buttonStyle(SendButtonStyle(glyph: session.agent.glyph))
+        .disabled(!hasContent || model.workRefusal != nil || model.inFlight.contains(key))
       }
       .labelStyle(.iconOnly)
     }
@@ -110,13 +119,9 @@ struct Composer: View {
   /// The height a finger needs, and the toolbar's.
   fileprivate static let touch: CGFloat = 44
 
-  private func send() {
-    let sent = text
-    Task {
-      if case .sent? = await model.perform(.send(sessionID: sessionID, text: sent), key: key) {
-        if text == sent { text = "" }
-      }
-    }
+  /// Stopping and hurrying a turn is no new work: the licence does not hold it back.
+  private var steeringWaits: Bool {
+    model.writeRefusal != nil || model.inFlight.contains(turnKey)
   }
 }
 

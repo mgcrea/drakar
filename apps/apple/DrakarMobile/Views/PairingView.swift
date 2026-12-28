@@ -23,6 +23,7 @@ struct PairingView: View {
       .foregroundStyle(.secondary)
       if model.isPairing {
         ProgressView("Pairing…")
+        Button("Cancel", role: .cancel) { model.cancelPairing() }
       } else {
         Button {
           scanning = true

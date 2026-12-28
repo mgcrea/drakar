@@ -136,7 +136,15 @@ build-mobile: ## Build Drakar for iPhone for the Simulator, unsigned
 		-destination 'generic/platform=iOS Simulator' -derivedDataPath $(DERIVED_DATA)/mobile \
 		CODE_SIGNING_ALLOWED=NO $(XCARGS)
 
-test-all: test test-app ## Every suite
+# Its hosted suite, on a Simulator: what its model does with a stand-in connection. Not in CI,
+# which only builds the app: booting a Simulator there costs more than the suite does.
+MOBILE_DESTINATION ?= platform=iOS Simulator,name=iPhone 17 Pro
+test-mobile: ## Run Drakar for iPhone's tests on a Simulator
+	xcodebuild test $(XCODE_PLUGIN_FLAGS) -project $(PROJECT) -scheme DrakarMobile \
+		-destination '$(MOBILE_DESTINATION)' -derivedDataPath $(DERIVED_DATA)/mobile \
+		CODE_SIGNING_ALLOWED=NO $(XCARGS)
+
+test-all: test test-app test-mobile ## Every suite
 
 # ── Drakar for iPhone on TestFlight ───────────────────────────────────────────
 #
@@ -315,6 +323,7 @@ run: build quit ## Build and launch the app (ARGS='-drakar.settingsPane about')
 SWIFT_SRC := \
 	Drakar \
 	DrakarMobile \
+	DrakarMobileTests \
 	DrakarNotifications \
 	DrakarTests \
 	$(KIT)/Package.swift \
@@ -521,5 +530,5 @@ screenshots-clean: ## Remove generated captures and composites (keeps goldens)
 clean: ## Remove build products
 	rm -rf $(DERIVED_DATA) $(KIT)/.build $(MCP)/.build
 
-.PHONY: help sparkle build build-release build-mobile archive-ios export-ios validate-ios upload-ios testflight-ios test test-app hosted-windows-check test-all profile bench bench-remote bench-remote-ui bench-canvas bench-jumps bench-presentation bench-timing bench-native bench-predraw bench-indicator profile-jumps bench-window bench-redraws quit run \
+.PHONY: help sparkle build build-release build-mobile archive-ios export-ios validate-ios upload-ios testflight-ios test test-app test-mobile hosted-windows-check test-all profile bench bench-remote bench-remote-ui bench-canvas bench-jumps bench-presentation bench-timing bench-native bench-predraw bench-indicator profile-jumps bench-window bench-redraws quit run \
 	swift-format-version format-swift format-swift-check blame-setup icon clean

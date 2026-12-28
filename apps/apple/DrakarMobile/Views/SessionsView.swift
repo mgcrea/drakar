@@ -48,7 +48,7 @@ struct SessionsView: View {
       .grounded()
       .navigationTitle("Sessions")
       .navigationDestination(for: String.self) { id in SessionView(sessionID: id) }
-      .refreshable { await model.refresh() }
+      .refreshable { await model.retry() }
       .toolbar {
         if model.writeRefusal == nil {
           Button("New Session", systemImage: "plus") { starting = true }

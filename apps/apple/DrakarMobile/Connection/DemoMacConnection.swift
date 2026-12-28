@@ -13,9 +13,57 @@ import Foundation
   func start() {
     status = .open
     onStatus?(.open)
+    #if DEBUG
+      if ProcessInfo.processInfo.arguments.contains("-DemoStress") { stress() }
+    #endif
   }
 
-  func stop() {}
+  #if DEBUG
+    private var streaming: Task<Void, Never>?
+
+    /// What the sample leaves out, for checking by hand (docs/remote.md): a turn that writes
+    /// without end in a long transcript, and a command too long to show folded.
+    private func stress() {
+      let id = "demo-docs"
+      transcripts[id] = (1...6).flatMap { round in
+        Self.transcript(id).map { item in
+          var item = item
+          item.id += "-\(round)"
+          return item
+        }
+      }
+      let command =
+        (1...14).map { "cp build/part-\($0).bin /Volumes/Backup/atlas/part-\($0).bin &&" }
+        .joined(separator: "\n") + "\nrm -rf build"
+      if case .permission(var permission)? = attention[0].pending {
+        permission.target = command
+        attention[0].pending = .permission(permission)
+        attention[0].text = "Bash: \(command.prefix(120))…"
+      }
+      streaming = Task { [weak self] in
+        var text = ""
+        for word in 1... {
+          try? await Task.sleep(for: .milliseconds(150))
+          guard let self, !Task.isCancelled, self.running.contains(id) else { return }
+          text += word.isMultiple(of: 40) ? "word \(word).\n\n" : "word \(word) "
+          let item = Item(id: "\(id)-stream-\((word - 1) / 200)", kind: .text, text: text)
+          if word.isMultiple(of: 200) { text = "" }
+          if let index = self.items(id).firstIndex(where: { $0.id == item.id }) {
+            self.transcripts[id]?[index] = item
+            self.onEvent?(.items(sessionID: id, upserted: [item], removed: [], isRunning: true))
+          } else {
+            self.append([item], to: id)
+          }
+        }
+      }
+    }
+  #endif
+
+  func stop() {
+    #if DEBUG
+      streaming?.cancel()
+    #endif
+  }
   /// The sample is never notified.
   func register(apnsToken: String, environment: String) {}
 

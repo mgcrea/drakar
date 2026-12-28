@@ -43,6 +43,7 @@
 		F1696363A8ABFC2D1B25C480 /* SupportKitTestHost in Frameworks */ = {isa = PBXBuildFile; productRef = 46DC658CEED4F093ABBE66E5 /* SupportKitTestHost */; };
 		9A2A8571220B1AE16A73E9D0 /* SupportKitTestHost in Frameworks */ = {isa = PBXBuildFile; productRef = D228C0D57AB4623CEBFC8AC0 /* SupportKitTestHost */; };
 		05CF5E5D7769D3BC9079DB9C /* SupportKitChrome in Frameworks */ = {isa = PBXBuildFile; productRef = 45F9598273B15A2E61910DC7 /* SupportKitChrome */; };
+		B1A70000000000000000A001 /* DrakarRemote in Frameworks */ = {isa = PBXBuildFile; productRef = B1A70000000000000000A00D /* DrakarRemote */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -66,6 +67,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 3B0CBB8BD46B7A658266221A;
 			remoteInfo = DrakarNotifications;
+		};
+		B1A70000000000000000A002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 7703239309CDBBAB8216DB2B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C4A579BBC0AD47ACD46BCEEB;
+			remoteInfo = DrakarMobile;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -113,6 +121,7 @@
 		951157530562D85D92CD3B43 /* DrakarTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DrakarTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		79A4DE3982FADB7CFFEC5922 /* DrakarHost */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = DrakarHost; sourceTree = BUILT_PRODUCTS_DIR; };
 		ADE50A70A5B8AF2B2D076906 /* Sparkle.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Sparkle.framework; path = Vendor/Sparkle.framework; sourceTree = SOURCE_ROOT; };
+		B1A70000000000000000A003 /* DrakarMobileTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DrakarMobileTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -139,6 +148,11 @@
 		C4C67DF84E72DBCE510D6868 /* DrakarNotifications */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = DrakarNotifications;
+			sourceTree = "<group>";
+		};
+		B1A70000000000000000A004 /* DrakarMobileTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DrakarMobileTests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -211,6 +225,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B1A70000000000000000A005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B1A70000000000000000A001 /* DrakarRemote in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -221,6 +243,7 @@
 				B0DF679FF3CC2B9F8D85582F /* DrakarTests */,
 				BDD61564F71027E67C4D696C /* DrakarHost */,
 				15A90896B00F97EF8BDC23CA /* DrakarMobile */,
+				B1A70000000000000000A004 /* DrakarMobileTests */,
 				C4C67DF84E72DBCE510D6868 /* DrakarNotifications */,
 				BD4EB3FB5CD8005DA7F62B21 /* Frameworks */,
 				ACC88B4F5A33BC51C9AB99EE /* Products */,
@@ -242,6 +265,7 @@
 				951157530562D85D92CD3B43 /* DrakarTests.xctest */,
 				79A4DE3982FADB7CFFEC5922 /* DrakarHost */,
 				AD061D0474832BEDBCC2F1B9 /* DrakarMobile.app */,
+				B1A70000000000000000A003 /* DrakarMobileTests.xctest */,
 				F3FDD2711B76B89DBA5A1F9F /* DrakarNotifications.appex */,
 			);
 			name = Products;
@@ -396,6 +420,30 @@
 			productReference = F3FDD2711B76B89DBA5A1F9F /* DrakarNotifications.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		B1A70000000000000000A006 /* DrakarMobileTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B1A70000000000000000A00C /* Build configuration list for PBXNativeTarget "DrakarMobileTests" */;
+			buildPhases = (
+				B1A70000000000000000A007 /* Sources */,
+				B1A70000000000000000A005 /* Frameworks */,
+				B1A70000000000000000A008 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B1A70000000000000000A009 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				B1A70000000000000000A004 /* DrakarMobileTests */,
+			);
+			name = DrakarMobileTests;
+			packageProductDependencies = (
+				B1A70000000000000000A00D /* DrakarRemote */,
+			);
+			productName = DrakarMobileTests;
+			productReference = B1A70000000000000000A003 /* DrakarMobileTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -418,6 +466,10 @@
 					};
 					C4A579BBC0AD47ACD46BCEEB = {
 						CreatedOnToolsVersion = 27.2;
+					};
+					B1A70000000000000000A006 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = C4A579BBC0AD47ACD46BCEEB;
 					};
 					3B0CBB8BD46B7A658266221A = {
 						CreatedOnToolsVersion = 27.2;
@@ -452,6 +504,7 @@
 				CE8F0CF72C1DABFCF45EEDE9 /* DrakarTests */,
 				5891DD0AA7EBB914238D8EDB /* DrakarHost */,
 				C4A579BBC0AD47ACD46BCEEB /* DrakarMobile */,
+				B1A70000000000000000A006 /* DrakarMobileTests */,
 				3B0CBB8BD46B7A658266221A /* DrakarNotifications */,
 			);
 		};
@@ -480,6 +533,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		D6CAF95754FB9EAA3D038008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B1A70000000000000000A008 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -524,6 +584,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B1A70000000000000000A007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -541,6 +608,11 @@
 			isa = PBXTargetDependency;
 			target = 3B0CBB8BD46B7A658266221A /* DrakarNotifications */;
 			targetProxy = F331D3F204DCD84443D35C6F /* PBXContainerItemProxy */;
+		};
+		B1A70000000000000000A009 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C4A579BBC0AD47ACD46BCEEB /* DrakarMobile */;
+			targetProxy = B1A70000000000000000A002 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -968,6 +1040,50 @@
 			};
 			name = Release;
 		};
+		B1A70000000000000000A00A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 75QE9PRT3V;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.mgcrea.Drakar.mobileTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DrakarMobile.app/DrakarMobile";
+			};
+			name = Debug;
+		};
+		B1A70000000000000000A00B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 75QE9PRT3V;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.mgcrea.Drakar.mobileTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DrakarMobile.app/DrakarMobile";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1021,6 +1137,15 @@
 			buildConfigurations = (
 				B0D102A078E02179CB87D707 /* Debug */,
 				8367FDFCDE1EA5963410DBB4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B1A70000000000000000A00C /* Build configuration list for PBXNativeTarget "DrakarMobileTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B1A70000000000000000A00A /* Debug */,
+				B1A70000000000000000A00B /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -1217,6 +1342,10 @@
 			isa = XCSwiftPackageProductDependency;
 			package = DDA411622527A1114A78C853 /* XCRemoteSwiftPackageReference "swift-support-kit" */;
 			productName = SupportKitChrome;
+		};
+		B1A70000000000000000A00D /* DrakarRemote */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DrakarRemote;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

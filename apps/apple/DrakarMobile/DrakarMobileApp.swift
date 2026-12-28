@@ -39,9 +39,12 @@ struct RootView: View {
       // otherwise, is not on screen.
       .overlay {
         if model.hasMac && model.isPairing {
-          ProgressView("Pairing…")
-            .padding()
-            .background(.regularMaterial, in: .rect(cornerRadius: 12))
+          VStack(spacing: 12) {
+            ProgressView("Pairing…")
+            Button("Cancel", role: .cancel) { model.cancelPairing() }
+          }
+          .padding()
+          .background(.regularMaterial, in: .rect(cornerRadius: 12))
         }
       }
       .alert(

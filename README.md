@@ -200,7 +200,8 @@ what v1 leaves out: [docs/runner.md](docs/runner.md).
 make help          # every target, from the root or from apps/apple
 make build         # Debug
 make test          # every offline suite: the scripts, the licence Worker, DrakarKit
-make test-all      # DrakarKit, then the app's hosted suite
+make test-all      # the packages, the app's hosted suite, then the iPhone app's on a Simulator
+                   # (iPhone 17 Pro, or MOBILE_DESTINATION='platform=iOS Simulator,name=…')
 make run           # build, quit the old copy, launch the app
 ```
 
