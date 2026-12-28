@@ -223,8 +223,14 @@ enum ClaudeChoice {
 
   /// Where the choices are read from and the folder picks written to.
   static var defaults: UserDefaults {
-    testSuite.flatMap(UserDefaults.init(suiteName:)) ?? SupportDefaults.store
+    guard let testSuite else { return SupportDefaults.store }
+    if let known = scratch[testSuite] { return known }
+    guard let made = UserDefaults(suiteName: testSuite) else { return SupportDefaults.store }
+    scratch[testSuite] = made
+    return made
   }
+  /// One for each suite: `Preferences` keeps every store it is asked about.
+  private static var scratch: [String: UserDefaults] = [:]
 
   /// The `claude` picked in Settings; nil to run the shell's.
   static var executable: URL? {

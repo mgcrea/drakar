@@ -103,6 +103,16 @@ struct PreferenceTests {
     #expect(count.wrappedValue == 3)
   }
 
+  @Test("a test's scratch store is made once")
+  func scratchStoreIsKept() {
+    defer { store.removePersistentDomain(forName: suite) }
+    ClaudeChoice.$testSuite.withValue(suite) {
+      #expect(ClaudeChoice.defaults === ClaudeChoice.defaults)
+      #expect(ClaudeChoice.defaults !== SupportDefaults.store)
+    }
+    #expect(ClaudeChoice.defaults === SupportDefaults.store)
+  }
+
   @Test("no view uses @AppStorage")
   func noAppStorage() throws {
     let root = URL(fileURLWithPath: #filePath)
