@@ -1552,12 +1552,12 @@ was measured.
   13 ms, at most every 250 ms a window. So don't write the defaults at each letter or drag
   step. The Teams pane's name did: with six nearly empty project windows, in Debug, each
   letter kept the main run loop busy 222 ms (median of 10; 211–244). Saved once the typing
-  pauses (`TeamStore.unsavedName`) it is 5.5 ms, then 270 ms once for the save. That is
-  main-thread time after a letter, not the time to the letter on screen, which was not
-  measured. `FolderWatcher` handles each FSEvents batch path by path on the main thread, and
-  a build writes thousands of paths a batch into a watched folder. The provider scan in
-  `SessionMonitor` runs every 15 s whether or not the app is active, where `Fleet` skips its
-  tick while it is not.
+  pauses (`TeamStore.unsavedName`) it is 5.5 ms, then 270 ms once for the save (measured
+  before `@Preference`; not again since). That is main-thread time after a letter, not the
+  time to the letter on screen, which was not measured. `FolderWatcher` handles each
+  FSEvents batch path by path on the main thread, and a build writes thousands of paths a
+  batch into a watched folder. The provider scan in `SessionMonitor` runs every 15 s whether
+  or not the app is active, where `Fleet` skips its tick while it is not.
 
 ## Where it stands
 
