@@ -15,6 +15,8 @@ struct ContentView: View {
   @State private var terminalDragStart: CGFloat?
   /// Names this window to `OpenSessions`.
   @State private var windowID = UUID()
+  /// Another window shows this one's project: this one closes.
+  @State private var isGivingWay = false
   /// This window and its columns, which open as those of the tab it opens beside: read as the
   /// window is made, inside `WindowTabs.open`, since only the first value is kept.
   @State private var shell = WindowColumns(inheriting: WindowTabs.layoutToInherit)
@@ -85,7 +87,7 @@ struct ContentView: View {
         project?.stopAll(handingOver: true)
         OpenSessions.shared.unregister(window: windowID)
       }
-      .task { windowAppeared() }
+      .task { await windowAppeared() }
   }
 
   /// The split view's columns as `sidebarShown` says: the sidebar's own toolbar button and
@@ -370,13 +372,19 @@ struct ContentView: View {
 
   /// The window appeared: what reopens at launch, the debug arguments, and the folders
   /// handed over before it.
-  private func windowAppeared() {
+  private func windowAppeared() async {
+    WindowTabs.openWindow = WindowTabs.openWindow ?? openWindow
+    guard let restored = await LaunchRestoration.shared.finished(), !Task.isCancelled else {
+      return
+    }
     if ReopenedWindows.isEnabled, !Self.isDebugLaunch,
-      let first = ReopenedWindows.shared.begin(launchRoute: route)
+      let first = ReopenedWindows.shared.begin(launchRoute: route, restored: restored)
     {
       route = first
     }
-    WindowTabs.openWindow = WindowTabs.openWindow ?? openWindow
+    // What opens below looks for its project among those open, the restored ones included.
+    await LaunchRestoration.shared.settled()
+    guard !Task.isCancelled, !isGivingWay else { return }
     HeldWindows.shared.windowAppeared()
     openFromLaunchArguments()
     // Folders handed over before any window was up (`drakar <folder>` launching Drakar):
@@ -420,8 +428,12 @@ struct ContentView: View {
   /// folder (`ProjectMemory`). A runner's folder is none of the projects home lists, which
   /// are this Mac's.
   private func open(_ route: WindowRoute?) {
+    if route != nil { LaunchRestoration.shared.gotRoute(windowID) }
     guard let route, let folder = route.folder else { return }
     let runner = route.runner
+    if let owner = OpenSessions.shared.project(for: route), owner !== project {
+      return giveWay(to: owner, showing: route)
+    }
     if runner == nil { ProjectList.shared.track(folder) }
     var takingBack: Task<Void, Never>?
     if project?.folder.standardizedFileURL != folder.standardizedFileURL
@@ -440,9 +452,17 @@ struct ContentView: View {
       takingBack = project.takeBackHeld()
     }
     guard let project else { return }
+    takeRequests(for: route, into: project, after: takingBack)
+  }
+
+  /// What was asked of `route`'s window before it opened, given to `project`.
+  private func takeRequests(
+    for route: WindowRoute, into project: Project, after takingBack: Task<Void, Never>? = nil
+  ) {
     // What the session picker sent is this Mac's.
-    if runner == nil {
-      for target in OpenSessions.shared.takePending(for: folder.path(percentEncoded: false)) {
+    if route.runner == nil {
+      let folder = project.folder.path(percentEncoded: false)
+      for target in OpenSessions.shared.takePending(for: folder) {
         FolderMoves.takeCarried(for: target, into: project.attach(target))
       }
     }
@@ -454,6 +474,34 @@ struct ContentView: View {
         await takingBack?.value
         project.showNewSession()
       }
+    }
+  }
+
+  /// `owner`'s window shows `route` already: this one closes without a project of its own.
+  /// Two would each hold the folder's sessions, and write over what the other remembers
+  /// (`ProjectMemory`). Whatever opened it, a window macOS restored included.
+  private func giveWay(to owner: Project, showing route: WindowRoute) {
+    takeRequests(for: route, into: owner)
+    guard !isGivingWay else { return }
+    isGivingWay = true
+    let shell = shell
+    Task {
+      // Never while macOS is still restoring it, nor before it is in its window.
+      _ = await LaunchRestoration.shared.finished()
+      let deadline = ContinuousClock.now + .seconds(2)
+      while shell.window == nil, ContinuousClock.now < deadline {
+        try? await Task.sleep(for: .milliseconds(20))
+      }
+      isGivingWay = false
+      // The wait was long enough for this window to be sent to another project, or for the
+      // owner's to close: it is no duplicate then.
+      guard project == nil, self.route == route else { return }
+      guard OpenSessions.shared.project(for: route) === owner else { return open(route) }
+      guard let window = shell.window else { return }
+      isGivingWay = true
+      let wasKey = window.isKeyWindow
+      window.close()
+      if wasKey { owner.workspace.window?.makeKeyAndOrderFront(nil) }
     }
   }
 

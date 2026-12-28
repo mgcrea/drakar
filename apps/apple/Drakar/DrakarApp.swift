@@ -22,6 +22,7 @@ struct DrakarApp: App {
     // Read once, by the first canvas.
     ScrollBenchmark.prefix = "DRAKAR_"
     DrivenLaunch.prepare()
+    LaunchRestoration.shared.watch()
   }
 
   private var mcpConfiguration: MCPServerController.Configuration {

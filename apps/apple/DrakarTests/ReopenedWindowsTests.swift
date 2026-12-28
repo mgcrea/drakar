@@ -46,8 +46,8 @@ struct ReopenedWindowsTests {
       .init(folder: path(second), joinsPrevious: true),
     ])
 
-    #expect(reopened.begin(launchRoute: nil) == .project(folder: path(first)))
-    #expect(reopened.begin(launchRoute: nil) == nil)  // once a launch
+    #expect(reopened.begin(launchRoute: nil, restored: 0) == .project(folder: path(first)))
+    #expect(reopened.begin(launchRoute: nil, restored: 0) == nil)  // once a launch
 
     let one = window()
     #expect(reopened.arrived(one, folder: first) == .project(folder: path(second)))
@@ -64,8 +64,38 @@ struct ReopenedWindowsTests {
     defer { ScratchDefaults.discard(suite) }
     let reopened = ReopenedWindows(defaults: defaults)
     reopened.save([.init(folder: path(first))])
-    #expect(reopened.begin(launchRoute: .project(folder: path(second))) == nil)
+    #expect(reopened.begin(launchRoute: .project(folder: path(second)), restored: 0) == nil)
     #expect(reopened.arrived(window(), folder: first) == nil)
+  }
+
+  /// A window macOS is restoring has no route until later: that it was restored is enough to
+  /// leave the saved ones alone. Three projects opened twice after a restart (2026-12-28).
+  @Test func aRestoredWindowWithNoRouteYetLeavesTheSavedOnesAlone() {
+    defer { ScratchDefaults.discard(suite) }
+    let reopened = ReopenedWindows(defaults: defaults)
+    reopened.save([.init(folder: path(first)), .init(folder: path(second), joinsPrevious: true)])
+    #expect(reopened.begin(launchRoute: nil, restored: 2) == nil)
+    #expect(!reopened.willReopen(path(first)))
+    #expect(reopened.arrived(window(), folder: first) == nil)
+  }
+
+  /// A project saved twice, by a Drakar that had it in two windows, opens once.
+  @Test func aProjectSavedTwiceOpensOnce() {
+    defer { ScratchDefaults.discard(suite) }
+    var open: Set<String> = []
+    let reopened = ReopenedWindows(defaults: defaults) {
+      open.contains($0.folder!.lastPathComponent)
+    }
+    reopened.save([
+      .init(folder: path(first)), .init(folder: path(first), joinsPrevious: true),
+      .init(folder: path(second), joinsPrevious: true),
+      .init(folder: path(first), joinsPrevious: true),
+    ])
+    #expect(reopened.begin(launchRoute: nil, restored: 0) == .project(folder: path(first)))
+    open.insert("first")
+    #expect(reopened.arrived(window(), folder: first) == .project(folder: path(second)))
+    open.insert("second")
+    #expect(reopened.arrived(window(), folder: second) == nil)
   }
 
   /// A saved window already open by the time it comes up is passed over, so the ones after
@@ -75,16 +105,15 @@ struct ReopenedWindowsTests {
     let third = first.deletingLastPathComponent().appending(
       path: "third", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: third, withIntermediateDirectories: true)
-    let alreadyOpen = window()
     let reopened = ReopenedWindows(defaults: defaults) {
-      $0 == .project(folder: self.path(self.second)) ? alreadyOpen : nil
+      $0 == .project(folder: self.path(self.second))
     }
     reopened.save([
       .init(folder: path(first)), .init(folder: path(second), joinsPrevious: true),
       .init(folder: path(third), joinsPrevious: true),
     ])
 
-    #expect(reopened.begin(launchRoute: nil) == .project(folder: path(first)))
+    #expect(reopened.begin(launchRoute: nil, restored: 0) == .project(folder: path(first)))
     #expect(reopened.arrived(window(), folder: first) == .project(folder: path(third)))
     #expect(!reopened.willReopen(path(second)))
   }
@@ -96,12 +125,12 @@ struct ReopenedWindowsTests {
     let third = first.deletingLastPathComponent().appending(
       path: "third", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: third, withIntermediateDirectories: true)
-    let reopened = ReopenedWindows(defaults: defaults) { _ in nil }
+    let reopened = ReopenedWindows(defaults: defaults) { _ in false }
     reopened.save([
       .init(folder: path(first)), .init(folder: path(second), joinsPrevious: true),
       .init(folder: path(third), joinsPrevious: true),
     ])
-    _ = reopened.begin(launchRoute: nil)
+    _ = reopened.begin(launchRoute: nil, restored: 0)
     let one = window()
     _ = reopened.arrived(one, folder: first)
     // `third` was opened by hand meanwhile; `second` and `third` never arrived.
@@ -120,7 +149,7 @@ struct ReopenedWindowsTests {
   /// all the same, after those it holds.
   @Test func aWindowOutOfTheOrderedListIsSavedAllTheSame() {
     defer { ScratchDefaults.discard(suite) }
-    let reopened = ReopenedWindows(defaults: defaults) { _ in nil }
+    let reopened = ReopenedWindows(defaults: defaults) { _ in false }
     let shown = window()
     let elsewhere = window()
     let windows = reopened.windows(
@@ -157,7 +186,9 @@ struct ReopenedWindowsTests {
       .init(folder: path(first), joinsPrevious: true),
     ])
 
-    #expect(reopened.begin(launchRoute: nil) == .runnerProject(runner: runner, folder: missing))
+    #expect(
+      reopened.begin(launchRoute: nil, restored: 0)
+        == .runnerProject(runner: runner, folder: missing))
     #expect(reopened.willReopen(missing, runner: runner))
     #expect(!reopened.willReopen(missing))
     // The local one at the same path is not the runner's.

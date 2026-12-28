@@ -40,18 +40,18 @@ final class ReopenedWindows {
   /// The window reopened last: the next one joins it when it is a tab.
   private weak var previous: NSWindow?
 
-  /// The window already showing a route, if any: a saved one open by then is not opened
-  /// again, which would only bring it forward and never let the next one open.
-  private let openWindow: (WindowRoute) -> NSWindow?
+  /// Whether a window shows a route already: a saved one open by then is not opened again,
+  /// which would only bring it forward and never let the next one open.
+  private let isOpen: (WindowRoute) -> Bool
 
   init(
     defaults: UserDefaults = SupportDefaults.store,
-    openWindow: @escaping (WindowRoute) -> NSWindow? = {
-      OpenSessions.shared.window(for: $0)
+    isOpen: @escaping (WindowRoute) -> Bool = {
+      OpenSessions.shared.project(for: $0) != nil
     }
   ) {
     self.defaults = defaults
-    self.openWindow = openWindow
+    self.isOpen = isOpen
   }
 
   var saved: [Saved] {
@@ -122,14 +122,14 @@ final class ReopenedWindows {
     return windows
   }
 
-  /// The launch's first window asks, once: with no route, macOS restored nothing, and it
-  /// becomes the first project saved. A folder deleted since is left out; a runner's is not
+  /// The launch's first window asks, once: with nothing `restored` by macOS
+  /// (`LaunchRestoration`) and no route, it becomes the first project saved. A folder deleted since is left out; a runner's is not
   /// looked for here, where it is not, and its window reopens whether the runner answers or
   /// not (remote sessions spec §4).
-  func begin(launchRoute: WindowRoute?) -> WindowRoute? {
+  func begin(launchRoute: WindowRoute?, restored: Int) -> WindowRoute? {
     guard !hasBegun else { return nil }
     hasBegun = true
-    guard launchRoute == nil else { return nil }
+    guard restored == 0, launchRoute == nil else { return nil }
     queue = saved.filter { $0.runner != nil || FileManager.default.fileExists(atPath: $0.folder) }
     return nextToOpen()
   }
@@ -165,7 +165,7 @@ final class ReopenedWindows {
   /// The first saved route still to open, those already open passed over: opening one would
   /// bring its window forward, no window would arrive, and the rest would never open.
   private func nextToOpen() -> WindowRoute? {
-    while let next = queue.first, openWindow(next.route) != nil { queue.removeFirst() }
+    while let next = queue.first, isOpen(next.route) { queue.removeFirst() }
     return queue.first?.route
   }
 
