@@ -15,7 +15,7 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 ### Fixed
 
 - **Closing a project's tab no longer quits Drakar.** In 1.30.0, the account and usage shown in the toolbar could keep a closed tab's window redrawing until macOS ended the app.
-- **The pointer works again over the Metal transcript.** A message's copy button shows as you point at it, and the pointer changes over text and links.
+- **The Metal transcript follows the pointer.** The copy button beside a message never showed, and the pointer stayed an arrow over text and links.
 - **A project no longer opens in two tabs after your Mac restarts.** macOS and Drakar could each bring your windows back, and the two tabs then kept separate lists of the project's sessions. A second window on the same project now closes itself, and an extra one left from before goes at the next launch.
 - **A notification that didn't reach your iPhone is sent again.** One lost to a dropped connection, or to Apple's service being busy, was gone for good. Drakar now sends it again once it can, up to three more times when Apple can't take it, and only while the session still waits for you.
 - **An idle compaction's note no longer hides what a session asked you.** When Drakar noted that a session was too small to compact, the question it had ended on left the Inbox.

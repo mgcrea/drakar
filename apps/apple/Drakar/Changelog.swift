@@ -614,9 +614,9 @@ nonisolated enum Changelog {
             ]),
           Entry(
             ordinal: 1,
-            headline: "The pointer works again over the Metal transcript.",
+            headline: "The Metal transcript follows the pointer.",
             body: [
-              "A message's copy button shows as you point at it, and the pointer changes over text and links.",
+              "The copy button beside a message never showed, and the pointer stayed an arrow over text and links.",
             ]),
           Entry(
             ordinal: 2,
