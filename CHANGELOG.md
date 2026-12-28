@@ -10,6 +10,14 @@ from this file, which is the curated summary. `### Internal` sections are left o
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
+## [Unreleased]
+
+### Fixed
+
+- **A notification that didn't reach your iPhone is sent again.** One lost to a dropped connection, or to Apple's service being busy, was gone for good. Drakar now sends it again once it can, up to three more times when Apple can't take it, and only while the session still waits for you.
+- **An idle compaction's note no longer hides what a session asked you.** When Drakar noted that a session was too small to compact, the question it had ended on left the Inbox.
+- **Drakar for iPhone, with its own next update**, no longer sends a message twice when the connection drops before your Mac confirms it: Send again, and it goes once. The same holds for a new session, an answer and a note. A reply reaches only the question you were reading, and is refused if the session has moved on since. When your Mac doesn't confirm a reply from a notification, the phone says so rather than "Not sent".
+
 ## [1.30.0] - 2026-12-28
 
 **Teams keep working when an agent runs out of usage.** Drakar carries the task on with another account or agent, and picks who works by the usage each has left. Typing also lags less with many projects open.

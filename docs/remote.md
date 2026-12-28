@@ -82,9 +82,10 @@ changed network never does, and a `send` to it throws. The relay therefore picks
 only sockets whose `readyState` is open (`openSockets`, `newestSocket`), and a send to another
 peer's socket never throws into the caller. `test/relay.test.ts` models the half-closed
 socket in workerd.
-A `notify` from the Mac (`{"collapse", "sealed"}`, the alert sealed for one phone) goes to APNs
+A `notify` from the Mac (`{"collapse", "id", "sealed"}`, the alert sealed for one phone) goes to APNs
 under the placeholder "Drakar / A session needs you.", and the Mac hears
-`push(peer, status)`: `sent`, `noToken`, `limited` (2,000 a day per Mac), `refused`, or
+`push(peer, status, id, retry)`: `sent`, `noToken`, `limited` (2,000 a day per Mac),
+`refused`, with `retry` when APNs was busy, failing or out of reach (429, 5xx, no answer), or
 `unavailable` when the Worker has no `APNS_KEY` / `APNS_KEY_ID` secret, as a self-hosted relay
 has not: only Drakar's relay sends notifications. The two secrets are the team's APNs key, set
 from `apps/relay` with `wrangler secret put APNS_KEY` (the `.p8`'s PEM) and
@@ -103,6 +104,17 @@ when it ends: the row rests and its `lastActivity` moved past where it stood whe
 went. A turn that ends on a prompt or an ask notifies as that item. Background sessions'
 items notify too, with Open only. `AwayNotifier` drives `NotifyCore`, a value state machine the
 tests step through.
+
+**One that did not get through** is sent again to the phones it missed (`NotifyCore.missed`,
+`retries`), as long as what it says holds: the item, or another of its session's that it stood for,
+still waits, or the session still rests where its turn ended. It goes as the item is now: a session
+gone to the background since offers no Reply. The person must be away, as for any other; once they
+are back, a turn's end is dropped, and an item waits for them to leave. One the relay could not take
+goes when the relay is back. So does one whose socket went before the relay said how it did, which
+may have left: its double shares its collapse id and replaces it, so the worst is a second buzz. One
+the relay says to `retry` goes again after 15 s, 1 min and 5 min, then no more. Each sending has an
+id of its own that the relay repeats, since a session's next alert can leave before word of the
+last. A relay from before that id names no alert, and none of its refusals are retried.
 
 **The alert** (`PushAlert`) is sealed for each phone apart (`PushSeal`: HPKE with the label
 `drakar-notify/1`, so it never opens as channel traffic), with its kind, the session, the text,
@@ -165,6 +177,31 @@ or one Drakar does not know. A target cut either way says so (`targetCut`), and 
 it. It folds one over 8 lines or 320 characters, and enables Allow once it was unfolded. A phone
 talking to a minor-0 Mac hides what it can't send.
 
+**A write is done once** (wire minor 3). The phone can lose an answer: the connection drops, or the
+Mac takes longer than the phone waits. It then gives the same write the same `Request.writeID` when
+the person tries again, and the Mac answers what it answered the first time, or waits for the write
+if it still runs (`WriteLedger`: per phone, over its reconnections, an hour or 200 writes, in
+memory). A refusal is replayed too, Send work off among them: the phone, answered, gives the next
+try a new id. The same write means the same body under the same key, within 10 minutes, its field
+untouched since it was sent (`AppModel.unheard`): a "Yes" typed again answers something else, and so
+does a start from another New Session sheet. A message whose session shows it since it was sent
+went, answer or not: its draft is cleared (`settleSeen`).
+
+- `RequestBody.happensOnce` says which have an id: messages, starts, notes and answers. Stop,
+  Send Now and End have none. Asked for again they must act again, on the turn that runs then.
+- An answer from a notification has 25 s. A connection lost under it is tried again under the same
+  id, with a Mac of minor 3 only. If no answer comes once it was sent, the phone says the Mac did not
+  confirm it, not that it wasn't sent.
+
+**A reply names its ask** (wire minor 3). An ask or offer in text carries an id
+(`WireAttention.askID`, `PushAlert.askID`), and the reply gives it back (`send`'s `askID`). It is
+the id of the message the ask ends for Claude Code; the other agents number their messages again
+when a history is loaded, so theirs is a hash of the ask's words. The Mac refuses it when that is no
+longer the session's newest ask, or the person wrote since (`ProjectSession.stillAsks`), checked in
+the same turn of the main actor as the send. The ask stands through a dismissal on the Mac, a turn a
+background task's report started, and an idle compaction. A reply to the notification of a turn that
+ended on no ask names none, and is an ordinary message.
+
 **The phone sends intent, never a decision.** The Mac builds the reply from the request it
 holds, with the code MCP's tools use (`PermissionAnswer`, `QuestionAnswers`, `FormAnswer` in
 DrakarMCP): a phone can't send an `updatedInput` of its own. A deny without a reason says what
@@ -211,8 +248,8 @@ network it started on is gone.
 written. A draft goes once the Mac answered `sent`, less what was typed meanwhile. The field stays
 enabled whatever the connection does; only Send waits. Stop and Send Now go under a key of their
 own, so a message on its way never holds them back. Answers in the Inbox and notes to a team
-are kept the same way (`AppModel.replies`), each under what it answers: an ask in text by its words,
-so that a reply left unsent does not show under the next one. A note keeps its recipient with it
+are kept the same way (`AppModel.replies`), each under what it answers: an ask in text by its
+message (its words, from an older Mac), so that a reply left unsent does not show under the next one. A note keeps its recipient with it
 (`noteTargets`).
 
 **App Lock** (the phone's Settings, off by default): Face ID or the passcode at launch and after
