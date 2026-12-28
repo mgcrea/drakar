@@ -279,16 +279,26 @@ export class MacRelay extends DurableObject<APNsEnv> {
       ws.send(control(MAC, { type: "limited", reason: "not handled" }));
       return;
     }
-    let request: { collapse?: unknown; sealed?: unknown };
+    let request: { collapse?: unknown; id?: unknown; sealed?: unknown };
     try {
       request = JSON.parse(new TextDecoder().decode(body));
     } catch {
       request = {};
     }
-    const { collapse, sealed } = request;
+    const { collapse, id, sealed } = request;
     const device = toBase64URL(peer);
-    const tell = (status: PushStatus) =>
-      ws.send(control(peer, { type: "push", peer: device, status }));
+    // By its own id, so that the Mac knows which one to send again: several of one session's,
+    // which share a collapse id, can be on their way at once.
+    const tell = (status: PushStatus, retry = false) =>
+      ws.send(
+        control(peer, {
+          type: "push",
+          peer: device,
+          status,
+          ...(typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? { id } : {}),
+          ...(retry ? { retry } : {}),
+        }),
+      );
     // Refused as a push, not `limited`: the Mac reads `limited` as a channel frame lost and
     // restarts every phone's channel, and a notification is no channel frame.
     if (
@@ -340,7 +350,7 @@ export class MacRelay extends DurableObject<APNsEnv> {
       );
     }
     console.log(`push ${outcome.code}`);
-    tell(outcome.status);
+    tell(outcome.status, outcome.retry);
   }
 
   override async webSocketClose(ws: WebSocket, code: number): Promise<void> {

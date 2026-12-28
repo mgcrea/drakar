@@ -95,6 +95,7 @@ describe("the provider token", () => {
       status: "unavailable",
       code: 0,
       clearToken: false,
+      retry: false,
     });
     expect(sent).toHaveLength(0);
   });
@@ -109,6 +110,7 @@ describe("the request", () => {
       status: "sent",
       code: 200,
       clearToken: false,
+      retry: false,
     });
     expect(sent[0]!.url).toBe(`https://api.sandbox.push.apple.com/3/device/${push.token}`);
     expect(sent[1]!.url).toBe(`https://api.push.apple.com/3/device/${push.token}`);
@@ -146,6 +148,7 @@ describe("Apple's answers", () => {
         status: "noToken",
         code: answer[0],
         clearToken: true,
+        retry: false,
       });
     }
   });
@@ -159,13 +162,27 @@ describe("Apple's answers", () => {
     expect(twice).toHaveLength(2);
   });
 
-  it("keeps the token on anything else", async () => {
-    const { fetcher } = apple([429, "TooManyRequests"]);
-    expect(await sendAlert(apns, push, fetcher)).toEqual({
+  it("keeps the token on anything else, and says whether to try again", async () => {
+    for (const [code, reason, retry] of [
+      [429, "TooManyRequests", true],
+      [500, "InternalServerError", true],
+      [503, "ServiceUnavailable", true],
+      [400, "BadTopic", false],
+      [403, "InvalidProviderToken", false],
+    ] as const) {
+      const { fetcher } = apple([code, reason]);
+      expect(await sendAlert(apns, push, fetcher)).toEqual({
+        status: "refused",
+        code,
+        clearToken: false,
+        retry,
+      });
+    }
+    expect(await sendAlert(apns, push, unreachable)).toEqual({
       status: "refused",
-      code: 429,
+      code: 0,
       clearToken: false,
+      retry: true,
     });
-    expect((await sendAlert(apns, push, unreachable)).status).toBe("refused");
   });
 });

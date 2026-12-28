@@ -332,6 +332,7 @@ describe("routing", () => {
 // Notifications: the Mac's alerts and a stand-in for Apple.
 const sealed = "c2VhbGVkLWJ5LXRoZS1tYWM";
 const collapse = "Y29sbGFwc2UtaWQ";
+const alertID = "0E1F2A3B-alert";
 const notify = (body: unknown) =>
   new TextEncoder().encode(typeof body === "string" ? body : JSON.stringify(body));
 
@@ -371,9 +372,18 @@ describe("notifications", () => {
     const sent = apple();
     const { mac, device, deviceBytes, phone } = await registered();
     mac.ws.send(
-      encodeFrame({ kind: Kind.notify, peer: deviceBytes, body: notify({ collapse, sealed }) }),
+      encodeFrame({
+        kind: Kind.notify,
+        peer: deviceBytes,
+        body: notify({ collapse, id: alertID, sealed }),
+      }),
     );
-    expect(controlBody(await mac.next())).toEqual({ type: "push", peer: device, status: "sent" });
+    expect(controlBody(await mac.next())).toEqual({
+      type: "push",
+      peer: device,
+      status: "sent",
+      id: alertID,
+    });
     expect(sent).toHaveLength(1);
     expect(sent[0]!.url).toBe(`https://api.push.apple.com/3/device/${"cd".repeat(32)}`);
     expect((sent[0]!.init.headers as Record<string, string>)["apns-collapse-id"]).toBe(collapse);
@@ -387,21 +397,49 @@ describe("notifications", () => {
     const sent = apple();
     const { mac, device, deviceBytes } = await pairedMac();
     mac.ws.send(
-      encodeFrame({ kind: Kind.notify, peer: deviceBytes, body: notify({ collapse, sealed }) }),
+      encodeFrame({
+        kind: Kind.notify,
+        peer: deviceBytes,
+        body: notify({ collapse, id: alertID, sealed }),
+      }),
     );
     expect(controlBody(await mac.next())).toEqual({
       type: "push",
       peer: device,
       status: "noToken",
+      id: alertID,
     });
     expect(sent).toHaveLength(0);
+  });
+
+  it("names the alert to send again when Apple is busy", async () => {
+    apple(503, "ServiceUnavailable");
+    const { mac, device, deviceBytes } = await registered();
+    mac.ws.send(
+      encodeFrame({
+        kind: Kind.notify,
+        peer: deviceBytes,
+        body: notify({ collapse, id: alertID, sealed }),
+      }),
+    );
+    expect(controlBody(await mac.next())).toEqual({
+      type: "push",
+      peer: device,
+      status: "refused",
+      id: alertID,
+      retry: true,
+    });
   });
 
   it("forgets a token Apple says is gone", async () => {
     apple(410, "Unregistered");
     const { macID, mac, device, deviceBytes } = await registered();
     mac.ws.send(
-      encodeFrame({ kind: Kind.notify, peer: deviceBytes, body: notify({ collapse, sealed }) }),
+      encodeFrame({
+        kind: Kind.notify,
+        peer: deviceBytes,
+        body: notify({ collapse, id: alertID, sealed }),
+      }),
     );
     expect(controlBody(await mac.next()).status).toBe("noToken");
     expect(await tokenOf(macID, device)).toBeNull();
@@ -411,12 +449,27 @@ describe("notifications", () => {
     const sent = apple();
     const { mac, phone, deviceBytes } = await registered();
     phone.ws.send(
-      encodeFrame({ kind: Kind.notify, peer: MAC, body: notify({ collapse, sealed }) }),
+      encodeFrame({
+        kind: Kind.notify,
+        peer: MAC,
+        body: notify({ collapse, id: alertID, sealed }),
+      }),
     );
     expect(controlBody(await phone.next())).toEqual({ type: "limited", reason: "not handled" });
     for (const body of ["{", { collapse: "has space", sealed }, { collapse, sealed: 4 }]) {
       mac.ws.send(encodeFrame({ kind: Kind.notify, peer: deviceBytes, body: notify(body) }));
       expect(controlBody(await mac.next())).toMatchObject({ type: "push", status: "refused" });
+    }
+    // An id it would not repeat back, or none, as an older Mac sends, is not named.
+    for (const id of [undefined, "has space", 7]) {
+      mac.ws.send(
+        encodeFrame({
+          kind: Kind.notify,
+          peer: deviceBytes,
+          body: notify({ collapse, id, sealed: 4 }),
+        }),
+      );
+      expect(controlBody(await mac.next())).not.toHaveProperty("id");
     }
     expect(sent).toHaveLength(0);
   });
@@ -432,7 +485,11 @@ describe("notifications", () => {
       );
     });
     mac.ws.send(
-      encodeFrame({ kind: Kind.notify, peer: deviceBytes, body: notify({ collapse, sealed }) }),
+      encodeFrame({
+        kind: Kind.notify,
+        peer: deviceBytes,
+        body: notify({ collapse, id: alertID, sealed }),
+      }),
     );
     expect(controlBody(await mac.next()).status).toBe("limited");
     expect(sent).toHaveLength(0);

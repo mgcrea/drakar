@@ -28,6 +28,8 @@ export interface Outcome {
   code: number;
   /** APNs says the token is gone: the relay forgets it. */
   clearToken: boolean;
+  /** Worth sending again in a while: APNs was busy, failing or out of reach. */
+  retry: boolean;
 }
 
 export type Fetcher = (input: string, init: RequestInit) => Promise<Response>;
@@ -111,11 +113,11 @@ export const sendAlert = async (
 ): Promise<Outcome> => {
   const body = payload(push.sealed);
   if (new TextEncoder().encode(body).byteLength > MAX_PAYLOAD) {
-    return { status: "refused", code: 0, clearToken: false };
+    return { status: "refused", code: 0, clearToken: false, retry: false };
   }
   for (let attempt = 0; attempt < 2; attempt++) {
     const token = await providerToken(env, now);
-    if (!token) return { status: "unavailable", code: 0, clearToken: false };
+    if (!token) return { status: "unavailable", code: 0, clearToken: false, retry: false };
     let response: Response;
     try {
       response = await fetcher(`${HOSTS[push.environment]}/3/device/${push.token}`, {
@@ -132,9 +134,10 @@ export const sendAlert = async (
         body,
       });
     } catch {
-      return { status: "refused", code: 0, clearToken: false };
+      return { status: "refused", code: 0, clearToken: false, retry: true };
     }
-    if (response.status === 200) return { status: "sent", code: 200, clearToken: false };
+    if (response.status === 200)
+      return { status: "sent", code: 200, clearToken: false, retry: false };
     const reason = await reasonOf(response);
     if (response.status === 403 && reason === "ExpiredProviderToken" && attempt === 0) {
       resetProviderToken();
@@ -145,10 +148,15 @@ export const sendAlert = async (
       (response.status === 400 &&
         (reason === "BadDeviceToken" || reason === "DeviceTokenNotForTopic"));
     return gone
-      ? { status: "noToken", code: response.status, clearToken: true }
-      : { status: "refused", code: response.status, clearToken: false };
+      ? { status: "noToken", code: response.status, clearToken: true, retry: false }
+      : {
+          status: "refused",
+          code: response.status,
+          clearToken: false,
+          retry: response.status === 429 || response.status >= 500,
+        };
   }
-  return { status: "refused", code: 403, clearToken: false };
+  return { status: "refused", code: 403, clearToken: false, retry: false };
 };
 
 const reasonOf = async (response: Response): Promise<string | null> => {
