@@ -1463,6 +1463,28 @@ Bastion’s `bench-log.sh eva` acquires the lock itself.
   99% of a core. `AgentSession` draws nothing while its pane is out of sight
   (`setComposerOnScreen`, from the deck's selection and the window's occlusion) and catches
   up when shown.
+- **What a hidden tab shows is taken out of its window** (`HiddenTabRest`, 2026-12-28): the
+  sidebar and the inspector (`RestingPane`), two seconds after the tab is hidden, and put
+  back as it is selected. In a probe of 60 changes, a view in a hidden tab cost 284 ms against
+  241 shown, 247 with `isHidden` set too, and 9 out of the window, its hosting view inside
+  another's or not. Its state and scroll positions stay.
+  - The signal is the tab group's `selectedWindow`, observed: it comes in the turn that
+    orders the window in, before it is drawn, so the first frame is whole. Occlusion comes
+    after, and `viewWillDraw` also comes once for a tab just hidden. Hence tabs only, not
+    windows covered by another app's. AppKit orders the window in before observers hear of it,
+    and gives the keys to its first field if nobody has them (`_setUpFirstResponder`): too
+    early for an observer to have a say.
+  - The tab overview photographs the tabs before `isOverviewVisible` says so: the panes come
+    back on the `.prior` notice, or their pictures are blank.
+  - A `RestingPane`'s content is in a hosting view of its own. Keep toolbars, scenes' focused
+    values, `@SceneStorage` and work that must go on in a hidden tab outside it.
+  - Not taken out: the session's pane, the toolbar, the session tab strip, the editor and the
+    terminal. The session's was tried. `.onAppear` and `.task` run again as a view returns, and
+    there a waiting plan or question takes the keys from them: a "1" typed on for another field
+    would have approved the plan. What a `RestingPane` holds must take no keys as it appears.
+  - A pane that has the keys stays in its window. SwiftUI drops the view that has them as it
+    leaves, and neither a field, nor a list given them back through AppKit or its
+    `@FocusState`, kept them on return (in the tests' windows, which are never key).
 - **Accessibility costs once anything has read the app.** A throwaway SwiftUI app redrawing
   60 times a second spent about 2.5% of its main thread's busy time on accessibility before
   any accessibility client read it, and about 7% once one read it, still so 45 s later. In the
@@ -1545,7 +1567,9 @@ was measured.
   cut short or written anew is read whole. A value read from a transcript's start
   (`firstValue`, `firstPrompt`) stops early and needs none of this.
 - **Not done, largest first.** The git panes (`ChangesPane`, `HistoryPane`, `BranchesPane`,
-  `ChangesTabView`) poll in every project window, hidden tabs and covered windows included:
+  `ChangesTabView`) poll in every project window, covered ones included. In a hidden tab the
+  sidebar's three should stop since 2026-12-28, their `.task` ending as `RestingPane` takes them
+  out (not measured); `ChangesTabView`, in the editor, goes on. Measured before that:
   about 130 `git` processes a minute per window with every pane open, about 32 with all
   folded. Window visibility belongs in each `RefreshID`, read as `ComposerOnScreen` reads it.
   Each write still encodes on the main thread: `ProjectMemory.remember` about 145 KB, 7 to
@@ -1572,6 +1596,12 @@ each change (doing nothing reads 2 to 5 ms). Two runs before, seven after:
 
 The first two now cost what doing nothing does. The letter's ranges overlap, so no gain is
 shown for the letter itself: what typing gains is not waiting behind the other two.
+
+`RedrawTriggerBench.hiddenTabs`, 2026-12-28, the same way: eight project tabs, an agent writing
+a line in each one's folder, 55.7 and 52.1 ms of main thread a time with the hidden tabs
+updating, 17.1 and 16.5 with them resting, 46.8 and 49.4 when the sidebars of hidden tabs have
+the keys and so stay (3.9 and 2.5 for nothing). Showing a resting tab took 33.6 and 31.1 ms. It
+is the sidebar that costs: with the sessions' panes out as well, one run read 29.4 against 30.4.
 
 The live app with these changes has not been measured. Nothing in the traces pointed at
 drawing: the time was SwiftUI's graph, layout and toolbars, so Metal would not have helped.

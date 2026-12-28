@@ -161,6 +161,9 @@ take the large one (`kCGWindowIsOnscreen`, or the biggest bounds), or the captur
   (`responder: SheetPresentationWindow`) and Quit Drakar does nothing. Press
   `permission.deny` first (2026-12-09). Denied, the turn still never ends: see
   "A turn that ends" above.
+- **The sidebar's dividers can't be dragged** (`ResizeHandle`, a SwiftUI `DragGesture`,
+  2026-12-28): a channel drag on one hits the list behind it and moves nothing. Whether a view
+  keeps the keys is a hand check too, the copy's windows never being key.
 - **⌘F, ⌘P and the editor's focus are out of reach** (2026-12-11). ⌘F is caught by an
   `NSEvent` local monitor (`FindRouting`), which a channel key never passes through, and ⌘P is
   a SwiftUI command, disabled in a copy that is never active. After a press on a Files row the
