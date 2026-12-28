@@ -173,6 +173,9 @@ final class ProjectSession: Identifiable {
   var workerCleanup: WorkerCleanup?
   /// Live ownership survives turn cleanup, but ends when the person writes to the child.
   @ObservationIgnored var closeWithLeadID: UUID?
+  /// Its prompt came from a phone that may not answer permission prompts, or from a session
+  /// whose prompt did: what it starts asks before it edits, as itself does (`askFirst`).
+  @ObservationIgnored var startsAskFirst = false
   var cleanupLeadID: ProjectSession.ID?
   /// Back from a relaunch, its last turn not known to have succeeded. Only Claude Code's
   /// history says how a turn ended: another agent's reads as completed whatever happened.

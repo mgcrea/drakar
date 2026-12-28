@@ -119,8 +119,8 @@ nonisolated final class SessionMCPSource: SessionSource, @unchecked Sendable {
     try await startOnMain(request)
   }
 
-  func send(to id: String, text: String, asksFirst: Bool) async throws -> SendOutcome {
-    try await sendOnMain(to: id, text: text, asksFirst: asksFirst)
+  func send(to id: String, text: String, from author: PromptAuthor) async throws -> SendOutcome {
+    try await sendOnMain(to: id, text: text, from: author)
   }
 
   func interrupt(_ id: String) async throws {
@@ -205,6 +205,12 @@ extension SessionMCPSource {
   /// window was opened for it, else a new tab it does not switch to.
   @MainActor private func startOnMain(_ request: StartRequest) async throws -> String {
     if !allowsWork() { throw SessionError(LockedComposerCard.refusal) }
+    if let team = request.team {
+      guard request.author != .agent, request.runner == nil, !request.readOnly else {
+        throw SessionError(String(localized: "A session started there leads no team."))
+      }
+      try checkTeam(team)
+    }
     let automatic = routesDelegates && defaults.bool(forKey: "drakar.routing.delegates")
     if request.account != nil
       || (automatic && request.runner == nil && (request.agent == nil || request.agent == .claude))
@@ -216,7 +222,9 @@ extension SessionMCPSource {
       ?? localRoute(request.folder)
     // The tab goes beside the session asking for it, in that session's window, running in
     // the folder asked for; a call no session in a window here makes gets the folder's own.
-    let caller = request.runner == nil ? await caller(asking: request.prompt) : nil
+    let caller =
+      request.runner == nil && request.author == .agent
+      ? await caller(asking: request.prompt) : nil
     let wasOpen = caller != nil || openSessions.project(for: route) != nil
     let project: Project
     if let caller {
@@ -557,7 +565,11 @@ extension SessionMCPSource {
     }
     // As the composer's mode picker sets it before a first prompt: kept for the start.
     if let mode = request.mode { item.session.setMode(mode) }
-    if request.asksFirst { Self.askFirst(item.session) }
+    // A lead at work on such a phone's prompt gives it no way round: its workers ask too, in
+    // any team. A read-only one changes nothing, and could not read if it asked.
+    let inherits = caller?.item.startsAskFirst == true && !request.readOnly
+    if request.author.asksFirst || inherits { item.session.askFirst() }
+    if inherits { item.startsAskFirst = true }
     if let parent = caller?.item, let role, let kind = DelegateRole(rawValue: role) {
       // Count completed calls and workers still waiting for their launch result once each.
       let recorded = parent.session.status.startedSessions.filter { $0.role == role }
@@ -587,7 +599,13 @@ extension SessionMCPSource {
         + AgentTeam.workerInstructions(
           role: role, lead: parent.memberID, member: item.memberID, inPanel: inPanel)
     }
-    project.forAgent { item.session.send(prompt) }
+    if case .person(let asksFirst) = request.author {
+      // As their New Session with this team picked, its instructions with the first prompt.
+      item.teamID = request.team
+      sendAsPerson(prompt, asksFirst: asksFirst, to: item, in: project)
+    } else {
+      project.forAgent { item.session.send(prompt) }
+    }
     return item
   }
 
@@ -798,7 +816,7 @@ extension SessionMCPSource {
   /// running turn. A session in the background is taken back into its window first, and an
   /// ended one resumed there.
   @MainActor private func sendOnMain(
-    to id: String, text: String, asksFirst: Bool
+    to id: String, text: String, from author: PromptAuthor
   ) async throws -> SendOutcome {
     let (project, item) = try await target(of: id, resumingEnded: true)
     let session = item.session
@@ -816,7 +834,13 @@ extension SessionMCPSource {
       throw SessionError(sendRefusal(item, in: project))
     }
     // A mode the session was given is kept, as a running one's is: only a default is refused.
-    if asksFirst, !session.isProcessRunning, session.modePick == nil { Self.askFirst(session) }
+    if author.asksFirst, !session.isProcessRunning, session.modePick == nil {
+      session.askFirst()
+    }
+    if case .person(let asksFirst) = author {
+      sendAsPerson(text, asksFirst: asksFirst, to: item, in: project)
+      return outcome
+    }
     let callers = openSessions.projects.values.flatMap(\.sessions).filter {
       !$0.isWatching && StartedSession.isSending(in: $0.session.transcript, to: id, text: text)
     }
@@ -828,11 +852,17 @@ extension SessionMCPSource {
     return outcome
   }
 
-  /// Has `session`'s next launch ask, unless the mode it would take asks already. Read as the
-  /// launch reads it: the session's own, else Settings' default for the agent. No default
-  /// leaves the agent's own settings to decide, which may be Accept Edits too.
-  @MainActor private static func askFirst(_ session: AgentSession) {
-    if session.startingMode?.decidesForThePerson != false { session.setMode(.ask) }
+  /// What the person wrote on their phone, as their composer sends it: a lead's with its team's
+  /// instructions, and a worker written to theirs. The Mac's window stays on its tab. Not
+  /// async, so that it is the window's `takeOver`, not the handoff's of the same name.
+  @MainActor private func sendAsPerson(
+    _ text: String, asksFirst: Bool, to item: ProjectSession, in project: Project
+  ) {
+    project.takeOver(item)
+    let instructions = project.teamInstructions(for: item, text: text, store: teamStore)
+    project.fromPhone(asksFirst: asksFirst) {
+      item.session.send(text, teamInstructions: instructions)
+    }
   }
 
   /// As the composer sends: a watched row becomes one of the window's own first. Not async,
@@ -1214,11 +1244,13 @@ extension SessionMCPSource {
       guard let id = entry.item.listedID, chosen[id] == nil else { continue }
       chosen[id] = ObjectIdentifier(entry.item)
     }
+    let leads = projects.reduce(into: Set<UUID>()) { $0.formUnion($1.leadsWithWorkers) }
     return entries.compactMap { entry in
       guard let id = entry.item.listedID, chosen[id] == ObjectIdentifier(entry.item) else {
         return nil
       }
-      let row = windowRow(entry.item, in: entry.project, summary: summaries[id])
+      let row = windowRow(
+        entry.item, in: entry.project, summary: summaries[id], leads: leads)
       return (entry.project, entry.item, row)
     }
   }
@@ -1475,5 +1507,14 @@ extension SessionMCPSource {
       return false
     }
     return true
+  }
+}
+
+extension AgentSession {
+  /// Has its next launch ask, unless the mode it would take asks already. Read as the launch
+  /// reads it: the session's own, else Settings' default for the agent. No default leaves the
+  /// agent's own settings to decide, which may be Accept Edits too.
+  func askFirst() {
+    if startingMode?.decidesForThePerson != false { setMode(.ask) }
   }
 }

@@ -6,8 +6,8 @@ import Foundation
 public enum PushAnswer {
   /// The request an action sends: Allow and Deny answer the permission prompt as it stands
   /// (no rule kept, no message, the turn running on); Reply answers a one-question request
-  /// with its text, or sends the text to the session for an ask or a turn's end. Nil for
-  /// anything else, an empty reply among them.
+  /// with its text, or a teammate's question, or sends the text to the session for an ask or a
+  /// turn's end. Nil for anything else, an empty reply among them.
   public static func request(
     action: String, userInfo: [AnyHashable: Any], text: String? = nil
   ) -> RequestBody? {
@@ -28,6 +28,9 @@ public enum PushAnswer {
         return .answerQuestion(
           sessionID: sessionID, requestID: requestID, answers: [question: text])
       }
+      if let noteID = userInfo[PushContent.Key.note] as? String {
+        return .answerNote(sessionID: sessionID, noteID: noteID, text: text)
+      }
       return .send(sessionID: sessionID, text: text)
     }
   }
@@ -47,6 +50,8 @@ public enum PushAnswer {
       let waits: Bool
       if let requestID = info[PushContent.Key.request] as? String {
         waits = items.contains { $0.requestID == requestID }
+      } else if let noteID = info[PushContent.Key.note] as? String {
+        waits = items.contains { $0.noteID == noteID }
       } else if let listed = kind.attentionKind {
         // A background session's request carries no id: matched by its kind.
         waits = items.contains { $0.kind == listed }

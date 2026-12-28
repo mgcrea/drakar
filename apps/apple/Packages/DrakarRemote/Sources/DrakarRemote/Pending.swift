@@ -276,16 +276,19 @@ public struct WireStart: Codable, Sendable, Equatable {
   public var agent: WireAgent?
   public var mode: Mode?
   public var prompt: String
+  /// The team it leads from its first prompt; nil for Solo.
+  public var teamID: String?
 
   public init(
     folder: String, runner: String? = nil, agent: WireAgent? = nil, mode: Mode? = nil,
-    prompt: String
+    prompt: String, teamID: String? = nil
   ) {
     self.folder = folder
     self.runner = runner
     self.agent = agent
     self.mode = mode
     self.prompt = prompt
+    self.teamID = teamID
   }
 }
 

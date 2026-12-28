@@ -65,6 +65,8 @@ public struct SessionRow: Sendable, Equatable {
   public var continued: [String] = []
   /// Why nobody could take over from a worker stopped by a usage limit.
   public var notContinued: String?
+  /// Nil when it can lead no team. The phone's alone: no tool gives it out.
+  public var team: TeamMark?
 
   /// How much of the agent's last line a row carries.
   public static let lastLineLimit = 140
@@ -148,6 +150,9 @@ public struct AttentionItem: Sendable, Equatable {
   public var text: String?
   /// A held message's hold: what tells two from one sender apart.
   public var holdID: String?
+  /// The teammate's question an `askedInText` of a lead stands for: answered in the team's
+  /// notes, not by a message to the lead.
+  public var noteID: UUID?
 
   /// Whether it can be answered where it is listed: a window's session, which Drakar drives.
   /// A session elsewhere is only followed; a background one has no window to answer in until
@@ -159,13 +164,14 @@ public struct AttentionItem: Sendable, Equatable {
 
   public init(
     session: SessionRow, kind: AttentionKind, pending: PendingItem? = nil, text: String? = nil,
-    holdID: String? = nil
+    holdID: String? = nil, noteID: UUID? = nil
   ) {
     self.session = session
     self.kind = kind
     self.pending = pending
     self.text = text
     self.holdID = holdID
+    self.noteID = noteID
   }
 }
 
@@ -224,6 +230,39 @@ public struct RunnerStatus: Sendable, Equatable {
   }
 }
 
+/// Whose prompt a start or a message is.
+public enum PromptAuthor: Sendable, Equatable {
+  /// An agent's, through a tool.
+  case agent
+  /// The person's, from their phone: sent as their own composer sends it, with their team's
+  /// instructions, and theirs from then on. `asksFirst`: it must not act unasked, so a session
+  /// it launches that would otherwise take a mode which decides for the person (Settings'
+  /// default, or the agent's own when Drakar has none) starts in Ask. For a phone that may send
+  /// work but not answer permission prompts.
+  case person(asksFirst: Bool)
+
+  public var asksFirst: Bool { self == .person(asksFirst: true) }
+}
+
+/// The team a session leads or could lead, on its row.
+public struct TeamMark: Sendable, Equatable {
+  /// Nil for Solo.
+  public var name: String?
+  /// Its workers still open.
+  public var workers: Int
+  /// The questions and blockers nobody answered.
+  public var waiting: Int
+  /// Moves when its members or its notes do.
+  public var revision: Int
+
+  public init(name: String? = nil, workers: Int = 0, waiting: Int = 0, revision: Int = 0) {
+    self.name = name
+    self.workers = workers
+    self.waiting = waiting
+    self.revision = revision
+  }
+}
+
 /// A new session to start, and its first prompt.
 public struct StartRequest: Sendable, Equatable {
   public var folder: String
@@ -245,10 +284,11 @@ public struct StartRequest: Sendable, Equatable {
   /// gave; nil to follow the configured routing policy. Only with `agent` `.claude` and no
   /// `runner`.
   public var account: String?
-  /// It must not act unasked: a start that would otherwise take a mode which decides for the
-  /// person (Settings' default, or the agent's own when Drakar has none) starts in Ask. For a
-  /// phone that may send work but not answer permission prompts.
-  public var asksFirst: Bool
+  /// Who asks for it.
+  public var author: PromptAuthor
+  /// The team it leads from its first prompt, by its id in Settings. For the person's own
+  /// starts alone: an agent's leads none.
+  public var team: UUID?
 
   /// `account`'s value that leaves the pick to Drakar.
   public static let automaticAccount = "auto"
@@ -256,7 +296,8 @@ public struct StartRequest: Sendable, Equatable {
   public init(
     folder: String, runner: String? = nil, prompt: String, agent: Agent? = nil,
     model: String? = nil, readOnly: Bool = false, readsUnasked: Bool = false,
-    mode: PermissionMode? = nil, account: String? = nil, asksFirst: Bool = false
+    mode: PermissionMode? = nil, account: String? = nil, author: PromptAuthor = .agent,
+    team: UUID? = nil
   ) {
     self.folder = folder
     self.runner = runner
@@ -267,7 +308,8 @@ public struct StartRequest: Sendable, Equatable {
     self.readsUnasked = readsUnasked
     self.mode = mode
     self.account = account
-    self.asksFirst = asksFirst
+    self.author = author
+    self.team = team
   }
 }
 
@@ -426,9 +468,7 @@ public protocol SessionSource: Sendable {
   /// The id the session once named `id` has now: a team's worker that a usage limit stopped
   /// goes on as another agent's session, in the same tab. Nil when nothing took its place.
   func successor(of id: String) async -> String?
-  /// `asksFirst`: a session this launches again in no mode of its own starts in one that asks,
-  /// as `StartRequest.asksFirst` has it.
-  func send(to id: String, text: String, asksFirst: Bool) async throws -> SendOutcome
+  func send(to id: String, text: String, from author: PromptAuthor) async throws -> SendOutcome
   /// Ends the running turn as Escape does: what was queued behind it runs next.
   func interrupt(_ id: String) async throws
   /// Ends the running turn as the Stop button does, and drops what was queued behind it.
@@ -526,6 +566,6 @@ extension SessionSource {
 
 extension SessionSource {
   public func send(to id: String, text: String) async throws -> SendOutcome {
-    try await send(to: id, text: text, asksFirst: false)
+    try await send(to: id, text: text, from: .agent)
   }
 }

@@ -112,7 +112,9 @@ struct TeamNote: Identifiable, Codable, Equatable {
 }
 
 @Observable final class TeamActivity {
-  private(set) var notes: [TeamNote] = []
+  private(set) var notes: [TeamNote] = [] { didSet { revision += 1 } }
+  /// Moves with the notes, for who holds a copy of them.
+  private(set) var revision = 0
   private(set) var unread = 0
   var pending: [TeamNote] { notes.filter { $0.asks && !$0.resolved } }
   /// The tabs the notes name. Weak: a closed one is nobody to ask, nor to answer.

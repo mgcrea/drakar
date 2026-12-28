@@ -914,7 +914,8 @@ struct SessionMCPWritesTests {
       #expect(item.session.modePick == nil)
       if let own { item.session.setMode(own) }
 
-      _ = try await source(open).send(to: "s-over", text: "Again", asksFirst: asksFirst)
+      _ = try await source(open).send(
+        to: "s-over", text: "Again", from: .person(asksFirst: asksFirst))
       #expect(item.session.modePick == expected)
     }
   }
@@ -1436,12 +1437,233 @@ struct SessionMCPWritesTests {
       _ = try await source(open).start(
         StartRequest(
           folder: project.folder.path(percentEncoded: false), prompt: "Go", agent: .claude,
-          asksFirst: asksFirst))
+          author: .person(asksFirst: asksFirst)))
 
       let arguments = try String(
         contentsOf: fake.appendingPathExtension("args"), encoding: .utf8)
       #expect(arguments.contains("--permission-mode \(expected)"))
     }
+  }
+
+  // MARK: - The phone's side of teams
+
+  private func source(_ open: OpenSessions, teams: TeamStore) -> SessionMCPSource {
+    let source = SessionMCPSource(
+      defaults: defaults, openSessions: open, monitor: SessionMonitor(),
+      accountStore: AccountStore(), teamStore: teams)
+    source.listHosts = { HostListings() }
+    source.runnerHost = { nil }
+    source.openWindow = { nil }
+    return source
+  }
+
+  /// `lead`'s worker, as `drakar_delegate` leaves one.
+  private func worker(
+    _ id: String, of lead: ProjectSession, team: AgentTeam, in project: Project
+  ) async throws -> ProjectSession {
+    let (worker, _) = try await session(id, Self.done, in: project) {
+      $0.transcript.turnEnd == .completed
+    }
+    worker.startedBy = StartedBy(sessionID: try #require(lead.sessionID), title: nil)
+    worker.teamLeadTab = lead.memberID
+    worker.delegatedTeam = team.id
+    worker.workerRole = "review"
+    worker.closeWithLeadID = lead.id
+    return worker
+  }
+
+  /// What the person writes on their phone is theirs: their lead hears of its team as from
+  /// the composer, and nothing calls it another session's message.
+  @Test func thePersonsPromptFromThePhoneCarriesTheirTeam() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let (teams, team) = delegationTeam()
+    let source = source(open, teams: teams)
+    let (lead, stdin) = try await session("s-phone-lead", Self.done, in: project) {
+      $0.transcript.turnEnd == .completed
+    }
+    func sent(_ text: String) async throws -> String {
+      for _ in 0..<50 {
+        let lines = ((try? String(contentsOf: stdin, encoding: .utf8)) ?? "").split(separator: "\n")
+        if let line = lines.first(where: { $0.contains(text) }) { return String(line) }
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      Issue.record("\(text) did not reach the stand-in")
+      return ""
+    }
+
+    try source.setTeam(team.id, of: "s-phone-lead")
+    #expect(lead.teamID == team.id)
+    _ = try await source.send(
+      to: "s-phone-lead", text: "From my phone", from: .person(asksFirst: true))
+    #expect(try await sent("From my phone").contains("Drakar team change"))
+    #expect(lead.lastPromptTeam == team)
+
+    // The lead's worker, written to by the person, is no longer its lead's to close; by an
+    // agent, it is.
+    let child = try await worker("s-phone-worker", of: lead, team: team, in: project)
+    _ = try await source.send(to: "s-phone-worker", text: "An agent's", from: .agent)
+    #expect(child.closeWithLeadID == lead.id)
+    let other = try await worker("s-phone-other", of: lead, team: team, in: project)
+    _ = try await source.send(
+      to: "s-phone-other", text: "The person's", from: .person(asksFirst: true))
+    #expect(other.closeWithLeadID == nil)
+  }
+
+  @Test func aStartFromThePhoneLeadsItsTeam() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let (teams, team) = delegationTeam()
+    let source = source(open, teams: teams)
+    project.executableOverride = try fake([Self.initLine("s-phone-start")])
+    let folder = project.folder.path(percentEncoded: false)
+    let id = try await source.start(
+      StartRequest(
+        folder: folder, prompt: "Go", agent: .claude, author: .person(asksFirst: true),
+        team: team.id))
+    let item = try #require(project.sessions.first { $0.sessionID == id })
+    #expect(item.teamID == team.id)
+    #expect(item.lastPromptTeam == team)
+
+    let before = project.sessions.count
+    await #expect(throws: SessionError(RemoteTeams.changed)) {
+      try await source.start(
+        StartRequest(
+          folder: folder, prompt: "Go", agent: .claude, author: .person(asksFirst: true),
+          team: UUID()))
+    }
+    #expect(project.sessions.count == before)
+  }
+
+  /// A phone that may not answer permission prompts writes to a lead whose team changes files:
+  /// the workers it then starts ask, though Settings' default would not, until the person's
+  /// own next prompt here.
+  @Test func aRestrictedPhonesLeadStartsWorkersThatAsk() async throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    try await ClaudeChoice.$testSuite.withValue(suite) {
+      ClaudeChoice.defaults.set("acceptEdits", forKey: PreferenceKey.defaultMode)
+      let (project, open, window) = try window()
+      defer {
+        project.stopAll()
+        open.unregister(window: window)
+      }
+      let (teams, team) = delegationTeam()
+      let source = source(open, teams: teams)
+      let lead = project.newSession(agent: .claude)
+      lead.teamID = team.id
+      let token = lead.id.uuidString
+      let use =
+        #"{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_write","#
+        + #""name":"mcp__drakar__drakar_delegate","input":{"lead":"\#(token)","role":"implementation","prompt":"Fix it"}}]}}"#
+      lead.session.executableOverride = try fake([Self.initLine("s-restricted"), use])
+      project.fromPhone(asksFirst: true) { lead.session.send("Fix it") }
+      #expect(lead.startsAskFirst)
+      for _ in 0..<100 where lead.sessionID == nil { try await Task.sleep(for: .milliseconds(50)) }
+
+      project.executableOverride = try fake([Self.initLine("s-restricted-worker")])
+      let id = try await source.delegate(
+        lead: token, role: "implementation", prompt: "Fix it", readsUnasked: false)
+      let worker = try #require(project.sessions.first { $0.sessionID == id })
+      #expect(!worker.session.readsOnly)
+      #expect(worker.session.modePick == .ask)
+      #expect(worker.startsAskFirst)
+
+      // Queued behind that turn, the person's prompt here leaves it as it is; the next clears it.
+      let (other, _) = try await session("s-restricted-idle", Self.done, in: project) {
+        $0.transcript.turnEnd == .completed
+      }
+      project.fromPhone(asksFirst: true) { other.session.send("Go on") }
+      #expect(other.startsAskFirst)
+      other.session.send("And then this")
+      #expect(other.startsAskFirst)
+      let (idle, _) = try await session("s-restricted-done", Self.done, in: project) {
+        $0.transcript.turnEnd == .completed
+      }
+      idle.startsAskFirst = true
+      project.fromPhone(asksFirst: false) { idle.session.send("Go on") }
+      #expect(!idle.startsAskFirst)
+    }
+  }
+
+  @Test func theTeamThePhoneShowsIsTheInboxs() async throws {
+    let (project, open, window) = try window()
+    defer {
+      project.stopAll()
+      open.unregister(window: window)
+    }
+    let (teams, team) = delegationTeam()
+    let source = source(open, teams: teams)
+    let (lead, _) = try await session("s-inbox-lead", Self.done, in: project) {
+      $0.transcript.turnEnd == .completed
+    }
+    let solo = try #require(source.teamMark(of: lead, in: project))
+    #expect(solo.name == nil && solo.workers == 0 && solo.waiting == 0)
+
+    try source.setTeam(team.id, of: "s-inbox-lead")
+    let child = try await worker("s-inbox-worker", of: lead, team: team, in: project)
+    #expect(source.teamMark(of: child, in: project) == nil)
+    let led = try #require(source.teamMark(of: lead, in: project))
+    #expect(led.name == team.name && led.workers == 1 && led.waiting == 0)
+    #expect(led.revision != solo.revision)
+    // Asked again with nothing moved, it is the same: the phone does not ask for the team.
+    #expect(source.teamMark(of: lead, in: project) == led)
+
+    func ask(_ text: String) throws -> UUID {
+      try lead.teamActivity.post(
+        sender: child, targets: [lead], kind: "question", text: text, replyTo: nil)
+    }
+    let first = try ask("Which API?")
+    let asked = try #require(source.teamMark(of: lead, in: project))
+    #expect(asked.waiting == 1 && asked.revision != led.revision)
+    var shown = try source.team(of: "s-inbox-lead")
+    #expect(shown.teamID == team.id.uuidString)
+    #expect(shown.members.map(\.sessionID) == ["s-inbox-worker"])
+    #expect(shown.members.first?.role == "review")
+    #expect(shown.waiting.map(\.id) == [first.uuidString])
+    #expect(shown.waiting.first?.senderID == child.memberID.uuidString)
+    #expect(shown.waiting.first?.recipients == "Lead")
+
+    // Solo from its next prompt on, its worker is still there to be read and answered.
+    try source.setTeam(nil, of: "s-inbox-lead")
+    lead.needsSoloNotice = false
+    lead.lastPromptTeam = nil
+    #expect(source.teamMark(of: lead, in: project)?.workers == 1)
+    try source.setTeam(team.id, of: "s-inbox-lead")
+
+    try source.answerNote(first, with: "The new one", in: "s-inbox-lead")
+    #expect(child.teamInbox.read(after: 0).contains("The new one"))
+    let second = try ask("Which test?")
+    try source.dismissNote(second, in: "s-inbox-lead")
+    #expect(lead.teamActivity.pending.isEmpty)
+    shown = try source.team(of: "s-inbox-lead")
+    #expect(shown.waiting.isEmpty)
+    #expect(shown.recent.map(\.outcome) == [.answered, nil, .dismissed])
+
+    // Settled meanwhile: neither is taken twice.
+    #expect(throws: SessionError.self) {
+      try source.answerNote(first, with: "Again", in: "s-inbox-lead")
+    }
+    #expect(throws: SessionError(RemoteTeams.settled)) {
+      try source.dismissNote(second, in: "s-inbox-lead")
+    }
+    #expect(throws: SessionError(RemoteTeams.settled)) {
+      try source.answerNote(UUID(), with: "What?", in: "s-inbox-lead")
+    }
+
+    try source.postNote("Use v2", to: child.memberID, in: "s-inbox-lead")
+    #expect(child.teamInbox.read(after: 0).contains("Use v2"))
+    #expect(throws: SessionError.self) { try source.team(of: "s-inbox-worker") }
+    #expect(throws: SessionError(RemoteTeams.changed)) {
+      try source.setTeam(UUID(), of: "s-inbox-lead")
+    }
+    #expect(lead.teamID == team.id)
   }
 
   /// A mode the agent does not offer here is refused, and the row made for it goes.

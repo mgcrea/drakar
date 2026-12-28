@@ -10,12 +10,12 @@ struct TeamPill: View {
     let teams = TeamStore.shared.teams
     if !teams.isEmpty {
       let selected = teams.first { $0.id == teamID }
-      let name = selected.map(Self.name(of:)) ?? String(localized: "Solo")
+      let name = selected?.shownName ?? String(localized: "Solo")
       Menu {
         Picker("Team", selection: Binding(get: { selected?.id }, set: { teamID = $0 })) {
           Text("Solo").tag(UUID?.none)
           ForEach(teams) { team in
-            Text(Self.name(of: team)).tag(UUID?.some(team.id))
+            Text(team.shownName).tag(UUID?.some(team.id))
           }
         }
         .pickerStyle(.inline)
@@ -34,10 +34,5 @@ struct TeamPill: View {
       .accessibilityValue(name)
       .accessibilityIdentifier("composer.team")
     }
-  }
-
-  private static func name(of team: AgentTeam) -> String {
-    let name = team.name.trimmingCharacters(in: .whitespacesAndNewlines)
-    return name.isEmpty ? String(localized: "Untitled Team") : name
   }
 }

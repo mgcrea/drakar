@@ -40,6 +40,8 @@ public struct PushAlert: Codable, Equatable, Sendable {
   public var requestID: String?
   /// The question a Reply answers, exactly as asked: the key `answerQuestion` takes.
   public var question: String?
+  /// The teammate's question a Reply answers, rather than writing to its lead.
+  public var noteID: String?
   public var project: String
   public var title: String
   public var body: String
@@ -50,7 +52,8 @@ public struct PushAlert: Codable, Equatable, Sendable {
 
   public init(
     kind: Kind, sessionID: String, requestID: String? = nil, question: String? = nil,
-    project: String, title: String, body: String, actions: [Action] = [], inboxCount: Int,
+    noteID: String? = nil, project: String, title: String, body: String, actions: [Action] = [],
+    inboxCount: Int,
     sent: Date = Date()
   ) {
     version = Self.currentVersion
@@ -58,6 +61,7 @@ public struct PushAlert: Codable, Equatable, Sendable {
     self.sessionID = sessionID
     self.requestID = requestID
     self.question = question
+    self.noteID = noteID
     self.project = String(project.prefix(Self.titleLimit))
     self.title = String(title.prefix(Self.titleLimit))
     let limit = kind == .permission ? Self.permissionBodyLimit : Self.bodyLimit
@@ -75,7 +79,7 @@ public struct PushAlert: Codable, Equatable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case version, kind, sessionID, requestID, question, project, title, body, actions
+    case version, kind, sessionID, requestID, question, noteID, project, title, body, actions
     case inboxCount, sent
   }
 
@@ -86,6 +90,7 @@ public struct PushAlert: Codable, Equatable, Sendable {
     sessionID = try c.decode(String.self, forKey: .sessionID)
     requestID = try c.decodeIfPresent(String.self, forKey: .requestID)
     question = try c.decodeIfPresent(String.self, forKey: .question)
+    noteID = try c.decodeIfPresent(String.self, forKey: .noteID)
     project = try c.decodeIfPresent(String.self, forKey: .project) ?? ""
     title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
     body = try c.decodeIfPresent(String.self, forKey: .body) ?? ""

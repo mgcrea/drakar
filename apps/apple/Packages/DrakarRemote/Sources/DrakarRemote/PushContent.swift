@@ -10,6 +10,7 @@ public struct PushContent: Equatable, Sendable {
     public static let session = "session"
     public static let request = "request"
     public static let question = "question"
+    public static let note = "note"
     public static let kind = "kind"
   }
 
@@ -30,6 +31,7 @@ public struct PushContent: Equatable, Sendable {
     var info = [Key.session: alert.sessionID, Key.kind: alert.kind.rawValue]
     info[Key.request] = alert.requestID
     info[Key.question] = alert.question
+    info[Key.note] = alert.noteID
     userInfo = info
   }
 

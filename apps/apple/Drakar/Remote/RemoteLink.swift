@@ -560,6 +560,21 @@ import os
             rows.map { WireProject(folder: $0.folder, runner: $0.runner, isOpen: $0.isOpen) },
             runner: status.map { WireRunner(name: $0.name, isConnected: $0.isConnected) }))
       }
+    case .teams:
+      guard let teams = source as? any RemoteTeamSource else {
+        return respond(.teams([], defaultID: nil))
+      }
+      let (all, defaultID) = teams.teamChoices()
+      respond(.teams(all.map(RemoteTeams.choice), defaultID: defaultID?.uuidString))
+    case .team(let sessionID):
+      do {
+        guard let teams = source as? any RemoteTeamSource else {
+          throw SessionError(RemoteLink.updateMac)
+        }
+        respond(.team(try teams.team(of: sessionID)))
+      } catch {
+        respond(.refused((error as? SessionError)?.message ?? error.localizedDescription))
+      }
     case .follow(let sessionID, let last):
       follow(sessionID, last: last, respond: respond)
     case .earlier(let sessionID, let before, let count):
@@ -588,7 +603,7 @@ import os
       respond(.ok)
       link.unpaired(device)
     case .send, .stop, .sendNow, .takeIntoWindow, .end, .answerPermission, .answerQuestion,
-      .answerForm, .start:
+      .answerForm, .start, .setTeam, .postNote, .answerNote, .dismissNote:
       write(request.body, respond: respond)
     case .unknown:
       respond(.refused(RemoteLink.updateMac))
@@ -635,7 +650,8 @@ import os
   ) async throws -> ResponseResult {
     switch body {
     case .send(let id, let text):
-      let outcome = try await source.send(to: id, text: text, asksFirst: !answersPermissions)
+      let outcome = try await source.send(
+        to: id, text: text, from: .person(asksFirst: !answersPermissions))
       return .sent(queued: outcome == .queued)
     case .stop(let id):
       try await source.stop(id)
@@ -700,12 +716,30 @@ import os
       let id = try await source.start(
         StartRequest(
           folder: start.folder, runner: start.runner, prompt: start.prompt, agent: agent,
-          mode: mode, asksFirst: !answersPermissions))
+          mode: mode, author: .person(asksFirst: !answersPermissions),
+          team: try start.teamID.map(RemoteTeams.id)))
       return .started(sessionID: id)
+    case .setTeam(let id, let teamID):
+      try await teams(source).setTeam(try teamID.map(RemoteTeams.id), of: id)
+    case .postNote(let id, let member, let text):
+      try await teams(source).postNote(text, to: try member.map(RemoteTeams.id), in: id)
+    case .answerNote(let id, let noteID, let text):
+      try await teams(source).answerNote(try RemoteTeams.id(noteID), with: text, in: id)
+    case .dismissNote(let id, let noteID):
+      try await teams(source).dismissNote(try RemoteTeams.id(noteID), in: id)
     default:
       return .refused(RemoteLink.updateMac)
     }
     return .ok
+  }
+
+  nonisolated private static func teams(_ source: any SessionSource) throws
+    -> any RemoteTeamSource
+  {
+    guard let teams = source as? any RemoteTeamSource else {
+      throw SessionError(RemoteLink.updateMac)
+    }
+    return teams
   }
 
   nonisolated static func permissionMode(_ mode: WireStart.Mode) throws -> PermissionMode {

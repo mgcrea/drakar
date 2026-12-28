@@ -14,7 +14,8 @@ nonisolated enum RemoteMapping {
       model: row.model, contextUsed: row.contextUsed, contextLimit: row.contextLimit,
       lastActivity: row.lastActivity, place: WirePlace(rawValue: row.place.rawValue) ?? .unknown,
       followedOnly: row.followedOnly, readOnly: row.readOnly, heldBy: row.heldBy,
-      costUSD: row.costUSD, lastLine: row.lastLine, parentID: row.parentID, role: row.role)
+      costUSD: row.costUSD, lastLine: row.lastLine, parentID: row.parentID, role: row.role,
+      team: row.team.map(RemoteTeams.mark))
   }
 
   static func attention(_ item: AttentionItem) -> WireAttention {
@@ -37,6 +38,7 @@ nonisolated enum RemoteMapping {
       // A held message's names it apart on the phone, which never answers it (`answerable`).
       requestID: item.pending.map { RequestID($0).description }
         ?? item.holdID.map { "held:\($0)" },
+      noteID: item.noteID?.uuidString,
       answerable: item.answerable,
       pending: item.pending.map(pending))
   }
@@ -280,6 +282,7 @@ nonisolated enum RemoteMapping {
       return PushAlert(
         kind: kind(item.kind), sessionID: row.id,
         requestID: item.pending.map { RequestID($0).description }, question: question,
+        noteID: item.noteID?.uuidString,
         project: project, title: row.title ?? "", body: body(of: item), actions: actions,
         inboxCount: inboxCount, sent: sent)
     }

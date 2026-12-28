@@ -45,6 +45,9 @@ final class Project {
   /// While `forAgent` runs: what an agent sends or answers through the MCP server is not the
   /// person's reply, and moves the window on to no other session.
   @ObservationIgnored private var isWritingForAgent = false
+  /// While `fromPhone` runs: the person's own, but not at this window. True when that phone
+  /// may not answer permission prompts.
+  @ObservationIgnored private var phoneAsksFirst: Bool?
   /// Stands in for the located binary in every session this window makes, in tests.
   @ObservationIgnored var executableOverride: URL?
   /// Where `ProviderMoveLinks` are kept; tests use their own.
@@ -2246,7 +2249,8 @@ final class Project {
   /// working through together; an answer or a Dismiss on the shown row moves on with rows
   /// marked too.
   private func replied(_ item: ProjectSession) {
-    guard afterReply != .stays, item.id == selectedID, !isBroadcasting, !isWritingForAgent
+    guard afterReply != .stays, item.id == selectedID, !isBroadcasting, !isWritingForAgent,
+      phoneAsksFirst == nil
     else { return }
     Task { [weak self] in
       guard let self, self.selectedID == item.id, item.urgency == nil else { return }
@@ -2673,6 +2677,15 @@ final class Project {
   func forAgent(_ write: () -> Void) {
     isWritingForAgent = true
     defer { isWritingForAgent = false }
+    write()
+  }
+
+  /// `write`, the person's prompt from their phone: theirs, so a worker they write to is no
+  /// longer its lead's to close, but the window moves on to no other session. `asksFirst`:
+  /// that phone may not answer permission prompts (`ProjectSession.startsAskFirst`).
+  func fromPhone(asksFirst: Bool, _ write: () -> Void) {
+    phoneAsksFirst = asksFirst
+    defer { phoneAsksFirst = nil }
     write()
   }
 
@@ -3233,6 +3246,12 @@ final class Project {
           item?.isPersons = true
           item?.cleanupLeadID = nil
           item?.closeWithLeadID = nil
+          if self?.phoneAsksFirst == true {
+            item?.startsAskFirst = true
+          } else if item?.session.transcript.queuedPrompts.isEmpty == true {
+            // Queued, it follows a turn that may be such a phone's.
+            item?.startsAskFirst = false
+          }
         }
         item?.closesAfterTurn = false
         // The person wrote themselves: nothing more goes on its own.

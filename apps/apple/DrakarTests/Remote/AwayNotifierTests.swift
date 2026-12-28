@@ -131,6 +131,25 @@ struct AwayNotifierTests {
     #expect(!core.hasUnnotified)
   }
 
+  @Test("A teammate's next question notifies, though it says the same as the last")
+  func sameQuestionTwice() {
+    let row = SessionRow(id: "s-1", agent: .claude, folder: "/w", state: .idle, place: .window)
+    func ask() -> AttentionItem {
+      AttentionItem(session: row, kind: .askedInText, text: "Reviewer asks: Go on?", noteID: UUID())
+    }
+    let (first, second) = (ask(), ask())
+    var core = NotifyCore()
+    let on = NotifySettings(mode: .always)
+    _ = core.step(attention: [first], sessions: [], settings: on, away: false, now: t0)
+    #expect(
+      core.step(attention: [first], sessions: [], settings: on, away: false, now: after(6))
+        == [.item(first)])
+    _ = core.step(attention: [second], sessions: [], settings: on, away: false, now: after(10))
+    #expect(
+      core.step(attention: [second], sessions: [], settings: on, away: false, now: after(16))
+        == [.item(second)])
+  }
+
   @Test("A second session notifies on its own")
   func secondSession() {
     var core = NotifyCore()

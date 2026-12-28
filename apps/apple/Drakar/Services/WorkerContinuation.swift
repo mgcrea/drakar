@@ -346,6 +346,7 @@ extension Project {
     } else if let mode = Self.handedOverMode(from: session, to: next.agent) {
       next.setMode(mode)
     }
+    if item.startsAskFirst, !session.readsOnly { next.askFirst() }
     replacement.isStarred = item.isStarred
     replacement.isChildPinned = item.isChildPinned
     replacement.earlier =

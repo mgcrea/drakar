@@ -13,9 +13,10 @@ extension SessionMCPSource {
   /// A window's row. One that only follows a session another process runs (a terminal's,
   /// VS Code's: one of the window's Elsewhere rows) is `elsewhere`, and reads as that
   /// process's registry says, as the session's banner does. One another Drakar holds stays
-  /// the window's, read-only.
+  /// the window's, read-only. `leads`: `Project.leadsWithWorkers`, read once for many rows.
   func windowRow(
-    _ item: ProjectSession, in project: Project, summary: SessionSummary?
+    _ item: ProjectSession, in project: Project, summary: SessionSummary?,
+    leads: Set<UUID>? = nil
   ) -> SessionRow {
     let session = item.session
     let id = item.listedID ?? ""
@@ -46,6 +47,7 @@ extension SessionMCPSource {
       row.parentID = parentID
       row.role = role
     }
+    row.team = teamMark(of: item, in: project, leads: leads)
     if item.workerRole != nil {
       // Its process stops and another starts: its task stops for neither. Nor for the moment
       // between its last background task and the turn end that asks who goes on.
@@ -138,8 +140,9 @@ extension SessionMCPSource {
     let held = item.session.status.pendingPeerMessages.map {
       AttentionItem(session: row, kind: .heldMessage, text: $0.sender, holdID: $0.holdID)
     }
-    if waiting.isEmpty, let ask = item.teammateAsk {
-      return [AttentionItem(session: row, kind: .askedInText, text: ask)] + held
+    if waiting.isEmpty, let ask = item.asksForPerson.first {
+      return [AttentionItem(session: row, kind: .askedInText, text: ask.asked, noteID: ask.id)]
+        + held
     }
     guard waiting.isEmpty, let ask = item.closingAsk else { return waiting + held }
     let kind: AttentionKind = ask.kind == .question ? .askedInText : .offeredInText

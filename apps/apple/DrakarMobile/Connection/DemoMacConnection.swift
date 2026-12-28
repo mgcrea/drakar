@@ -40,6 +40,13 @@ import Foundation
         attention[0].pending = .permission(permission)
         attention[0].text = "Bash: \(command.prefix(120))…"
       }
+      // As if the lead's turn were over: its teammate's question comes to the person.
+      if let note = teams[id]?.waiting.first {
+        attention.append(
+          WireAttention(
+            session: sessions[1], kind: .askedInText, text: "\(note.sender) asks: \(note.text)",
+            noteID: note.id, answerable: true))
+      }
       streaming = Task { [weak self] in
         var text = ""
         for word in 1... {
@@ -70,6 +77,7 @@ import Foundation
   private var sessions = DemoMacConnection.sessions
   private var attention = DemoMacConnection.attention
   private var transcripts: [String: [Item]] = [:]
+  private var teams = DemoMacConnection.teams
   private var counter = 0
   private var running: Set<String> = ["demo-docs", "demo-docs-review-1"]
 
@@ -146,13 +154,119 @@ import Foundation
       sessions.insert(
         WireSession(
           id: id, title: String(start.prompt.prefix(40)), agent: start.agent ?? .claude,
-          folder: start.folder, state: .working, lastActivity: .now, place: .window), at: 0)
+          folder: start.folder, state: .working, lastActivity: .now, place: .window,
+          team: WireTeamMark()), at: 0)
+      setTeam(start.teamID, of: id)
       transcripts[id] = [Item(id: next(), kind: .prompt, text: start.prompt)]
       changed()
       return .started(sessionID: id)
+    case .teams: return .teams(Self.choices, defaultID: nil)
+    case .team(let id): return .team(teams[id] ?? WireTeam())
+    case .setTeam(let id, let team):
+      setTeam(team, of: id)
+      return .ok
+    case .postNote(let id, let member, let text):
+      let team = teams[id]
+      write(
+        .update, text,
+        to: team?.members.first { $0.id == member }?.title ?? "\(team?.members.count ?? 0) members",
+        in: id)
+      return .ok
+    case .answerNote(let id, let noteID, let text):
+      guard let note = settle(noteID, as: .answered, in: id) else {
+        return .refused("That question no longer waits for an answer.")
+      }
+      write(.answer, text, to: note.sender, in: id)
+      return .ok
+    case .dismissNote(let id, let noteID):
+      _ = settle(noteID, as: .dismissed, in: id)
+      return .ok
     case .unknown: return .refused("Not in the demo.")
     }
   }
+
+  // MARK: - Teams
+
+  private func setTeam(_ team: String?, of id: String) {
+    teams[id, default: WireTeam()].teamID = team
+    teamMoved(id)
+  }
+
+  private func write(_ kind: WireTeamNote.Kind, _ text: String, to: String, in id: String) {
+    teams[id, default: WireTeam()].recent.append(
+      WireTeamNote(id: next(), kind: kind, sender: "You", recipients: to, text: text, date: .now))
+    teamMoved(id)
+  }
+
+  private func settle(_ noteID: String, as outcome: WireTeamNote.Outcome, in id: String)
+    -> WireTeamNote?
+  {
+    guard let index = teams[id]?.waiting.firstIndex(where: { $0.id == noteID }),
+      var note = teams[id]?.waiting.remove(at: index)
+    else { return nil }
+    note.outcome = outcome
+    teams[id]?.recent.append(note)
+    attention.removeAll { $0.noteID == noteID }
+    teamMoved(id)
+    return note
+  }
+
+  /// The lead's row says that its team moved, as the Mac's does.
+  private func teamMoved(_ id: String) {
+    guard let index = sessions.firstIndex(where: { $0.id == id }), let team = teams[id] else {
+      return
+    }
+    sessions[index].team = WireTeamMark(
+      name: Self.choices.first { $0.id == team.teamID }?.name, workers: team.members.count,
+      waiting: team.waiting.count, revision: (sessions[index].team?.revision ?? 0) + 1)
+    changed()
+  }
+
+  static let choices = [
+    WireTeamChoice(
+      id: "demo-team-docs", name: "Docs",
+      roles: [
+        .init(name: "research", workers: ["claude/opus"]),
+        .init(name: "review", isAlways: true, workers: ["claude/opus", "grok/default"]),
+      ]),
+    WireTeamChoice(
+      id: "demo-team-build", name: "Build",
+      roles: [
+        .init(name: "implementation", workers: ["codex/default"]),
+        .init(name: "review", workers: ["claude/opus"]),
+        .init(name: "testing", isAlways: true, workers: ["agy/default"]),
+      ]),
+  ]
+
+  static let teams = [
+    "demo-docs": WireTeam(
+      teamID: "demo-team-docs",
+      members: [
+        WireTeamMember(
+          id: "demo-member-1", sessionID: "demo-docs-review-1", title: "Reviewer #1",
+          agent: .claude, role: "review"),
+        WireTeamMember(
+          id: "demo-member-2", sessionID: "demo-docs-review-2", title: "Reviewer #2",
+          agent: .grok, role: "review"),
+      ],
+      waiting: [
+        WireTeamNote(
+          id: "demo-note-3", kind: .question, sender: "Reviewer #1", senderID: "demo-member-1",
+          recipients: "Lead",
+          text: "Should the guide still cover version 2, or only what changed since version 3?",
+          date: .now.addingTimeInterval(-60))
+      ],
+      recent: [
+        WireTeamNote(
+          id: "demo-note-1", kind: .directive, sender: "Lead", recipients: "2 members",
+          text: "Check each renamed API against the changelog.",
+          date: .now.addingTimeInterval(-420), outcome: .answered),
+        WireTeamNote(
+          id: "demo-note-2", kind: .update, sender: "Reviewer #2", senderID: "demo-member-2",
+          recipients: "Lead", text: "Two examples still use the old initializer.",
+          date: .now.addingTimeInterval(-300)),
+      ])
+  ]
 
   private func next() -> String {
     counter += 1
@@ -186,13 +300,14 @@ import Foundation
       state: .waiting, waitingFor: "Permission to run make test", model: "claude-opus-5-5",
       contextUsed: 84_000, contextLimit: 200_000,
       lastActivity: .now.addingTimeInterval(-90), place: .window, costUSD: 1.84,
-      lastLine: "I'll run the suite again with the fix."),
+      lastLine: "I'll run the suite again with the fix.", team: WireTeamMark()),
     WireSession(
       id: "demo-docs", title: "Write the migration guide", agent: .codex,
       folder: "/Users/demo/Projects/atlas",
       state: .working, contextUsed: 251_000, contextLimit: 272_000,
       lastActivity: .now.addingTimeInterval(-20), place: .window, costUSD: 0.62,
-      lastLine: "Drafting the section on breaking changes."),
+      lastLine: "Drafting the section on breaking changes.",
+      team: WireTeamMark(name: "Docs", workers: 2, waiting: 1, revision: 1)),
     WireSession(
       id: "demo-review", title: "Review the API branch", agent: .claude,
       folder: "/Users/demo/Projects/beacon",
@@ -201,13 +316,13 @@ import Foundation
       place: .background, costUSD: 3.10, lastLine: "Shall I open a pull request?"),
     // Two reviewers of the guide, folded under its row.
     WireSession(
-      id: "demo-docs-review-1", title: "Review: Write the migration guide", agent: .claude,
+      id: "demo-docs-review-1", title: "Reviewer #1", agent: .claude,
       folder: "/Users/demo/Projects/atlas", state: .working,
       lastActivity: .now.addingTimeInterval(-40), place: .window, readOnly: true, costUSD: 0.21,
       lastLine: "Checking every renamed API against the changelog.", parentID: "demo-docs",
       role: "review"),
     WireSession(
-      id: "demo-docs-review-2", title: "Review: Write the migration guide", agent: .grok,
+      id: "demo-docs-review-2", title: "Reviewer #2", agent: .grok,
       folder: "/Users/demo/Projects/atlas", state: .idle,
       lastActivity: .now.addingTimeInterval(-300), place: .window, readOnly: true,
       lastLine: "Two examples still use the old initializer.", parentID: "demo-docs",

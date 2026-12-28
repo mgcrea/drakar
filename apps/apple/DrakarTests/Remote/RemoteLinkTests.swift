@@ -324,7 +324,7 @@ struct RemoteLinkTests {
       try await ask(.start(WireStart(folder: "/w", prompt: "Go")), from: phone, id: 35)
         == .started(sessionID: "s-new"))
     #expect(source.started.map(\.mode) == [.plan, nil, nil])
-    #expect(source.started.map(\.asksFirst) == [true, true, false])
+    #expect(source.started.map(\.author.asksFirst) == [true, true, false])
   }
 
   /// A prompt or a start from the phone is remembered with where the session's activity
@@ -723,6 +723,97 @@ struct RemoteLinkTests {
           session: row, kind: .permission,
           pending: .permission(requestID: "b4", request: titled))) == "Terminal: rm -rf build")
   }
+
+  // MARK: - Teams
+
+  /// Every team, whatever its phone may answer: what it starts asks when that phone may not
+  /// (`SessionMCPWritesTests.aRestrictedPhonesLeadStartsWorkersThatAsk`).
+  @Test func aTeamIsPickedAndStartedWith() async throws {
+    var team = AgentTeam()
+    team.name = "Docs"
+    source.teams = [team]
+    source.defaultTeam = team.id
+    let phone = try await pairedPhone()
+    link.set(phone.id, sendsWork: true, answersPermissions: false)
+    #expect(
+      try await ask(.teams, from: phone, id: 60)
+        == .teams([RemoteTeams.choice(team)], defaultID: team.id.uuidString))
+    #expect(
+      try await ask(
+        .setTeam(sessionID: "s-1", teamID: team.id.uuidString), from: phone, id: 61) == .ok)
+    #expect(
+      try await ask(
+        .start(WireStart(folder: "/w", prompt: "Go", teamID: team.id.uuidString)), from: phone,
+        id: 62) == .started(sessionID: "s-new"))
+    #expect(source.calls == ["team s-1 \(team.id)", "start"])
+    #expect(source.started.map(\.team) == [team.id])
+    #expect(source.started.map(\.author) == [.person(asksFirst: true)])
+    #expect(
+      try await ask(.setTeam(sessionID: "s-1", teamID: "docs"), from: phone, id: 63)
+        == .refused(RemoteTeams.changed))
+  }
+
+  @Test func aTeamsNotesAreReadAndWritten() async throws {
+    let phone = try await pairedPhone()
+    let (note, member) = (UUID(), UUID())
+    source.wireTeam = WireTeam(
+      waiting: [
+        WireTeamNote(
+          id: note.uuidString, kind: .question, sender: "Reviewer", senderID: member.uuidString,
+          recipients: "Lead", text: "Which API?", date: Date(timeIntervalSince1970: 1_800_000_000))
+      ])
+    #expect(
+      try await ask(.team(sessionID: "s-1"), from: phone, id: 70) == .team(source.wireTeam))
+
+    let writes: [RequestBody] = [
+      .setTeam(sessionID: "s-1", teamID: nil),
+      .postNote(sessionID: "s-1", member: member.uuidString, text: "Use v2"),
+      .postNote(sessionID: "s-1", member: nil, text: "Stop"),
+      .answerNote(sessionID: "s-1", noteID: note.uuidString, text: "The new one"),
+      .dismissNote(sessionID: "s-1", noteID: note.uuidString),
+    ]
+    link.set(phone.id, sendsWork: false)
+    for (index, write) in writes.enumerated() {
+      #expect(
+        try await ask(write, from: phone, id: 71 + UInt32(index)) == .refused(RemoteLink.workOff))
+    }
+    #expect(source.calls.isEmpty)
+    // Reading takes no switch.
+    #expect(
+      try await ask(.team(sessionID: "s-1"), from: phone, id: 80) == .team(source.wireTeam))
+
+    link.set(phone.id, sendsWork: true)
+    for (index, write) in writes.enumerated() {
+      #expect(try await ask(write, from: phone, id: 81 + UInt32(index)) == .ok)
+    }
+    #expect(
+      source.calls == [
+        "team s-1 solo", "note s-1 \(member) Use v2", "note s-1 everyone Stop",
+        "answer s-1 \(note) The new one", "dismiss s-1 \(note)",
+      ])
+    #expect(
+      try await ask(.dismissNote(sessionID: "s-1", noteID: "?"), from: phone, id: 90)
+        == .refused(RemoteTeams.changed))
+  }
+
+  /// A teammate's question names its note, in the Inbox and in the notification, so that the
+  /// answer goes to the teammate rather than to its lead.
+  @Test func aTeammatesQuestionNamesItsNote() {
+    let note = UUID()
+    let mark = TeamMark(name: "Docs", workers: 2, waiting: 1, revision: 7)
+    var row = SessionRow(id: "s-1", agent: .claude, folder: "/w", state: .idle, place: .window)
+    row.team = mark
+    let item = AttentionItem(
+      session: row, kind: .askedInText, text: "Reviewer asks: Which API?", noteID: note)
+    let wire = RemoteMapping.attention(item)
+    #expect(wire.noteID == note.uuidString)
+    #expect(
+      wire.session.team == WireTeamMark(name: "Docs", workers: 2, waiting: 1, revision: 7))
+    let alert = RemoteMapping.alert(
+      for: .item(item), device: AwayNotifierTests.device(), inboxCount: 1)
+    #expect(alert.noteID == note.uuidString)
+    #expect(alert.actions == [.reply])
+  }
 }
 
 // MARK: - Stand-ins
@@ -821,7 +912,7 @@ struct RemoteLinkTests {
 }
 
 /// A `SessionSource` in memory, for the link's reads and writes.
-final class StubSource: SessionSource, @unchecked Sendable {
+final class StubSource: SessionSource, RemoteTeamSource, @unchecked Sendable {
   var rows: [SessionRow] = []
   var transcripts: [String: Transcript] = [:]
   var pending: [String: [PendingItem]] = [:]
@@ -867,9 +958,9 @@ final class StubSource: SessionSource, @unchecked Sendable {
     started.append(request)
     return "s-new"
   }
-  func send(to id: String, text: String, asksFirst: Bool) async throws -> SendOutcome {
+  func send(to id: String, text: String, from author: PromptAuthor) async throws -> SendOutcome {
     try record("send \(id) \(text)")
-    sentAskingFirst.append(asksFirst)
+    sentAskingFirst.append(author.asksFirst)
     return sendOutcome
   }
   func interrupt(_ id: String) async throws { try record("interrupt \(id)") }
@@ -894,5 +985,23 @@ final class StubSource: SessionSource, @unchecked Sendable {
       if let transcript = transcripts[id] { continuation.yield(transcript) }
       followers[id, default: []].append(continuation)
     }
+  }
+
+  var teams: [AgentTeam] = []
+  var defaultTeam: UUID?
+  var wireTeam = WireTeam()
+  @MainActor func teamChoices() -> (teams: [AgentTeam], defaultID: UUID?) { (teams, defaultTeam) }
+  @MainActor func team(of id: String) throws -> WireTeam { wireTeam }
+  @MainActor func setTeam(_ team: UUID?, of id: String) throws {
+    try record("team \(id) \(team?.uuidString ?? "solo")")
+  }
+  @MainActor func postNote(_ text: String, to member: UUID?, in id: String) throws {
+    try record("note \(id) \(member?.uuidString ?? "everyone") \(text)")
+  }
+  @MainActor func answerNote(_ note: UUID, with text: String, in id: String) throws {
+    try record("answer \(id) \(note) \(text)")
+  }
+  @MainActor func dismissNote(_ note: UUID, in id: String) throws {
+    try record("dismiss \(id) \(note)")
   }
 }

@@ -56,6 +56,8 @@ public struct WireSession: Codable, Sendable, Equatable, Identifiable {
   public var parentID: String?
   /// What it does for `parentID`: `review`, a team role, or nil.
   public var role: String?
+  /// The team it leads, or could lead; nil when it can lead none, and from an older Mac.
+  public var team: WireTeamMark?
 
   public init(
     id: String, title: String? = nil, agent: WireAgent, folder: String, runner: String? = nil,
@@ -63,7 +65,7 @@ public struct WireSession: Codable, Sendable, Equatable, Identifiable {
     contextLimit: Int? = nil, lastActivity: Date? = nil, place: WirePlace,
     followedOnly: Bool = false, readOnly: Bool = false, heldBy: String? = nil,
     costUSD: Double? = nil, lastLine: String? = nil, parentID: String? = nil,
-    role: String? = nil
+    role: String? = nil, team: WireTeamMark? = nil
   ) {
     self.id = id
     self.title = title
@@ -84,6 +86,7 @@ public struct WireSession: Codable, Sendable, Equatable, Identifiable {
     self.lastLine = lastLine
     self.parentID = parentID
     self.role = role
+    self.team = team
   }
 }
 
@@ -100,6 +103,9 @@ public struct WireAttention: Codable, Sendable, Equatable {
   public var text: String?
   /// The request to answer, as the Mac names it (phase 2 answers it).
   public var requestID: String?
+  /// The teammate's question it is, which the lead's own reply would not answer (minor 2):
+  /// answered with `answerNote`.
+  public var noteID: String?
   /// It can be answered where it is listed: a window's session.
   public var answerable: Bool
   /// The request whole, to answer it (minor 1); nil from an older Mac, and for an ask in text.
@@ -107,12 +113,13 @@ public struct WireAttention: Codable, Sendable, Equatable {
 
   public init(
     session: WireSession, kind: WireAttentionKind, text: String? = nil, requestID: String? = nil,
-    answerable: Bool, pending: WirePending? = nil
+    noteID: String? = nil, answerable: Bool, pending: WirePending? = nil
   ) {
     self.session = session
     self.kind = kind
     self.text = text
     self.requestID = requestID
+    self.noteID = noteID
     self.answerable = answerable
     self.pending = pending
   }

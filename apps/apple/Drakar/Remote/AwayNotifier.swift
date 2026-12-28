@@ -60,7 +60,7 @@ nonisolated struct NotifyCore: Sendable {
   /// How long a session's burst of items settles before one alert, its newest, goes.
   static let debounce: TimeInterval = 5
 
-  /// One waiting item: its session, its kind, and its request or its text.
+  /// One waiting item: its session, its kind, and its request, its note or its text.
   struct Key: Hashable, Sendable {
     var session: String
     var kind: AttentionKind
@@ -69,7 +69,8 @@ nonisolated struct NotifyCore: Sendable {
     init(_ item: AttentionItem) {
       session = item.session.id
       kind = item.kind
-      detail = item.pending?.requestID ?? item.holdID ?? item.text ?? ""
+      detail =
+        item.pending?.requestID ?? item.holdID ?? item.noteID?.uuidString ?? item.text ?? ""
     }
   }
 

@@ -29,6 +29,7 @@ struct StoredTeamSeat: Codable, Equatable {
   var cleanup: String?
   var cleanupLead: UUID?
   var closeWithLead: UUID?
+  var startsAskFirst: Bool?
   /// `ProjectSession.storedSuccess`.
   var succeeded: Bool?
   var startedBy: StartedBy?
@@ -85,7 +86,8 @@ extension ProjectSession {
       notesTeam: notesTeam,
       role: workerRole, lead: teamLeadTab, delegatedTeam: delegatedTeam,
       cleanup: workerCleanup?.rawValue, cleanupLead: cleanupLeadID,
-      closeWithLead: closeWithLeadID, succeeded: storedSuccess, startedBy: startedBy,
+      closeWithLead: closeWithLeadID, startsAskFirst: startsAskFirst ? true : nil,
+      succeeded: storedSuccess, startedBy: startedBy,
       panel: panelSeat.map { StoredReviewPanel($0.0, index: $0.1) },
       readsOnly: workerRole != nil && session.readsOnly ? true : nil,
       reviewerBypass: workerRole != nil && session.reviewerBypass ? true : nil,
@@ -128,6 +130,7 @@ extension ProjectSession {
     workerCleanup = row.workerCleanup
     cleanupLeadID = row.cleanupLeadID
     closeWithLeadID = row.closeWithLeadID
+    startsAskFirst = row.startsAskFirst
     panelSeat = row.panelSeat
     pendingPanels = row.pendingPanels
     routingNote = row.routingNote
@@ -219,6 +222,7 @@ extension Project {
     item.workerCleanup = seat.cleanup.flatMap(WorkerCleanup.init(rawValue:))
     item.cleanupLeadID = seat.cleanupLead
     item.closeWithLeadID = seat.closeWithLead
+    item.startsAskFirst = seat.startsAskFirst == true
     // One whose process the host kept has its log, which says.
     item.isOutcomeUnknown =
       item.session.agent != .claude && seat.succeeded != true && !item.session.isProcessRunning

@@ -305,7 +305,7 @@ struct SessionView: View {
                 revealCall: { call in item.reveal(call: call) },
                 children: { project.children(of: item) },
                 childActions: project.childActions(of: item)),
-              team: offersTeam && !toMarked ? $item.teamID : nil,
+              team: item.offersTeam && !toMarked ? $item.teamID : nil,
               review: project.offersReview(for: item) && !toMarked ? reviewControl : nil,
               fork: project.offersFork(item) && !toMarked
                 ? ForkControl(
@@ -475,12 +475,6 @@ struct SessionView: View {
       },
       allAgents: { project.agentsForAllReview(of: item) },
       workFiles: { project.workFileCount(of: item) })
-  }
-
-  /// Whether the session can lead a team: one of the person's own on this Mac, not a worker
-  /// or a reviewer.
-  private var offersTeam: Bool {
-    !session.isOnRunner && !session.readsOnly && item.startedBy == nil && item.reviewOf == nil
   }
 
   private var rewindAction: RewindMenuAction { RewindMenuAction(item: item, project: project) }

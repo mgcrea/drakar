@@ -6,7 +6,8 @@ import Foundation
 public enum WireVersion {
   public static let major = 1
   /// 1: pending requests in the Inbox, and the writes (phase 2).
-  public static let minor = 1
+  /// 2: teams: the one a session leads, its notes, and the pick of one.
+  public static let minor = 2
 }
 
 /// The first message each way once the channel opens.
@@ -95,12 +96,24 @@ public enum RequestBody: Sendable, Equatable {
     sessionID: String, requestID: String, action: FormAction, values: [String: FormValue])
   /// Answered `started(sessionID:)`.
   case start(WireStart)
+  /// The teams a session can lead: answered `teams`.
+  case teams
+  /// The team `sessionID` leads, its members and its notes: answered `team`.
+  case team(sessionID: String)
+  /// The team `sessionID` leads from its next prompt on; nil for Solo.
+  case setTeam(sessionID: String, teamID: String?)
+  /// A note left in a teammate's mailbox (`member`), or in everyone's. It starts no turn.
+  case postNote(sessionID: String, member: String?, text: String)
+  /// The person's answer to a teammate's question or blocker.
+  case answerNote(sessionID: String, noteID: String, text: String)
+  /// The person gives no answer to it: the team is told not to wait.
+  case dismissNote(sessionID: String, noteID: String)
   case unknown(String)
 
   /// Sends work, which the device's Send work switch and the licence gate govern.
   public var sendsWork: Bool {
     switch self {
-    case .send, .stop, .sendNow, .end, .start: true
+    case .send, .stop, .sendNow, .end, .start, .setTeam, .postNote, .answerNote, .dismissNote: true
     default: false
     }
   }
@@ -126,6 +139,9 @@ public enum ResponseResult: Sendable, Equatable {
   case page(Page)
   case sent(queued: Bool)
   case started(sessionID: String)
+  /// `defaultID`: the one the Mac gives a new session; nil for Solo.
+  case teams([WireTeamChoice], defaultID: String?)
+  case team(WireTeam)
   case unknown(String)
 }
 
@@ -148,6 +164,7 @@ private enum TaggedKeys: String, CodingKey {
   case sessions, attention, projects, runner, page, message
   case upserted, removed, isRunning, refusal, echo
   case text, requestID, verdict, always, interrupt, answers, action, values, start, queued
+  case team, teams, teamID, defaultID, member, noteID
 }
 
 extension Message: Codable {
@@ -242,6 +259,26 @@ extension RequestBody: Codable {
         action: try c.decode(FormAction.self, forKey: .action),
         values: try c.decodeIfPresent([String: FormValue].self, forKey: .values) ?? [:])
     case "start": self = .start(try c.decode(WireStart.self, forKey: .start))
+    case "teams": self = .teams
+    case "team": self = .team(sessionID: try c.decode(String.self, forKey: .sessionID))
+    case "setTeam":
+      self = .setTeam(
+        sessionID: try c.decode(String.self, forKey: .sessionID),
+        teamID: try c.decodeIfPresent(String.self, forKey: .teamID))
+    case "postNote":
+      self = .postNote(
+        sessionID: try c.decode(String.self, forKey: .sessionID),
+        member: try c.decodeIfPresent(String.self, forKey: .member),
+        text: try c.decode(String.self, forKey: .text))
+    case "answerNote":
+      self = .answerNote(
+        sessionID: try c.decode(String.self, forKey: .sessionID),
+        noteID: try c.decode(String.self, forKey: .noteID),
+        text: try c.decode(String.self, forKey: .text))
+    case "dismissNote":
+      self = .dismissNote(
+        sessionID: try c.decode(String.self, forKey: .sessionID),
+        noteID: try c.decode(String.self, forKey: .noteID))
     default: self = .unknown(type)
     }
   }
@@ -307,6 +344,28 @@ extension RequestBody: Codable {
     case .start(let start):
       try c.encode("start", forKey: .type)
       try c.encode(start, forKey: .start)
+    case .teams: try c.encode("teams", forKey: .type)
+    case .team(let sessionID):
+      try c.encode("team", forKey: .type)
+      try c.encode(sessionID, forKey: .sessionID)
+    case .setTeam(let sessionID, let teamID):
+      try c.encode("setTeam", forKey: .type)
+      try c.encode(sessionID, forKey: .sessionID)
+      try c.encodeIfPresent(teamID, forKey: .teamID)
+    case .postNote(let sessionID, let member, let text):
+      try c.encode("postNote", forKey: .type)
+      try c.encode(sessionID, forKey: .sessionID)
+      try c.encodeIfPresent(member, forKey: .member)
+      try c.encode(text, forKey: .text)
+    case .answerNote(let sessionID, let noteID, let text):
+      try c.encode("answerNote", forKey: .type)
+      try c.encode(sessionID, forKey: .sessionID)
+      try c.encode(noteID, forKey: .noteID)
+      try c.encode(text, forKey: .text)
+    case .dismissNote(let sessionID, let noteID):
+      try c.encode("dismissNote", forKey: .type)
+      try c.encode(sessionID, forKey: .sessionID)
+      try c.encode(noteID, forKey: .noteID)
     case .unknown(let type): try c.encode(type, forKey: .type)
     }
   }
@@ -328,6 +387,11 @@ extension ResponseResult: Codable {
     case "page": self = .page(try c.decode(Page.self, forKey: .page))
     case "sent": self = .sent(queued: try c.decodeIfPresent(Bool.self, forKey: .queued) ?? false)
     case "started": self = .started(sessionID: try c.decode(String.self, forKey: .sessionID))
+    case "teams":
+      self = .teams(
+        try c.decode([WireTeamChoice].self, forKey: .teams),
+        defaultID: try c.decodeIfPresent(String.self, forKey: .defaultID))
+    case "team": self = .team(try c.decode(WireTeam.self, forKey: .team))
     default: self = .unknown(type)
     }
   }
@@ -358,6 +422,13 @@ extension ResponseResult: Codable {
     case .started(let sessionID):
       try c.encode("started", forKey: .type)
       try c.encode(sessionID, forKey: .sessionID)
+    case .teams(let teams, let defaultID):
+      try c.encode("teams", forKey: .type)
+      try c.encode(teams, forKey: .teams)
+      try c.encodeIfPresent(defaultID, forKey: .defaultID)
+    case .team(let team):
+      try c.encode("team", forKey: .type)
+      try c.encode(team, forKey: .team)
     case .unknown(let type): try c.encode(type, forKey: .type)
     }
   }
