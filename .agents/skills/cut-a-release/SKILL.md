@@ -183,6 +183,9 @@ git push origin :refs/tags/app-vX.Y.Z && git tag -d app-vX.Y.Z
 git tag -m "Drakar X.Y.Z" app-vX.Y.Z && git push origin app-vX.Y.Z
 ```
 
+When reruns keep finding no runner, the owner can choose to publish from this Mac:
+`docs/releasing.md`, "Publishing from this Mac". Ask first, and cancel the run before you start.
+
 Never move a tag whose release exists: Sparkle copies may already hold that build.
 
 Then push `main` (step 5). Its own run deploys the site and the API whether or not its App

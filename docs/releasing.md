@@ -11,8 +11,9 @@ read alike. Where Drakar differs it says so.
 There is no bump or release script. A release is **one commit, one signed `app-v<version>` tag,
 and the `release-app` job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)**, which
 builds, signs, notarizes, verifies, writes the appcast and publishes. `make build-release` on a
-laptop is a rehearsal, never how a release ships. The companion that walks through it is the
-`cut-a-release` skill in `.claude/skills/`.
+laptop is a rehearsal, never how a release ships, but for the one exception below, when GitHub has
+no Mac to run it on ([Publishing from this Mac](#publishing-from-this-mac)). The companion that
+walks through it is the `cut-a-release` skill in `.claude/skills/`.
 
 Several of the steps below are invisible to CI, so a release that skips them can still go out
 green.
@@ -375,6 +376,47 @@ run is for the commit you tagged.
 | Build, sign and notarize   | a public key is still the placeholder, or notarytool's log names the problem; nothing was uploaded    |
 | Verify the artifact        | `make audit-release` or Gatekeeper refused the signed bundle; nothing was uploaded                    |
 | Sign the update            | `SPARKLE_ED_PRIVATE_KEY` is missing or is not `SUPublicEDKey`'s other half, or the section is empty   |
+
+### Publishing from this Mac
+
+Only when GitHub gives the tag's run no macOS runner (jobs cancelled after 15 minutes with zero
+steps, [runner-images#15291](https://github.com/actions/runner-images/issues/15291)), reruns
+included, and with the owner's go for that release. Done once, for 1.30.0 (2026-12-28), after
+six attempts in two hours; the build, notarization included, took five minutes here. It ships
+without the build attestation, which only GitHub can make.
+
+1. Cancel the tag's run (`gh run cancel <id>`) and see it `completed`, with no release, so that
+   two sides cannot publish. Never rerun it afterwards: it would replace the files.
+2. Check out the pushed tag in a clean worktree, and run the version checks of `Resolve version
+   from tag` by hand. Run the full suites if they have not passed on that commit.
+3. Run `release-app`'s steps there, with CI's own version and build number:
+
+   ```bash
+   git worktree add --detach .claude/worktrees/release-X.Y.Z app-vX.Y.Z
+   cd .claude/worktrees/release-X.Y.Z
+   # ASC_KEY_ID and ASC_ISSUER of apps/apple/Makefile, the key that notarizes in CI too
+   export AC_KEY_ID=… AC_ISSUER_ID=… AC_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_….p8
+   /usr/bin/make build-release \
+     XCARGS="MARKETING_VERSION=X.Y.Z CURRENT_PROJECT_VERSION=$(git rev-list --count HEAD)"
+   app=apps/apple/.build/Build/Products/Release/Drakar.app
+   codesign --verify --deep --strict "$app" && xcrun stapler validate "$app"
+   spctl -a -vvv -t install "$app" && /usr/bin/make audit-release
+   "$app/Contents/MacOS/Drakar" --relay </dev/null   # 64: it starts, and takes no sessions
+   /usr/bin/make checksum && /usr/bin/make appcast    # signs with the keychain's `drakar` key
+   node scripts/changelog-notes.mjs --markdown X.Y.Z CHANGELOG.md > /tmp/notes.md
+   ```
+
+4. Publish through a draft, so nobody is offered a release that misses a file, and compare the
+   draft's digests (`gh api repos/mgcrea/drakar/releases`) with the local files before the last line:
+
+   ```bash
+   gh release create app-vX.Y.Z --verify-tag --draft --title "Drakar X.Y.Z" --notes-file /tmp/notes.md \
+     apps/apple/.build/Drakar.zip apps/apple/.build/Drakar.zip.sha256 apps/apple/.build/appcast.xml
+   gh release edit app-vX.Y.Z --draft=false --latest
+   ```
+
+5. Push `main`, no further than the release commit if others have landed since
+   (`git push origin <commit>:refs/heads/main`), then verify from outside as below.
 
 ### 6. Verify from outside
 
