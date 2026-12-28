@@ -33,7 +33,7 @@ nonisolated enum RemoteMapping {
       session: session(item.session), kind: kind,
       text: item.kind == .heldMessage
         ? item.text.map { String(localized: "Message from \($0) waiting for your review") }
-        : item.text ?? item.pending.map(text(of:)),
+        : item.text ?? item.pending.map { text(of: $0) },
       // A held message's names it apart on the phone, which never answers it (`answerable`).
       requestID: item.pending.map { RequestID($0).description }
         ?? item.holdID.map { "held:\($0)" },
@@ -42,7 +42,8 @@ nonisolated enum RemoteMapping {
   }
 
   /// The Inbox as one message carries it: each item's request whole, cut to fit `budget`
-  /// bytes. Past it, the diffs go first, then the plans' text (the plan says where it is).
+  /// bytes. Past it, the diffs go first, then the plans' text (the plan says where it is),
+  /// then the ends of long commands.
   static func attention(_ items: [AttentionItem], budget: Int) -> [WireAttention] {
     var list = items.map(attention)
     func size() -> Int { (try? JSONEncoder.wire.encode(list).count) ?? 0 }
@@ -65,13 +66,52 @@ nonisolated enum RemoteMapping {
       list[index].pending = .permission(permission)
       if size() <= budget { return list }
     }
+    for index in list.indices.reversed() {
+      guard case .permission(var permission)? = list[index].pending,
+        let target = permission.target, line(target) != target
+      else { continue }
+      permission.target = line(target)
+      permission.targetCut = true
+      list[index].pending = .permission(permission)
+      if size() <= budget { return list }
+    }
     return list
+  }
+
+  /// What a request acts on, where it is one line among others: in characters, and in bytes for
+  /// a text whose characters are heavy.
+  static let lineLimit = 500
+  static let lineByteLimit = 2_000
+  static func line(_ text: String) -> String {
+    let line = clipped(text, lineLimit)
+    return line.utf8.count > lineByteLimit ? utf8Prefix(line, lineByteLimit - 3) + "…" : line
   }
 
   /// A plan's text in an Inbox item: enough to read and approve, not a whole document.
   static let planLimit = 16 * 1024
+  /// A command's in a permission prompt, in bytes: whole but for a file written through the
+  /// shell, since the person allows what they can read.
+  static let targetLimit = 16 * 1024
 
   // MARK: - Pending requests
+
+  /// What allowing `request` would let through, as the person reads it before they do: the
+  /// command, the files, the URL. Of a tool this app does not know, all its arguments: which
+  /// one matters is not known either.
+  static func target(of request: PermissionRequest) -> String {
+    switch request.kind {
+    case .fileChange(let path, let edits):
+      return ([path] + edits.map(\.path)).reduce(into: [String]()) { paths, path in
+        if !paths.contains(path) { paths.append(path) }
+      }.joined(separator: "\n")
+    case .shell(let text), .read(let text), .web(let text):
+      if !text.isEmpty { return text }
+    default: break
+    }
+    guard case .object(let arguments) = request.input, !arguments.isEmpty else { return "" }
+    if arguments.count == 1, let only = arguments.values.first?.stringValue { return only }
+    return request.input.prettyPrinted
+  }
 
   /// A pending request whole enough for the phone to answer it, from what MCP's
   /// `drakar_get_session` reads of it.
@@ -89,9 +129,12 @@ nonisolated enum RemoteMapping {
               multiSelect: question.multiSelect)
           })
       }
+      let target = target(of: request)
+      let isCut = target.utf8.count > targetLimit
       var permission = WirePermission(
         tool: request.displayName ?? request.toolName,
-        target: clipped(ToolKind.other.summary(input: request.input), 500).nilIfEmpty,
+        target: (isCut ? utf8Prefix(target, targetLimit - 3) + "…" : target).nilIfEmpty,
+        targetCut: isCut,
         suggestions: AlwaysOffer.offered(request).map {
           WirePermission.Suggestion(id: $0.id, label: PermissionSheet.title($0, for: request))
         },
@@ -105,7 +148,6 @@ nonisolated enum RemoteMapping {
       }
       if case .fileChange(let path, let edits) = request.kind {
         (permission.diff, permission.diffLinesLeft) = diff(path: path, edits: edits)
-        if permission.target == nil { permission.target = path }
       }
       return .permission(permission)
     case .elicitation(_, let elicitation):
@@ -172,7 +214,8 @@ nonisolated enum RemoteMapping {
     }
   }
 
-  /// One line for a request: the tool and what it would act on, or the server's message.
+  /// One line for a request: the tool and what it would act on, cut short, or the
+  /// server's message.
   static func text(of pending: PendingItem) -> String {
     switch pending {
     case .permission(_, let request) where request.isPlan:
@@ -190,8 +233,8 @@ nonisolated enum RemoteMapping {
         ? String(localized: "\(text) and \(questions.count - 1) more") : text
     case .permission(_, let request):
       let name = request.displayName ?? request.toolName
-      let target = ToolKind.other.summary(input: request.input)
-      return target.isEmpty ? name : "\(name): \(clipped(target, 500))"
+      let target = request.kind.summary(input: request.input)
+      return target.isEmpty ? name : "\(name): \(line(target))"
     case .elicitation(_, let elicitation):
       return "\(elicitation.serverName): \(clipped(elicitation.message, 200))"
     }
@@ -263,6 +306,11 @@ nonisolated enum RemoteMapping {
       return String(localized: "Plan ready to review")
     case (_, .elicitation(_, let elicitation)?):
       return elicitation.message
+    case (.permission, .permission(_, let request)?) where !request.isChoice:
+      // Whole: `PushAlert` cuts it, and takes Allow and Deny off a command it cut.
+      let target = target(of: request)
+      let name = request.displayName ?? request.toolName
+      return target.isEmpty ? name : "\(name): \(target)"
     case (_, let pending?):
       return text(of: pending)
     case (.heldMessage, nil):

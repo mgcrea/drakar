@@ -71,6 +71,7 @@ public enum PushSeal {
     {
       let text = alert[keyPath: longest]
       alert[keyPath: longest] = text.count > 1 ? PushAlert.clipped(text, to: text.count / 2) : ""
+      if longest == \.body { alert.dropPermissionActions() }
       data = try JSONEncoder.wire.encode(alert)
     }
     guard data.count <= limit else { throw FrameError.tooLarge }

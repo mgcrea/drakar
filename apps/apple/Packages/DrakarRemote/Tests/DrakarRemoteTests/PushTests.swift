@@ -69,12 +69,36 @@ struct PushTests {
     #expect(throws: ChannelError.tampered) { try device.open(seal(alert())) }
   }
 
-  @Test("The body is cut to 200 characters with an ellipsis, a short one kept whole")
+  @Test("A body is cut to its kind's limit with an ellipsis, a short one kept whole")
   func bodyLimit() {
     #expect(alert(body: "short").body == "short")
-    let long = alert(body: String(repeating: "a", count: 4_000)).body
-    #expect(long.count == PushAlert.bodyLimit)
-    #expect(long.hasSuffix("…"))
+    let text = String(repeating: "a", count: 4_000)
+    let question = alert(body: text, question: "Which one?").body
+    #expect(question.count == PushAlert.bodyLimit)
+    #expect(question.hasSuffix("…"))
+    #expect(alert(body: text).body.count == PushAlert.permissionBodyLimit)
+  }
+
+  @Test("A command cut short, by the limit or to fit APNs, loses its Allow and Deny")
+  func aCutCommandIsNotAllowedFromTheLockScreen() throws {
+    let whole = alert(body: String(repeating: "a", count: PushAlert.permissionBodyLimit))
+    #expect(try open(seal(whole)).category == .permission)
+
+    let long = alert(body: String(repeating: "a", count: PushAlert.permissionBodyLimit + 1))
+    #expect(long.actions.isEmpty)
+    #expect(long.category == .other)
+
+    // From a Mac that cut it at 200 characters and left the buttons.
+    var old = alert(body: String(repeating: "a", count: 199) + "…")
+    old.actions = [.allow, .deny]
+    #expect(try open(seal(old)).category == .other)
+
+    // Within the limit in characters, over it once JSON escapes each: shortened in sealing.
+    let escaped = alert(body: String(repeating: "\u{1}", count: 900))
+    #expect(escaped.category == .permission)
+    let opened = try open(seal(escaped))
+    #expect(opened.body.hasSuffix("…"))
+    #expect(opened.category == .other)
   }
 
   @Test("The worst case still fits APNs: a long question loses its Reply, then shortens")

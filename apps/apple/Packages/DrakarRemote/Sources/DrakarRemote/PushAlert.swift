@@ -11,6 +11,8 @@ public struct PushAlert: Codable, Equatable, Sendable {
   /// How far ahead of the phone's clock the Mac's may run before an alert is doubted.
   public static let allowedSkew: TimeInterval = 5 * 60
   public static let bodyLimit = 200
+  /// A permission's body: long enough for most commands whole, since Allow is under it.
+  public static let permissionBodyLimit = 1_000
   public static let titleLimit = 120
 
   public enum Kind: String, Codable, Sendable {
@@ -58,10 +60,18 @@ public struct PushAlert: Codable, Equatable, Sendable {
     self.question = question
     self.project = String(project.prefix(Self.titleLimit))
     self.title = String(title.prefix(Self.titleLimit))
-    self.body = Self.clipped(body, to: Self.bodyLimit)
+    let limit = kind == .permission ? Self.permissionBodyLimit : Self.bodyLimit
+    self.body = Self.clipped(body, to: limit)
     self.actions = actions
     self.inboxCount = inboxCount
     self.sent = sent
+    if body.count > limit { dropPermissionActions() }
+  }
+
+  /// A command cut short is not one to allow from the lock screen: its end may be the part
+  /// that matters. The tap opens it whole.
+  mutating func dropPermissionActions() {
+    actions.removeAll { $0 == .allow || $0 == .deny }
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -84,6 +94,8 @@ public struct PushAlert: Codable, Equatable, Sendable {
       Action.init(rawValue:))
     inboxCount = try c.decodeIfPresent(Int.self, forKey: .inboxCount) ?? 0
     sent = try c.decode(Date.self, forKey: .sent)
+    // A Mac from before the rule cut the command and left the buttons.
+    if kind == .permission, body.hasSuffix("…") { dropPermissionActions() }
   }
 
   /// Allow and Deny together make a permission's buttons; Reply a text field; else Open.

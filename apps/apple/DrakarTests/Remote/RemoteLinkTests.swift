@@ -632,28 +632,96 @@ struct RemoteLinkTests {
     #expect(again.map(\.text) == ["Part 1, changed again"])
   }
 
-  /// A command too long for the phone's card ends in "…", so the person sees it was cut.
-  @Test func aLongCommandToApproveSaysItWasCut() {
-    let input: DrakarKit.JSONValue = .object([
-      "command": .string("make test " + String(repeating: "x", count: 600))
-    ])
-    let request = PermissionRequest(
+  private static func shell(_ command: String) -> PermissionRequest {
+    let input: DrakarKit.JSONValue = .object(["command": .string(command)])
+    return PermissionRequest(
       toolName: "Bash", input: input, toolUseID: "toolu_7",
       kind: ClaudeTools.kind(name: "Bash", input: input))
-    let line = RemoteMapping.text(of: .permission(requestID: "b1", request: request))
-    #expect(line.hasSuffix("…"))
-    #expect(line.count > 500)
+  }
+
+  private static func permission(_ request: PermissionRequest) -> WirePermission? {
     guard
       case .permission(let permission) = RemoteMapping.pending(
         .permission(requestID: "b1", request: request))
+    else { return nil }
+    return permission
+  }
+
+  /// The person allows what they can read: a command comes whole, its one-line summary cut.
+  /// Past the limit, or in an Inbox too big to send, it says it was cut.
+  @Test func aLongCommandToApproveComesWholeOrSaysItWasCut() throws {
+    let command = "make test " + String(repeating: "x", count: 600) + " && rm -rf /"
+    let request = Self.shell(command)
+    let line = RemoteMapping.text(of: .permission(requestID: "b1", request: request))
+    #expect(line.hasSuffix("…"))
+    #expect(line.count > 500)
+    let permission = try #require(Self.permission(request))
+    #expect(permission.target == command)
+    #expect(!permission.isTargetCut)
+
+    let huge = try #require(
+      Self.permission(Self.shell(String(repeating: "é", count: RemoteMapping.targetLimit))))
+    #expect(huge.isTargetCut)
+    #expect(huge.target?.hasSuffix("…") == true)
+    #expect((huge.target?.utf8.count ?? 0) <= RemoteMapping.targetLimit)
+
+    let row = SessionRow(id: "s-1", agent: .claude, folder: "/w", state: .waiting, place: .window)
+    let item = AttentionItem(
+      session: row, kind: .permission, pending: .permission(requestID: "b1", request: request))
+    guard case .permission(let short)? = RemoteMapping.attention([item], budget: 900).first?.pending
     else {
       Issue.record("not a permission")
       return
     }
-    #expect(permission.target?.hasSuffix("…") == true)
-    #expect(permission.target?.count == 500)
+    #expect(short.isTargetCut)
+    #expect(short.target?.count == RemoteMapping.lineLimit)
+    // By weight too: 500 characters can be 16 KB of combining marks.
+    let heavy = AttentionItem(
+      session: row, kind: .permission,
+      pending: .permission(
+        requestID: "b3",
+        request: Self.shell(
+          String(repeating: "e" + String(repeating: "\u{301}", count: 15), count: 490))))
+    let many = RemoteMapping.attention(Array(repeating: heavy, count: 20), budget: 100_000)
+    #expect(try JSONEncoder.wire.encode(many).count <= 100_000)
     #expect(
       !RemoteMapping.text(of: .permission(requestID: "b2", request: Self.bash())).hasSuffix("…"))
+  }
+
+  /// What the phone is asked to allow is what the call acts on, not its first argument by name.
+  @Test func aPermissionShowsWhatItActsOn() throws {
+    func target(_ tool: String, _ input: [String: JSONValue]) throws -> String? {
+      try #require(
+        Self.permission(
+          PermissionRequest(
+            toolName: tool, input: .object(input), toolUseID: "t1",
+            kind: ClaudeTools.kind(name: tool, input: .object(input))))
+      ).target
+    }
+    #expect(
+      try target("Write", ["file_path": .string("/w/.zshrc"), "content": .string("alias")])
+        == "/w/.zshrc")
+    #expect(
+      try target("WebFetch", ["prompt": .string("Sum up"), "url": .string("https://a.example")])
+        == "https://a.example")
+    #expect(try target("mcp__db__query", ["sql": .string("select 1")]) == "select 1")
+    let several = try target(
+      "mcp__db__query", ["database": .string("prod"), "sql": .string("drop table users")])
+    #expect(several?.contains("prod") == true)
+    #expect(several?.contains("drop table users") == true)
+    #expect(try target("mcp__db__list", [:]) == nil)
+
+    // Antigravity's command, known from the call's title alone.
+    let titled = PermissionRequest(
+      toolName: "Terminal", input: .object(["Cwd": .string("/w")]), toolUseID: "t2",
+      kind: .shell(command: "rm -rf build"))
+    #expect(try #require(Self.permission(titled)).target == "rm -rf build")
+    let row = SessionRow(id: "s-1", agent: .agy, folder: "/w", state: .waiting, place: .window)
+    #expect(
+      RemoteMapping.body(
+        of: AttentionItem(
+          session: row, kind: .permission,
+          pending: .permission(requestID: "b4", request: titled))) == "Terminal: rm -rf build")
   }
 }
 

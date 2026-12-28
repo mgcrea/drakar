@@ -28,6 +28,9 @@ public struct WirePermission: Codable, Sendable, Equatable {
   public var tool: String
   /// What it would act on: the command, the path, the URL.
   public var target: String?
+  /// `target` is not all of it: the rest is on the Mac. Nil from a Mac that does not say,
+  /// whose cut targets end in "…".
+  public var targetCut: Bool?
   /// The edit's diff, capped at `Tool.diffLineLimit` lines.
   public var diff: [DiffLine]?
   /// The diff's lines left out by the cap.
@@ -41,12 +44,14 @@ public struct WirePermission: Codable, Sendable, Equatable {
   public var isFolderTrust: Bool
 
   public init(
-    tool: String, target: String? = nil, diff: [DiffLine]? = nil, diffLinesLeft: Int? = nil,
+    tool: String, target: String? = nil, targetCut: Bool? = nil, diff: [DiffLine]? = nil,
+    diffLinesLeft: Int? = nil,
     suggestions: [Suggestion] = [], isPlan: Bool = false, plan: String? = nil,
     isFolderTrust: Bool = false
   ) {
     self.tool = tool
     self.target = target
+    self.targetCut = targetCut
     self.diff = diff
     self.diffLinesLeft = diffLinesLeft
     self.suggestions = suggestions
@@ -56,13 +61,17 @@ public struct WirePermission: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case tool, target, diff, diffLinesLeft, suggestions, isPlan, plan, isFolderTrust
+    case tool, target, targetCut, diff, diffLinesLeft, suggestions, isPlan, plan, isFolderTrust
   }
+
+  /// Whether the phone holds less than what would be allowed.
+  public var isTargetCut: Bool { targetCut ?? (target?.hasSuffix("…") == true) }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     tool = try c.decode(String.self, forKey: .tool)
     target = try c.decodeIfPresent(String.self, forKey: .target)
+    targetCut = try c.decodeIfPresent(Bool.self, forKey: .targetCut)
     diff = try c.decodeIfPresent([DiffLine].self, forKey: .diff)
     diffLinesLeft = try c.decodeIfPresent(Int.self, forKey: .diffLinesLeft)
     suggestions = try c.decodeIfPresent([Suggestion].self, forKey: .suggestions) ?? []
