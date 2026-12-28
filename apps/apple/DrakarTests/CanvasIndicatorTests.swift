@@ -780,4 +780,14 @@ extension CanvasIndicatorTests {
       #expect(!row.isAnimating)
     }
   }
+
+  /// The canvas's tracking area sends its owner these by name, and the owner is no
+  /// `NSResponder`: Swift's own names for them (`mouseMovedWith:`) threw at every move.
+  @Test(arguments: [
+    #selector(NSResponder.mouseEntered(with:)), #selector(NSResponder.mouseMoved(with:)),
+    #selector(NSResponder.mouseExited(with:)),
+  ])
+  func thePointerTrackerAnswersAppKit(_ message: Selector) {
+    #expect(CanvasTranscript.Coordinator().responds(to: message))
+  }
 }

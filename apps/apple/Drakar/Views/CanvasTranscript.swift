@@ -288,8 +288,9 @@ struct CanvasTranscript: NSViewRepresentable {
     private var button: NSButton?
     private weak var hovered: CanvasRow?
 
-    @objc func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
-    @objc func mouseMoved(with event: NSEvent) {
+    // Named as AppKit sends them: this is no `NSResponder`, so Swift would name them its own way.
+    @objc(mouseEntered:) func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    @objc(mouseMoved:) func mouseMoved(with event: NSEvent) {
       tracking = true
       positionCopy(at: event.locationInWindow)
       point(at: event.locationInWindow)
@@ -328,7 +329,7 @@ struct CanvasTranscript: NSViewRepresentable {
       return row.cursor(at: CGPoint(x: point.x - row.frame.minX, y: row.frame.maxY - point.y))
     }
 
-    @objc func mouseExited(with event: NSEvent) {
+    @objc(mouseExited:) func mouseExited(with event: NSEvent) {
       tracking = false
       hideCopy()
       if pointed { NSCursor.arrow.set() }
