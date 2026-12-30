@@ -28,6 +28,7 @@ struct HostedSessionTests {
     fake = folder.appending(path: "claude")
     let script = """
       #!/bin/sh
+      printf '%s\\n' "$*" >> "$0.args"
       while read -r line; do
         printf '%s\\n' "$line" >> "$0.stdin"
         case "$line" in *quick*) echo '\(Self.result)';; *bye*) exit 0;; esac
@@ -46,12 +47,18 @@ struct HostedSessionTests {
     try? FileManager.default.removeItem(at: folder)
   }
 
-  private func session(on host: SessionHost) -> AgentSession {
-    let session = AgentSession(folder: folder)
+  private func session(on host: SessionHost, resuming: ResumeTarget? = nil) -> AgentSession {
+    let session = AgentSession(folder: folder, resuming: resuming)
     session.executableOverride = fake
     session.accounts = { [] }
     session.sessionHost = host
     return session
+  }
+
+  /// What the stand-in wrote beside itself: `stdin`, the lines it was sent, or `args`, one
+  /// line for each start.
+  private func logged(_ kind: String) -> String {
+    (try? String(contentsOf: fake.appendingPathExtension(kind), encoding: .utf8)) ?? ""
   }
 
   private func eventually(_ condition: () async -> Bool) async -> Bool {
@@ -275,5 +282,72 @@ struct HostedSessionTests {
       })
     #expect(!session.isProcessRunning)
     #expect(!session.transcript.isRunning)
+  }
+
+  /// The host killed under an idle session, as macOS can do when another app is force
+  /// quit: the session lost nothing, so it shows no failure, and its next message
+  /// resumes it in the new host.
+  @Test func anIdleSessionOutlivesItsHost() async throws {
+    SessionHost.testDirectory = directory
+    let host = SessionHost()
+    defer { cleanUp(host) }
+    let transcript = folder.appending(path: "s-hosted.jsonl")
+    try Data().write(to: transcript)
+    let session = session(
+      on: host,
+      resuming: ResumeTarget(
+        sessionID: "s-hosted", cwd: folder.path(percentEncoded: false),
+        file: transcript.path(percentEncoded: false),
+        accountDirectory: folder.path(percentEncoded: false), accountIsDefault: false))
+    var stopped = 0
+    var failed = 0
+    session.onStopped = { stopped += 1 }
+    session.onFailed = { failed += 1 }
+    session.send("quick")
+    #expect(await eventually { session.phase == .ready && !session.status.isRunning })
+
+    let first = try #require(host.started)
+    kill(first, SIGTERM)
+    #expect(await eventually { session.phase == .exited(status: 0) })
+    #expect(stopped == 1 && failed == 0)
+    #expect(session.diagnostics.isEmpty)
+    #expect(session.canSend)
+
+    session.send("quick")
+    #expect(await eventually { session.phase == .ready && !session.status.isRunning })
+    #expect(session.isHosted)
+    #expect(host.started != first)
+    let starts = logged("args").split(separator: "\n")
+    #expect(starts.count == 2)
+    #expect(starts.allSatisfy { $0.contains("--resume=s-hosted") })
+  }
+
+  /// Killed mid-turn, the session says its turn was cut and how to go on, not the host's
+  /// refusal, and a message can be sent.
+  @Test func aSessionAtWorkSaysItsHostWasKilled() async throws {
+    SessionHost.testDirectory = directory
+    let host = SessionHost()
+    defer { cleanUp(host) }
+    let session = session(on: host)
+    session.send("hi")
+    #expect(await eventually { session.phase == .ready })
+    // `.ready` comes before the host has spawned it: killed then, it is a failed start.
+    #expect(await eventually { logged("stdin").contains("hi") })
+    #expect(session.isAtWork)
+    let reload = AgentSession.AgentReload(message: nil, send: { _ in })
+    #expect(await session.reloadConnectors(forAgent: reload) == .afterTurn)
+
+    kill(try #require(host.started), SIGTERM)
+    #expect(
+      await eventually {
+        if case .failed = session.phase { true } else { false }
+      })
+    guard case .failed(let message) = session.phase else { return }
+    #expect(message.contains("Send a message to go on."))
+    #expect(!message.contains("no process"))
+    #expect(session.reloadAfterTurn == nil)
+    #expect(session.diagnostics.isEmpty)
+    #expect(!session.transcript.isRunning)
+    #expect(session.canSend)
   }
 }

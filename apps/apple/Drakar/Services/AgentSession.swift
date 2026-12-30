@@ -2729,6 +2729,30 @@ final class AgentSession {
     onFailed?()
   }
 
+  /// The host that ran the process was killed, and the process with it: macOS can do that
+  /// when another app is force quit (docs/session-host.md). An idle session lost
+  /// nothing, so it stops as if ended, and its next message resumes it. One at work says its
+  /// turn was cut.
+  private func goneWithHost() {
+    // Only the new host's refusal, which says nothing to the person.
+    diagnostics = ""
+    // An agent's reload waiting for the turn goes with the process it would have restarted.
+    reloadAfterTurn = nil
+    if isAtWork {
+      fail(
+        String(
+          localized:
+            "The process running this session was stopped while it was working. Force quitting another app can do that. Send a message to go on."
+        ))
+    } else {
+      endRemoteControl()
+      notingPermissions { processExited(queueLost: true) }
+      phase = .exited(status: 0)
+      onStopped?()
+    }
+    followFromHere()
+  }
+
   private func notingPermissions(_ change: () -> Void) {
     let waiting = transcript.attentionCount
     change()
@@ -2751,6 +2775,11 @@ final class AgentSession {
         if let failure = hosted.startFailure {
           if waitsOutStaleRelay(hosted, refused: failure) { return }
           process = nil
+          if !isOnRunner, case HostedProcess.Failure.lost(let reason) = failure,
+            SessionHost.isGone(reason)
+          {
+            return goneWithHost()
+          }
           return fail(
             Self.message(forHostFailure: failure), processLives: Self.isHeldElsewhere(failure))
         }

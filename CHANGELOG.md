@@ -10,6 +10,12 @@ from this file, which is the curated summary. `### Internal` sections are left o
 Any edit here, `[Unreleased]` included, needs `make changelog` before the commit: it regenerates
 `apps/apple/Drakar/Changelog.swift`, and CI's Changelog drift check fails on `main` without it.
 
+## [Unreleased]
+
+### Fixed
+
+- **Force quitting another app no longer leaves errors on idle sessions.** When you force quit an app, a test build an agent made for example, macOS can also stop the processes running your sessions. Idle sessions then showed "The session host no longer has this session's process". They now just show as stopped and pick up again with your next message, and a session that was working says so.
+
 ## [1.30.1] - 2026-12-29
 
 **Closing a project's tab no longer quits Drakar.** Version 1.30.0 could stop when you closed one. Projects also no longer open twice after a restart, and a team's settings are easier to read and reorder.

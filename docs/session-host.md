@@ -48,6 +48,23 @@ every socket it opens or accepts. A spawn path other than `Process` would need i
 A host that takes `host.lock` removes every `*.log` in the directory before it serves: it
 holds nothing yet, so they are what a host killed by a logout, a reboot or a crash left.
 
+**A host killed while the app runs.** The host and its CLIs are in the coalition of the
+Drakar that started the host. macOS can count that coalition as related to another app, and
+the Dock's Force Quit then sends `SIGTERM` to every process in it: on 2026-12-29 force
+quitting a Debug Jalon that stayed in the Dock after it quit ended the host and every CLI
+(`log show`, subsystem `com.apple.launchservices`, category `quitsupport`, "killing coalition
+pid"). What makes two apps related is not known: two test apps started from a session, one
+with `open` and one run directly, were not. Ignoring `SIGTERM` in the host would save nothing,
+as the CLIs are sent it too. The app reconnects, which starts a new host, and that one refuses
+each attach with `no process <id>` (`SessionHost.isGone`). An idle session then shows as
+stopped, with no error, and its next message resumes it; one at work says its turn was cut.
+
+To check: `ps -o lstart= -p <DrakarHost pid>` later than Drakar's own start means the host was
+replaced. Then read the seconds before with `/usr/bin/log show --info --debug --start … --end …`
+(whole seconds: a fraction returns nothing), and never paste it raw: `quitsupport` lines carry
+other processes' whole command lines, API keys included. `lsappinfo list` names a live risk: an
+app whose `relatedCoalitionPIDs` hold the host's pid.
+
 **Idle exit.** The host leaves when it holds no process, running or ended and
 unacknowledged, and no app has been connected, for 30 seconds in a row (checked every 5).
 

@@ -605,6 +605,12 @@ import Synchronization
     reason.hasSuffix(" is attached to another app")
   }
 
+  /// The host's refusal of a process it does not hold: a new host's, once the one that ran it
+  /// was killed (docs/session-host.md, "A host killed while the app runs").
+  nonisolated static func isGone(_ reason: String) -> Bool {
+    reason.hasPrefix("no process ")
+  }
+
   private func connect(in directory: URL) async -> Outcome {
     guard let socket = try? HostWire.socket(in: directory) else { return .cannotStart }
     let deadline = ContinuousClock.now + Self.patience
