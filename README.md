@@ -224,6 +224,9 @@ Before changing what a view reads or how often the UI updates, read
 [docs/performance.md](docs/performance.md): how to measure the main thread
 (`make -C apps/apple profile`, `bench`) and what keeps a streamed token from redrawing the app.
 
+When sessions stop, fail to reattach or outlive a quit, read
+[docs/session-host.md](docs/session-host.md): the helper that runs them, and what kills it.
+
 The marketing screenshots are captured from fixtures by a second, isolated Drakar beside your
 own (`make screenshots-capture`, then `screenshots-check`); how it keeps off your sessions and
 preferences is in [docs/screenshots.md](docs/screenshots.md).

@@ -70,8 +70,8 @@ comes back every window shows them as if it had never left.
 
 - **Started on demand** by the app, the first time it needs to start a hosted process and
   finds no host listening. It is spawned detached (`posix_spawn` with `POSIX_SPAWN_SETSID`,
-  stdio to `/dev/null`), so it is not the app's child and does not die with it. Not a
-  launchd agent: that needs a Login Items approval and a background-item notification for
+  stdio to `/dev/null`), so it does not die with the app, though it stays its child
+  (`ps -o ppid`) until the app quits. Not a launchd agent: that needs a Login Items approval and a background-item notification for
   something that only lives while sessions do.
 - **One per user and bundle id**, found by its socket: `~/Library/Application
   Support/<bundle id>/host/host-v<major>.sock`, in a 0700 directory, the socket 0600. A
