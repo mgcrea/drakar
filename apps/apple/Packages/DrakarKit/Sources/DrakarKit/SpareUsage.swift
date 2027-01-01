@@ -26,16 +26,19 @@ public enum SpareUsage {
     /// Nothing reads this plan again while no session runs on it. What may have been spent
     /// since counts as one session's work, so that an old reading wears out.
     public var wearsOut: Bool
+    /// Sessions working now that spend from it: a week of Opus's own is none of Sonnet's.
+    public var active: Int
 
     public init(
       _ window: UsageWindow, hours: Double, readAt: Date, rate: Double? = nil,
-      wearsOut: Bool = false
+      wearsOut: Bool = false, active: Int = 0
     ) {
       self.window = window
       self.hours = hours
       self.readAt = readAt
       self.rate = rate
       self.wearsOut = wearsOut
+      self.active = max(active, 0)
     }
 
     var isLong: Bool { hours > 24 }
@@ -54,14 +57,13 @@ public enum SpareUsage {
     return Double(limit.window.percent) * limit.hours / ran
   }
 
-  /// Points of the plan left to spare above `reserve`, `active` sessions working on it now.
-  /// Nil when its limits do not say: none lasts longer than a day, or one is in use with no
+  /// Points of the plan left to spare above `reserve`. Nil when its limits do not say: none lasts longer than a day, or one is in use with no
   /// reset known.
-  public static func points(_ limits: [Limit], reserve: Int, active: Int, now: Date) -> Double? {
+  public static func points(_ limits: [Limit], reserve: Int, now: Date) -> Double? {
     guard limits.contains(where: \.isLong) else { return nil }
     var least = Double.infinity
     for limit in limits {
-      guard let points = points(limit, reserve: reserve, active: active, now: now) else {
+      guard let points = points(limit, reserve: reserve, now: now) else {
         return nil
       }
       least = min(least, points)
@@ -69,7 +71,7 @@ public enum SpareUsage {
     return least
   }
 
-  private static func points(_ limit: Limit, reserve: Int, active: Int, now: Date) -> Double? {
+  private static func points(_ limit: Limit, reserve: Int, now: Date) -> Double? {
     let window = limit.window.current(at: now)
     if window.isRejected { return 0 }
     let resetsAt = window.resetsAt
@@ -90,7 +92,7 @@ public enum SpareUsage {
     let ahead = min(
       resetsAt.map { $0.timeIntervalSince(now) / 3600 } ?? limit.hours,
       limit.isLong ? 5 : 1)
-    points -= Double(max(active, 0)) * limit.pointsPerHour * ahead
+    points -= Double(limit.active) * limit.pointsPerHour * ahead
     if limit.wearsOut {
       // Since the reset, when the window emptied after the reading.
       let since = limit.window.resetsAt.flatMap { $0 <= now ? $0 : nil } ?? limit.readAt

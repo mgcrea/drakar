@@ -53,8 +53,10 @@ final class AccountStore {
 
   static let burnKey = "drakar.routing.burn"
 
-  /// The plans that had plenty left when last judged (`SpareCapacity`).
-  @ObservationIgnored private var plentiful: Set<String> = []
+  /// When each plan was last judged to have plenty left (`SpareCapacity`).
+  @ObservationIgnored private var plentiful: [String: Date] = [:]
+  /// How long that is remembered. One not judged since, out of usage or not read, starts again.
+  static let plentyMemory: TimeInterval = 3600
 
   @ObservationIgnored private var modified: [String: Date] = [:]
   @ObservationIgnored private var codexRolloutStamp: CodexRolloutLimits.Stamp?
@@ -259,11 +261,12 @@ final class AccountStore {
     burn(for: account).rates
   }
 
-  /// Whether `plan`, with `points` to spare, has plenty left. One that had keeps it a while
-  /// (`SpareUsage.enough`).
-  func hasPlenty(_ plan: String, points: Double) -> Bool {
-    let has = points >= (plentiful.contains(plan) ? SpareUsage.enough : SpareUsage.plenty)
-    if has { plentiful.insert(plan) } else { plentiful.remove(plan) }
+  /// Whether `plan`, with `points` to spare, has plenty left. One that had keeps it down to
+  /// `SpareUsage.enough`. `remembers`: false for a view, which only shows it.
+  func hasPlenty(_ plan: String, points: Double, at now: Date, remembers: Bool = true) -> Bool {
+    let had = plentiful[plan].map { now.timeIntervalSince($0) < Self.plentyMemory } ?? false
+    let has = points >= (had ? SpareUsage.enough : SpareUsage.plenty)
+    if remembers { plentiful[plan] = has ? now : nil }
     return has
   }
 

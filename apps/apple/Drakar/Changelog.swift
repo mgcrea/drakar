@@ -577,19 +577,25 @@ nonisolated enum Changelog {
             body: [
               "Put related projects together, all your client work or all your App Store apps, and each group has a window of its own, with its projects as tabs. Right-click a project's tab, or a project on Home, and choose Move to Group. The toolbar then shows the group you are in, with how many sessions need you in the others, and ⌃⌘↑ and ⌃⌘↓ go from one to the next. A project always opens in its group's window, even when an agent opens it. Show Previous and Next Project stay within the group.",
             ]),
+          Entry(
+            ordinal: 1,
+            headline: "Use Spare Usage.",
+            body: [
+              "When one plan is about to reset with much of its usage unused while another runs short, teams can now lean on the first. Turn it on in the toolbar's usage popover or in Settings › Teams › Account Routing. Roles set to work in parallel then give a plan with plenty left up to two more workers than the others, and reviews go to another provider than the lead's first. The lead is told where there is usage to spend, and so is a session working alone on such a plan. The popover shows how much of each plan you are on pace to use by its reset. It is off until you turn it on, starts no worker on a plan down to its reserve, and never changes the account of your own sessions.",
+            ]),
         ]),
       Section(
         name: "Fixed",
         lead: [],
         entries: [
           Entry(
-            ordinal: 1,
+            ordinal: 2,
             headline: "Projects reopen in the right window.",
             body: [
               "If the first project of a window had been deleted since you quit, its other tabs joined another window at the next launch. And with macOS set to always prefer tabs, separate windows came back as one. Each window now comes back with its own tabs.",
             ]),
           Entry(
-            ordinal: 2,
+            ordinal: 3,
             headline: "Force quitting another app no longer leaves errors on idle sessions.",
             body: [
               "When you force quit an app, a test build an agent made for example, macOS can also stop the processes running your sessions. Idle sessions then showed \"The session host no longer has this session's process\". They now just show as stopped and pick up again with your next message, and a session that was working says so.",

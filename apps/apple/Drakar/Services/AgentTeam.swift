@@ -199,25 +199,18 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       """
   }
 
-  /// The roles whose work would go to a plan with plenty left, as more to do there only: the
-  /// others may be short. Empty with Use Spare Usage off.
-  private func spareNote(_ router: WorkerRouter?) -> String {
-    guard let router else { return "" }
-    let spare = enabledRoles.filter { _, worker in
-      if worker.strategy == .parallel {
-        return ([worker] + worker.fallbacks).contains {
-          if case .ready(let route) = router.judge($0) { route.isPlentiful } else { false }
-        }
+  /// The roles whose work would go to a plan with plenty left: the lead does more there only,
+  /// for the others may be short. None with Use Spare Usage off.
+  private func plentifulRoles(_ router: WorkerRouter?) -> [DelegateRole] {
+    guard let router else { return [] }
+    return enabledRoles.filter { _, worker in
+      guard worker.strategy == .parallel else {
+        return (try? router.route(worker))?.isPlentiful == true
       }
-      return (try? router.route(worker))?.isPlentiful == true
+      return ([worker] + worker.fallbacks).contains {
+        if case .ready(let route) = router.judge($0) { route.isPlentiful } else { false }
+      }
     }.map(\.0)
-    guard !spare.isEmpty else { return "" }
-    let names = spare.map(\.rawValue).joined(separator: ", ")
-    let another =
-      spare.contains(.review) && review.strategy == .parallel
-      ? " You may ask for one reviewer more than the change calls for." : ""
-    return
-      " Usage that would be lost at its reset is there to spend on these roles: \(names). For them, look for independent work to run in parallel even where you would otherwise do it yourself, as long as it improves the result.\(another)"
   }
 
   /// What a session leading no team is told when its own plan has plenty left, with Use Spare
@@ -267,11 +260,20 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       return
         "\(role.rawValue) (\(worker.mode.label), \(role.readOnly ? "read-only" : "may edit files")): \(task) \(routing)"
     }.joined(separator: "\n")
+    let plentiful = plentifulRoles(router)
+    let spareNote =
+      plentiful.isEmpty
+      ? ""
+      : " Usage that would be lost at its reset is there to spend on these roles: \(plentiful.map(\.rawValue).joined(separator: ", ")). For them, look for independent work to run in parallel even where you would otherwise do it yourself, as long as it improves the result."
+    let more =
+      plentiful.contains(.review)
+      ? "one more than that if it helps, for there is usage to spend, and beyond it only if the person asks"
+      : "more only if the person asks"
     let reviewInstructions =
       review.mode == .disabled
       ? ""
       : """
-      \(review.strategy == .parallel ? "Use drakar_review with the same lead ID, prompt and reviewers: 1 for a routine change, 2 for a risky one (data loss, security, concurrency, money, a wide refactor), more only if the person asks. Drakar picks them by usage left. Name them with models instead only when the task needs those. Skipped reviewers had no usage left: go on with the others." : "Use drakar_delegate for review.")
+      \(review.strategy == .parallel ? "Use drakar_review with the same lead ID, prompt and reviewers: 1 for a routine change, 2 for a risky one (data loss, security, concurrency, money, a wide refactor), \(more). Drakar picks them by usage left. Name them with models instead only when the task needs those. Skipped reviewers had no usage left: go on with the others." : "Use drakar_delegate for review.")
       Wait on returned workers' session IDs. Report launch errors. Verify findings against original sources. In your final reply include a Markdown table with one row per issue, a column per reviewer and your decision with reasons (accept, discuss, reject or investigate). Agreement alone is not proof.
       """
     let retryRoles = roles.filter { role, worker in
@@ -303,7 +305,7 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       }
     return """
       [Drakar team for this turn]
-      You are the lead. \(approach)\(spareNote(router)) Keep planning, integration and final verification yourself.
+      You are the lead. \(approach)\(spareNote) Keep planning, integration and final verification yourself.
       Use drakar_delegate with lead "\(lead.uuidString)", role and a self-contained prompt.
       Use only the roles below. You must delegate to each Always role whenever its task applies, even if you could do it yourself. If slots are full, wait for a free slot.
       \(descriptions)
@@ -513,25 +515,30 @@ extension ProjectSession {
       let missingID = teamID
       teamID = nil
       lastPromptTeam = nil
+      let spare = router?().hasPlenty(session) == true ? AgentTeam.soloSpareNote : nil
+      func solo(_ notice: String?) -> String? {
+        let parts = [notice, spare].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+      }
       guard let previous else {
-        guard needsSoloNotice else {
-          return router?().hasPlenty(session) == true ? AgentTeam.soloSpareNote : nil
-        }
-        return """
+        guard needsSoloNotice else { return solo(nil) }
+        return solo(
+          """
           [Drakar team change]
           This session is Solo now. Ignore earlier team instructions and tab IDs.
           Do not call drakar_delegate or drakar_review.
-          """
+          """)
       }
       let deleted = missingID == previous.id
-      return """
+      return solo(
+        """
         [Drakar team change]
         Team "\(previous.safeName)" \(deleted ? "was deleted" : "is off"): \
         this session is Solo now. \
         Do not call drakar_delegate for new work. Workers already started keep running: \
         you may still drakar_wait on them, answer their notes with drakar_team \
         (member "\(memberID.uuidString)") and review their replies and diffs.
-        """
+        """)
     }
     lastPromptTeam = team
     let instructions = team.instructions(

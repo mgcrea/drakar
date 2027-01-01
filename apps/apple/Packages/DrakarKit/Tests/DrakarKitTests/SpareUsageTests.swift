@@ -23,7 +23,12 @@ struct SpareUsageTests {
 
   private func points(_ limits: SpareUsage.Limit..., reserve: Int = 10, active: Int = 0) -> Double?
   {
-    SpareUsage.points(limits, reserve: reserve, active: active, now: now)
+    SpareUsage.points(
+      limits.map { limit in
+        var limit = limit
+        limit.active = active
+        return limit
+      }, reserve: reserve, now: now)
   }
 
   @Test func aWeekIsProjectedAtItsPace() throws {

@@ -363,24 +363,87 @@ struct WorkerRouteTests {
     let prompt = team.instructions(lead: UUID(), router: router(store, defaults))
     #expect(prompt.contains("choices: codex/default, grok/default (plenty left)."))
     #expect(prompt.contains("to spend on these roles: research."))
-    #expect(!prompt.contains("one reviewer more"))
+    #expect(prompt.contains("a wide refactor), more only if the person asks. Drakar picks"))
     team.review = role(.codex, .grok)
-    #expect(
-      team.instructions(lead: UUID(), router: router(store, defaults)).contains(
-        "one reviewer more"))
+    let withReview = team.instructions(lead: UUID(), router: router(store, defaults))
+    #expect(withReview.contains("a wide refactor), one more than that if it helps"))
+    #expect(!withReview.contains("more only if the person asks. Drakar picks"))
     defaults.set(false, forKey: SpareCapacity.key)
     let off = team.instructions(lead: UUID(), router: router(store, defaults))
-    #expect(!off.contains("plenty left") && !off.contains("to spend on these roles"))
+    #expect(!off.contains("plenty left") && !off.contains("to spend"))
+    #expect(off.contains("more only if the person asks. Drakar picks"))
   }
 
-  @Test func plentyLeftEndsLowerThanItBegins() throws {
+  @Test func plentyLeftEndsLowerThanItBegins() {
     let store = AccountStore()
-    #expect(!store.hasPlenty("plan", points: 20))
-    #expect(store.hasPlenty("plan", points: 25))
-    #expect(store.hasPlenty("plan", points: 20))
-    #expect(!store.hasPlenty("other", points: 20))
-    #expect(!store.hasPlenty("plan", points: 14))
-    #expect(!store.hasPlenty("plan", points: 20))
+    func has(_ points: Double, after minutes: Double = 0, looking: Bool = false) -> Bool {
+      store.hasPlenty(
+        "plan", points: points, at: now.addingTimeInterval(minutes * 60), remembers: !looking)
+    }
+    #expect(!has(20))
+    // Shown in the popover, it is not remembered.
+    #expect(has(25, looking: true))
+    #expect(!has(20))
+    #expect(has(25))
+    #expect(has(20))
+    #expect(!store.hasPlenty("other", points: 20, at: now))
+    #expect(!has(14, looking: true))
+    #expect(has(20))
+    #expect(!has(14))
+    #expect(!has(20))
+    // Not judged for an hour, out of usage meanwhile for one, it starts again.
+    #expect(has(25))
+    #expect(!has(20, after: 61))
+  }
+
+  /// Codex's reading is good until its week resets, and says nothing of the next.
+  @Test func codexsWeekGoneByIsNotSpare() throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let defaults = try spareDefaults(suite)
+    let store = AccountStore()
+    store.recordCodex(week(10, resetsIn: 3.5))
+    func codex(after days: Double) -> SpareCapacity.Reading? {
+      SpareCapacity(
+        store: store, defaults: defaults, windows: OpenSessions(),
+        now: now.addingTimeInterval(days * 86_400)
+      ).other(TeamWorker(agent: .codex))
+    }
+    #expect(codex(after: 0) == .init(pace: 20, isPlentiful: true))
+    #expect(codex(after: 3)?.isPlentiful == true)
+    #expect(codex(after: 4) == nil)
+  }
+
+  /// Each of Antigravity's pools speaks for itself, and for its vendor in a panel.
+  @Test func antigravitysPoolsAreJudgedApart() async throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let defaults = try spareDefaults(suite)
+    func bucket(_ id: String, _ percent: Int) -> AgyUsage.Bucket {
+      AgyUsage.Bucket(
+        id: id,
+        window: UsageWindow(percent: percent, resetsAt: now.addingTimeInterval(3.5 * 86_400)))
+    }
+    let usage = AgyUsage(
+      buckets: [bucket("gemini-weekly", 40), bucket("3p-weekly", 10)], plan: nil, readAt: now)
+    let store = AccountStore(probeAgy: { usage })
+    await store.probeAgyIfNeeded(force: true, now: now)?.value
+    store.recordCodex(week(40, resetsIn: 3.5))
+    let spare = SpareCapacity(
+      store: store, defaults: defaults, windows: OpenSessions(), now: now)
+    #expect(spare.agy(.gemini)?.isPlentiful == false)
+    #expect(spare.agy(.partner)?.isPlentiful == true)
+    var role = TeamWorker(
+      agent: .agy, model: "gemini-pro",
+      fallbacks: [TeamWorker(agent: .codex), TeamWorker(agent: .agy, model: "claude-opus")])
+    role.strategy = .parallel
+    func reviewers() throws -> [String] {
+      try router(store, defaults).panel(role, count: 2, reviewing: .claude).routes
+        .map(\.worker.reviewName)
+    }
+    #expect(try reviewers() == ["agy/claude-opus", "codex/default"])
+    defaults.set(false, forKey: SpareCapacity.key)
+    #expect(try reviewers() == ["agy/gemini-pro", "codex/default"])
   }
 
   @Test func anOldGrokReadingIsNotSpare() async throws {
@@ -410,6 +473,21 @@ struct WorkerRouteTests {
     #expect(told(.grok) == AgentTeam.soloSpareNote)
     #expect(told(.grok, "/compact") == nil)
     #expect(told(.codex) == nil)
+
+    // Leaving a team, its notice and the note go together, after a command that takes neither.
+    teams.teams = [AgentTeam()]
+    let lead = ProjectSession(
+      session: AgentSession(folder: FileManager.default.temporaryDirectory, agent: .grok))
+    func next(_ text: String) -> String? {
+      lead.teamInstructions(for: text, store: teams, router: { router(store, defaults) })
+    }
+    lead.teamID = teams.teams[0].id
+    #expect(next("Work") != nil)
+    lead.teamID = nil
+    #expect(next("/compact") == nil)
+    let left = try #require(next("Work"))
+    #expect(left.hasPrefix("[Drakar team change]") && left.hasSuffix(AgentTeam.soloSpareNote))
+    #expect(next("More") == AgentTeam.soloSpareNote)
     defaults.set(false, forKey: SpareCapacity.key)
     #expect(told(.grok) == nil)
   }

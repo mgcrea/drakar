@@ -1,4 +1,5 @@
 import DrakarKit
+import SupportKit
 import SwiftUI
 
 extension AccountStore {
@@ -268,7 +269,9 @@ private struct AccountPicker: View {
   }
 
   private func list(_ accounts: [ClaudeAccount], now: Date) -> some View {
-    VStack(alignment: .leading, spacing: 0) {
+    // Nil with Use Spare Usage off: the popover then says nothing of it.
+    let spare = usesSpare ? SpareCapacity(store: store, now: now, remembers: false) : nil
+    return VStack(alignment: .leading, spacing: 0) {
       ForEach(accounts, id: \.key) { account in
         Button {
           let previousAccount = store.windowAccount(for: folder)
@@ -291,7 +294,7 @@ private struct AccountPicker: View {
             }
           }
         } label: {
-          accountRow(account, now: now)
+          accountRow(account, spare: spare, now: now)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("account.row.\(account.directory.lastPathComponent)")
@@ -310,7 +313,7 @@ private struct AccountPicker: View {
         if let codex = store.codexUsage {
           UsageMeters(usage: codex.usage, now: now, compact: false)
             .padding(.leading, 22)
-          SpareLine(reading: spare(at: now)?.other(TeamWorker(agent: .codex)))
+          SpareLine(reading: spare?.other(TeamWorker(agent: .codex))).padding(.leading, 22)
         }
       }
       Divider()
@@ -318,16 +321,14 @@ private struct AccountPicker: View {
         if let grok = store.grokUsage {
           GrokUsageMeters(usage: grok, now: now, compact: false)
             .padding(.leading, 22)
-          SpareLine(reading: spare(at: now)?.other(TeamWorker(agent: .grok)))
+          SpareLine(reading: spare?.other(TeamWorker(agent: .grok))).padding(.leading, 22)
         }
       }
       Divider()
       agentButton(.agy, plan: store.agyUsage?.plan, path: agyPath) {
         if let agy = store.agyUsage {
-          AgyUsageMeters(usage: agy, now: now)
+          AgyUsageMeters(usage: agy, spare: spare, now: now)
             .padding(.leading, 22)
-          // The pool its sessions would spend, as its default model has it.
-          SpareLine(reading: spare(at: now)?.other(TeamWorker(agent: .agy)))
         }
       }
       Divider()
@@ -352,12 +353,9 @@ private struct AccountPicker: View {
     }
   }
 
-  /// Nil with Use Spare Usage off: the popover then says nothing of it.
-  private func spare(at now: Date) -> SpareCapacity? {
-    usesSpare ? SpareCapacity(store: store, now: now) : nil
-  }
-
-  private func accountRow(_ account: ClaudeAccount, now: Date) -> some View {
+  private func accountRow(_ account: ClaudeAccount, spare: SpareCapacity?, now: Date)
+    -> some View
+  {
     let profile = store.profile(for: account)
     return VStack(alignment: .leading, spacing: 4) {
       HStack {
@@ -374,9 +372,11 @@ private struct AccountPicker: View {
       UsageMeters(usage: store.usage(for: account), now: now, compact: false)
         .padding(.leading, 22)
       SpareLine(
-        reading: spare(at: now)?.claude(account),
+        reading: spare?.claude(account),
         isOffForTeams: routesDelegates
-          && !ClaudeRouting.isEnabled(account, in: SupportDefaults.store))
+          && !ClaudeRouting.isEnabled(account, in: SupportDefaults.store)
+      )
+      .padding(.leading, 22)
     }
     .padding(10)
     .contentShape(Rectangle())
@@ -474,7 +474,6 @@ private struct SpareLine: View {
       .font(.caption)
       .foregroundStyle(.secondary)
       .fixedSize(horizontal: false, vertical: true)
-      .padding(.leading, 22)
     }
   }
 }
@@ -543,6 +542,7 @@ struct UsageMeters: View {
 /// Antigravity's model-pool quota buckets (`Gemini`, `Partner models`, …) in the popover.
 private struct AgyUsageMeters: View {
   let usage: AgyUsage?
+  let spare: SpareCapacity?
   let now: Date
 
   var body: some View {
@@ -562,6 +562,7 @@ private struct AgyUsageMeters: View {
                   UsageWindowRow(label: entry.0, window: window, now: now, compact: false)
                 }
               }
+              SpareLine(reading: reading(of: group, in: usage))
             }
           }
         }
@@ -569,6 +570,14 @@ private struct AgyUsageMeters: View {
         .opacity(usage.isStale(at: now) ? 0.5 : 1)
       }
     }
+  }
+
+  /// The pool's own: one can have plenty left while the other runs out.
+  private func reading(of group: AgyUsage.Group, in usage: AgyUsage) -> SpareCapacity.Reading? {
+    guard let id = usage.buckets.first(where: { $0.groupName == group.name })?.id,
+      let pool = WorkerCapacity.AgyPool.allCases.first(where: { id.hasPrefix($0.prefix) })
+    else { return nil }
+    return spare?.agy(pool)
   }
 }
 

@@ -28,16 +28,19 @@ struct SpareCapacity {
   private let store: AccountStore
   private let defaults: UserDefaults
   private let now: Date
+  private let remembers: Bool
   /// This Mac's sessions working now, whichever team or project they are of.
   private let working: [AgentSession]
 
+  /// `remembers`: false for a view, so that looking changes nothing teams do.
   init(
     store: AccountStore = .shared, defaults: UserDefaults = SupportDefaults.store,
-    windows: OpenSessions = .shared, now: Date = .now
+    windows: OpenSessions = .shared, now: Date = .now, remembers: Bool = true
   ) {
     self.store = store
     self.defaults = defaults
     self.now = now
+    self.remembers = remembers
     working = ClaudeRouting.workingSessions(in: windows)
   }
 
@@ -45,30 +48,40 @@ struct SpareCapacity {
   func claude(_ account: ClaudeAccount, model: String? = nil) -> Reading? {
     guard let usage = store.usage(for: account) else { return nil }
     let rates = store.burnRates(for: account)
+    let mine = working.filter { $0.effectiveAccount?.key == account.key }
     var limits: [SpareUsage.Limit] = []
-    func add(_ window: UsageWindow?, _ hours: Double, _ key: UsageBurn.Key, readAt: Date) {
+    func add(
+      _ window: UsageWindow?, _ hours: Double, _ key: UsageBurn.Key, readAt: Date, active: Int
+    ) {
       guard let window else { return }
       // Nobody asks Claude Code for an account's usage: only its own sessions bring it.
       limits.append(
         SpareUsage.Limit(
-          window, hours: hours, readAt: readAt, rate: rates[key], wearsOut: true))
+          window, hours: hours, readAt: readAt, rate: rates[key], wearsOut: true,
+          active: active))
     }
-    add(usage.sevenDay, Self.week, UsageBurn.sevenDay, readAt: usage.readAt)
-    add(usage.fiveHour, 5, UsageBurn.fiveHour, readAt: usage.readAt)
-    let model = ClaudeRouting.model(model, on: account)
-    if let family = model.flatMap(AccountUsage.modelFamily), let own = usage.models[family] {
-      add(own.window, Self.week, UsageBurn.model(family), readAt: own.readAt)
+    add(usage.sevenDay, Self.week, UsageBurn.sevenDay, readAt: usage.readAt, active: mine.count)
+    add(usage.fiveHour, 5, UsageBurn.fiveHour, readAt: usage.readAt, active: mine.count)
+    let family = ClaudeRouting.model(model, on: account).flatMap(AccountUsage.modelFamily)
+    if let family, let own = usage.models[family] {
+      add(
+        own.window, Self.week, UsageBurn.model(family), readAt: own.readAt,
+        active: mine.count { self.family(of: $0, on: account) == family })
     }
     return reading(
-      limits, plan: "claude:\(account.key):\(AccountUsage.modelFamily(model ?? "") ?? "")",
-      reserve: ClaudeRouting.reserve(for: account, in: defaults),
-      active: working.count { $0.effectiveAccount?.key == account.key })
+      limits, plan: "claude:\(account.key):\(family ?? "")",
+      reserve: ClaudeRouting.reserve(for: account, in: defaults))
+  }
+
+  private func family(of session: AgentSession, on account: ClaudeAccount) -> String? {
+    ClaudeRouting.model(session.runningModel ?? session.pickedModel, on: account)
+      .flatMap(AccountUsage.modelFamily)
   }
 
   /// Codex, Grok or Antigravity. None while the last reading of one Drakar asks is old: the
   /// asking fails, and use may have gone up since.
   func other(_ worker: TeamWorker) -> Reading? {
-    guard let limits = WorkerCapacity.spareLimits(of: worker, store: store, now: now) else {
+    guard var limits = WorkerCapacity.spareLimits(of: worker, store: store, now: now) else {
       return nil
     }
     var plan = worker.agent.rawValue
@@ -83,9 +96,15 @@ struct SpareCapacity {
         ) == pool
       }
     }
+    for index in limits.indices { limits[index].active = mine.count }
     return reading(
-      limits, plan: plan, reserve: WorkerCapacity.reserve(for: worker.agent, in: defaults),
-      active: mine.count)
+      limits, plan: plan, reserve: WorkerCapacity.reserve(for: worker.agent, in: defaults))
+  }
+
+  /// One of Antigravity's pools, whichever model is its default.
+  func agy(_ pool: WorkerCapacity.AgyPool) -> Reading? {
+    // Any model of the pool stands for it.
+    other(TeamWorker(agent: .agy, model: pool == .gemini ? "gemini" : "partner"))
   }
 
   /// The plan `session` spends, or will once it starts.
@@ -98,15 +117,12 @@ struct SpareCapacity {
       session.effectiveAccount ?? store.windowAccount(for: session.folder), model: model)
   }
 
-  private func reading(
-    _ limits: [SpareUsage.Limit], plan: String, reserve: Int, active: Int
-  ) -> Reading? {
-    guard let points = SpareUsage.points(limits, reserve: reserve, active: active, now: now)
-    else { return nil }
+  private func reading(_ limits: [SpareUsage.Limit], plan: String, reserve: Int) -> Reading? {
+    guard let points = SpareUsage.points(limits, reserve: reserve, now: now) else { return nil }
     let pace = limits.filter { $0.hours > 24 }.compactMap { SpareUsage.pace($0, now: now) }.max()
     return Reading(
       pace: pace.map { Int($0.rounded()) },
-      isPlentiful: store.hasPlenty(plan, points: points))
+      isPlentiful: store.hasPlenty(plan, points: points, at: now, remembers: remembers))
   }
 
   private static let week: Double = 168

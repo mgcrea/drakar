@@ -127,14 +127,16 @@ enum WorkerCapacity {
   }
 
   /// `worker`'s limits for `SpareUsage`; nil when there are none to go by, or when the last
-  /// reading of an agent Drakar asks is old. Codex's own log stays true until the reset.
+  /// reading of an agent Drakar asks is old. Codex's stays true until its week resets, and says
+  /// nothing of the next one.
   static func spareLimits(
     of worker: TeamWorker, store: AccountStore, now: Date,
     agyDefault: String? = ClaudeChoice.agyDefaultModel
   ) -> [SpareUsage.Limit]? {
     let isOld =
       switch worker.agent {
-      case .claude, .codex: false
+      case .claude: false
+      case .codex: store.codexUsage?.usage.sevenDay?.resetsAt.map { $0 <= now } ?? false
       case .grok: store.grokUsage?.isStale(at: now) ?? true
       case .agy: store.agyUsage?.isStale(at: now) ?? true
       }
@@ -150,7 +152,7 @@ enum WorkerCapacity {
 
   /// Antigravity's model pools, named as its `statusLine` quota keys are: `gemini-5h`,
   /// `gemini-weekly` for Gemini, `3p-5h`, `3p-weekly` for partner models (Claude, GPT…).
-  enum AgyPool: Equatable {
+  enum AgyPool: Equatable, CaseIterable {
     case gemini
     case partner
 

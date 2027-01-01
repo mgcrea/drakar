@@ -270,19 +270,18 @@ struct WorkerRouter {
           + skipped.map { "\($0.choice): \($0.why)" }
           .joined(separator: ". "))
     }
-    var vendors: Set<AgentKind> = []
-    let once = ready.filter { vendors.insert($0.worker.agent).inserted }
-    let again = ready.filter { route in
-      !once.contains { $0.worker.reviewName == route.worker.reviewName }
-    }
-    func preferred(_ routes: [WorkerRoute]) -> [WorkerRoute] {
-      guard spare != nil else { return routes }
+    if spare != nil {
+      // Before one is taken of each vendor: of two models, the one with plenty left is its.
       func rank(_ route: WorkerRoute) -> Int {
         (route.worker.agent == author ? 2 : 0) + (route.isPlentiful ? 0 : 1)
       }
-      return (0...3).flatMap { at in routes.filter { rank($0) == at } }
+      ready = (0...3).flatMap { at in ready.filter { rank($0) == at } }
     }
-    let (first, second) = (preferred(once), preferred(again))
+    var vendors: Set<AgentKind> = []
+    let first = ready.filter { vendors.insert($0.worker.agent).inserted }
+    let second = ready.filter { route in
+      !first.contains { $0.worker.reviewName == route.worker.reviewName }
+    }
     let routes = Array((first + second).prefix(count))
     return (routes, routes.count < count ? skipped : [])
   }
