@@ -39,8 +39,19 @@ import SwiftUI
     return form
   }
 
+  private var plans: [String: PlanDraft] = [:]
+
+  /// The same for what to change in a plan, by request.
+  func plan(_ requestID: String) -> PlanDraft {
+    if let plan = plans[requestID] { return plan }
+    let plan = PlanDraft()
+    plans[requestID] = plan
+    return plan
+  }
+
   /// Forgets what was typed for a question no longer waiting: it can be a secret.
-  func keepDrafts(question: String?, forms requests: [String]) {
+  func keepDrafts(question: String?, forms requests: [String], plan: String? = nil) {
+    plans = plans.filter { $0.key == plan }
     drafts = drafts.filter { $0.key == question }
     forms = forms.filter { requests.contains($0.key) }
   }

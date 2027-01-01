@@ -192,7 +192,8 @@ final class AtlasSurface: NSView {
     renderer?.reusesGeometry = benchmarking && ScrollBenchmark["PRESENT"] == "geometry"
     return renderer
   }
-  private let surface = CAMetalLayer()
+  /// Replaced by a fresh one to let its drawables go (`releaseDrawables`).
+  private var surface = AtlasSurface.makeLayer()
   private(set) var rows: [(TextLayout, CGPoint)] = []
   private var generation: UInt64 = 0
   private var retries = 0
@@ -332,15 +333,70 @@ final class AtlasSurface: NSView {
     super.init(frame: frame)
     wantsLayer = true
     layerContentsRedrawPolicy = .onSetNeedsDisplay
-    surface.device = Self.device
-    surface.presentsWithTransaction = true
-    surface.pixelFormat = .bgra8Unorm
-    surface.isOpaque = false
-    surface.actions = ["bounds": NSNull(), "position": NSNull(), "contents": NSNull()]
     layer?.addSublayer(surface)
     cpu = Self.renderer == nil
     surface.isHidden = cpu
   }
+
+  private static func makeLayer() -> CAMetalLayer {
+    let layer = CAMetalLayer()
+    layer.device = device
+    layer.presentsWithTransaction = true
+    layer.pixelFormat = .bgra8Unorm
+    layer.isOpaque = false
+    layer.actions = ["bounds": NSNull(), "position": NSNull(), "contents": NSNull()]
+    return layer
+  }
+
+  /// How long a surface is out of any window before its drawables go: going back and forth
+  /// between two views costs nothing. Changed by tests alone.
+  static var releaseDelay = Duration.seconds(2)
+  private var release: Task<Void, Never>?
+  /// Whether the layer has been asked for a drawable since it was made.
+  private(set) var holdsDrawables = false
+  /// A wheel probe set its layer up by hand: a fresh one would measure something else.
+  private var isProbed = false
+
+  /// Lets the drawables go while nobody can see them: about 70 MB for a pane of 1450×990
+  /// points at 2x. A layer out of its window, or in a hidden one, keeps all three for good,
+  /// and one is left at a drawable size of 1×1; only the layer's own end frees them. The
+  /// latest scene is drawn again once it can be seen.
+  func releaseDrawables() {
+    guard holdsDrawables, !isProbed, let reason = visibilityBlock else { return }
+    invalidateScene()
+    suspend(reason)
+    let fresh = Self.makeLayer()
+    fresh.isHidden = surface.isHidden
+    layer?.replaceSublayer(surface, with: fresh)
+    surface = fresh
+    holdsDrawables = false
+  }
+
+  private func releaseIfLeftOut() {
+    release?.cancel()
+    release = nil
+    guard window == nil, holdsDrawables else { return }
+    release = Task { [weak self] in
+      try? await Task.sleep(for: Self.releaseDelay)
+      guard !Task.isCancelled, let self, self.window == nil else { return }
+      self.release = nil
+      self.releaseDrawables()
+    }
+  }
+
+  /// Draws a waiting scene although the window still counts as occluded: one whose tab has
+  /// just been selected is told it is visible only once it is on screen, blank.
+  func drawBeforeShown() {
+    guard visibilityBlock == "occluded", needsFrame, !cpu else { return }
+    suspension = nil
+    observeOcclusion()
+    drawsOccluded = true
+    defer { drawsOccluded = false }
+    updateLayer()
+  }
+  /// Lets one draw begin while the window counts as occluded. Everything after that, no
+  /// drawable or a dropped one, waits for the window to be visible as any other draw does.
+  private var drawsOccluded = false
 
   // Only the transcript overlay participates. Indicator layers and normal
   // launches keep their transaction and display synchronization defaults.
@@ -348,6 +404,7 @@ final class AtlasSurface: NSView {
 
   func configureWheelProbe(_ mode: String?) {
     usesEdgeCache = Self.benchmarking && mode == "wheelEdge"
+    isProbed = Self.benchmarking && mode?.hasPrefix("wheel") == true
     if usesEdgeCache { surface.framebufferOnly = false }
     guard Self.benchmarking, let mode,
       ["wheelTxn", "wheelDirect", "wheelTxnFree", "wheelDirectFree", "wheelDirect4Free", "wheelDirect8Free",
@@ -396,6 +453,7 @@ final class AtlasSurface: NSView {
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     invalidateScene()
+    releaseIfLeftOut()
     // Still blocked (removed, or moved into a hidden or occluded window): retarget the
     // occlusion observer and keep waiting. updateLayer will not acquire a drawable.
     if suspension != nil { _ = resumeIfVisible(trigger: "window") }
@@ -419,6 +477,11 @@ final class AtlasSurface: NSView {
   }
   private var staged: Submission?
 
+  private func nextDrawable() -> (any CAMetalDrawable)? {
+    holdsDrawables = true
+    return surface.nextDrawable()
+  }
+
   private func configureSurface(_ scale: CGFloat) {
     surface.frame = bounds
     surface.contentsScale = scale
@@ -434,7 +497,7 @@ final class AtlasSurface: NSView {
     let scale = window.backingScaleFactor
     configureSurface(scale)
     let start = CACurrentMediaTime()
-    guard let drawable = surface.nextDrawable() else { return }
+    guard let drawable = nextDrawable() else { return }
     let acquired = CACurrentMediaTime()
     guard let command = renderer.submit(rows, on: drawable, scale: scale) else { return }
     staged = Submission(drawable: drawable, command: command, bounds: bounds, scale: scale,
@@ -457,7 +520,7 @@ final class AtlasSurface: NSView {
     guard needsFrame else { return }
     // Suspended surfaces acquire nothing until visible, so a scene change while hidden
     // or occluded cannot start a drop/suspend cycle. needsFrame keeps the latest scene.
-    if let reason = visibilityBlock {
+    if let reason = visibilityBlock, !(drawsOccluded && reason == "occluded") {
       suspend(reason)
       return
     }
@@ -484,12 +547,13 @@ final class AtlasSurface: NSView {
     } else {
       frame = nil
     }
-    let next = prepared?.drawable ?? surface.nextDrawable()
+    let next = prepared?.drawable ?? nextDrawable()
     frame?.acquired()
     if next == nil { frame?.fail("noDrawable") }
     if next != nil { jump?.acquire += prepared?.acquire ?? (CACurrentMediaTime() - acquireStart) }
     let counts = frameCounts
     let label = isLabel
+    let early = drawsOccluded
     let onPresented: @Sendable (CFTimeInterval) -> Void = { [weak self] presented in
       if presented > 0 { counts?.totals.withLock { $0.shown += 1 } }
       guard presented == 0 || jump != nil else { return }
@@ -521,6 +585,16 @@ final class AtlasSurface: NSView {
           jump?.report(presented: 0)
           disposition = reason
           self.suspend(reason)
+          return
+        }
+        // Sent before the window was visible, which it is by now: no failure of Metal's, and the
+        // time it took counts for nothing. The next one is drawn like any other.
+        if early {
+          jump?.report(presented: 0)
+          disposition = "early"
+          self.retries = 0
+          self.needsFrame = true
+          self.needsDisplay = true
           return
         }
         let blocked: String?

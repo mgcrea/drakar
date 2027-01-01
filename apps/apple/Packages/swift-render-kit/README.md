@@ -71,6 +71,9 @@ the end until the reader scrolls up. followsEnd = false opens at the first row a
 follows. It keeps the row being read in place when heights change, and jumps to a row with
 jump(to:).
 
+With detachesRows, hitTest finds the document over a row that has not been clicked. Find the
+row under a point with mountedRow(atDocumentY:), not by casting the view hit.
+
 When ids lose their first rows, as a bounded log's do, the rows left keep their views, their
 heights and their place under the reader. After any other change, rows from the first that
 differs are laid out again, at the heights they had, and the first one in sight that is still

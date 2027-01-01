@@ -28,6 +28,40 @@ nonisolated struct RecentlyShown<ID: Hashable> {
   }
 }
 
+/// The sessions kept built out of sight, in every window together.
+///
+/// A built session is about 30 MB and 140,000 blocks of memory (2027-01-01). Each window keeps
+/// its last few, which with a window for every project came to dozens nobody had looked at for
+/// days. Past `capacity`, the one hidden longest ago is let go, whichever window it is in.
+@MainActor final class HiddenSessions {
+  static let shared = HiddenSessions(capacity: 8)
+
+  private struct Entry {
+    weak var deck: SessionDeck.Coordinator?
+    let id: ProjectSession.ID
+  }
+
+  private let capacity: Int
+  /// Most recently hidden first.
+  private var entries: [Entry] = []
+
+  init(capacity: Int) { self.capacity = capacity }
+
+  func hid(_ id: ProjectSession.ID, in deck: SessionDeck.Coordinator) {
+    forget(id, in: deck)
+    entries.insert(Entry(deck: deck, id: id), at: 0)
+    while entries.count > capacity {
+      let oldest = entries.removeLast()
+      oldest.deck?.release(oldest.id)
+    }
+  }
+
+  /// Shown again, or released.
+  func forget(_ id: ProjectSession.ID, in deck: SessionDeck.Coordinator) {
+    entries.removeAll { $0.deck == nil || ($0.deck === deck && $0.id == id) }
+  }
+}
+
 /// The session pane: the selected session, and the last few shown kept built beside it, each
 /// in its own hosting view, so that switching back to one is putting its view back in the
 /// window, scroll position, composer and all, rather than building it again (session tabs
@@ -35,7 +69,8 @@ nonisolated struct RecentlyShown<ID: Hashable> {
 /// where nothing of theirs is laid out or drawn. SwiftUI still runs the bodies of what changes
 /// in a hidden one, which stays tied to the window's hierarchy: a session streaming there
 /// costs about a fifth of what it costs shown (`make bench`, deck hidden). Those let go past
-/// `capacity`, and those whose tab closed, are released.
+/// `capacity`, those past what all the windows may hide (`HiddenSessions`), and those whose tab
+/// closed, are released.
 ///
 /// A hosting view put in the window under SwiftUI's takes its environment from there, as
 /// the view it replaced did, and its sheets present on the window: a sheet asked for while
@@ -103,6 +138,9 @@ struct SessionDeck: NSViewRepresentable {
     private var recent = RecentlyShown<ProjectSession.ID>(capacity: SessionDeck.capacity)
     private var hosts: [ProjectSession.ID: NSView] = [:]
     private var shownID: ProjectSession.ID?
+    private let hidden: HiddenSessions
+
+    init(hidden: HiddenSessions = .shared) { self.hidden = hidden }
 
     /// The sessions built, the shown one among them, for tests.
     var built: [ProjectSession.ID: NSView] { hosts }
@@ -121,7 +159,11 @@ struct SessionDeck: NSViewRepresentable {
       else { return }
       let host = hosts[selectedID] ?? build(item, in: project)
       for id in recent.show(selectedID) { release(id) }
-      if let shownID, let shown = hosts[shownID] { hide(shown, id: shownID) }
+      hidden.forget(selectedID, in: self)
+      if let shownID, let shown = hosts[shownID] {
+        hide(shown, id: shownID)
+        hidden.hid(shownID, in: self)
+      }
       host.frame = container.bounds
       host.isHidden = false
       if host.superview !== container { container.addSubview(host) }
@@ -191,7 +233,8 @@ struct SessionDeck: NSViewRepresentable {
       (host.window?.firstResponder as? NSView)?.isDescendant(of: host) ?? false
     }
 
-    private func release(_ id: ProjectSession.ID) {
+    fileprivate func release(_ id: ProjectSession.ID) {
+      hidden.forget(id, in: self)
       hosts.removeValue(forKey: id)?.removeFromSuperview()
       recent.remove(id)
       if shownID == id { shownID = nil }

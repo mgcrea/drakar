@@ -1207,7 +1207,7 @@ rejects an atlas run with a fallback marker or no submitted frame. All modes sti
 out the changed message in full on the main thread.
 
 The shared package lives in `~/Projects/swift-render-kit`. Until a remote release exists,
-`apps/apple/Packages/swift-render-kit` contains a source snapshot of local prerelease `0.1.3-scroll.10`.
+`apps/apple/Packages/swift-render-kit` contains a source snapshot of local prerelease `0.1.3-scroll.11`.
 Its REVISION file pins the commit. Edit the independent repository first. Refresh from
 the tagged Git archive of Sources, Tests, Package.swift, LICENSE and README.md, update
 REVISION and check for deleted files. Run `swift test` in the kit for GPU readback tests.
@@ -1607,6 +1607,43 @@ is the sidebar that costs: with the sessions' panes out as well, one run read 29
 
 The live app with these changes has not been measured. Nothing in the traces pointed at
 drawing: the time was SwiftUI's graph, layout and toolbars, so Metal would not have helped.
+
+**Memory, 2027-01-01.** The person's copy, up for 4 days with 47 sessions listed in about 14
+project windows: an 8.8 GB footprint, 5.4 GB of it in 8.4 million malloc blocks and 1.4 GB in
+IOSurfaces, mostly swapped out. Three causes, each found in a driven copy on his own transcripts,
+and no leak: six sessions opened and closed in turn, three times over, ended 5,000 blocks up on
+342,000, about 430 a switch.
+
+- **Images in tool results were kept in memory**, full size and as a thumbnail: 845 MB of them in
+  one long session, before thumbnails (macOS labels blocks of up to 1 MB "Malloc Small", so they
+  do not look like images). They are in an unnamed mapped file now (`FileBackedData`), written once
+  each time a history is read. Counting them in a transcript file says twice too many: the file
+  repeats results.
+- **A canvas nobody sees kept its drawables**, up to three of 22 MB at 2896×1974. Only the end of a
+  `CAMetalLayer` frees them (a size of 1×1 leaves one), so the kit replaces the layer: by itself
+  two seconds after the view leaves its window, and when `HiddenTabRest` says so for a window that
+  is a hidden tab. It is drawn again in the turn its tab is selected, before AppKit counts the
+  window as visible. A window that is only covered keeps its own: AppKit tells of it too late.
+- **Each window kept six sessions built**, 30 MB and 140,000 blocks each. All the windows together
+  now hide eight at most (`HiddenSessions`), so a session can be rebuilt because of another
+  window: anything typed in its view must be kept with the session (`CardDisclosure`), not in
+  `@State`.
+
+On Eva's screen, M2 at 60 Hz, 2027-01-02, the kit in two tabs of 1200×800 points, the screen read
+every 9 ms, 20 switches each way idle and 20 with every core busy: no blank with the release, text
+up 22 and 29 ms after the switch (16 and 25 when drawables are kept). Without `drawBeforeShown`,
+39 of 40 showed the window blank first, for 8 to 49 ms. A session put back in its own window was
+never blank. macOS drops the first frame after many switches, released or not, and the kit sends
+it again.
+
+Same steps before and after, a session open in each of four project tabs, one of them with 421
+images (Debug): malloc 316 → 129 MB, of which images 194 → 0.06 MB; drawables held by hidden
+canvases 4 → 0; footprint once macOS had taken back what loading freed 775 → 330 MB (the first with
+another project open too). The live app with this is not measured. What is left is mostly the built
+views: 870,000 blocks with those four tabs open.
+
+`vmmap -summary <pid>` is fine on the person's copy. `heap` and `leaks` are not: they stop the
+process while they walk every block.
 
 `make bench` per token: 9.46 ms on e59b6cb; 7.5–8.7 ms after 9d9c95b (only `LiveTranscript`
 reads the transcript in the session pane); 5.2–5.5 ms after 06ebcc8 (20 updates a second).

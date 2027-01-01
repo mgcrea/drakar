@@ -19,7 +19,8 @@ public struct ToolResultImage: Sendable, Identifiable {
   public let mediaType: String
   /// The file the CLI saved it to, when it names one that is there.
   public let file: URL?
-  /// The image's own bytes, kept only when there is no file to open.
+  /// The image's own bytes, kept only when there is no file to open. Out of the app's memory,
+  /// as the thumbnail is (`FileBackedData`).
   public let data: Data?
 
   static let thumbnailEdge = 480
@@ -105,9 +106,10 @@ public struct ToolResultImage: Sendable, Identifiable {
     if let orientation = properties?[kCGImagePropertyOrientation] as? Int, orientation >= 5 {
       swap(&width, &height)
     }
+    let parts = FileBackedData.parts(file == nil ? [png, bytes] : [png])
     self.init(
-      thumbnail: png, pixelWidth: width, pixelHeight: height, mediaType: mediaType, file: file,
-      data: file == nil ? bytes : nil)
+      thumbnail: parts[0], pixelWidth: width, pixelHeight: height, mediaType: mediaType,
+      file: file, data: file == nil ? parts[1] : nil)
   }
 
   private static func bytes(of block: JSONValue) -> (Data, String)? {

@@ -15,13 +15,34 @@ struct QuestionPanelTests {
     #expect(cards.draft("b").other.isEmpty)
     let form = Elicitation.Content.unsupported
     cards.form("r", form).inputs["name"] = .text("Ada")
-    cards.keepDrafts(question: "a", forms: ["r"])
+    cards.plan("p").feedback = "Keep the old name"
+    cards.keepDrafts(question: "a", forms: ["r"], plan: "p")
+    #expect(cards.plan("p").feedback == "Keep the old name")
     #expect(cards.draft("a").other["Which?"] == "the second")
     #expect(cards.form("r", form).inputs["name"] == .text("Ada"))
     // Over: what was typed is forgotten.
     cards.keepDrafts(question: nil, forms: [])
     #expect(cards.draft("a").other.isEmpty)
     #expect(cards.form("r", form).inputs.isEmpty)
+    #expect(cards.plan("p").feedback.isEmpty)
+  }
+
+  /// A plan's panel made again, its session shown after many others, adds no review twice and
+  /// brings back none the person took out.
+  @Test @MainActor func aReviewGoesInAPlansFeedbackOnce() {
+    let draft = PlanDraft()
+    var fill = PlanFeedbackFill(text: "One", latest: "One", serial: 1, planID: "p")
+    #expect(!draft.take(nil))
+    #expect(draft.take(fill) && draft.feedback == "One")
+    draft.feedback += ", and mine"
+    #expect(!draft.take(fill) && draft.feedback == "One, and mine")
+    fill = PlanFeedbackFill(text: "One\n\nTwo", latest: "Two", serial: 2, planID: "p")
+    #expect(draft.take(fill) && draft.feedback == "One, and mine\n\nTwo")
+    draft.feedback = ""
+    #expect(!draft.take(fill) && draft.feedback.isEmpty)
+    // Never shown while the first was used: every review so far.
+    let late = PlanDraft()
+    #expect(late.take(fill) && late.feedback == "One\n\nTwo")
   }
 
   private let which = UserQuestion(

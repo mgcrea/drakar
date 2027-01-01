@@ -104,6 +104,38 @@ struct SessionDeckTests {
     #expect(host(made[SessionDeck.capacity])?.window != nil)
   }
 
+  /// Two windows' decks share what may stay built out of sight: the one hidden longest ago goes,
+  /// whichever window has it, and never one that is shown.
+  @Test func whatAllTheWindowsHideIsLimited() throws {
+    defer { window.close() }
+    let hidden = HiddenSessions(capacity: 2)
+    let decks = (0..<2).map { _ in SessionDeck.Coordinator(hidden: hidden) }
+    let panes = decks.map { _ in SessionDeck.DeckView(frame: .zero) }
+    let projects = decks.map { _ in Project(folder: project.folder) }
+    let items = projects.map { project in (0..<3).map { _ in project.newSession() } }
+    func show(_ session: Int, in deck: Int) {
+      decks[deck].update(
+        project: projects[deck], selectedID: items[deck][session].id,
+        tabIDs: Set(items[deck].map(\.id)), in: panes[deck])
+    }
+    func built(_ deck: Int) -> Set<Int> {
+      Set((0..<3).filter { decks[deck].built[items[deck][$0].id] != nil })
+    }
+    show(0, in: 0)
+    show(1, in: 0)
+    show(0, in: 1)
+    show(1, in: 1)
+    #expect(built(0) == [0, 1] && built(1) == [0, 1])
+    // The first window's 0 was hidden first; its 1 is shown, and stays.
+    show(2, in: 1)
+    #expect(built(0) == [1] && built(1) == [0, 1, 2])
+    // Shown again, 0 no longer counts as hidden.
+    show(0, in: 1)
+    show(2, in: 0)
+    #expect(built(0) == [1, 2] && built(1) == [0, 2])
+    for deck in decks { deck.releaseAll() }
+  }
+
   @Test func aClosedTabIsLetGo() async throws {
     defer { window.close() }
     let a = project.newSession()

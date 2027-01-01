@@ -1,6 +1,27 @@
 import DrakarKit
 import SwiftUI
 
+/// What is being written back about a plan. Kept with the session (`CardDisclosure`): its view
+/// goes when enough other sessions are shown, in any window.
+@MainActor @Observable final class PlanDraft {
+  var feedback = ""
+  /// The last of the plan's reviews put in the field: shown again, the panel adds none twice.
+  private var filled = 0
+
+  /// Adds a finished review to what the person wrote, or the plan's reviews so far to nothing.
+  /// False when it is in already.
+  func take(_ fill: PlanFeedbackFill?) -> Bool {
+    guard let fill, fill.serial != filled else { return false }
+    if !feedback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      feedback += "\n\n" + fill.latest
+    } else {
+      feedback = filled == 0 ? fill.text : fill.latest
+    }
+    filled = fill.serial
+    return true
+  }
+}
+
 /// `ExitPlanMode`, answered in place of the composer as the extension answers it: the plan,
 /// then its three choices. Run it with edits accepted, run it approving each edit, or keep
 /// planning, with what to change or without, which ends the turn. 1, 2 and 3 pick a choice;
@@ -20,7 +41,15 @@ struct PlanPanel: View {
   /// What a finished review puts in the feedback field, to send with 3 or Return.
   var fill: PlanFeedbackFill? = nil
 
-  @State private var feedback = ""
+  /// Nil keeps the panel's own.
+  var draft: PlanDraft? = nil
+
+  @State private var own = PlanDraft()
+  private var written: PlanDraft { draft ?? own }
+  private var feedback: String {
+    get { written.feedback }
+    nonmutating set { written.feedback = newValue }
+  }
   @FocusState private var focus: Focus?
 
   private enum Focus: Hashable { case panel, feedback }
@@ -74,7 +103,7 @@ struct PlanPanel: View {
               : String(localized: "No, keep planning"),
             id: "plan.keepPlanning", prominent: hasFeedback
           ) { keepPlanning(feedback) }
-          TextField("Tell Claude what to change", text: $feedback, axis: .vertical)
+          TextField("Tell Claude what to change", text: Bindable(written).feedback, axis: .vertical)
             .lineLimit(1...4)
             .textFieldStyle(.roundedBorder)
             .focused($focus, equals: .feedback)
@@ -92,18 +121,11 @@ struct PlanPanel: View {
     .focusEffectDisabled()
     .focused($focus, equals: .panel)
     .onAppear {
-      if let fill, feedback.isEmpty {
-        feedback = fill.text
-        focus = .feedback
-      } else {
-        focus = .panel
-      }
+      focus = written.take(fill) ? .feedback : .panel
     }
     // A second review used adds to the first, and to what the person wrote.
     .onChange(of: fill) { _, fill in
-      guard let fill else { return }
-      feedback = hasFeedback ? feedback + "\n\n" + fill.latest : fill.latest
-      focus = .feedback
+      if written.take(fill) { focus = .feedback }
     }
     .onKeyPress(characters: .decimalDigits, phases: .down) { press in
       guard focus != .feedback else { return .ignored }

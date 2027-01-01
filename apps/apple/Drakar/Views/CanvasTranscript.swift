@@ -284,6 +284,8 @@ struct CanvasTranscript: NSViewRepresentable {
     var prose = CanvasProse()
     var listed: [String] = []
     weak var scroll: CanvasScrollView?
+    /// Lets the canvas's drawables go while its window is a tab nobody sees.
+    var tabRest: HiddenTabRest?
     private var tracking = false
     private var button: NSButton?
     private weak var hovered: CanvasRow?
@@ -554,6 +556,13 @@ struct CanvasTranscript: NSViewRepresentable {
           options: [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited, .mouseMoved],
           owner: context.coordinator, userInfo: nil))
     }
+    // Out of its window, as a session the deck hides is, the canvas lets them go by itself.
+    let tabRest = HiddenTabRest(
+      mayRest: { true },
+      rest: { [weak view] in view?.releaseDrawables() },
+      wake: { [weak view] in view?.drawBeforeShown() })
+    context.coordinator.tabRest = tabRest
+    view.windowChanged = { [weak tabRest] in tabRest?.follow($0) }
     view.setAccessibilityIdentifier("transcript")
     #if DEBUG
       CanvasScrollView.takesFirstMouse = DrivenHome.isEnabled

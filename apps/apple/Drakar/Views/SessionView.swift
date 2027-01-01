@@ -98,7 +98,8 @@ struct SessionView: View {
       if askedQuestion != nil { item.questionFocusRequest += 1 }
     }
     .onChange(of: waitingDrafts, initial: true) { _, waiting in
-      item.scrollMemory.cards.keepDrafts(question: waiting.question, forms: waiting.forms)
+      item.scrollMemory.cards.keepDrafts(
+        question: waiting.question, forms: waiting.forms, plan: waiting.plan)
     }
     // What a moved session continues: remembered once it has an id, read once shown.
     .task(id: item.sessionID) { await project.loadEarlier(item) }
@@ -181,7 +182,8 @@ struct SessionView: View {
               openPlan: session.hasLiveRules && !session.isOnRunner
                 ? { Task { await project.openPlan(item) } } : nil,
               review: project.offersReview(for: item) ? reviewControl : nil,
-              fill: item.planFeedback.flatMap { $0.planID == plan.id ? $0 : nil }
+              fill: item.planFeedback.flatMap { $0.planID == plan.id ? $0 : nil },
+              draft: item.scrollMemory.cards.plan(plan.id)
             )
             .id(plan.id)
           }
@@ -205,7 +207,8 @@ struct SessionView: View {
               },
               skip: { session.answer(choice, .deny(message: UserQuestion.declinedMessage)) },
               agentName: session.agent.shortName,
-              voiceCard: VoiceCardID(requestID: choice.requestID, callID: choice.request.toolUseID)
+              voiceCard: VoiceCardID(requestID: choice.requestID, callID: choice.request.toolUseID),
+              draft: item.scrollMemory.cards.draft(Self.draftID(choice))
             )
             .id(choice.id)
           }
@@ -558,14 +561,21 @@ struct SessionView: View {
   /// The questions whose half-written answers are kept.
   private var waitingDrafts: WaitingDrafts {
     WaitingDrafts(
-      session: item.id, question: askedQuestion?.callID,
-      forms: session.status.pendingElicitations.map(\.requestID))
+      session: item.id, question: pendingChoice.map(Self.draftID) ?? askedQuestion?.callID,
+      forms: session.status.pendingElicitations.map(\.requestID), plan: pendingPlan?.id)
+  }
+
+  /// A question's draft goes by its call, as its card's does, for it to be the same one should
+  /// the card come after the panel.
+  private static func draftID(_ choice: Transcript.PendingPermission) -> String {
+    choice.request.toolUseID ?? choice.id
   }
 
   private struct WaitingDrafts: Equatable {
     let session: ProjectSession.ID
     let question: String?
     let forms: [String]
+    let plan: String?
   }
 
   /// The question answered in its card in the transcript: the one waiting, or the one the

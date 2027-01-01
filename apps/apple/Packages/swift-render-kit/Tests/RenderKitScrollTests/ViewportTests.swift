@@ -1293,3 +1293,83 @@ extension ViewportTests {
   }
 }
 #endif
+
+/// What a canvas keeps while nobody can see it.
+@MainActor
+@Suite("Hidden surfaces", .serialized, .enabled(if: MTLCreateSystemDefaultDevice() != nil))
+struct HiddenSurfaceTests {
+  private func canvas() throws -> (CanvasScrollView, AtlasSurface) {
+    let scroll = CanvasScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    scroll.layoutSubtreeIfNeeded()
+    scroll.apply(ids: ["a"], jump: nil) { _, width, old in
+      let row = old as? AtlasRow ?? AtlasRow()
+      return (row, row.configureAtlas(NSAttributedString(string: "text"), width: width))
+    } visible: { _ in
+    }
+    return (scroll, try #require(scroll.subviews.compactMap { $0 as? AtlasSurface }.first))
+  }
+
+  /// Off every screen: never visible, so nothing appears over the person's work.
+  private func window(_ view: NSView) -> NSWindow {
+    let window = NSWindow(
+      contentRect: NSRect(x: -5000, y: -5000, width: 400, height: 300), styleMask: [],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView?.addSubview(view)
+    return window
+  }
+
+  private func metalLayer(_ surface: AtlasSurface) -> CAMetalLayer? {
+    surface.layer?.sublayers?.compactMap { $0 as? CAMetalLayer }.first
+  }
+
+  @Test func aHiddenWindowsDrawablesGoAndAreDrawnAgainBeforeItIsShown() throws {
+    let (scroll, surface) = try canvas()
+    let window = window(scroll)
+    defer { window.close() }
+    surface.updateLayer()
+    #expect(surface.suspended && !surface.holdsDrawables)
+    scroll.drawBeforeShown()
+    #expect(!surface.cpu && surface.holdsDrawables)
+    let first = try #require(metalLayer(surface))
+    scroll.releaseDrawables()
+    let second = try #require(metalLayer(surface))
+    #expect(second !== first && first.superlayer == nil)
+    #expect(surface.layer?.sublayers?.count == 1)
+    #expect(!surface.holdsDrawables && surface.suspended)
+    #expect(second.pixelFormat == first.pixelFormat && second.device === first.device)
+    #expect(second.presentsWithTransaction && !second.isOpaque)
+    // Nothing held: the layer stays.
+    scroll.releaseDrawables()
+    #expect(metalLayer(surface) === second)
+    scroll.drawBeforeShown()
+    #expect(!surface.cpu && surface.holdsDrawables)
+    #expect(second.drawableSize.width > 1)
+  }
+
+  @Test func aViewLeftOutOfItsWindowLetsItsDrawablesGo() async throws {
+    let delay = AtlasSurface.releaseDelay
+    AtlasSurface.releaseDelay = .milliseconds(40)
+    defer { AtlasSurface.releaseDelay = delay }
+    let (scroll, surface) = try canvas()
+    var windows: [NSWindow?] = []
+    scroll.windowChanged = { windows.append($0) }
+    let window = window(scroll)
+    defer { window.close() }
+    scroll.drawBeforeShown()
+    #expect(surface.holdsDrawables)
+    let first = try #require(metalLayer(surface))
+    // Back before the delay: kept.
+    scroll.removeFromSuperview()
+    window.contentView?.addSubview(scroll)
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(metalLayer(surface) === first)
+    scroll.removeFromSuperview()
+    let deadline = ContinuousClock.now + .seconds(5)
+    while surface.holdsDrawables, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(!surface.holdsDrawables && metalLayer(surface) !== first)
+    #expect(windows.map { $0 === window } == [true, false, true, false])
+  }
+}

@@ -583,6 +583,30 @@ public class CanvasScrollView: NSScrollView {
     for row in mountedRows where row.superview == nil { attach(row) }
   }
 
+  /// Called with the window the view is in now, nil when it is in none.
+  public var windowChanged: ((NSWindow?) -> Void)?
+
+  public override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    windowChanged?(window)
+  }
+
+  /// Lets the text surface's drawables go, about 70 MB for a large pane, while its window is
+  /// one nobody sees. Does nothing while it can be seen. Out of any window it happens by
+  /// itself, after two seconds. A view in a window that is a hidden tab has to be told, and
+  /// told again with `drawBeforeShown()` in the turn its tab is selected, or it shows an
+  /// empty frame first. Leave a window that is merely covered alone: AppKit says it is
+  /// visible once some of it already is.
+  public func releaseDrawables() {
+    surface?.releaseDrawables()
+  }
+
+  /// Draws what `releaseDrawables()` let go before the window counts as visible.
+  public func drawBeforeShown() {
+    layoutSubtreeIfNeeded()
+    surface?.drawBeforeShown()
+  }
+
   public override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     // A detached row inherits nothing. `tileRows` hands it the new appearance.
