@@ -39,13 +39,26 @@ struct ClaudeRouting {
 
     /// The model a session started with `model` runs on this account: Settings' default, else
     /// the account's own, when none is named.
-    func model(_ model: String?) -> String? {
-      let named = [model, ClaudeChoice.defaultModel(for: .claude)].lazy.compactMap(\.self)
-        .first { !$0.isEmpty && $0 != "default" }
-      return named
-        ?? ModelCatalog.shared.models(for: account)?.first(where: { $0.value == "default" })?
-        .resolvedModel
-    }
+    func model(_ model: String?) -> String? { ClaudeRouting.model(model, on: account) }
+  }
+
+  static func model(_ model: String?, on account: ClaudeAccount) -> String? {
+    let named = [model, ClaudeChoice.defaultModel(for: .claude)].lazy.compactMap(\.self)
+      .first { !$0.isEmpty && $0 != "default" }
+    return named
+      ?? ModelCatalog.shared.models(for: account)?.first(where: { $0.value == "default" })?
+      .resolvedModel
+  }
+
+  /// Percent of `account`'s windows no worker is started on. Set, and shown, only for the
+  /// accounts enabled for routing.
+  static func reserve(for account: ClaudeAccount, in defaults: UserDefaults) -> Int {
+    guard isEnabled(account, in: defaults) else { return 0 }
+    return defaults.object(forKey: "drakar.routing.reserve." + account.key) as? Int ?? 10
+  }
+
+  static func isEnabled(_ account: ClaudeAccount, in defaults: UserDefaults) -> Bool {
+    defaults.bool(forKey: "drakar.routing.enabled." + account.key)
   }
 
   let entries: [Entry]
@@ -60,32 +73,33 @@ struct ClaudeRouting {
       ?? .expiringFirst
     let counts = Self.working(in: windows)
     entries = store.accounts.compactMap { account in
-      guard defaults.bool(forKey: "drakar.routing.enabled." + account.key) else { return nil }
-      let reserve = defaults.object(forKey: "drakar.routing.reserve." + account.key) as? Int ?? 10
+      guard Self.isEnabled(account, in: defaults) else { return nil }
+      let reserve = Self.reserve(for: account, in: defaults)
       return Entry(
         account: account, usage: store.usage(for: account), rates: store.burnRates(for: account),
         reserve: reserve, active: counts[account.key, default: 0])
     }
   }
 
-  /// This Mac's sessions working now, by `ClaudeAccount.key`: running a turn or a background
-  /// subagent, or starting. One waiting on the person, or on background commands only,
-  /// spends nothing meanwhile.
+  /// This Mac's sessions working now, by `ClaudeAccount.key`.
   static func working(in windows: OpenSessions) -> [String: Int] {
     var counts: [String: Int] = [:]
-    for project in windows.projects.values where project.runner == nil {
-      for tab in project.sessions {
-        let session = tab.session
-        let status = session.status
-        guard
-          (status.isRunning && !status.isWaitingOnPerson)
-            || status.backgroundWork.contains(where: \.isSubagent) || session.phase == .starting,
-          let account = session.effectiveAccount
-        else { continue }
-        counts[account.key, default: 0] += 1
-      }
+    for account in workingSessions(in: windows).compactMap(\.effectiveAccount) {
+      counts[account.key, default: 0] += 1
     }
     return counts
+  }
+
+  /// This Mac's sessions working now, of every agent: running a turn or a background
+  /// subagent, or starting. One waiting on the person, or on background commands only,
+  /// spends nothing meanwhile.
+  static func workingSessions(in windows: OpenSessions) -> [AgentSession] {
+    windows.projects.values.filter { $0.runner == nil }.flatMap(\.sessions).map(\.session)
+      .filter { session in
+        let status = session.status
+        return (status.isRunning && !status.isWaitingOnPerson)
+          || status.backgroundWork.contains(where: \.isSubagent) || session.phase == .starting
+      }
   }
 
   /// `model` is the one the session will be started on; nil for the default.

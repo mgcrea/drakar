@@ -244,6 +244,8 @@ private struct AccountPicker: View {
   @State private var grokPath: String?
   @State private var agyPath: String?
   @Preference(PreferenceKey.accountPickEverywhere) private var everywhere = true
+  @Preference(SpareCapacity.key) private var usesSpare = false
+  @Preference("drakar.routing.delegates") private var routesDelegates = false
   @Environment(\.signInToClaude) private var signIn
 
   private var store: AccountStore { .shared }
@@ -308,6 +310,7 @@ private struct AccountPicker: View {
         if let codex = store.codexUsage {
           UsageMeters(usage: codex.usage, now: now, compact: false)
             .padding(.leading, 22)
+          SpareLine(reading: spare(at: now)?.other(TeamWorker(agent: .codex)))
         }
       }
       Divider()
@@ -315,6 +318,7 @@ private struct AccountPicker: View {
         if let grok = store.grokUsage {
           GrokUsageMeters(usage: grok, now: now, compact: false)
             .padding(.leading, 22)
+          SpareLine(reading: spare(at: now)?.other(TeamWorker(agent: .grok)))
         }
       }
       Divider()
@@ -322,6 +326,8 @@ private struct AccountPicker: View {
         if let agy = store.agyUsage {
           AgyUsageMeters(usage: agy, now: now)
             .padding(.leading, 22)
+          // The pool its sessions would spend, as its default model has it.
+          SpareLine(reading: spare(at: now)?.other(TeamWorker(agent: .agy)))
         }
       }
       Divider()
@@ -339,7 +345,16 @@ private struct AccountPicker: View {
         .fixedSize(horizontal: false, vertical: true)
       }
       .padding(10)
+      Divider()
+      SpareUsageToggle()
+        .toggleStyle(.checkbox)
+        .padding(10)
     }
+  }
+
+  /// Nil with Use Spare Usage off: the popover then says nothing of it.
+  private func spare(at now: Date) -> SpareCapacity? {
+    usesSpare ? SpareCapacity(store: store, now: now) : nil
   }
 
   private func accountRow(_ account: ClaudeAccount, now: Date) -> some View {
@@ -358,6 +373,10 @@ private struct AccountPicker: View {
       }
       UsageMeters(usage: store.usage(for: account), now: now, compact: false)
         .padding(.leading, 22)
+      SpareLine(
+        reading: spare(at: now)?.claude(account),
+        isOffForTeams: routesDelegates
+          && !ClaudeRouting.isEnabled(account, in: SupportDefaults.store))
     }
     .padding(10)
     .contentShape(Rectangle())
@@ -433,6 +452,45 @@ private struct AccountPicker: View {
     }
     .buttonStyle(.plain)
     .accessibilityIdentifier("account.row.\(agent.rawValue)")
+  }
+}
+
+/// What a plan leaves at its reset, under its meters in the popover.
+private struct SpareLine: View {
+  let reading: SpareCapacity.Reading?
+  /// Drakar picks the account of Claude Code workers, and may not pick this one.
+  var isOffForTeams = false
+
+  var body: some View {
+    if let reading, let text = reading.text {
+      Group {
+        if isOffForTeams, reading.isPlentiful {
+          Text("\(text), but off for teams")
+            .help("Turn it on in Settings › Teams › Account Routing for teams to use it.")
+        } else {
+          Text(text)
+        }
+      }
+      .font(.caption)
+      .foregroundStyle(.secondary)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.leading, 22)
+    }
+  }
+}
+
+/// Use Spare Usage, as the usage popover and Settings › Teams both show it.
+struct SpareUsageToggle: View {
+  @Preference(SpareCapacity.key) private var usesSpare = false
+
+  var body: some View {
+    Toggle(isOn: $usesSpare) {
+      Text("Use Spare Usage")
+      Text(
+        "Teams prefer plans with plenty left before their reset, and do more in parallel on them."
+      )
+    }
+    .accessibilityIdentifier("usage.useSpare")
   }
 }
 

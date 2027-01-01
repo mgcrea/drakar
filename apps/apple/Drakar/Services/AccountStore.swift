@@ -53,6 +53,9 @@ final class AccountStore {
 
   static let burnKey = "drakar.routing.burn"
 
+  /// The plans that had plenty left when last judged (`SpareCapacity`).
+  @ObservationIgnored private var plentiful: Set<String> = []
+
   @ObservationIgnored private var modified: [String: Date] = [:]
   @ObservationIgnored private var codexRolloutStamp: CodexRolloutLimits.Stamp?
   @ObservationIgnored private var codexHasRead = false
@@ -254,6 +257,14 @@ final class AccountStore {
   /// readings have taught (`UsageBurn.Key`).
   func burnRates(for account: ClaudeAccount) -> [UsageBurn.Key: Double] {
     burn(for: account).rates
+  }
+
+  /// Whether `plan`, with `points` to spare, has plenty left. One that had keeps it a while
+  /// (`SpareUsage.enough`).
+  func hasPlenty(_ plan: String, points: Double) -> Bool {
+    let has = points >= (plentiful.contains(plan) ? SpareUsage.enough : SpareUsage.plenty)
+    if has { plentiful.insert(plan) } else { plentiful.remove(plan) }
+    return has
   }
 
   private func burn(for account: ClaudeAccount) -> UsageBurn {

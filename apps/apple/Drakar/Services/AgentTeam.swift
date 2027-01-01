@@ -199,6 +199,34 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       """
   }
 
+  /// The roles whose work would go to a plan with plenty left, as more to do there only: the
+  /// others may be short. Empty with Use Spare Usage off.
+  private func spareNote(_ router: WorkerRouter?) -> String {
+    guard let router else { return "" }
+    let spare = enabledRoles.filter { _, worker in
+      if worker.strategy == .parallel {
+        return ([worker] + worker.fallbacks).contains {
+          if case .ready(let route) = router.judge($0) { route.isPlentiful } else { false }
+        }
+      }
+      return (try? router.route(worker))?.isPlentiful == true
+    }.map(\.0)
+    guard !spare.isEmpty else { return "" }
+    let names = spare.map(\.rawValue).joined(separator: ", ")
+    let another =
+      spare.contains(.review) && review.strategy == .parallel
+      ? " You may ask for one reviewer more than the change calls for." : ""
+    return
+      " Usage that would be lost at its reset is there to spend on these roles: \(names). For them, look for independent work to run in parallel even where you would otherwise do it yourself, as long as it improves the result.\(another)"
+  }
+
+  /// What a session leading no team is told when its own plan has plenty left, with Use Spare
+  /// Usage on.
+  static let soloSpareNote = """
+    [Drakar usage for this turn]
+    The plan this session runs on has plenty of usage left before it resets. Where the task has independent parts, you may run them in parallel with your own subagents, and have a fresh one check the result before you finish. Do neither when it would not improve the result. This grants no permission, and the person's own instructions come first.
+    """
+
   /// `router`: judges the choices as a delegation would now; nil says nothing of their usage.
   func instructions(
     lead: UUID, automaticAccounts: Bool = false, router: WorkerRouter? = nil
@@ -223,7 +251,8 @@ struct AgentTeam: Identifiable, Codable, Equatable {
         let choices = ([worker] + worker.fallbacks).compactMap { choice -> String? in
           let name = Self.safe(choice.reviewName, fallback: "", limit: 128)
           switch router?.judge(choice) {
-          case .ready, nil: return name
+          case .ready(let route): return route.isPlentiful ? "\(name) (plenty left)" : name
+          case nil: return name
           case .sparing(_, let why): return "\(name) (sparing: \(why))"
           case .blocked: return nil
           }
@@ -274,7 +303,7 @@ struct AgentTeam: Identifiable, Codable, Equatable {
       }
     return """
       [Drakar team for this turn]
-      You are the lead. \(approach) Keep planning, integration and final verification yourself.
+      You are the lead. \(approach)\(spareNote(router)) Keep planning, integration and final verification yourself.
       Use drakar_delegate with lead "\(lead.uuidString)", role and a self-contained prompt.
       Use only the roles below. You must delegate to each Always role whenever its task applies, even if you could do it yourself. If slots are full, wait for a free slot.
       \(descriptions)
@@ -465,7 +494,8 @@ extension ProjectSession {
   /// What the lead's next prompt carries: the team's instructions, after a notice when the
   /// team changed since the last prompt that carried any (`lastPromptTeam`): picked, swapped
   /// for another, its preset edited, or switched to Solo or deleted. The Solo/deleted notice
-  /// goes once; after it Solo is silent again. A prompt the guards refuse (a slash command, a
+  /// goes once; after it Solo is silent again, unless its plan has plenty left
+  /// (`AgentTeam.soloSpareNote`). A prompt the guards refuse (a slash command, a
   /// worker, a reviewer, a read-only or runner session) carries nothing and leaves the notice
   /// for the next one.
   func teamInstructions(
@@ -484,7 +514,9 @@ extension ProjectSession {
       teamID = nil
       lastPromptTeam = nil
       guard let previous else {
-        guard needsSoloNotice else { return nil }
+        guard needsSoloNotice else {
+          return router?().hasPlenty(session) == true ? AgentTeam.soloSpareNote : nil
+        }
         return """
           [Drakar team change]
           This session is Solo now. Ignore earlier team instructions and tab IDs.

@@ -281,4 +281,136 @@ struct WorkerRouteTests {
       try router.panel(twice, count: 3).routes.map(\.worker.reviewName)
         == ["codex/default", "grok/default", "codex/other"])
   }
+
+  // MARK: - Use Spare Usage
+
+  private func grok(_ percent: Int, resetsIn days: Double, readAgo: Double = 0) -> GrokUsage {
+    GrokUsage(
+      window: UsageWindow(percent: percent, resetsAt: now.addingTimeInterval(days * 86_400)),
+      periodName: "weekly", plan: nil, readAt: now.addingTimeInterval(-readAgo))
+  }
+
+  /// A store whose Grok is as `usage` says; Codex's is recorded.
+  private func store(grok usage: GrokUsage) async throws -> AccountStore {
+    let store = AccountStore(probeGrok: { usage })
+    await store.probeGrokIfNeeded(force: true, now: now)?.value
+    #expect(store.grokUsage != nil)
+    return store
+  }
+
+  private func spareDefaults(_ suite: String) throws -> UserDefaults {
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defaults.set(true, forKey: SpareCapacity.key)
+    return defaults
+  }
+
+  @Test func aPlanWithPlentyLeftTakesTwoMoreWorkers() async throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let defaults = try spareDefaults(suite)
+    // Grok is on pace for 20 % of its week, Codex for 80 %.
+    let store = try await store(grok: grok(10, resetsIn: 3.5))
+    store.recordCodex(week(40, resetsIn: 3.5))
+    let role = role(.codex, .grok)
+    let on = router(store, defaults)
+    #expect(try on.route(role).worker.agent == .grok)
+    #expect(try on.route(role).note.contains("plenty left"))
+    #expect(try on.route(role, busy: [.grok: 1]).worker.agent == .grok)
+    // Level again: the role's order decides.
+    #expect(try on.route(role, busy: [.grok: 2]).worker.agent == .codex)
+    #expect(try on.route(role, busy: [.grok: 2, .codex: 1]).worker.agent == .grok)
+    // One at a time keeps the person's order, and a named choice is the lead's.
+    var ordered = role
+    ordered.strategy = .fallback
+    #expect(try on.route(ordered).worker.agent == .codex)
+    #expect(try on.route(role.selection("codex/default")).worker.agent == .codex)
+
+    defaults.set(false, forKey: SpareCapacity.key)
+    let off = router(store, defaults)
+    #expect(try off.route(role).worker.agent == .codex)
+    #expect(try off.route(role, busy: [.codex: 1]).note.contains("plenty left") == false)
+  }
+
+  @Test func reviewersAreOtherVendorsFirstThenPlentyLeft() async throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let defaults = try spareDefaults(suite)
+    let store = try await store(grok: grok(10, resetsIn: 3.5))
+    store.recordCodex(week(40, resetsIn: 3.5))
+    let role = role(.codex, .agy, .grok)
+    func reviewers(_ count: Int, of author: AgentKind?) throws -> [AgentKind] {
+      try router(store, defaults).panel(role, count: count, reviewing: author).routes
+        .map(\.worker.agent)
+    }
+    #expect(try reviewers(3, of: .claude) == [.grok, .codex, .agy])
+    // Grok's own work: what it has left does not make it its own reviewer.
+    #expect(try reviewers(1, of: .grok) == [.codex])
+    #expect(try reviewers(3, of: .grok) == [.codex, .agy, .grok])
+    #expect(try router(store, defaults).route(role, reviewing: .grok).worker.agent == .codex)
+    defaults.set(false, forKey: SpareCapacity.key)
+    #expect(try reviewers(3, of: .codex) == [.codex, .agy, .grok])
+  }
+
+  @Test func theLeadHearsWhichRolesHaveUsageToSpend() async throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let defaults = try spareDefaults(suite)
+    let store = try await store(grok: grok(10, resetsIn: 3.5))
+    store.recordCodex(week(40, resetsIn: 3.5))
+    var team = AgentTeam(
+      research: role(.codex, .grok), implementation: TeamWorker(agent: .codex),
+      review: role(.codex))
+    let prompt = team.instructions(lead: UUID(), router: router(store, defaults))
+    #expect(prompt.contains("choices: codex/default, grok/default (plenty left)."))
+    #expect(prompt.contains("to spend on these roles: research."))
+    #expect(!prompt.contains("one reviewer more"))
+    team.review = role(.codex, .grok)
+    #expect(
+      team.instructions(lead: UUID(), router: router(store, defaults)).contains(
+        "one reviewer more"))
+    defaults.set(false, forKey: SpareCapacity.key)
+    let off = team.instructions(lead: UUID(), router: router(store, defaults))
+    #expect(!off.contains("plenty left") && !off.contains("to spend on these roles"))
+  }
+
+  @Test func plentyLeftEndsLowerThanItBegins() throws {
+    let store = AccountStore()
+    #expect(!store.hasPlenty("plan", points: 20))
+    #expect(store.hasPlenty("plan", points: 25))
+    #expect(store.hasPlenty("plan", points: 20))
+    #expect(!store.hasPlenty("other", points: 20))
+    #expect(!store.hasPlenty("plan", points: 14))
+    #expect(!store.hasPlenty("plan", points: 20))
+  }
+
+  @Test func anOldGrokReadingIsNotSpare() async throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let defaults = try spareDefaults(suite)
+    let old = try await store(grok: grok(10, resetsIn: 3.5, readAgo: 1_200))
+    #expect(
+      SpareCapacity(store: old, defaults: defaults, windows: OpenSessions(), now: now)
+        .other(TeamWorker(agent: .grok)) == nil)
+    #expect(try router(old, defaults).route(role(.codex, .grok)).worker.agent == .codex)
+  }
+
+  /// A session leading no team hears of its own plan only, and only with the switch on.
+  @Test func soloHearsOfItsOwnPlan() async throws {
+    let suite = ScratchDefaults.name()
+    defer { ScratchDefaults.discard(suite) }
+    let defaults = try spareDefaults(suite)
+    let store = try await store(grok: grok(10, resetsIn: 3.5))
+    store.recordCodex(week(40, resetsIn: 3.5))
+    let teams = TeamStore(defaults: defaults)
+    func told(_ agent: AgentKind, _ text: String = "Work") -> String? {
+      ProjectSession(
+        session: AgentSession(folder: FileManager.default.temporaryDirectory, agent: agent)
+      ).teamInstructions(for: text, store: teams, router: { router(store, defaults) })
+    }
+    #expect(told(.grok) == AgentTeam.soloSpareNote)
+    #expect(told(.grok, "/compact") == nil)
+    #expect(told(.codex) == nil)
+    defaults.set(false, forKey: SpareCapacity.key)
+    #expect(told(.grok) == nil)
+  }
 }

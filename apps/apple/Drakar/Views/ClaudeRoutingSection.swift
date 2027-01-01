@@ -22,6 +22,15 @@ struct ClaudeRoutingSection: View {
   var body: some View {
     let accounts = AccountStore.shared.accounts
     Section {
+      SpareUsageToggle()
+    } header: {
+      Text("Spare usage")
+    } footer: {
+      Text(
+        "A plan has plenty left when it is on pace to reset with at least 25% unused above your reserve. Roles set to work in parallel then send it up to two more workers than the others, and a session on such a plan is told it can work in parallel. Reviews you start yourself, your account and the models you listed stay as you chose."
+      )
+    }
+    Section {
       Toggle("Automatically choose for MCP sessions", isOn: $routesDelegates)
         .accessibilityIdentifier("settings.routing.delegates")
       Toggle("Automatically choose for reviews", isOn: $routesReviews)

@@ -124,6 +124,14 @@ usage each has left:
   out before it resets. They work only when no other choice is ready, or when the lead names one.
 - **Blocked** agents are out of usage or down to their reserve. They are never started.
 
+Turn on **Use Spare Usage**, in the toolbar's usage popover or in Settings › Teams › Account
+Routing, to spend what a plan would otherwise lose at its reset. A plan has **plenty left** when it
+is on pace to reset with at least 25% unused above your reserve, and its 5-hour window has room too.
+In its first day, a week counts with at least 75% left. Roles that run in parallel then give it up to two
+more workers than the others, panels take the vendors that are not the lead's first, and the lead is
+told which roles have usage to spend. A solo session on such a plan is told it can work in
+parallel. Roles that run one at a time keep your order, and your own sessions keep their account.
+
 Set how much to keep for yourself on Codex, Antigravity and Grok Build under Settings › Teams ›
 Account Routing › **Other agents** (10% by default, as for each Claude account).
 

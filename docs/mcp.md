@@ -184,7 +184,8 @@ The panel must fit both the role’s remaining slots and the team’s remaining 
 For any role that runs in parallel, `drakar_delegate` accepts an optional `choice` matching
 a configured `agent/model` exactly, such as `codex/default`. Call once per worker.
 Omitting it lets Drakar pick by the usage each choice has left, the least busy vendor
-first. **One at a time** roles run a single
+first. With **Use Spare Usage** on, a plan with plenty left takes up to two more workers before
+the others have their turn. **One at a time** roles run a single
 worker and reject explicit choices and panels.
 
 For a panel, say how many `reviewers` you want and Drakar picks them, one per vendor before a

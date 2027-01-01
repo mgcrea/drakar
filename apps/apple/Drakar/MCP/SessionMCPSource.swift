@@ -271,7 +271,8 @@ extension SessionMCPSource {
   /// A panel's reviewers as `router` finds them: those to start, and those left out. Named ones
   /// are all kept, a blocked one as the reason it does not start, so that the others go on.
   @MainActor func panel(
-    _ pick: ReviewerPick, of role: TeamWorker, router: WorkerRouter
+    _ pick: ReviewerPick, of role: TeamWorker, router: WorkerRouter,
+    reviewing author: AgentKind? = nil
   ) throws -> (seats: [PanelSeat], skipped: [ReviewPanel.Skipped]) {
     switch pick {
     case .count(let count):
@@ -280,7 +281,7 @@ extension SessionMCPSource {
           "A panel needs the Review role set to run workers in parallel. Use drakar_delegate instead."
         )
       }
-      let (routes, skipped) = try router.panel(role, count: count)
+      let (routes, skipped) = try router.panel(role, count: count, reviewing: author)
       return (
         routes.map { PanelSeat(choice: $0.worker.reviewName, start: .success($0)) },
         skipped.map { ReviewPanel.Skipped(choice: $0.choice, why: $0.why) }
@@ -386,7 +387,8 @@ extension SessionMCPSource {
           folder: parent.session.folder, store: accountStore, defaults: defaults,
           windows: openSessions, automatic: automatic)
         if let reviewers {
-          let (seats, skipped) = try panel(reviewers, of: primary, router: router)
+          let (seats, skipped) = try panel(
+            reviewers, of: primary, router: router, reviewing: parent.session.agent)
           try checkRoom(for: seats.count { $0.route != nil })
           guard parent.teamInbox.claim(calls) else {
             poll.report(.duplicate)
@@ -400,7 +402,8 @@ extension SessionMCPSource {
         let decision = try router.route(
           primary.selection(choice), alternatives: primary.alternatives(to: choice),
           busy: primary.strategy == .parallel && choice == nil
-            ? Dictionary(working.map { ($0.session.agent, 1) }, uniquingKeysWith: +) : [:])
+            ? Dictionary(working.map { ($0.session.agent, 1) }, uniquingKeysWith: +) : [:],
+          reviewing: role == DelegateRole.review.rawValue ? parent.session.agent : nil)
         let worker = decision.worker
         let model = worker.model.trimmingCharacters(in: .whitespacesAndNewlines)
         let readOnly = DelegateRole(rawValue: role)?.readOnly ?? true

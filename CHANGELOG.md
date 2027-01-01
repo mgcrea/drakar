@@ -15,6 +15,7 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 ### Added
 
 - **Project groups.** Put related projects together, all your client work or all your App Store apps, and each group has a window of its own, with its projects as tabs. Right-click a project's tab, or a project on Home, and choose Move to Group. The toolbar then shows the group you are in, with how many sessions need you in the others, and ⌃⌘↑ and ⌃⌘↓ go from one to the next. A project always opens in its group's window, even when an agent opens it. Show Previous and Next Project stay within the group.
+- **Use Spare Usage.** When one plan is about to reset with much of its usage unused while another runs short, teams can now lean on the first. Turn it on in the toolbar's usage popover or in Settings › Teams › Account Routing. Roles set to work in parallel then give a plan with plenty left up to two more workers than the others, and reviews go to another provider than the lead's first. The lead is told where there is usage to spend, and so is a session working alone on such a plan. The popover shows how much of each plan you are on pace to use by its reset. It is off until you turn it on, starts no worker on a plan down to its reserve, and never changes the account of your own sessions.
 
 ### Fixed
 

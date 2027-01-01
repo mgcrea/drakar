@@ -94,7 +94,7 @@ enum WorkerCapacity {
       guard let usage = store.codexUsage?.usage else { return nil }
       return (
         [
-          Limit(name: fiveHourName, window: usage.fiveHour),
+          Limit(name: fiveHourName, window: usage.fiveHour, isShort: true),
           Limit(name: weeklyName, window: usage.sevenDay, length: week),
         ], usage.readAt
       )
@@ -119,9 +119,32 @@ enum WorkerCapacity {
           }
         return Limit(
           name: [pool.name, length].compactMap(\.self).joined(separator: " "),
-          window: bucket.window, length: bucket.length == .sevenDay ? week : nil)
+          window: bucket.window, length: bucket.length == .sevenDay ? week : nil,
+          isShort: bucket.length == .fiveHour)
       }
       return (limits, usage.readAt)
+    }
+  }
+
+  /// `worker`'s limits for `SpareUsage`; nil when there are none to go by, or when the last
+  /// reading of an agent Drakar asks is old. Codex's own log stays true until the reset.
+  static func spareLimits(
+    of worker: TeamWorker, store: AccountStore, now: Date,
+    agyDefault: String? = ClaudeChoice.agyDefaultModel
+  ) -> [SpareUsage.Limit]? {
+    let isOld =
+      switch worker.agent {
+      case .claude, .codex: false
+      case .grok: store.grokUsage?.isStale(at: now) ?? true
+      case .agy: store.agyUsage?.isStale(at: now) ?? true
+      }
+    guard !isOld, let (limits, readAt) = limits(of: worker, store: store, agyDefault: agyDefault)
+    else { return nil }
+    return limits.compactMap { limit in
+      guard let window = limit.window,
+        let length = limit.length ?? (limit.isShort ? 5 * 3600 : nil)
+      else { return nil }
+      return SpareUsage.Limit(window, hours: length / 3600, readAt: readAt)
     }
   }
 
@@ -161,6 +184,8 @@ enum WorkerCapacity {
     /// How long it lasts, for the windows whose pace is judged: a 5-hour one is back too soon
     /// to be worth sparing.
     var length: TimeInterval?
+    /// A 5-hour one, which `SpareUsage` looks at all the same.
+    var isShort = false
   }
 
   private static var fiveHourName: String { String(localized: "5-hour") }
