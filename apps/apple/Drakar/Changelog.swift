@@ -213,7 +213,48 @@ nonisolated enum Changelog {
   /// literal, and this one is releases of sections of entries of strings — the
   /// exact shape that turns into a multi-second type-check with no diagnostic.
   // swift-format-ignore
-  static let releases: [Release] = [v1_30_1, v1_30_0, v1_29_1, v1_29_0, v1_28_0]
+  static let releases: [Release] = [v1_31_0, v1_30_1, v1_30_0, v1_29_1, v1_29_0]
+
+  // swift-format-ignore
+  private static let v1_31_0: Release = Release(
+    version: "1.31.0",
+    date: "2027-01-02",
+    sections: [
+      Section(
+        name: "Added",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 0,
+            headline: "Project groups.",
+            body: [
+              "Put related projects together, all your client work or all your App Store apps, and each group has a window of its own, with its projects as tabs. Right-click a project's tab, or a project on Home, and choose Move to Group. The toolbar then shows the group you are in, with how many sessions need you in the others, and ⌃⌘↑ and ⌃⌘↓ go from one to the next. A project always opens in its group's window, even when an agent opens it. Show Previous and Next Project stay within the group.",
+            ]),
+          Entry(
+            ordinal: 1,
+            headline: "Use Spare Usage.",
+            body: [
+              "When one plan is about to reset with much of its usage unused while another runs short, teams can now lean on the first. Turn it on in the toolbar's usage popover or in Settings › Teams › Account Routing. Roles set to work in parallel then give a plan with plenty left up to two more workers than the others, and reviews go to another provider than the lead's first. The lead is told where there is usage to spend, and so is a session working alone on such a plan. The popover shows how much of each plan you are on pace to use by its reset. It is off until you turn it on, starts no worker on a plan down to its reserve, and never changes the account of your own sessions.",
+            ]),
+        ]),
+      Section(
+        name: "Fixed",
+        lead: [],
+        entries: [
+          Entry(
+            ordinal: 2,
+            headline: "Projects reopen in the right window.",
+            body: [
+              "If the first project of a window had been deleted since you quit, its other tabs joined another window at the next launch. And with macOS set to always prefer tabs, separate windows came back as one. Each window now comes back with its own tabs.",
+            ]),
+          Entry(
+            ordinal: 3,
+            headline: "Force quitting another app no longer leaves errors on idle sessions.",
+            body: [
+              "When you force quit an app, a test build an agent made for example, macOS can also stop the processes running your sessions. Idle sessions then showed \"The session host no longer has this session's process\". They now just show as stopped and pick up again with your next message, and a session that was working says so.",
+            ]),
+        ]),
+    ])
 
   // swift-format-ignore
   private static let v1_30_1: Release = Release(
@@ -481,129 +522,11 @@ nonisolated enum Changelog {
         ]),
     ])
 
-  // swift-format-ignore
-  private static let v1_28_0: Release = Release(
-    version: "1.28.0",
-    date: "2026-12-23",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Dismiss a team's question.",
-            body: [
-              "In the lead's team inbox, a question or blocker you do not want to answer can be dismissed, and the agents waiting on it are told not to wait.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "The session's footer says Metal while Metal draws the conversation.",
-            body: [
-              "The mark goes while the standard view is shown: during a search, with VoiceOver or Switch Control, or in a session moved from another agent.",
-            ]),
-        ]),
-      Section(
-        name: "Changed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 2,
-            headline: "Metal now draws the transcript.",
-            body: [
-              "Scrolling a long session takes a little over half the work it did. Plain replies are drawn with Metal; tool calls, thinking, code, quotes, tables and images look and work as before. A search, VoiceOver, Switch Control and sessions moved from another agent keep the standard view. To go back, turn off Draw the transcript with Metal in Settings › Appearance. It replaces the experimental renderer of 1.27.0 and its Hybrid and Metal viewport choices, and is on even if you had turned that one off.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "Cards you opened stay open",
-            body: [
-              ", and a half-written answer to a question stays written, when you search or scroll far away in a conversation.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 4,
-            headline: "An agent team survives a restart of Drakar.",
-            body: [
-              "Leads and workers still at work keep their links, their roles, their review round and the questions still open between them. Before, an agent calling with the ID it had been given was refused after a restart. Teams already at work when you install this update are not covered: only those this version has saved.",
-            ]),
-          Entry(
-            ordinal: 5,
-            headline: "Grok Build's plan usage shows again with Grok 2",
-            body: [
-              ", which had dropped the request Drakar read it from.",
-            ]),
-          Entry(
-            ordinal: 6,
-            headline: "Team notes reach the agent that needs them.",
-            body: [
-              "Your answer to a worker's question is passed to its lead too, a question whose author has gone is closed instead of waiting forever, and an agent that writes to a teammate no longer at work is told so.",
-            ]),
-          Entry(
-            ordinal: 7,
-            headline: "A lead's choice of an agent known to be out of usage is refused at once",
-            body: [
-              ", naming the team's other choices, instead of starting a worker that fails.",
-            ]),
-          Entry(
-            ordinal: 8,
-            headline: "Reviewers in a parallel review work alone.",
-            body: [
-              "Other workers can no longer write to them, nor they see one another.",
-            ]),
-        ]),
-    ])
-
   /// Work that is written down but not shipped.
   ///
   /// `nil` in any tagged build: CI asserts the CHANGELOG's head section is the
   /// tag's version, so there is no `[Unreleased]` left to emit by then. The
   /// pane shows it in debug builds only, where it is true of what is running.
-  // swift-format-ignore
-  private static let unreleasedRelease: Release = Release(
-    version: "Unreleased",
-    date: "",
-    sections: [
-      Section(
-        name: "Added",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 0,
-            headline: "Project groups.",
-            body: [
-              "Put related projects together, all your client work or all your App Store apps, and each group has a window of its own, with its projects as tabs. Right-click a project's tab, or a project on Home, and choose Move to Group. The toolbar then shows the group you are in, with how many sessions need you in the others, and ⌃⌘↑ and ⌃⌘↓ go from one to the next. A project always opens in its group's window, even when an agent opens it. Show Previous and Next Project stay within the group.",
-            ]),
-          Entry(
-            ordinal: 1,
-            headline: "Use Spare Usage.",
-            body: [
-              "When one plan is about to reset with much of its usage unused while another runs short, teams can now lean on the first. Turn it on in the toolbar's usage popover or in Settings › Teams › Account Routing. Roles set to work in parallel then give a plan with plenty left up to two more workers than the others, and reviews go to another provider than the lead's first. The lead is told where there is usage to spend, and so is a session working alone on such a plan. The popover shows how much of each plan you are on pace to use by its reset. It is off until you turn it on, starts no worker on a plan down to its reserve, and never changes the account of your own sessions.",
-            ]),
-        ]),
-      Section(
-        name: "Fixed",
-        lead: [],
-        entries: [
-          Entry(
-            ordinal: 2,
-            headline: "Projects reopen in the right window.",
-            body: [
-              "If the first project of a window had been deleted since you quit, its other tabs joined another window at the next launch. And with macOS set to always prefer tabs, separate windows came back as one. Each window now comes back with its own tabs.",
-            ]),
-          Entry(
-            ordinal: 3,
-            headline: "Force quitting another app no longer leaves errors on idle sessions.",
-            body: [
-              "When you force quit an app, a test build an agent made for example, macOS can also stop the processes running your sessions. Idle sessions then showed \"The session host no longer has this session's process\". They now just show as stopped and pick up again with your next message, and a session that was working says so.",
-            ]),
-        ]),
-    ])
-
-  // swift-format-ignore
-  static let unreleased: Release? = unreleasedRelease
+  static let unreleased: Release? = nil
   // </generated:changelog>
 }
