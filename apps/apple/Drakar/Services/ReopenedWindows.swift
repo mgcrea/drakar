@@ -34,24 +34,41 @@ final class ReopenedWindows {
   static let key = "drakar.openWindows"
 
   private let defaults: UserDefaults
+  /// A saved window still to open, and which of the saved windows its tabs were of.
+  private struct Waiting {
+    let saved: Saved
+    let cluster: Int
+  }
+
+  private struct Host {
+    weak var window: NSWindow?
+  }
+
   /// The saved windows still to open, the next one first.
-  private var queue: [Saved] = []
+  private var queue: [Waiting] = []
   private var hasBegun = false
-  /// The window reopened last: the next one joins it when it is a tab.
-  private weak var previous: NSWindow?
+  /// The last tab back of each saved window, which its next one joins. By window and not only
+  /// the last one back: with a window's first tab gone, its next joined another window's.
+  private var hosts: [Int: Host] = [:]
+  /// Which saved window each one back was a tab of.
+  private let clusters = NSMapTable<NSWindow, NSNumber>.weakToStrongObjects()
 
   /// Whether a window shows a route already: a saved one open by then is not opened again,
   /// which would only bring it forward and never let the next one open.
   private let isOpen: (WindowRoute) -> Bool
+  /// The window it is open in, which the other tabs of its saved window join.
+  private let openWindow: (WindowRoute) -> NSWindow?
 
   init(
     defaults: UserDefaults = SupportDefaults.store,
     isOpen: @escaping (WindowRoute) -> Bool = {
       OpenSessions.shared.project(for: $0) != nil
-    }
+    },
+    openWindow: @escaping (WindowRoute) -> NSWindow? = { OpenSessions.shared.window(for: $0) }
   ) {
     self.defaults = defaults
     self.isOpen = isOpen
+    self.openWindow = openWindow
   }
 
   var saved: [Saved] {
@@ -88,15 +105,21 @@ final class ReopenedWindows {
   /// tab order; then those `ordered` missed, by folder; then `queue`. A window `ordered` does
   /// not hold (another Space's, say) is kept all the same: a quit after the crash of
   /// 2026-12-13 saved two windows of eight. A quit before every saved window was back keeps
-  /// the rest for the next launch, where saving only those on screen had lost them.
+  /// the rest for the next launch, where saving only those on screen had lost them: each after
+  /// the tabs of its window that are back, or in a window of their own.
   func windows(of projects: [ProjectWindow], ordered: [NSWindow] = NSApp.orderedWindows)
     -> [Saved]
   {
     var byWindow: [ObjectIdentifier: ProjectWindow] = [:]
     for project in projects { byWindow[ObjectIdentifier(project.window)] = project }
     var windows: [Saved] = []
+    /// The window each of `windows` is.
+    var places: [NSWindow?] = []
     var seen: Set<ObjectIdentifier> = []
-    for window in ordered.reversed() where !seen.contains(ObjectIdentifier(window)) {
+    // Those `ordered` missed after it: in the Dock or another Space, tabs together all the same.
+    let missed = projects.sorted { ($0.folder, $0.runner ?? "") < ($1.folder, $1.runner ?? "") }
+    for window in ordered.reversed() + missed.map(\.window)
+    where !seen.contains(ObjectIdentifier(window)) {
       var joins = false
       for member in window.tabbedWindows ?? [window] {
         seen.insert(ObjectIdentifier(member))
@@ -105,19 +128,32 @@ final class ReopenedWindows {
           Saved(
             folder: project.folder, runner: project.runner, frame: member.frameDescriptor,
             joinsPrevious: joins))
+        places.append(member)
         joins = true
       }
     }
-    let missed = projects.filter { !seen.contains(ObjectIdentifier($0.window)) }
-      .sorted { ($0.folder, $0.runner ?? "") < ($1.folder, $1.runner ?? "") }
-    for project in missed {
-      windows.append(
-        Saved(
-          folder: project.folder, runner: project.runner, frame: project.window.frameDescriptor))
+    func index(of saved: Saved) -> Int? {
+      windows.firstIndex { $0.folder == saved.folder && $0.runner == saved.runner }
     }
-    for waiting in queue
-    where !windows.contains(where: { $0.folder == waiting.folder && $0.runner == waiting.runner }) {
-      windows.append(waiting)
+    // Some may be open by other means, before their turn came.
+    var back = hosts.compactMapValues(\.window)
+    for waiting in queue where back[waiting.cluster] == nil {
+      back[waiting.cluster] = index(of: waiting.saved).flatMap { places[$0] }
+    }
+    var lastCluster: Int?
+    for waiting in queue where index(of: waiting.saved) == nil {
+      var saved = waiting.saved
+      let tabs = back[waiting.cluster].map { $0.tabbedWindows ?? [$0] } ?? []
+      if let place = places.lastIndex(where: { place in tabs.contains { $0 === place } }) {
+        saved.joinsPrevious = true
+        windows.insert(saved, at: place + 1)
+        places.insert(tabs.first, at: place + 1)
+      } else {
+        saved.joinsPrevious = lastCluster == waiting.cluster
+        windows.append(saved)
+        places.append(nil)
+        lastCluster = waiting.cluster
+      }
     }
     return windows
   }
@@ -130,26 +166,38 @@ final class ReopenedWindows {
     guard !hasBegun else { return nil }
     hasBegun = true
     guard restored == 0, launchRoute == nil else { return nil }
-    queue = saved.filter { $0.runner != nil || FileManager.default.fileExists(atPath: $0.folder) }
+    var cluster = 0
+    queue = saved.enumerated().compactMap { index, saved in
+      // Counted before any is left out: a tab whose window began with one of those is still
+      // that window's, not the one's before it.
+      if index > 0, !saved.joinsPrevious { cluster += 1 }
+      guard saved.runner != nil || FileManager.default.fileExists(atPath: saved.folder) else {
+        return nil
+      }
+      return Waiting(saved: saved, cluster: cluster)
+    }
     return nextToOpen()
   }
 
   /// Whether `folder`, as `ProjectPath.normalize` writes it, on `runner` (nil for this Mac),
   /// is one still to reopen.
   func willReopen(_ folder: String, runner: String? = nil) -> Bool {
-    queue.contains { $0.folder == folder && $0.runner == runner }
+    queue.contains { $0.saved.folder == folder && $0.saved.runner == runner }
   }
 
   /// A project window is on screen: when it is the next one saved, it gets its frame and its
   /// tab group, and the one after it is returned to open. `runner`: the runner its folder is
   /// on, nil for this Mac's.
   func arrived(_ window: NSWindow, folder: URL, runner: String? = nil) -> WindowRoute? {
-    guard let next = queue.first,
+    guard let waiting = queue.first, case let next = waiting.saved,
       next.folder == ProjectPath.normalize(folder), next.runner == runner
     else { return nil }
     queue.removeFirst()
+    // Before its frame: a tab's is its whole tab group's.
+    clusters.setObject(NSNumber(value: waiting.cluster), forKey: window)
+    keepApart(window)
     if let frame = next.frame { window.setFrame(from: frame) }
-    if next.joinsPrevious, let previous, previous !== window {
+    if let previous = hosts[waiting.cluster]?.window, previous !== window {
       // A tab group shows each tab at its own frame, as `WindowTabs.adopt` keeps it.
       window.setFrame(previous.frame, display: false)
       // Not one macOS already made a tab of it: adding it again moves the window and not its
@@ -158,15 +206,44 @@ final class ReopenedWindows {
         previous.addTabbedWindow(window, ordered: .above)
       }
     }
-    previous = window
+    hosts[waiting.cluster] = Host(window: window)
     return nextToOpen()
+  }
+
+  /// A window back that macOS put among other tabs, as it does by itself when the person
+  /// prefers tabs always, leaves them, those of its own saved window with it.
+  func keepApart(_ window: NSWindow) {
+    guard let cluster = clusters.object(forKey: window) else { return }
+    let tabs = window.tabbedWindows ?? []
+    let own = tabs.filter { clusters.object(forKey: $0) == cluster }
+    // One it has its own tabs beside, and no other saved window's, may be the person's doing.
+    let isAmongAnothers = tabs.contains { tab in
+      clusters.object(forKey: tab).map { $0 != cluster } ?? (own.count == 1)
+    }
+    guard isAmongAnothers, let first = own.first else { return }
+    WindowTabs.move(first, to: nil)
+    for tab in own.dropFirst() { WindowTabs.move(tab, to: first) }
+  }
+
+  /// Once every saved window is back, or has had its time to be.
+  func finished(within limit: Duration = .seconds(5)) async {
+    let deadline = ContinuousClock.now + limit
+    while !queue.isEmpty, ContinuousClock.now < deadline, !Task.isCancelled {
+      try? await Task.sleep(for: .milliseconds(50))
+    }
   }
 
   /// The first saved route still to open, those already open passed over: opening one would
   /// bring its window forward, no window would arrive, and the rest would never open.
   private func nextToOpen() -> WindowRoute? {
-    while let next = queue.first, isOpen(next.route) { queue.removeFirst() }
-    return queue.first?.route
+    while let next = queue.first, isOpen(next.saved.route) {
+      queue.removeFirst()
+      if hosts[next.cluster]?.window == nil, let window = openWindow(next.saved.route) {
+        hosts[next.cluster] = Host(window: window)
+        clusters.setObject(NSNumber(value: next.cluster), forKey: window)
+      }
+    }
+    return queue.first?.saved.route
   }
 
   /// Not when the app hosts the tests, whose windows are not the user's: their launch must

@@ -171,9 +171,11 @@ final class OpenSessions {
   }
 
   /// The project window `step` places from `project`'s in `ordered`, wrapping, for Window >
-  /// Show Previous/Next Project (⌃⌘← and ⌃⌘→). Nil with no other window to go to.
+  /// Show Previous/Next Project (⌃⌘← and ⌃⌘→), among those of its group. Nil with no other
+  /// window to go to.
   func project(_ step: Int, from project: Project) -> Project? {
-    let windowed = ordered.filter { $0.workspace.window != nil }
+    let slot = project.groupSlot
+    let windowed = ordered.filter { $0.workspace.window != nil && $0.groupSlot == slot }
     guard windowed.count > 1, let index = windowed.firstIndex(where: { $0 === project })
     else { return nil }
     return windowed[Self.wrapped(index + step, count: windowed.count)]

@@ -1,5 +1,6 @@
 import AppKit
 import SupportKitTestHost
+import SwiftUI
 import Testing
 
 @testable import Drakar
@@ -61,6 +62,99 @@ struct WindowTabsTests {
     #expect(front.tabbedWindows?.map(\.title) == sorted)
     #expect(barTitles(of: front) == sorted)
     #expect(front.tabGroup?.selectedWindow === front)
+  }
+
+  private func titled(_ title: String) -> NSWindow {
+    let window = HostedWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 900, height: 300), styleMask: [.titled, .resizable])
+    window.title = title
+    return window
+  }
+
+  private func tabs(_ titles: String...) -> [NSWindow] {
+    let windows = titles.map(titled)
+    for (previous, window) in zip(windows, windows.dropFirst()) {
+      previous.addTabbedWindow(window, ordered: .above)
+    }
+    return windows
+  }
+
+  /// A tab moved to another window goes last there, the one shown there stays shown, and
+  /// both tab bars say what their windows hold.
+  @Test(arguments: [true, false])
+  func aTabMovesToAnotherWindow(shown: Bool) throws {
+    let apps = tabs("armada", "drakar", "jalon")
+    let work = tabs("gateway", "workers")
+    apps[0].tabGroup?.selectedWindow = shown ? apps[1] : apps[0]
+    work[0].tabGroup?.selectedWindow = work[0]
+
+    WindowTabs.move(apps[1], to: work[0])
+
+    #expect(apps[0].tabbedWindows?.map(\.title) == ["armada", "jalon"])
+    #expect(work[0].tabbedWindows?.map(\.title) == ["gateway", "workers", "drakar"])
+    #expect(work[0].tabGroup?.selectedWindow === work[0])
+    #expect(barTitles(of: work[0]) == ["gateway", "workers", "drakar"])
+    let left = try #require(apps[0].tabGroup?.selectedWindow)
+    #expect(barTitles(of: left) == ["armada", "jalon"])
+  }
+
+  /// A window's only tab joins another, and a tab takes a window of its own.
+  @Test func aLoneWindowJoinsAndATabLeaves() {
+    let work = tabs("gateway", "workers")
+    let lone = titled("drakar")
+    WindowTabs.move(lone, to: work[0])
+    #expect(work[0].tabbedWindows?.map(\.title) == ["gateway", "workers", "drakar"])
+    WindowTabs.move(work[1], to: nil)
+    #expect(work[0].tabbedWindows?.map(\.title) == ["gateway", "drakar"])
+    #expect(WindowTabs.tabGroup(of: work[1]) == nil)
+    // Already there, or itself: nothing moves.
+    WindowTabs.move(lone, to: work[0])
+    WindowTabs.move(lone, to: lone)
+    #expect(work[0].tabbedWindows?.map(\.title) == ["gateway", "drakar"])
+  }
+
+  /// Its project's window closing is what stops its sessions (`ContentView.onDisappear`): a
+  /// move is no close, for the tab shown, one hidden, or a window's last.
+  @Test func aMovedProjectKeepsItsSessions() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(
+      path: "drakar-move-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let window = titled("project")
+    window.isReleasedWhenClosed = false
+    window.contentView = NSHostingView(
+      rootView: ContentView(route: .constant(.project(folder))))
+    window.layoutIfNeeded()
+    let route = WindowRoute.project(folder)
+    let deadline = ContinuousClock.now + .seconds(10)
+    while OpenSessions.shared.project(for: route)?.workspace.window == nil,
+      ContinuousClock.now < deadline
+    {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    let project = try #require(OpenSessions.shared.project(for: route))
+    let (first, second) = (tabs("one", "two"), tabs("three", "four"))
+
+    WindowTabs.move(window, to: first[0])
+    for selected in [window, first[0]] {
+      first[0].tabGroup?.selectedWindow = selected
+      WindowTabs.move(window, to: second[0])
+      try await Task.sleep(for: .milliseconds(100))
+      WindowTabs.move(window, to: nil)
+      try await Task.sleep(for: .milliseconds(100))
+      WindowTabs.move(window, to: first[0])
+      try await Task.sleep(for: .milliseconds(100))
+      #expect(!project.isStopped)
+      #expect(OpenSessions.shared.project(for: route) === project)
+      #expect(project.workspace.window === window)
+    }
+
+    window.close()
+    window.contentView = nil
+    while !project.isStopped, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(project.isStopped)
   }
 
   /// The tabs `window`'s tab bar shows, from the left.

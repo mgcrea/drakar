@@ -84,6 +84,8 @@ import SwiftUI
         settle(
           new: window, previousKey: previous.key, previousMain: previous.main,
           wasActive: previous.isActive)
+        // After the keys went back, so that none is taken from a window on its way.
+        GroupWindows.settleBehind(window)
         return .success(project)
       }
       guard ContinuousClock.now < deadline else { break }

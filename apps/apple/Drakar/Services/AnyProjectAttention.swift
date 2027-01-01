@@ -21,6 +21,8 @@ final class AnyProjectAttention {
   private(set) var hasNext = false
   /// `Project.attentionInAnyProject`'s count.
   private(set) var waiting = 0
+  /// `waiting` by the group its projects are in, for the toolbar's group menu.
+  private(set) var waitingByGroup: [GroupSlot: Int] = [:]
 
   /// Home's, which has no project; a window's whose `project` is gone stops reading.
   @ObservationIgnored fileprivate let isHome: Bool
@@ -44,9 +46,10 @@ final class AnyProjectAttention {
     return Project.attentionInAnyProject(from: project).next
   }
 
-  fileprivate func show(hasNext: Bool, waiting: Int) {
+  fileprivate func show(hasNext: Bool, waiting: Int, byGroup: [GroupSlot: Int]) {
     if hasNext != self.hasNext { self.hasNext = hasNext }
     if waiting != self.waiting { self.waiting = waiting }
+    if byGroup != waitingByGroup { waitingByGroup = byGroup }
   }
 }
 
@@ -68,7 +71,8 @@ private final class AttentionWalk {
     // A view can create its toolbar during rendering. Only initialize that toolbar
     // synchronously, then include it in the next shared observation.
     let answer = Project.attentionInAnyProject(from: attention.project)
-    attention.show(hasNext: answer.next != nil, waiting: answer.waiting)
+    attention.show(
+      hasNext: answer.next != nil, waiting: answer.waiting, byGroup: answer.byGroup)
     followers.append(Follower(attention: attention))
     schedule(generation)
   }
@@ -86,7 +90,8 @@ private final class AttentionWalk {
       Task { @MainActor in self?.schedule(current) }
     }
     for (attention, answer) in zip(live, answers) {
-      attention.show(hasNext: answer.hasNext, waiting: answer.waiting)
+      attention.show(
+        hasNext: answer.hasNext, waiting: answer.waiting, byGroup: answer.byGroup)
     }
   }
 

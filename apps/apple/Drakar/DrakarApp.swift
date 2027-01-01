@@ -113,7 +113,7 @@ private struct NewWindowCommand: View {
     let _ = WindowTabs.adoptAtLaunch(openWindow)
     Button("New Project Tab") {
       WindowTabs.openWindow = WindowTabs.openWindow ?? openWindow
-      WindowTabs.open(.picker(), asTab: true)
+      WindowTabs.open(.picker(), as: .tab)
     }
     .keyboardShortcut("t", modifiers: [.command, .option])
     Button("New Window") { openWindow(value: WindowRoute.picker()) }
@@ -142,7 +142,7 @@ private struct NewWindowCommand: View {
     guard panel.runModal() == .OK, let folder = panel.url else { return }
     ProjectList.shared.track(folder)
     WindowTabs.openWindow = WindowTabs.openWindow ?? openWindow
-    WindowTabs.open(.project(folder), asTab: NSApp.keyWindow != nil)
+    WindowTabs.open(.project(folder), as: NSApp.keyWindow != nil ? .tab : .held)
   }
 }
 
@@ -596,7 +596,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// none is up yet.
   func application(_ application: NSApplication, open urls: [URL]) {
     let open: ((URL) -> Void)? =
-      FolderIntake.shared.isReady ? { WindowTabs.open(.project($0), asTab: true) } : nil
+      FolderIntake.shared.isReady ? { WindowTabs.open(.project($0), as: .tab) } : nil
     FolderIntake.shared.receive(urls, open: open)
   }
 
@@ -696,6 +696,16 @@ private struct ProjectWindowCommands: View {
     Button("Show Next Project") { next?.workspace.window?.makeKeyAndOrderFront(nil) }
       .keyboardShortcut(.rightArrow, modifiers: [.command, .control])
       .disabled(next == nil)
+    if GroupWindows.isOn {
+      let isAlone = GroupWindows.open.count < 2
+      Button("Show Previous Group") { GroupWindows.show(-1) }
+        .keyboardShortcut(.upArrow, modifiers: [.command, .control])
+        .disabled(isAlone)
+      Button("Show Next Group") { GroupWindows.show(1) }
+        .keyboardShortcut(.downArrow, modifiers: [.command, .control])
+        .disabled(isAlone)
+    }
+    if let project { MoveToGroupMenu(member: project.groupMember) }
     // macOS's own tab context menu takes no items: the Window menu is where its Merge All
     // Windows and Move Tab to New Window live too. Never greyed: a window's tabs are not
     // observable, so a body reading them would grey it stale; with one tab it does nothing.
@@ -809,7 +819,7 @@ struct MentionTitle {
   private var hasWindow = false
   private var isDone = false
 
-  init(open: @escaping (WindowRoute) -> Void = { WindowTabs.open($0, asTab: false) }) {
+  init(open: @escaping (WindowRoute) -> Void = { WindowTabs.open($0, as: .held) }) {
     self.open = open
   }
 

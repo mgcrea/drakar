@@ -42,7 +42,7 @@ struct ReopenedWindowsTests {
     model.setFrame(NSRect(x: 40, y: 60, width: 500, height: 400), display: false)
     reopened.save([
       .init(folder: path(first), frame: model.frameDescriptor),
-      .init(folder: "/nowhere/\(UUID().uuidString)"),
+      .init(folder: "/nowhere/\(UUID().uuidString)", joinsPrevious: true),
       .init(folder: path(second), joinsPrevious: true),
     ])
 
@@ -141,8 +141,46 @@ struct ReopenedWindowsTests {
         .init(window: one, folder: path(first), runner: nil),
         .init(window: byHand, folder: path(third), runner: nil),
       ], ordered: [byHand, one])
-    #expect(windows.map(\.folder) == [path(first), path(third), path(second)])
-    #expect(windows.map(\.joinsPrevious) == [false, false, true])
+    // `second` was a tab of `first`'s window, and stays one.
+    #expect(windows.map(\.folder) == [path(first), path(second), path(third)])
+    #expect(windows.map(\.joinsPrevious) == [false, true, false])
+  }
+
+  /// A window whose first tab is gone keeps the others together, and out of the window saved
+  /// before it, which they joined.
+  @Test func aWindowWithoutItsFirstTabStaysApart() throws {
+    defer { ScratchDefaults.discard(suite) }
+    let third = first.deletingLastPathComponent().appending(
+      path: "third", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: third, withIntermediateDirectories: true)
+    let reopened = ReopenedWindows(defaults: defaults) { _ in false }
+    reopened.save([
+      .init(folder: path(first)),
+      .init(folder: "/nowhere/\(UUID().uuidString)"),
+      .init(folder: path(second), joinsPrevious: true),
+      .init(folder: path(third), joinsPrevious: true),
+    ])
+    _ = reopened.begin(launchRoute: nil, restored: 0)
+    let windows = [window(), window(), window()]
+    _ = reopened.arrived(windows[0], folder: first)
+    _ = reopened.arrived(windows[1], folder: second)
+    _ = reopened.arrived(windows[2], folder: third)
+    #expect(windows[0].tabbedWindows?.contains(windows[1]) != true)
+    #expect(windows[1].tabbedWindows == [windows[1], windows[2]])
+  }
+
+  /// A tab open already by the time it comes up: the others of its window join it.
+  @Test func theTabsOfAWindowAlreadyOpenJoinIt() {
+    defer { ScratchDefaults.discard(suite) }
+    let open = window()
+    let route = WindowRoute.project(folder: path(first))
+    let reopened = ReopenedWindows(
+      defaults: defaults, isOpen: { $0 == route }, openWindow: { $0 == route ? open : nil })
+    reopened.save([.init(folder: path(first)), .init(folder: path(second), joinsPrevious: true)])
+    #expect(reopened.begin(launchRoute: nil, restored: 0) == .project(folder: path(second)))
+    let one = window()
+    #expect(reopened.arrived(one, folder: second) == nil)
+    #expect(open.tabbedWindows == [open, one])
   }
 
   /// A project window the app's ordered list does not hold (another Space's, say) is saved
@@ -159,6 +197,85 @@ struct ReopenedWindowsTests {
       ], ordered: [shown])
     #expect(windows.map(\.folder) == [path(first), path(second)])
     #expect(windows.map(\.joinsPrevious) == [false, false])
+  }
+
+  /// A window in the Dock is in no ordered list, and its tabs are saved together.
+  @Test func tabsOutOfTheOrderedListStayTogether() {
+    defer { ScratchDefaults.discard(suite) }
+    let (one, two) = (window(), window())
+    one.addTabbedWindow(two, ordered: .above)
+    let windows = ReopenedWindows(defaults: defaults) { _ in false }.windows(
+      of: [
+        .init(window: two, folder: path(second), runner: nil),
+        .init(window: one, folder: path(first), runner: nil),
+      ], ordered: [])
+    #expect(windows.map(\.folder) == [path(first), path(second)])
+    #expect(windows.map(\.joinsPrevious) == [false, true])
+  }
+
+  /// Opened by other means before its turn, then a quit: the other tab of its window is saved
+  /// beside it.
+  @Test func aQuitKeepsATabBesideOneOpenedBeforeItsTurn() throws {
+    defer { ScratchDefaults.discard(suite) }
+    let third = first.deletingLastPathComponent().appending(
+      path: "third", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: third, withIntermediateDirectories: true)
+    let reopened = ReopenedWindows(defaults: defaults) { _ in false }
+    reopened.save([
+      .init(folder: path(first)), .init(folder: path(second)),
+      .init(folder: path(third), joinsPrevious: true),
+    ])
+    _ = reopened.begin(launchRoute: nil, restored: 0)
+    let byHand = window()
+    let windows = reopened.windows(
+      of: [.init(window: byHand, folder: path(second), runner: nil)], ordered: [byHand])
+    #expect(windows.map(\.folder) == [path(second), path(third), path(first)])
+    #expect(windows.map(\.joinsPrevious) == [false, true, false])
+  }
+
+  /// macOS makes tabs of new windows by itself when the person prefers them always: two
+  /// windows saved come back as two.
+  @Test func aWindowMacOSTabbedLeavesTheOthers() throws {
+    defer { ScratchDefaults.discard(suite) }
+    let third = first.deletingLastPathComponent().appending(
+      path: "third", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: third, withIntermediateDirectories: true)
+    let reopened = ReopenedWindows(defaults: defaults) { _ in false }
+    reopened.save([
+      .init(folder: path(first)), .init(folder: path(second)),
+      .init(folder: path(third), joinsPrevious: true),
+    ])
+    _ = reopened.begin(launchRoute: nil, restored: 0)
+    let (one, two, three) = (window(), window(), window())
+    _ = reopened.arrived(one, folder: first)
+    _ = reopened.arrived(two, folder: second)
+    _ = reopened.arrived(three, folder: third)
+    // As macOS would, once the window is ordered in: after it arrived.
+    WindowTabs.move(two, to: one)
+    WindowTabs.move(three, to: one)
+    reopened.keepApart(two)
+    #expect(one.tabbedWindows?.contains(two) != true)
+    #expect(two.tabbedWindows == [two, three])
+  }
+
+  /// Tabbed by macOS before it arrives: its saved frame is its own, not the others' too.
+  @Test func aWindowMacOSTabbedTakesItsFrameAlone() {
+    defer { ScratchDefaults.discard(suite) }
+    let (one, two) = (window(), window())
+    let wide = window()
+    wide.setFrame(NSRect(x: 40, y: 40, width: 700, height: 500), display: false)
+    let reopened = ReopenedWindows(defaults: defaults) { _ in false }
+    reopened.save([
+      .init(folder: path(first)), .init(folder: path(second), frame: wide.frameDescriptor),
+    ])
+    _ = reopened.begin(launchRoute: nil, restored: 0)
+    _ = reopened.arrived(one, folder: first)
+    let frame = one.frame
+    one.addTabbedWindow(two, ordered: .above)
+    _ = reopened.arrived(two, folder: second)
+    #expect(one.tabbedWindows?.contains(two) != true)
+    #expect(one.frame == frame)
+    #expect(two.frame.width == 700)
   }
 
   @Test func whatIsSavedReadsBack() {
@@ -182,7 +299,7 @@ struct ReopenedWindowsTests {
     let missing = "/nowhere/\(UUID().uuidString)"
     reopened.save([
       .init(folder: missing, runner: runner),
-      .init(folder: missing),
+      .init(folder: missing, joinsPrevious: true),
       .init(folder: path(first), joinsPrevious: true),
     ])
 

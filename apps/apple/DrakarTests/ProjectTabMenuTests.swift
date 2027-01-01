@@ -1,4 +1,5 @@
 import AppKit
+import DrakarKit
 import Foundation
 import SupportKitTestHost
 import Testing
@@ -47,6 +48,23 @@ struct ProjectTabMenuTests {
     let menu = systemMenu(for: HostedWindow(contentRect: .zero))
     ProjectTabMenu.addProjectItems(to: menu, folder: folder, onRunner: true)
     #expect(menu.items.prefix(2).map(\.title) == ["Copy Path", ""])
+  }
+
+  @Test func theGroupsFollowWithTheProjectsOwnChecked() throws {
+    let menu = systemMenu(for: HostedWindow(contentRect: .zero))
+    ProjectTabMenu.addProjectItems(to: menu, folder: folder, onRunner: false)
+    let member = GroupedProjects.Member(folder: "/tmp/some project")
+    var groups = GroupedProjects()
+    let idMade = groups.add(named: "RGIS")
+    let id = try #require(idMade).id
+    groups.add(named: "App Store")
+    groups.assign(member, to: id)
+    ProjectTabMenu.addGroupMenu(to: menu, member: member, groups: groups)
+    #expect(
+      menu.items.prefix(4).map(\.title) == ["Copy Path", "Show in Finder", "Move to Group", ""])
+    let items = try #require(menu.items[2].submenu?.items)
+    #expect(items.map(\.title) == ["RGIS", "App Store", "No Group", "", "New Group…"])
+    #expect(items.map(\.state) == [.on, .off, .off, .off, .off])
   }
 
   @Test func aTabButtonIsFoundFromAViewInIt() {

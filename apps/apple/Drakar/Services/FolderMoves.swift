@@ -196,7 +196,7 @@ extension Project {
     // The window attaches it once it is up, and takes what it carries (`takeCarried`).
     pendingCarried[carryKey(target)] = carried
     OpenSessions.shared.requestAttach(target, in: ProjectPath.normalize(folder))
-    WindowTabs.open(route, asTab: true)
+    WindowTabs.open(route, as: .tab)
   }
 
   /// What the tabs to attach in a window still opening carry, by `carryKey`.

@@ -61,7 +61,7 @@ import SwiftUI
       return
     }
     OpenSessions.shared.requestNewSession(in: route)
-    WindowTabs.open(route, asTab: NSApp.keyWindow != nil)
+    WindowTabs.open(route, as: NSApp.keyWindow != nil ? .tab : .held)
   }
 }
 

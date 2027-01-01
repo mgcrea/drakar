@@ -136,12 +136,16 @@ extension Project {
 
   /// `nextNeedingAttentionInAnyProject` and `waitingInAnyProject` from one reading of every
   /// window, for `anyProjectAttention`; `origin` nil for Home's.
-  static func attentionInAnyProject(from origin: Project?) -> (next: Destination?, waiting: Int) {
+  static func attentionInAnyProject(from origin: Project?)
+    -> (next: Destination?, waiting: Int, byGroup: [GroupSlot: Int])
+  {
     attentionSummary(attentionRing(from: origin, ownRowsOnly: false))
   }
 
   /// Read each project's rows once per refresh, even when several windows need them.
-  static func attentionSummaries(for origins: [Project?]) -> [(hasNext: Bool, waiting: Int)] {
+  static func attentionSummaries(for origins: [Project?])
+    -> [(hasNext: Bool, waiting: Int, byGroup: [GroupSlot: Int])]
+  {
     let projects = OpenSessions.shared.ordered
     var cache: [ObjectIdentifier: [AttentionRow]] = [:]
     return origins.map { origin in
@@ -153,18 +157,27 @@ extension Project {
         return rows
       }
       let answer = attentionSummary(ring)
-      return (answer.next != nil, answer.waiting)
+      return (answer.next != nil, answer.waiting, answer.byGroup)
     }
   }
 
-  private static func attentionSummary(_ ring: [(project: Project, row: AttentionRow)])
-    -> (next: Destination?, waiting: Int)
+  static func attentionSummary(_ ring: [(project: Project, row: AttentionRow)])
+    -> (next: Destination?, waiting: Int, byGroup: [GroupSlot: Int])
   {
     let counts = { AttentionChoice.isOn($0, .counts) }
     let next = first(in: ring, \.row).map {
       Destination(project: $0.project, stop: $0.row.stop)
     }
-    return (next, ring.count { $0.row.level.map(counts) ?? false })
+    guard GroupWindows.isOn else {
+      return (next, ring.count { $0.row.level.map(counts) ?? false }, [:])
+    }
+    var waiting: [ObjectIdentifier: (project: Project, count: Int)] = [:]
+    for (project, row) in ring where row.level.map(counts) ?? false {
+      waiting[ObjectIdentifier(project), default: (project, 0)].count += 1
+    }
+    var byGroup: [GroupSlot: Int] = [:]
+    for (project, count) in waiting.values { byGroup[project.groupSlot, default: 0] += count }
+    return (next, byGroup.values.reduce(0, +), byGroup)
   }
 
   func show(_ stop: Stop) {

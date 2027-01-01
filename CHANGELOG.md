@@ -12,8 +12,13 @@ Any edit here, `[Unreleased]` included, needs `make changelog` before the commit
 
 ## [Unreleased]
 
+### Added
+
+- **Project groups.** Put related projects together, all your client work or all your App Store apps, and each group has a window of its own, with its projects as tabs. Right-click a project's tab, or a project on Home, and choose Move to Group. The toolbar then shows the group you are in, with how many sessions need you in the others, and ⌃⌘↑ and ⌃⌘↓ go from one to the next. A project always opens in its group's window, even when an agent opens it. Show Previous and Next Project stay within the group.
+
 ### Fixed
 
+- **Projects reopen in the right window.** If the first project of a window had been deleted since you quit, its other tabs joined another window at the next launch. And with macOS set to always prefer tabs, separate windows came back as one. Each window now comes back with its own tabs.
 - **Force quitting another app no longer leaves errors on idle sessions.** When you force quit an app, a test build an agent made for example, macOS can also stop the processes running your sessions. Idle sessions then showed "The session host no longer has this session's process". They now just show as stopped and pick up again with your next message, and a session that was working says so.
 
 ## [1.30.1] - 2026-12-29

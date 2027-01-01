@@ -15,6 +15,8 @@ struct ContentView: View {
   @State private var terminalDragStart: CGFloat?
   /// Names this window to `OpenSessions`.
   @State private var windowID = UUID()
+  /// The project was picked on Home here: once it is up, it goes to its group's window.
+  @State private var settlesInGroup = false
   /// Another window shows this one's project: this one closes.
   @State private var isGivingWay = false
   /// This window and its columns, which open as those of the tab it opens beside: read as the
@@ -266,7 +268,12 @@ struct ContentView: View {
     if let next = ReopenedWindows.shared.arrived(
       window, folder: project.folder, runner: project.runner)
     {
-      WindowTabs.open(next, asTab: false)
+      WindowTabs.open(next, as: .restored)
+    }
+    if settlesInGroup {
+      settlesInGroup = false
+      // Once the window is done taking the page in, which a move would do in the middle of.
+      Task { GroupWindows.settle(window, following: true) }
     }
   }
 
@@ -307,6 +314,12 @@ struct ContentView: View {
       }
       .help("Show or hide the tab overview")
       .accessibilityIdentifier("window.tabOverview")
+    }
+    if GroupWindows.isOn {
+      ToolbarItem(placement: .navigation) {
+        ProjectGroupMenu(
+          project: project, attention: project?.anyProjectAttention ?? homeAttention)
+      }
     }
     ToolbarItem(placement: .primaryAction) {
       NextNeedingYouToolbarItem(project: project, homeAttention: homeAttention)
@@ -384,6 +397,8 @@ struct ContentView: View {
     }
     // What opens below looks for its project among those open, the restored ones included.
     await LaunchRestoration.shared.settled()
+    // And for its group's window, once those of the last quit are back.
+    if GroupWindows.isOn { await ReopenedWindows.shared.finished() }
     guard !Task.isCancelled, !isGivingWay else { return }
     HeldWindows.shared.windowAppeared()
     openFromLaunchArguments()
@@ -392,7 +407,7 @@ struct ContentView: View {
     if project == nil, route?.folder == nil, let folder = FolderIntake.shared.takeFirst() {
       enter(.project(folder))
     }
-    FolderIntake.shared.flush { WindowTabs.open(.project($0), asTab: true) }
+    FolderIntake.shared.flush { WindowTabs.open(.project($0), as: .tab) }
     FolderIntake.shared.isReady = true
   }
 
@@ -561,6 +576,12 @@ struct ContentView: View {
       window.makeKeyAndOrderFront(nil)
       return
     }
+    become(next)
+  }
+
+  /// This window, on Home, shows `next`, and goes to its group's window.
+  private func become(_ next: WindowRoute) {
+    settlesInGroup = GroupWindows.isOn
     route = next
   }
 
@@ -590,7 +611,7 @@ struct ContentView: View {
       return
     }
     for target in targets { OpenSessions.shared.requestAttach(target, in: folder) }
-    route = next
+    become(next)
   }
 
   /// The folder's path, shortened; for a runner's project, followed by the runner it is on,
@@ -858,11 +879,20 @@ private struct WindowLevel: NSViewRepresentable {
   }
   /// The window the one being opened joins as a tab.
   private static weak var tabHost: NSWindow?
-  /// The window `openWindow` built for `tabHost`, handed over by `adopt`.
+  /// The window `openWindow` built, handed over by `adopt`.
   private static weak var opened: NSWindow?
+  /// `openWindow` is building one.
+  private static var isOpening = false
   /// Every project and picker window, as each appeared (`adopt`): what a new tab may join,
   /// unlike Settings or the Skills window.
   private static let drakarWindows = NSHashTable<NSWindow>.weakObjects()
+  /// A closed window can outlive its closing: nothing joins it any more.
+  private static let closing = NotificationCenter.default.addObserver(
+    forName: NSWindow.willCloseNotification, object: nil, queue: nil
+  ) { note in
+    let window = note.object as? NSWindow
+    MainActor.assumeIsolated { drakarWindows.remove(window) }
+  }
   /// The columns of each, for the tabs opened beside it.
   private static let columns = NSMapTable<NSWindow, WindowColumns>.weakToWeakObjects()
 
@@ -871,30 +901,87 @@ private struct WindowLevel: NSViewRepresentable {
     tabHost.flatMap { columns.object(forKey: $0)?.layout }
   }
 
-  /// A window for `route`, as a tab of the frontmost Drakar window when `asTab`. A project
-  /// already open comes forward instead: one window per folder, a runner's apart.
-  static func open(_ route: WindowRoute, asTab: Bool) {
+  /// Where a window being opened goes.
+  enum Placement {
+    /// Among the tabs of its project's group, or of the frontmost window when there are no
+    /// groups (`GroupWindows`).
+    case tab
+    /// A window of its own, as the person asked.
+    case window
+    /// One of the last quit's: `ReopenedWindows` puts it back where it was.
+    case restored
+    /// A window of its own, unless its project's group has one.
+    case held
+  }
+
+  /// A window for `route`. A project already open comes forward instead: one window per
+  /// folder, a runner's apart.
+  static func open(_ route: WindowRoute, as placement: Placement) {
     if let window = OpenSessions.shared.window(for: route) {
       window.makeKeyAndOrderFront(nil)
       return
     }
-    tabHost = asTab ? host(among: NSApp.orderedWindows) : nil
+    let front = host(among: NSApp.orderedWindows)
+    let host: NSWindow? =
+      switch placement {
+      case .tab: GroupWindows.isOn ? groupHost(for: route, front: front) : front
+      case .held: GroupWindows.isOn ? groupHost(for: route, front: nil) : nil
+      case .window, .restored: nil
+      }
+    // A window back from the last quit opens the next as it arrives, inside `openWindow`.
+    let outer = (tabHost, opened, isOpening)
+    defer { (tabHost, opened, isOpening) = outer }
+    // A group's first window opens where the one in front is, with its columns.
+    (tabHost, opened, isOpening) = (host ?? (placement == .tab ? front : nil), nil, true)
     openWindow?(value: route)
+    guard let window = opened else { return }
     // Joined only now: SwiftUI sizes the new window and cascades it from the key window
     // after its content is in it, still inside `openWindow`, and a window already in the
     // group takes the whole group to that size and place.
-    if let host = tabHost, let window = opened { join(window, to: host) }
-    tabHost = nil
-    opened = nil
+    if let host {
+      join(window, to: host)
+    } else if placement == .restored {
+      ReopenedWindows.shared.keepApart(window)
+    } else if GroupWindows.isOn {
+      // macOS makes a tab of it by itself when the person set it to (Prefer tabs: Always).
+      move(window, to: nil)
+      if let beside = tabHost, !beside.styleMask.contains(.fullScreen) {
+        window.setFrame(beside.frame, display: false)
+      }
+      window.makeKeyAndOrderFront(nil)
+    }
+  }
+
+  /// With groups, the window `route`'s project joins: its group's, or `front` when it shows
+  /// nothing but Home, or is to have another Home.
+  private static func groupHost(for route: WindowRoute, front: NSWindow?) -> NSWindow? {
+    guard let member = route.groupMember else { return front }
+    let slot = ProjectGroupStore.shared.groups.slot(of: member)
+    guard let front else {
+      // Of no group: a window of its own, as without groups.
+      return slot == .ungrouped ? nil : GroupWindows.host(for: slot)
+    }
+    return GroupWindows.host(for: slot) ?? (GroupWindows.isHome(front) ? front : nil)
+  }
+
+  /// Every project and Home window, the frontmost first, then those not on screen: a tab
+  /// behind another, or one in the Dock.
+  static var frontToBack: [NSWindow] {
+    let ordered = NSApp.orderedWindows.filter { drakarWindows.contains($0) }
+    let seen = Set(ordered.map(ObjectIdentifier.init))
+    return ordered
+      + drakarWindows.allObjects.filter { !seen.contains(ObjectIdentifier($0)) }
+      .sorted { $0.windowNumber < $1.windowNumber }
   }
 
   /// A Drakar window appeared: when `open` is building it as a tab, it is the one to join.
   static func adopt(_ window: NSWindow, columns: WindowColumns? = nil) {
+    _ = closing
     drakarWindows.add(window)
     if let columns { Self.columns.setObject(columns, forKey: window) }
-    guard let tabHost, tabHost !== window else { return }
+    guard isOpening, tabHost !== window else { return }
     opened = window
-    window.setFrame(tabHost.frame, display: false)
+    if let tabHost { window.setFrame(tabHost.frame, display: false) }
   }
 
   /// The window a new tab joins: the frontmost of `ordered` that is a project or picker
@@ -956,8 +1043,21 @@ private struct WindowLevel: NSViewRepresentable {
     shown.tabGroup?.selectedWindow = shown
   }
 
+  /// Moves `window`, with all it shows, out of its tab group and into `host`'s as its last
+  /// tab, or to a window of its own when `host` is nil. The tab `host`'s group shows stays
+  /// shown, and nothing is made key or brought forward: the caller says what comes next.
+  static func move(_ window: NSWindow, to host: NSWindow?) {
+    if let host, host === window || host.tabbedWindows?.contains(window) == true { return }
+    tabGroup(of: window)?.removeWindow(window)
+    guard let host else { return }
+    window.setFrame(host.frame, display: false)
+    (host.tabbedWindows?.last ?? host).addTabbedWindow(window, ordered: .above)
+  }
+
   private static func join(_ window: NSWindow, to host: NSWindow) {
     if host.tabbedWindows?.contains(window) != true {
+      // macOS may have made it a tab of the key window, which would take its frame too.
+      tabGroup(of: window)?.removeWindow(window)
       // A tab group shows each tab at its own frame: a new window's default size would
       // resize the window the moment its tab is selected.
       window.setFrame(host.frame, display: false)

@@ -1,4 +1,5 @@
 import AppKit
+import DrakarKit
 
 /// Copy Path and Show in Finder at the top of a project window tab's context menu, above
 /// macOS's own Close Tab… items.
@@ -28,6 +29,11 @@ enum ProjectTabMenu {
       let workspace = FindRouting.workspace(of: window)
     else { return false }
     addProjectItems(to: menu, folder: workspace.folder, onRunner: workspace.runner != nil)
+    addGroupMenu(
+      to: menu,
+      member: .init(
+        folder: ProjectPath.normalize(workspace.folder), runner: workspace.runner),
+      groups: ProjectGroupStore.shared.groups)
     NSMenu.popUpContextMenu(menu, with: event, for: button)
     return true
   }
@@ -60,6 +66,34 @@ enum ProjectTabMenu {
     for (index, item) in (items + [.separator()]).enumerated() {
       menu.insertItem(item, at: index)
     }
+  }
+
+  /// Move to Group ▸, before the separator that ends Drakar's own items.
+  static func addGroupMenu(
+    to menu: NSMenu, member: GroupedProjects.Member, groups: GroupedProjects
+  ) {
+    let current = groups.group(of: member)?.id
+    let submenu = NSMenu()
+    func add(_ title: String, isOn: Bool, run: @escaping () -> Void) {
+      let entry = Self.item(title, run: run)
+      entry.state = isOn ? .on : .off
+      submenu.addItem(entry)
+    }
+    for group in groups.groups {
+      add(group.name, isOn: current == group.id) { GroupWindows.assign(member, to: group.id) }
+      submenu.items.last?.image = group.tint.dot
+    }
+    if !groups.isEmpty {
+      add(String(localized: "No Group"), isOn: current == nil) {
+        GroupWindows.assign(member, to: nil)
+      }
+      submenu.addItem(.separator())
+    }
+    add(String(localized: "New Group…"), isOn: false) { GroupPrompt.new(for: member) }
+    let item = NSMenuItem(
+      title: String(localized: "Move to Group"), action: nil, keyEquivalent: "")
+    item.submenu = submenu
+    menu.insertItem(item, at: menu.items.firstIndex(where: \.isSeparatorItem) ?? 0)
   }
 
   private static func copy(_ folder: URL) {

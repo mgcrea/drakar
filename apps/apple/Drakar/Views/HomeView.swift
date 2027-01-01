@@ -451,14 +451,16 @@ struct HomeView: View {
 
   @ViewBuilder private func menu(for entry: TrackedProjects.Entry) -> some View {
     Button("Open") { enter(.project(entry.url)) }
-    Button("Open in New Tab") { WindowTabs.open(.project(entry.url), asTab: true) }
-    Button("Open in New Window") { WindowTabs.open(.project(entry.url), asTab: false) }
+    Button("Open in New Tab") { WindowTabs.open(.project(entry.url), as: .tab) }
+    Button("Open in New Window") { WindowTabs.open(.project(entry.url), as: .window) }
     Divider()
     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
     Button("Copy Path") {
       NSPasteboard.general.clearContents()
       NSPasteboard.general.setString(entry.path, forType: .string)
     }
+    Divider()
+    MoveToGroupMenu(member: .init(folder: entry.path))
     Divider()
     Button("Remove from Projects") { list.remove(entry.path) }
   }

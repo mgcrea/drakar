@@ -34,7 +34,7 @@ struct FolderToolbarItem: View {
   private var menu: some View {
     Menu {
       Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
-      Button("Open as Project") { WindowTabs.open(.project(folder), asTab: false) }
+      Button("Open as Project") { WindowTabs.open(.project(folder), as: .held) }
     } label: {
       HStack(spacing: 6) {
         Image(systemName: "folder")
