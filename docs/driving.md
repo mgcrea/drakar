@@ -150,8 +150,9 @@ take the large one (`kCGWindowIsOnscreen`, or the biggest bounds), or the captur
 
 - **A preview tab is kept by sending a prompt in it.** A single press opens an Ended row in the
   preview tab, which the next one replaces. The double click that keeps it, and the row's context
-  menu (Resume in This Window), don't reach a copy that is never active: `show_menu` hangs and
-  opens nothing. A prompt does (2026-12-26): `set_value` on `composer.field`, then press
+  menu (Resume in This Window), are no use: the channel's double click keeps nothing, and
+  `show_menu` answers as failed after 2 s although the menu is open, perhaps over the person's
+  work, and its item is gone by the next call (2027-01-01). A prompt does (2026-12-26): `set_value` on `composer.field`, then press
   `composer.send`.
 - **Menu shortcuts and SwiftUI commands** are disabled in an app that is never active; reach the
   same thing by a button.
